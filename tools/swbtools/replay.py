@@ -35,6 +35,20 @@ output of the wrapper is readable; the file also has the messages up to a step t
 fails, and is empty for an empty console. The setup script of `--setup` still runs
 after the load.
 
+`--init-eval JS` (M15 step 1a, repeatable) is a script text that runs before
+the file of `--init-script` (and alone without it): an option for a script, for
+example `--init-eval 'window.__PLAYER_OPTS = {nocodecs: true}'`.
+
+`--slow RULE` (M15 step 1a, repeatable) makes the answers to some requests
+late, for a page that reacts to slow data (a video player's spinner and its
+choice of rendition). A rule is
+`after=N,count=N,delay=MS,rate=BYTES,stall,match=REGEX`: the requests whose URL
+matches REGEX count; the first `after` are served at once; the next `count` (all
+the rest without it) get their answer `delay` ms late plus `body size / rate`
+seconds, or never with `stall`; the ones after that are served at once. The
+first matching rule applies. Each answer is one piece.
+The log (`-v`) has a `slow` line per late answer.
+
 `--missing-out FILE` (M12) writes the URLs that the fixture lacked since the
 record before, for the load and for each group:
 `[{"label": "load" or the group name, "missing": [...]}, ...]`.
@@ -69,7 +83,7 @@ from swbtools.pages import read_meta
 from swbtools.probe import run_steps
 from swbtools.probe_cases import ProbeError, parse_steps
 from swbtools.reference import load_settled_js, parse_captured
-from swbtools.routing import Replayer
+from swbtools.routing import Replayer, SlowRule, parse_slow_rule
 
 log = logging.getLogger(__name__)
 
@@ -199,6 +213,7 @@ async def replay(
     missing_by_group: list[list[str]] | None = None,
     chromium_args: Sequence[str] = (),
     animations: bool = False,
+    slow: Sequence[SlowRule] = (),
 ) -> tuple[list[Any], list[str], list[str]]:
     """Replays the fixture `name` and returns the records, the requested
     URLs that the fixture does not have, and the console errors and
@@ -211,10 +226,11 @@ async def replay(
     `chromium_args` are added to Chromium's command line. With `animations`
     the page's animations and transitions stay on (the default injects the
     kill sheet of `browser.stop_animations` after the load); `observer`
-    takes the screenshots accordingly."""
+    takes the screenshots accordingly. `slow` rules make some answers late
+    (`routing.SlowRule`)."""
     directory = paths.js_fixture_dir(name)
     meta = read_meta(directory)
-    replayer = Replayer(Fixture(directory))
+    replayer = Replayer(Fixture(directory), tuple(slow))
     errors: list[str] = []
     records: list[Any] = []
     reported = 0
@@ -280,6 +296,15 @@ async def replay(
     return records, sorted(set(replayer.missing)), errors
 
 
+def join_init_scripts(init_eval: Sequence[str], init_text: str) -> str:
+    """The texts of `--init-eval`, then the `--init-script` file, as one script.
+
+    The separator is a semicolon and a line break: a statement such as
+    `window.x = {a: 1}` followed by a file that starts with `(() => {` would
+    otherwise parse as a call of the object."""
+    return ";\n".join([*init_eval, init_text]) if init_eval else init_text
+
+
 def replay_command(
     name: str,
     setup: Path | None,
@@ -296,6 +321,8 @@ def replay_command(
     missing_out: Path | None = None,
     chromium_args: Sequence[str] = (),
     animations: bool = False,
+    slow: Sequence[str] = (),
+    init_eval: Sequence[str] = (),
 ) -> int:
     """Runs `replay` and writes the records (JSON, indent 1) to `out` or
     stdout. Logs the missing URLs and the page's errors. With `pixels` and
@@ -304,7 +331,8 @@ def replay_command(
     the module comment; `missing_out` gets the URLs that the fixture lacks
     per record (`[{"label": "load", "missing": [...]}, ...]`); `chromium_args`
     are flags for Chromium's launch (`--chromium-arg`); `animations` is
-    `--animations on` (see `replay`)."""
+    `--animations on` (see `replay`); `slow` are the texts of the `--slow`
+    rules and `init_eval` the scripts of `--init-eval`."""
     named = read_step_groups(steps)
     groups = [group for _, group in named]
     names = [name for name, _ in named]
@@ -315,7 +343,14 @@ def replay_command(
     if init_script is not None and not init_script.is_file():
         log.error("--init-script: no such file: %s", init_script)
         return 2
-    init_text = init_script.read_text(encoding="utf-8") if init_script else ""
+    init_text = join_init_scripts(
+        init_eval, init_script.read_text(encoding="utf-8") if init_script else ""
+    )
+    try:
+        slow_rules = [parse_slow_rule(text) for text in slow]
+    except ValueError as error:
+        log.error("%s", error)
+        return 2
     console: list[str] | None = [] if console_out is not None else None
     by_group: list[list[str]] | None = [] if missing_out is not None else None
     samples: dict[str, dict[str, list[int]]] = {}
@@ -350,6 +385,7 @@ def replay_command(
                     by_group,
                     chromium_args,
                     animations,
+                    slow_rules,
                 ),
                 REPLAY_TIMEOUT_S,
             )

@@ -586,6 +586,36 @@ async def run_steps(
             await page.wait_for_timeout(pause_ms)
 
 
+async def restore_window(page: Page) -> None:
+    """Puts the browser window of `page` back to its normal state (CDP
+    `Browser.setWindowBounds`). A case that ends in fullscreen leaves the
+    window fullscreen after the next navigation, and Chromium then refuses
+    to resize it."""
+    session = await page.context.new_cdp_session(page)
+    try:
+        info = await session.send("Browser.getWindowForTarget")
+        await session.send(
+            "Browser.setWindowBounds",
+            {"windowId": info["windowId"], "bounds": {"windowState": "normal"}},
+        )
+    finally:
+        await session.detach()
+
+
+async def set_viewport(page: Page, viewport: tuple[int, int]) -> None:
+    """Sets the viewport size. When the window is still fullscreen from an
+    earlier case (M15 step 1b, `tools/probes/fullscreen-api.json`), it is
+    restored first."""
+    size = {"width": viewport[0], "height": viewport[1]}
+    try:
+        await page.set_viewport_size(size)
+    except Exception as error:
+        if "fullscreen" not in str(error):
+            raise
+        await restore_window(page)
+        await page.set_viewport_size(size)
+
+
 async def probe_case(
     page: Page,
     directory: Path,
@@ -598,7 +628,7 @@ async def probe_case(
     the path of the page file and its URL (`http:` from `server` for a case
     with resources or `http`, else `file:`). `shots` is the directory of the
     `shot` steps."""
-    await page.set_viewport_size({"width": case.viewport[0], "height": case.viewport[1]})
+    await set_viewport(page, case.viewport)
     if case.resources or case.http:
         if server is None:
             raise ProbeError(f"case {case.name!r}: resources need the case server")

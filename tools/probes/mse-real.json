@@ -1,0 +1,47 @@
+{
+ "viewport": [
+  640,
+  400
+ ],
+ "javascript": true,
+ "cases": [
+  {
+   "name": "mux-segments-in-media-source",
+   "html": "<!DOCTYPE html><body style=\"margin:0;background:#fff\"><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst R = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x);\nconst ranges = (tr) => { const a = []; for (let i = 0; i < tr.length; i++) a.push([R(tr.start(i)), R(tr.end(i))]); return a; };\nconst fetchBytes = async (n) => new Uint8Array(await (await fetch(n)).arrayBuffer());\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst waitEvent = (t, type, ms = 3000) => new Promise((res) => {\n  const timer = setTimeout(() => res('timeout'), ms);\n  t.addEventListener(type, () => { clearTimeout(timer); res(type); }, {once: true});\n});\nasync function open(opts = {}) {\n  const ms = new MediaSource();\n  const v = document.createElement('video');\n  v.muted = true; v.id = opts.id || 'v';\n  if (opts.width) { v.width = opts.width; v.height = opts.height; }\n  document.body.append(v);\n  const url = URL.createObjectURL(ms);\n  v.src = url;\n  const state = await waitEvent(ms, 'sourceopen');\n  return {ms, v, url, state};\n}\nfunction append(sb, data) {\n  return new Promise((res) => {\n    const seen = [];\n    const types = ['updatestart', 'update', 'error', 'abort', 'updateend'];\n    const on = (e) => { seen.push(e.type); if (e.type === 'updateend') { cleanup(); res(seen.join(',')); } };\n    const cleanup = () => types.forEach((t) => sb.removeEventListener(t, on));\n    types.forEach((t) => sb.addEventListener(t, on));\n    try { sb.appendBuffer(data); } catch (e) { cleanup(); res('throws ' + errName(e)); }\n  });\n}\nasync function feed(sb, names) {\n  const out = [];\n  for (const n of names) out.push(await append(sb, await fetchBytes(n)));\n  return out;\n}\nfunction removeRange(sb, a, b) {\n  return new Promise((res) => {\n    const seen = [];\n    const types = ['updatestart', 'update', 'error', 'abort', 'updateend'];\n    const on = (e) => { seen.push(e.type); if (e.type === 'updateend') { cleanup(); res(seen.join(',')); } };\n    const cleanup = () => types.forEach((t) => sb.removeEventListener(t, on));\n    types.forEach((t) => sb.addEventListener(t, on));\n    try { sb.remove(a, b); } catch (e) { cleanup(); res('throws ' + errName(e)); }\n  });\n}\nconst snap = (v) => ({rs: v.readyState, ns: v.networkState, ct: R(v.currentTime), d: R(v.duration), b: ranges(v.buffered), err: v.error ? v.error.code : null, w: v.videoWidth, h: v.videoHeight, paused: v.paused, ended: v.ended, seeking: v.seeking});\nfunction record(target, label, types, out) {\n  for (const t of types) target.addEventListener(t, () => out.push(label + '.' + t));\n}\nconst VT = 'video/mp4; codecs=\"avc1.64001e\"';\nconst AT = 'audio/mp4; codecs=\"mp4a.40.2\"';\nconst AVT = 'video/mp4; codecs=\"avc1.64001e,mp4a.40.2\"';\n</script></body>",
+   "files": {
+    "v-init.mp4": "fixtures/js/videojs/files/164016c218d57ce6.bin",
+    "v-0.m4s": "fixtures/js/videojs/files/4f031a413c22ddd7.bin",
+    "a-init.mp4": "fixtures/js/videojs/files/d35218e199777c16.bin",
+    "a-hi-0.m4s": "fixtures/js/videojs/files/4582e050ab42ac4f.bin",
+    "a-hi-1.m4s": "fixtures/js/videojs/files/7145ec0b5fe58d07.bin",
+    "a-lo-0.m4s": "fixtures/js/videojs/files/a2772720953010af.bin",
+    "storyboard.vtt": "fixtures/js/videojs/files/88262ef488e52bbb.bin"
+   },
+   "http": true,
+   "measure": [
+    {
+     "js": "(async () => {\n// The first video segment and the first two audio segments of videojs.org's stream (Mux: no styp,\n// two uuid boxes in each moof, 90 kHz video with irregular durations, 48 kHz AAC).\nconst {ms, v} = await open();\nconst vsb = ms.addSourceBuffer('video/mp4; codecs=\"avc1.640020\"');\nconst asb = ms.addSourceBuffer('audio/mp4; codecs=\"mp4a.40.2\"');\nconst ev = [];\nrecord(v, 'v', ['loadedmetadata', 'loadeddata', 'canplay', 'resize', 'durationchange', 'error', 'waiting', 'playing'], ev);\nconst out = {};\nout.vInit = await append(vsb, await fetchBytes('v-init.mp4'));\nout.aInit = await append(asb, await fetchBytes('a-init.mp4'));\nout.afterInit = {wh: [v.videoWidth, v.videoHeight], d: v.duration, rs: v.readyState};\nout.v0 = await append(vsb, await fetchBytes('v-0.m4s'));\nout.a0 = await append(asb, await fetchBytes('a-hi-0.m4s'));\nout.a1 = await append(asb, await fetchBytes('a-hi-1.m4s'));\nout.buffered = {video: ranges(vsb.buffered), audio: ranges(asb.buffered), element: ranges(v.buffered)};\nawait sleep(300); out.rs = v.readyState;\nv.currentTime = 1; await waitEvent(v, 'seeked'); await sleep(300);\nout.at1 = {rs: v.readyState, ct: R(v.currentTime), size: [v.videoWidth, v.videoHeight]};\nms.endOfStream(); await sleep(200);\nout.ended = {d: R(ms.duration), ms: ms.readyState, b: ranges(v.buffered)};\nout.ev = ev;\n// The audio rendition at another bit rate replaces the first segment.\nout.aLo = await append(asb, await fetchBytes('a-lo-0.m4s'));\nout.afterLo = ranges(asb.buffered);\nreturn out;\n})()"
+    }
+   ]
+  },
+  {
+   "name": "mux-storyboard-track",
+   "html": "<!DOCTYPE html><body style=\"margin:0;background:#fff\"><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst R = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x);\nconst ranges = (tr) => { const a = []; for (let i = 0; i < tr.length; i++) a.push([R(tr.start(i)), R(tr.end(i))]); return a; };\nconst fetchBytes = async (n) => new Uint8Array(await (await fetch(n)).arrayBuffer());\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst waitEvent = (t, type, ms = 3000) => new Promise((res) => {\n  const timer = setTimeout(() => res('timeout'), ms);\n  t.addEventListener(type, () => { clearTimeout(timer); res(type); }, {once: true});\n});\nasync function open(opts = {}) {\n  const ms = new MediaSource();\n  const v = document.createElement('video');\n  v.muted = true; v.id = opts.id || 'v';\n  if (opts.width) { v.width = opts.width; v.height = opts.height; }\n  document.body.append(v);\n  const url = URL.createObjectURL(ms);\n  v.src = url;\n  const state = await waitEvent(ms, 'sourceopen');\n  return {ms, v, url, state};\n}\nfunction append(sb, data) {\n  return new Promise((res) => {\n    const seen = [];\n    const types = ['updatestart', 'update', 'error', 'abort', 'updateend'];\n    const on = (e) => { seen.push(e.type); if (e.type === 'updateend') { cleanup(); res(seen.join(',')); } };\n    const cleanup = () => types.forEach((t) => sb.removeEventListener(t, on));\n    types.forEach((t) => sb.addEventListener(t, on));\n    try { sb.appendBuffer(data); } catch (e) { cleanup(); res('throws ' + errName(e)); }\n  });\n}\nasync function feed(sb, names) {\n  const out = [];\n  for (const n of names) out.push(await append(sb, await fetchBytes(n)));\n  return out;\n}\nfunction removeRange(sb, a, b) {\n  return new Promise((res) => {\n    const seen = [];\n    const types = ['updatestart', 'update', 'error', 'abort', 'updateend'];\n    const on = (e) => { seen.push(e.type); if (e.type === 'updateend') { cleanup(); res(seen.join(',')); } };\n    const cleanup = () => types.forEach((t) => sb.removeEventListener(t, on));\n    types.forEach((t) => sb.addEventListener(t, on));\n    try { sb.remove(a, b); } catch (e) { cleanup(); res('throws ' + errName(e)); }\n  });\n}\nconst snap = (v) => ({rs: v.readyState, ns: v.networkState, ct: R(v.currentTime), d: R(v.duration), b: ranges(v.buffered), err: v.error ? v.error.code : null, w: v.videoWidth, h: v.videoHeight, paused: v.paused, ended: v.ended, seeking: v.seeking});\nfunction record(target, label, types, out) {\n  for (const t of types) target.addEventListener(t, () => out.push(label + '.' + t));\n}\nconst VT = 'video/mp4; codecs=\"avc1.64001e\"';\nconst AT = 'audio/mp4; codecs=\"mp4a.40.2\"';\nconst AVT = 'video/mp4; codecs=\"avc1.64001e,mp4a.40.2\"';\n</script></body>",
+   "files": {
+    "v-init.mp4": "fixtures/js/videojs/files/164016c218d57ce6.bin",
+    "v-0.m4s": "fixtures/js/videojs/files/4f031a413c22ddd7.bin",
+    "a-init.mp4": "fixtures/js/videojs/files/d35218e199777c16.bin",
+    "a-hi-0.m4s": "fixtures/js/videojs/files/4582e050ab42ac4f.bin",
+    "a-hi-1.m4s": "fixtures/js/videojs/files/7145ec0b5fe58d07.bin",
+    "a-lo-0.m4s": "fixtures/js/videojs/files/a2772720953010af.bin",
+    "storyboard.vtt": "fixtures/js/videojs/files/88262ef488e52bbb.bin"
+   },
+   "http": true,
+   "measure": [
+    {
+     "js": "(async () => {\nconst v = document.createElement('video'); document.body.append(v);\nconst t = document.createElement('track'); t.kind = 'metadata'; t.label = 'thumbnails'; t.src = 'storyboard.vtt'; t.default = true; v.append(t);\nawait waitEvent(t, ['load', 'error']);\nconst cues = Array.from(t.track.cues);\nreturn {mode: t.track.mode, n: cues.length, first: [cues[0].startTime, cues[0].endTime, cues[0].text.split('/').pop()], last: [cues[cues.length - 1].startTime, cues[cues.length - 1].endTime, cues[cues.length - 1].text.split('/').pop()], gaps: cues.slice(1).filter((c, i) => Math.abs(c.startTime - cues[i].endTime) > 0.0005).length, rs: t.readyState};\n})()"
+    }
+   ]
+  }
+ ]
+}

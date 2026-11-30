@@ -48,7 +48,7 @@ _QUALITY_JS = """
 """
 
 
-async def _cpu_seconds(cdp: Any) -> tuple[dict[str, float], dict[str, int]]:
+async def cpu_seconds(cdp: Any) -> tuple[dict[str, float], dict[str, int]]:
     """The cumulative CPU time and the resident memory (KiB) of the Chromium
     processes by type."""
     info = await cdp.send("SystemInfo.getProcessInfo")
@@ -66,13 +66,13 @@ async def _cpu_seconds(cdp: Any) -> tuple[dict[str, float], dict[str, int]]:
     return cpu, rss
 
 
-async def _phase(page: Any, cdp: Any, seconds: float) -> dict[str, Any]:
+async def measure_phase(page: Any, cdp: Any, seconds: float) -> dict[str, Any]:
     """CPU use (% of one core by process type), memory and the player's
     counters over `seconds`."""
-    cpu0, _ = await _cpu_seconds(cdp)
+    cpu0, _ = await cpu_seconds(cdp)
     q0 = await page.evaluate(_QUALITY_JS)
     await page.wait_for_timeout(int(seconds * 1000))
-    cpu1, rss = await _cpu_seconds(cdp)
+    cpu1, rss = await cpu_seconds(cdp)
     q1 = await page.evaluate(_QUALITY_JS)
     percent = {k: round(100 * (cpu1[k] - cpu0.get(k, 0.0)) / seconds, 1) for k in cpu1}
     wall = q1["wall"] - q0["wall"]
@@ -116,10 +116,10 @@ async def measure(
                 await page.evaluate("v.play()")
                 await page.wait_for_timeout(3000)  # warm-up
                 cdp = await chromium.new_browser_cdp_session()
-                playing = await _phase(page, cdp, seconds)
+                playing = await measure_phase(page, cdp, seconds)
                 await page.evaluate("v.pause()")
                 await page.wait_for_timeout(1500)
-                paused = await _phase(page, cdp, seconds)
+                paused = await measure_phase(page, cdp, seconds)
                 await page.evaluate("(() => { v.currentTime = v.duration - 0.05; v.play(); })()")
                 await asyncio.wait_for(
                     page.evaluate(
@@ -129,7 +129,7 @@ async def measure(
                     _EVENT_TIMEOUT_S,
                 )
                 await page.wait_for_timeout(1500)
-                ended = await _phase(page, cdp, seconds)
+                ended = await measure_phase(page, cdp, seconds)
         finally:
             server.close()
     return {

@@ -29,9 +29,12 @@ truncated, without an index, with a corrupt middle, with 600 damaged bytes at
 30, 60, 80 and 90 percent of the file (`-damaged-N`, see `damage`) and random
 bytes. These
 are byte changes of the media files, made in Python with fixed seeds, after
-the ffmpeg runs. The files are described in docs/testing.md
-("Media: test files, real files and probes") and measured against Chromium in
-docs/media-diagnosis.md.
+the ffmpeg runs. The test streams for Media Source Extensions (`mse/`, M15
+step 1b; init and media segments of fragmented MP4) and the large noise
+streams for the quota probes (`local/`, written to `out/media-local/`, never
+committed; only when named) are made by `mse_streams.py`. The files are
+described in docs/testing.md ("Media: test files, real files and probes")
+and measured against Chromium in docs/media-diagnosis.md.
 """
 
 from __future__ import annotations
@@ -43,6 +46,8 @@ import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
+
+import mse_streams
 
 W, H, FPS = 320, 240, 25
 
@@ -630,19 +635,40 @@ def main() -> int:
     )
     ap.add_argument("--out", type=Path, default=root / "fixtures" / "media")
     ap.add_argument("--ffmpeg", default=shutil.which("ffmpeg") or "ffmpeg")
+    ap.add_argument(
+        "--local",
+        type=Path,
+        default=root / "out" / "media-local",
+        help="where the `local/` files go (large streams that are not committed)",
+    )
     ap.add_argument("names", nargs="*", help="only these files")
     ns = ap.parse_args()
     table = entries()
     parts = joined()
     hostile = derived()
-    names = ns.names or [*table, *parts, *hostile]
-    unknown = [n for n in names if n not in table and n not in parts and n not in hostile]
+    streams = mse_streams.names()
+    local = mse_streams.local_names()
+    names = ns.names or [*table, *parts, *hostile, *streams]
+    unknown = [
+        n
+        for n in names
+        if n not in table
+        and n not in parts
+        and n not in hostile
+        and n not in streams
+        and n not in local
+    ]
     if unknown:
         print("unknown file: " + ", ".join(unknown), file=sys.stderr)
         return 2
     ns.out.mkdir(parents=True, exist_ok=True)
     total = 0
+    mse_wanted = [n for n in names if n in streams or n in local]
+    if mse_wanted:
+        total += mse_streams.make(ns.ffmpeg, ns.out / "mse", ns.local, mse_wanted)
     for name in names:
+        if name in streams or name in local:
+            continue
         if name in table:
             run(ns.ffmpeg, ns.out, name, table[name])
         elif name in parts:

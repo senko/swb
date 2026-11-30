@@ -1,0 +1,9 @@
+[
+ {"name": "play", "steps": [{"hover": [640, 300]}, {"wait": 300}, {"click": ".media-play-button:visible >> nth=0"}, {"wait": 3500}]},
+ {"name": "click timeline 50 percent", "steps": [{"click": [619, 680]}, {"wait": 3000}]},
+ {"name": "drag timeline 20 to 70 percent", "steps": [{"hover": [359, 680]}, {"wait": 200}, {"mousedown": "left"}, {"wait": 150}, {"hover": [576, 680]}, {"wait": 150}, {"hover": [792, 680]}, {"wait": 300}, {"mouseup": "left"}, {"wait": 3000}]},
+ {"name": "pause", "steps": [{"click": [84, 680]}, {"wait": 1500}]},
+ {"name": "seek while paused 10 percent", "steps": [{"click": [273, 680]}, {"wait": 2500}]},
+ {"name": "play again", "steps": [{"click": [84, 680]}, {"wait": 3000}]},
+ {"name": "click the video", "steps": [{"click": [640, 300]}, {"wait": 1500}, {"click": [640, 300]}, {"wait": 1500}, {"eval": "window.__finalDump = true"}]}
+]

@@ -1,0 +1,8 @@
+[
+ {"name": "play", "steps": [{"hover": [640, 300]}, {"wait": 300}, {"click": ".media-play-button:visible >> nth=0"}, {"wait": 3000}]},
+ {"name": "choose 1080p HD 8.6 Mbps", "steps": [{"hover": [640, 400]}, {"wait": 300}, {"click": ".media-settings-menu-trigger"}, {"wait": 600}, {"click": ".media-menu-trigger-item:has-text('Quality')"}, {"wait": 600}, {"click": "[role='menuitemradio']:has-text('8.6 Mbps')"}, {"wait": 2500}, {"key": "Escape"}, {"wait": 300}, {"key": "Escape"}, {"wait": 300}]},
+ {"name": "choose 360p", "steps": [{"hover": [640, 400]}, {"wait": 300}, {"click": ".media-settings-menu-trigger"}, {"wait": 600}, {"click": ".media-menu-trigger-item:has-text('Quality')"}, {"wait": 600}, {"click": "[role='menuitemradio']:has-text('360p')"}, {"wait": 2500}, {"key": "Escape"}, {"wait": 300}, {"key": "Escape"}, {"wait": 300}]},
+ {"name": "choose 2160p", "steps": [{"hover": [640, 400]}, {"wait": 300}, {"click": ".media-settings-menu-trigger"}, {"wait": 600}, {"click": ".media-menu-trigger-item:has-text('Quality')"}, {"wait": 600}, {"click": "[role='menuitemradio']:has-text('2160p')"}, {"wait": 2500}, {"key": "Escape"}, {"wait": 300}, {"key": "Escape"}, {"wait": 300}]},
+ {"name": "choose Auto", "steps": [{"hover": [640, 400]}, {"wait": 300}, {"click": ".media-settings-menu-trigger"}, {"wait": 600}, {"click": ".media-menu-trigger-item:has-text('Quality')"}, {"wait": 600}, {"click": "[role='menuitemradio']:has-text('Auto')"}, {"wait": 2500}, {"key": "Escape"}, {"wait": 300}, {"key": "Escape"}, {"wait": 300}]},
+ {"name": "to the end", "steps": [{"wait": 14000}, {"eval": "window.__finalDump = true"}]}
+]

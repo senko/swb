@@ -1,0 +1,12 @@
+[
+ {"name": "enter the player", "steps": [{"hover": [640, 300]}, {"wait": 600}]},
+ {"name": "button", "steps": [{"click": ".media-fullscreen-button"}, {"wait": 1500}]},
+ {"name": "escape", "steps": [{"key": "Escape"}, {"wait": 1200}]},
+ {"name": "key f", "steps": [{"focus": ".media-container"}, {"key": "f"}, {"wait": 1500}]},
+ {"name": "key f again", "steps": [{"key": "f"}, {"wait": 1200}]},
+ {"name": "api request", "steps": [{"eval": "document.querySelector('.media-container').requestFullscreen()"}, {"wait": 1200}]},
+ {"name": "api exit", "steps": [{"eval": "document.exitFullscreen()"}, {"wait": 1200}]},
+ {"name": "double click the video", "steps": [{"dblclick": [640, 400]}, {"wait": 1500}]},
+ {"name": "escape again", "steps": [{"key": "Escape"}, {"wait": 1200}]},
+ {"name": "api on the document element", "steps": [{"eval": "document.documentElement.requestFullscreen()"}, {"wait": 1200}, {"eval": "document.exitFullscreen()"}, {"wait": 1000}, {"eval": "window.__finalDump = true"}]}
+]

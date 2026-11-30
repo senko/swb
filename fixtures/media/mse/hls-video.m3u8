@@ -1,0 +1,14 @@
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:1
+#EXT-X-MAP:URI="hls-video-init.mp4"
+#EXT-X-PLAYLIST-TYPE:VOD
+#EXTINF:1,
+hls-video-0.m4s
+#EXTINF:1,
+hls-video-1.m4s
+#EXTINF:1,
+hls-video-2.m4s
+#EXTINF:1,
+hls-video-3.m4s
+#EXT-X-ENDLIST

@@ -1,0 +1,27 @@
+[
+ {
+  "name": "hover the timeline",
+  "steps": [
+   {"hover": [640, 300]},
+   {"wait": 600},
+   {"hover": ".media-time-slider"},
+   {"wait": 800},
+   {"hover": [500, 330]},
+   {"wait": 800}
+  ]
+ },
+ {
+  "name": "play to the end",
+  "steps": [
+   {"click": ".media-play-button:visible >> nth=0"},
+   {"wait": 45000}
+  ]
+ },
+ {
+  "name": "hover the timeline at the end",
+  "steps": [
+   {"hover": ".media-time-slider"},
+   {"wait": 1000}
+  ]
+ }
+]

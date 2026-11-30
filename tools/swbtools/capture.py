@@ -33,6 +33,7 @@ from urllib.parse import urlsplit
 from playwright.async_api import Error, Page
 
 from swbtools import browser, paths, swb
+from swbtools.hls import fetch_playlist_uris
 from swbtools.manifest import FILES_DIR, MANIFEST_FILE, Fixture
 from swbtools.pages import META_FILE, REFERENCE_DIR, FixtureMeta, read_meta, write_meta
 from swbtools.probe import run_steps
@@ -140,6 +141,7 @@ async def chromium_pass(
     groups: Sequence[StepGroup] = (),
     pause_ms: int = DEFAULT_PAUSE_MS,
     max_responses: int | None = None,
+    hls_all: bool = False,
 ) -> tuple[str, str]:
     """Loads `url` in Chromium and records what it fetches. Returns the
     URL of the first request (with the fragment of `url`) and the Chromium
@@ -147,7 +149,9 @@ async def chromium_pass(
     and the log names the requests that were still pending after the capped
     wait. With `groups` (step groups, JavaScript only), the page runs them
     after the load and records the responses of the steps too.
-    `max_responses` caps the fetches from the network."""
+    `max_responses` caps the fetches from the network. With `hls_all`, the
+    capture ends with the fetch of every URI that the recorded HLS playlists
+    list (`hls.fetch_playlist_uris`), in the same browser context."""
     async with browser.session(browser.PAGE_VIEWPORT, system_fonts, javascript) as (
         chromium,
         context,
@@ -181,6 +185,12 @@ async def chromium_pass(
             first_url = request.url
         first_url = with_fragment(first_url, url)
         failed_groups = await run_groups(page, recorder, groups, pause_ms)
+        if hls_all:
+            fetched, failed = await fetch_playlist_uris(recorder, first_url)
+            fixture.save()
+            log.warning("--hls-all: fetched %d URIs of the playlists", len(fetched))
+            if failed:
+                log.warning("--hls-all: %d failed: %s", len(failed), ", ".join(failed[:5]))
         version = chromium.version
     fixture.save()
     log.info("Chromium recorded %d responses", len(recorder.recorded))
@@ -225,12 +235,20 @@ def capture(
     steps: Path | None = None,
     max_responses: int | None = None,
     pause_ms: int = DEFAULT_PAUSE_MS,
+    hls_all: bool = False,
 ) -> int:
     """Runs the capture. `with_swb=None` means: use swb if it exists, but not
     for a JavaScript capture (swb runs no scripts yet). `steps` (a steps
     file, JavaScript captures only) makes the page run the step groups after
     the load, and the fixture gets their responses too; then
-    `max_responses` defaults to `DEFAULT_MAX_RESPONSES`."""
+    `max_responses` defaults to `DEFAULT_MAX_RESPONSES`. `hls_all` (JavaScript
+    captures only) also fetches every URI of each recorded HLS playlist, in
+    the same visit (`hls.py`); these fetches count against `max_responses`
+    too (with `steps` its default applies), and one that the limit refuses
+    is reported as failed."""
+    if hls_all and not javascript:
+        log.error("--hls-all needs --js")
+        return 2
     if steps is not None and not javascript:
         log.error("--steps needs --js")
         return 2
@@ -260,7 +278,7 @@ def capture(
     fixture = Fixture(directory)
     first_url, version = asyncio.run(
         chromium_pass(
-            fixture, url, False, system_fonts, javascript, groups, pause_ms, max_responses
+            fixture, url, False, system_fonts, javascript, groups, pause_ms, max_responses, hls_all
         )
     )
     captured = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")

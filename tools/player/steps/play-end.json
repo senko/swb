@@ -1,0 +1,5 @@
+[
+ {"name": "play", "steps": [{"hover": [640, 300]}, {"wait": 300}, {"click": ".media-play-button:visible >> nth=0"}, {"wait": 3000}]},
+ {"name": "to the end", "steps": [{"wait": 40000}]},
+ {"name": "after the end", "steps": [{"wait": 3000}, {"eval": "window.__finalDump = true"}]}
+]

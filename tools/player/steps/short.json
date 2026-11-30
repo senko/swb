@@ -1,0 +1,4 @@
+[
+ {"name": "idle 3 s", "steps": [{"wait": 3000}]},
+ {"name": "play 8 s", "steps": [{"hover": [640, 300]}, {"wait": 300}, {"click": ".media-play-button:visible >> nth=0"}, {"wait": 8000}, {"eval": "window.__finalDump = true"}]}
+]

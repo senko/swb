@@ -1,0 +1,19 @@
+[
+ {"name": "play", "steps": [{"hover": [640, 300]}, {"wait": 300}, {"click": ".media-play-button:visible >> nth=0"}, {"wait": 2000}]},
+ {"name": "wait 3 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 6 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 9 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 12 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 15 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 18 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 21 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 24 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 27 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 30 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 33 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 36 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 39 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 42 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 45 s", "steps": [{"wait": 3000}]},
+ {"name": "wait 48 s", "steps": [{"wait": 3000}, {"eval": "window.__finalDump = true"}]}
+]

@@ -1,0 +1,8 @@
+[
+ {"name": "enter the player", "steps": [{"hover": [640, 300]}, {"wait": 600}]},
+ {"name": "hover 25 percent", "steps": [{"hover": [402, 680]}, {"wait": 900}]},
+ {"name": "hover 50 percent", "steps": [{"hover": [619, 680]}, {"wait": 900}]},
+ {"name": "hover 95 percent", "steps": [{"hover": [1009, 680]}, {"wait": 900}]},
+ {"name": "hover 0 percent", "steps": [{"hover": [187, 680]}, {"wait": 900}]},
+ {"name": "leave the timeline", "steps": [{"hover": [640, 300]}, {"wait": 900}, {"eval": "window.__finalDump = true"}]}
+]

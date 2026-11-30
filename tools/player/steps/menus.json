@@ -1,0 +1,11 @@
+[
+ {"name": "enter the player", "steps": [{"hover": [640, 300]}, {"wait": 600}]},
+ {"name": "mute button", "steps": [{"click": ".media-mute-button"}, {"wait": 800}]},
+ {"name": "mute button again", "steps": [{"click": ".media-mute-button"}, {"wait": 800}]},
+ {"name": "hover the mute button", "steps": [{"hover": ".media-mute-button"}, {"wait": 1200}]},
+ {"name": "settings menu", "steps": [{"click": ".media-settings-menu-trigger"}, {"wait": 1000}]},
+ {"name": "quality submenu", "steps": [{"click": ".media-menu-trigger-item:has-text('Quality')"}, {"wait": 1000}]},
+ {"name": "back to the menu", "steps": [{"key": "ArrowLeft"}, {"wait": 700}]},
+ {"name": "speed submenu", "steps": [{"click": ".media-menu-trigger-item:has-text('Speed')"}, {"wait": 1000}]},
+ {"name": "escape", "steps": [{"key": "Escape"}, {"wait": 800}, {"key": "Escape"}, {"wait": 800}, {"eval": "window.__finalDump = true"}]}
+]

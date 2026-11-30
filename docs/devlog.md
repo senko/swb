@@ -4,6 +4,37 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-11-30: M15 step 1, the diagnosis of the videojs.org player
+
+- M15 planned in detail (roadmap): 12 works items from the owner's list
+  of 2026-11-20, in testable form. The diagnosis ran as two parallel
+  sessions with separate tool files: 1a the page, 1b the APIs. Report:
+  `docs/player-diagnosis.md`.
+- 1a: a new local fixture, `fixtures/js/videojs-player`, has the whole
+  stream of one visit (11 playlists, 100 segment URIs, 334 MB). The rendition
+  URLs are signed per visit, so `capture --hls-all` fetches every URI of
+  each playlist in the same browser context. `replay --slow` delays or
+  stalls chosen responses in Chromium. An init script logs every call of
+  the player to the media APIs; 11 scenarios ran three times each.
+- 1b: 41 small fragmented MP4 test streams and 10 probe files (96 cases:
+  Media Source Extensions, workers, WebVTT and text tracks, fullscreen),
+  three equal Chromium runs each.
+- Findings that changed the plan: the page makes no worker (its build of
+  hls.js 1.7.4 transmuxes on the page thread), so the owner moved
+  dedicated workers to the backlog. Without `HTMLMediaElement.textTracks`
+  hls.js stops silently, so an empty list comes with the first Media
+  Source Extensions step. Of the members that M14 left out, only the
+  picture-in-picture ones change the player (its button).
+- Numbers for the design: Chromium's quota is 150 MiB per video buffer
+  and about 10.4 MiB per audio buffer, eviction takes whole GOPs from the
+  start; ranges merge at gaps up to one frame; playback stops before a
+  gap. FFmpeg's mov demuxer reads an init segment plus a media segment,
+  but ignores a second `moov` and reports no gap. The hero costs Chromium
+  83 % of a core and 670 MiB while it plays at 1280 x 720.
+- Also: `crates/media/tests/files.rs` lists only the files directly in
+  `fixtures/media` (the new `mse/` directory holds segments).
+- Next: step 2, the ADR for Media Source Extensions.
+
 ## 2026-11-27: M14 maintenance; end of M14
 
 - Two read-only reviews (the media pipeline, `swb-media-ffi`, the byte

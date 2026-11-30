@@ -133,13 +133,13 @@ all options. `-v` (before the command) prints progress, `-vv` debug output.
 | just                         | swbtools                               | What it does |
 |------------------------------|----------------------------------------|--------------|
 | `just capture URL NAME`      | `capture URL NAME`                     | Downloads a page into `fixtures/pages/NAME/`. |
-| `just capture URL NAME --js` | `capture --js URL NAME [--steps FILE [--max-responses N] [--pause-ms MS]]` | Downloads a page with JavaScript on into `fixtures/js/NAME/` (local only; see "Capture with JavaScript on"); with `--steps` the live page also runs the step groups of FILE and the fixture gets their responses (see "Capture with step groups"). |
+| `just capture URL NAME --js` | `capture --js URL NAME [--steps FILE [--max-responses N] [--pause-ms MS]] [--hls-all]` | Downloads a page with JavaScript on into `fixtures/js/NAME/` (local only; see "Capture with JavaScript on"); with `--steps` the live page also runs the step groups of FILE and the fixture gets their responses (see "Capture with step groups"); with `--hls-all` the capture also fetches every URI of the recorded HLS playlists (see "The videojs.org player"). |
 | `just js-survey [NAME...]`   | `js-survey NAME... \| --all [--runs N]` | Replays `fixtures/js/NAME` in Chromium with JavaScript on and measures what the scripts do (see "Survey the scripts of a page"). |
 | `just capture-missing NAME`  | `capture-missing NAME`                 | Adds only the responses that the fixture does not have. |
 | `just substitute NAME...`    | `substitute NAME... [--check]`         | Replaces photos with placeholders and non-free fonts with free ones in a fixture (see "Substitute copyrighted content"). |
 | `just reference [NAME...]`   | `reference NAME... \| --all`           | Writes Chromium's `reference/boxes.json` and `reference/screenshot.png`. |
 | `just tools reference --js NAME...` | `reference --js NAME... \| --all` | Writes Chromium's output with JavaScript on for `fixtures/js/NAME` into `out/js-reference/NAME/` (local only; see "Compare with JavaScript on"). |
-| `just tools replay NAME --steps FILE --record EXPR` | `replay NAME --steps FILE --record EXPR [--setup FILE] [--out FILE] [--pause-ms MS] [--screenshots DIR] [--pixels FILE --pixels-out FILE] [--init-script FILE] [--console-out FILE] [--missing-out FILE] [--chromium-arg=ARG]... [--animations on\|off]` | Replays `fixtures/js/NAME` in Chromium as `reference --js` does, runs the step groups of FILE and writes the value of EXPR after the load and after each group as a JSON list; with `--screenshots` also a screenshot of the viewport after each, with `--pixels` the colors at named points after the named groups (see "Automation tests"); `--init-script` runs a script in every frame before the page's scripts, `--console-out` writes the console of all frames, one line per message, and `--missing-out` the URLs that the fixture lacked per record (`[{"label": "load" or the group name, "missing": [...]}, ...]`); `--chromium-arg=FLAG` (repeatable) adds a flag to Chromium's launch, for example `--chromium-arg=--disable-3d-apis` (no WebGL); `--animations on` leaves the page's animations and transitions running and takes the screenshots with `animations: "allow"` (default `off`: the kill sheet after the load); an uncaught exception is a line `exception  :0  MESSAGE` in the `--console-out` file. |
+| `just tools replay NAME --steps FILE --record EXPR` | `replay NAME --steps FILE --record EXPR [--setup FILE] [--out FILE] [--pause-ms MS] [--screenshots DIR] [--pixels FILE --pixels-out FILE] [--init-script FILE] [--console-out FILE] [--missing-out FILE] [--chromium-arg=ARG]... [--animations on\|off] [--slow RULE]... [--init-eval JS]...` | Replays `fixtures/js/NAME` in Chromium as `reference --js` does, runs the step groups of FILE and writes the value of EXPR after the load and after each group as a JSON list; with `--screenshots` also a screenshot of the viewport after each, with `--pixels` the colors at named points after the named groups (see "Automation tests"); `--init-script` runs a script in every frame before the page's scripts, `--console-out` writes the console of all frames, one line per message, and `--missing-out` the URLs that the fixture lacked per record (`[{"label": "load" or the group name, "missing": [...]}, ...]`); `--chromium-arg=FLAG` (repeatable) adds a flag to Chromium's launch, for example `--chromium-arg=--disable-3d-apis` (no WebGL); `--animations on` leaves the page's animations and transitions running and takes the screenshots with `animations: "allow"` (default `off`: the kill sheet after the load); `--slow RULE` (repeatable) makes the answers to some requests late and `--init-eval JS` (repeatable) adds script text before `--init-script` (see "The videojs.org player"); an uncaught exception is a line `exception  :0  MESSAGE` in the `--console-out` file. |
 | `just compare [NAME...]`     | `compare NAME... \| --all`             | Runs swb on fixtures and compares with the references. `just` builds swb first. |
 | `just compare NAME --full-page`    | `compare NAME --full-page`       | Also compares the full-page screenshots and lists the differing regions (see "Compare swb with Chromium"). |
 | `just compare NAME --click SEL` | `compare NAME --click SELECTOR` | Compares the page after clicking the first element of SELECTOR in both browsers (repeatable). |
@@ -1977,6 +1977,104 @@ or `fixtures/pages/wikipedia-web-browser` is missing.
 each budget of the works items 4 and 5 and of `docs/media-diagnosis.md`
 section 6, within the diagnosis' number.
 
+### Media Source Extensions, workers, text tracks, fullscreen (M15 step 1b)
+
+The diagnosis of the APIs behind the videojs.org player. It changes no
+engine behaviour: test streams, probe files and two small tool changes. The
+results are in `docs/player-diagnosis.md`, section "APIs (step 1b)".
+
+**Test streams** (`fixtures/media/mse/`, committed, 660 KB, 41 files).
+`python3 tools/media/generate.py [--out DIR] [--ffmpeg PATH] mse/NAME...`
+makes them (all of them without names) with `tools/media/mse_streams.py`: one
+run of the `ffmpeg` CLI per source (a fragmented MP4: `-movflags
++frag_keyframe+empty_moov+default_base_moof`, bit-exact, a key frame at every
+whole second) and then Python cuts the file into an init segment (`ftyp` +
+`moov`) and media segments (`moof` + `mdat`, no `styp`, as Mux's segments),
+and makes the variants by byte changes. Content as in the M14 files:
+`testsrc2` at 25 fps (time and frame number in the picture) and the stereo
+sines (440 Hz left, 660 Hz right; AAC-LC 48 kHz). Video is H.264 High with
+B-frames (`avc1.64001e`), time scale 90000; the first frame is at 0.08 s
+(the display delay of two frames, no edit list in a fragmented file), as in
+Mux's streams (0.043 s). A second run on the same machine and `ffmpeg` gives
+the same bytes (x264's thread count follows the CPU count, as for the other
+files). Segment N of stream NAME is `NAME-N.m4s`, N from 0; the init segment
+is `NAME-init.mp4`:
+
+| Stream | Content | Segments (time range of each track, packets) |
+|---|---|---|
+| `v` | video only, 320 x 240, 4 s | 0.080-1.080, 1.080-2.080, 2.080-3.080, 3.080-4.080 (25 each; 19 to 24 KB) |
+| `a` | audio only, 4 s | 0.000-1.003, 1.003-2.005, 2.005-3.008, 3.008-4.011 (47 each; 8 KB) |
+| `av` | both in one stream, 4 s | video as `v`; audio 0.000-1.019 (45), 1.019-2.000 (46), 2.000-3.003 (47), 3.003-4.091 (51); both tracks in each `moof` |
+| `vb` | video only, 480 x 360, 4 s (the second rendition: another init segment) | as `v` |
+| `start10` | both, 2 s | video 10.080-11.080, 11.080-12.080; audio 10.000-11.019, 11.019-12.085 |
+| `v-gap-2.m4s`, `v-gap-3.m4s` | segments 2 and 3 of `v` with `tfdt` 0.48 s later (12 frames); init `v-init.mp4` | 2.560-3.560, 3.560-4.560: a gap of 0.48 s after `v-1` |
+| `v-1-noise.m4s` | `v-1` with 1500 random bytes (seed 21) in the middle of the `mdat` | the boxes parse, the decode fails |
+| `v-1-truncated.m4s` | `v-1` with the `mdat` cut in half | 11 of 25 frames |
+| `v-1-badsize.m4s` | `v-1` whose `moof` claims 16 MB | never completes |
+| `hls-video-*`, `hls-audio-*` | `v` and `a` in the layout of Mux's HLS streams: `ftyp` brands `iso6 mp42 avc1 dash hlsf`, two `uuid` boxes (792 and 76 bytes) at the start of each `moof` | as `v` and `a` |
+| `hls-master.m3u8`, `hls-video.m3u8`, `hls-audio.m3u8` | a master playlist with an audio group (`CODECS="mp4a.40.2,avc1.64001e"`) and the two rendition playlists (4 x 1 s, `#EXT-X-MAP`, relative URIs) | |
+
+Boxes (each file): the init segments are `ftyp moov` (`moov` has `mvex` with
+a `trex`, `mvhd` time scale 1000 and `mdhd` 90000 or 48000); a media segment is
+`moof mdat` with `mfhd`, one `traf` per track (`tfhd` with
+`default_base_is_moof`, `tfdt` version 1, `trun` with a data offset, the first
+sample flags and per-sample composition offsets for video). No stream has
+`styp`, `sidx` or `emsg`. `python3 tools/media/mp4info.py [--summary |
+--packets] [--init INIT] FILE...` prints the box tree (or one line per file:
+size, boxes, the time range and packet count of each track) and the packets
+from `ffprobe -show_packets`; `tools/tests/test_mse_streams.py` checks the
+structure of every committed file and of the transforms.
+
+A large stream for the quota probes is made only when named and is not
+committed: `python3 tools/media/generate.py local/mse-noise-v-init.mp4
+local/mse-noise-v-0.m4s ... local/mse-noise-a-3.m4s` writes
+`out/media-local/mse-noise-v-*` (640 x 360 noise, a key frame per second, 3 MB a
+second, 4 segments) and `mse-noise-a-*` (noise, AAC at 256 kbit/s, 32 KB a
+second). `--local DIR` changes the directory.
+
+**Real segments** (local only): `fixtures/js/videojs/files/` has the init
+segments and the first segments of Mux's stream of videojs.org
+(`mse-real.json` names the files: `164016c218d57ce6.bin` is the 960 x 540
+video init segment, `d35218e199777c16.bin` the audio init segment). Mux's
+`moof` has two `uuid` boxes before `mfhd`, the video time scale is 90000 with
+irregular sample durations (3754, 850, ...) and the first `tfdt` is 3840.
+
+**Probe files** (`tools/probes/`; Chromium 148, three runs each; the cases
+set `javascript: true` and use `files` with `http: true`, so the segments are
+fetched from the case server). One `js` query is one `evaluate` call, which
+carries one user activation: a probe that calls `requestFullscreen()` more
+than once makes one call per query.
+
+| File | Cases | What it measures |
+|---|---|---|
+| `mse-support.json` | 6 | `MediaSource.isTypeSupported` for 132 type strings (Mux's codec strings, H.264 profiles, AAC variants, HEVC, AV1, VP9 in MP4 and WebM, Opus, case, white space, quoting, garbage), the API surface (`ManagedMediaSource`, `canConstructInDedicatedWorker`, `MediaSourceHandle`), the initial state and errors of a closed source, a `MediaSource` made in a dedicated worker and attached through its handle (`srcObject`) |
+| `mse-lifecycle.json` | 9 | `sourceopen`, `sourceclose`, the object URL (revoked early, two elements, reuse), `addSourceBuffer` errors and limits, `removeSourceBuffer`, the events of an append in order with `updating`, `appendBuffer` with other argument types, a busy buffer, `abort()`, `endOfStream()` with and without an error, `duration` and `setLiveSeekableRange` |
+| `mse-buffers.json` | 14 | `buffered` of the buffer and of the element after appends in order, out of order, with a gap, with overlaps, with audio and video apart and muxed; a non-zero start; `timestampOffset`; `mode`; append windows; `remove`; the errors of corrupt, truncated, wrong-type and out-of-order segments; `changeType` |
+| `mse-playback.json` | 11 | the element's `readyState`, `networkState` and events while data arrives, playback to the end, over a gap and the size of a gap that it crosses, `readyState` near the end of the buffer, a seek into an unbuffered range then an append, a stall and its end, a frame size change (`resize`, `videoWidth`) with and without `changeType`, audio only, and the pixels of the frame at four paused times |
+| `mse-quota.json` | 5 | (local: `out/media-local/mse-noise-*`) the bytes that a buffer takes before `QuotaExceededError`, what an append evicts after `currentTime` moved, a quota after `remove` |
+| `mse-real.json` | 2 | (local: `fixtures/js/videojs/files`) Mux's real segments in a `MediaSource`; the real `storyboard.vtt` as a `<track>` |
+| `workers-modules.json` | 5 | module workers (static and dynamic `import`, top-level `await`, errors), the kinds of worker URL (relative, `data:`, `blob:`, other origin, revoked) |
+| `workers-hls.json` | 15 | the Blob worker of hls.js (`(fn.toString())(true)` in a `Blob`) and of Sentry's replay (`new Blob([source])`), the members of the worker global, transferred buffers over 16 MB, typed arrays, `DataView`, the errors of the transfer list, message order between two workers and the page, the timing of the first message, an exception in a handler, `messageerror`, `close()`, `terminate()` in a loop, nested workers, Blob URLs across threads, 120 workers, timers |
+| `vtt-tracks.json` | 13 | the WebVTT parser (98 inputs: headers, timings, settings, ids, `NOTE`, `STYLE`, `REGION`, bad lines, BOM, CR LF, tags, entities, 2000 cues), `getCueAsHTML()`, `<track>` loading (`readyState`, `load` and `error`, `default`, `kind`, a CORS case, the thumbnails markup of videojs.org), `textTracks` and its events, `addTextTrack`, `VTTCue`, `activeCues` at paused times, `cuechange` after a seek and during playback, `pauseOnExit` |
+| `fullscreen-api.json` | 16 | `requestFullscreen()` and `exitFullscreen()` (the promise, the events and their order, `fullscreenElement`, the `webkit` names), the user activation, requests that fail, `:fullscreen` and `::backdrop` (computed values and pixels), the viewport, removal of the element, a frame, a real click and the keys Escape and F11 |
+
+`--with-swb` of these files counts the rows that differ: see the report.
+Run a file three times and compare: `uv run --project tools swbtools probe
+--json tools/probes/mse-playback.json > out/run1.json` (and 2, 3). Rows that
+depend on the speed of the machine are rounded (a time to 0.25 s, a pixel
+position to a step) or are lists of events in order.
+
+**Tool changes of step 1b.** A case that ends in fullscreen leaves the
+Chromium window fullscreen after the next navigation, and the next
+`set_viewport_size` fails ("To resize minimized/maximized/fullscreen window,
+restore it to normal state first"). `probe.set_viewport` catches that error,
+puts the window back (`probe.restore_window`: CDP `Browser.setWindowBounds`
+with `windowState: "normal"`) and sets the size again;
+`test_probe_runs_a_case_after_one_that_ends_in_fullscreen` covers it. Headless
+Chromium keeps `screen.width` and `screen.height` at the viewport size and
+does not resize the viewport in fullscreen; Escape and F11 do not leave
+fullscreen (the key events reach the page).
+
 ### Media builds (M14 feature 3, ADR 0047)
 
 The Cargo feature `media` (`swb/media` → `swb-engine/media` →
@@ -2126,6 +2224,105 @@ proof. The limits are 26 to 31 % above the worst of three quiet runs: a
 regression of about 30 % fails; another process at 10 % of a core adds 8 to
 17 %. Run it on an idle machine and say what else ran. Tests (no GUI;
 swb's environment is checked on a fake binary): `tools/tests/test_media_gui.py`.
+
+### The videojs.org player (M15 step 1a)
+
+Report: docs/player-diagnosis.md. The tools are in `tools/player/` (own
+directory) and in `swbtools` (`capture --hls-all`, `replay --slow` and
+`--init-eval`).
+
+**Fixture with the whole stream** (local only, never committed):
+`fixtures/js/videojs-player/` (370 entries, 337 MB; `fixtures/js/videojs`, the
+fixture of the M13 and M14 tests, is unchanged). Command:
+
+```
+uv run --project tools swbtools -v capture --js --force \
+  --steps tools/player/capture-steps.json --hls-all https://videojs.org/ videojs-player
+```
+
+The steps hover the timeline, click play and wait 45 s (the stream is 36 s;
+the page itself fetches only part of the stream), and hover the timeline at
+the end. `--hls-all` (any JavaScript capture; `tools/swbtools/hls.py`) then
+fetches, in the same browser context and visit, every URI that a recorded
+playlist lists and the fixture lacks: the lines that are URIs and the `URI`
+attributes of `EXT-X-MAP`, `-MEDIA`, `-I-FRAME-STREAM-INF`, `-KEY`,
+`-SESSION-KEY`, `-PART`, `-PRELOAD-HINT`, `-RENDITION-REPORT` and
+`-SESSION-DATA` (RFC 8216 and its second edition), in playlists that these
+fetches bring in too, at most 5000 URIs, with `Referer` and `Origin` of the
+page. These fetches count against `--max-responses` (1000 by default with
+`--steps`); a fetch that the limit refuses is reported as failed. Mux signs the URLs of each visit (`signature`, `expires` seven days ahead),
+and the CDN host changes between visits (`...edgemv.mux.com`, `...fastly.mux.com`),
+so the playlists and segments must come from one visit. Tests:
+`tools/tests/test_hls.py` (the URIs of a playlist; a local site whose playlists
+and segments only the latest visit's signature opens).
+
+Replay: both replays match a request by method, URL with query and body hash.
+Chromium's `Replayer` and swb's replay serve the whole fixture the same way (the
+stored `content-type` is `video/mp4` or `audio/mp4` for a segment and
+`application/vnd.apple.mpegurl` for a playlist; swb's replay answers `Range`
+requests from a body, Chromium's replay does not need it: hls.js asks without
+`Range`). A replay of the capture's own visit finds every request in
+Chromium (0 URLs missing in all runs of the diagnosis); in swb two requests
+are missing, `POST /ph/i/v0/e/` and its retry `?retry_count=1`: PostHog sends
+no events in Chromium (its bot filter drops them for the headless browser; a
+changed user agent and `navigator.webdriver` false did not turn it off), and
+swb is not taken for a bot. A visit later than the capture asks for the same URLs: the
+signatures are in the playlists, not computed by the page.
+
+**Slow replay** (`replay --slow RULE`, repeatable;
+`routing.SlowRule`, `routing.parse_slow_rule`; Chromium only):
+`after=N,count=N,delay=MS,rate=BYTES,stall,match=REGEX`. Of the requests whose
+URL matches REGEX the first `after` are served at once, the next `count` (all
+the rest without it) get their answer `delay` ms plus body size / `rate`
+seconds late, or never with `stall`; the first matching rule applies. An
+answer is one piece (`Fetch.fulfillRequest` cannot stream), so hls.js sees the
+whole time as the time to the first byte and measures a bandwidth from it.
+`-v` logs a `slow` line per late answer; `Replayer.served` has the times.
+Test: `tools/tests/test_slow_replay.py`. For the spinner of the player:
+`--slow 'count=2,delay=6000,match=/1\.m4s'` (the two segments 1, video and
+audio, come 6 s late: playback stops at 3.9 s, the spinner shows 0.5 s later
+and goes when the data comes). A rate rule, `--slow 'rate=600000,match=\.m4s'`,
+makes hls.js change the rendition by its own choice. Do not delay by number
+when a player aborts and asks again (`after=4,delay=7000` on every later `.m4s`
+left hls.js in a loop of aborted init segment requests).
+
+**Player log** (`tools/player/player-log.js`, an init script): wraps
+`MediaSource`, `SourceBuffer`, `SourceBufferList`, `Worker`, `URL.createObjectURL`,
+the media element, text tracks, `VTTCue`, `HTMLTrackElement`, the Fullscreen
+API (also the `webkit` names) and `MediaCapabilities`, listens to the events of
+the source, the buffers, the element, the tracks, the fullscreen change, the
+input and the `data-*` attributes of the player, and logs every call and event
+with `performance.now()` (kinds in the file's comment). Reads of the members
+of the `ABSENT` list of `crates/engine/tests/media_exit.rs` that Chromium has
+go through an accessor that logs the read with the calling script and returns
+the real value, so `in` and `typeof` do not change. Options (a script before it,
+`--init-eval 'window.__PLAYER_OPTS = {...}'`): `delete` (names to delete before
+the page runs: a browser without them), `nocodecs`, `frames` (the next
+presented frame after `loadeddata`, `seeked`, `playing`; a paused video
+presents none in the headless shell), `traceAbsent`.
+`window.__pstate()` is the state of the player (video, `data-*` of the skin,
+controls, spinner, timeline preview, menu items, dialogs), `window.__plogDump()`
+the log. Run a scenario of `tools/player/steps/` (idle, play-end, seek,
+hover-timeline, fullscreen, keys, autohide, menus, quality, slow, short):
+
+```
+uv run --project tools swbtools replay videojs-player --animations on \
+  --steps tools/player/steps/seek.json --init-script tools/player/player-log.js \
+  --record "JSON.stringify({state: JSON.parse(window.__pstate()), len: window.__plog.length, dump: window.__finalDump ? JSON.parse(window.__plogDump()) : null})" \
+  --out out/player/seek-1.json --console-out out/player/seek-1.console
+```
+
+The steps use the geometry of the hero at 1280 x 800 (the time slider from x
+186 to 1052 at y 680, the play button at 84, 680); each scenario ends with
+`{"eval": "window.__finalDump = true"}`. `python3 tools/player/plog.py show|states|same`
+reads the records (`same` compares runs without times). Chromium runs with
+`--mute-audio` (Playwright's default): nothing plays aloud.
+
+**Budgets** (`tools/player/player_budget.py`, `uv run --project tools python
+tools/player/player_budget.py --runs 3`): as `swbtools media-cpu` for the hero at
+1280 x 720 in four phases (loaded, playing, paused, ended), with the times from
+the navigation to `canplay`, from the click on play to the first presented
+frame, and of two seeks (see the module comment). Run it on an idle machine.
 
 ## Hostile-page set
 

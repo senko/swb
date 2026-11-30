@@ -7539,30 +7539,173 @@ Steps:
         - Review fixes (one round): a departure hid every other difference
           of its row; the budget test checked entries, not limits.
 
-## M15: The videojs.org player — planned
+## M15: The videojs.org player — in progress
 
-Draft, planned in detail when M14 is done:
+Owner decisions (2026-11-20 and 2026-11-30, ground rules): HLS through
+hls.js over Media Source Extensions is in scope; FFmpeg demuxes and
+decodes, swb writes Media Source Extensions with the segment boundaries
+of its byte stream formats; native HLS comes later (`canPlayType`
+answers `""` for HLS); picture-in-picture is reported as unavailable;
+DRM and WebAssembly are not in scope. Dedicated workers moved to the
+backlog on 2026-11-30, because the page makes no worker (step 1). The
+rules of M9 apply.
 
-1. Dedicated workers: a script runtime per worker on its own thread,
-   messages with transfer (`ArrayBuffer`), Blob URLs, `importScripts`
-   and module workers as the page needs. They replace the `Worker`
-   stand-in of M12, which hls.js would wait on forever. ADR.
-2. Media Source Extensions: `MediaSource`, `SourceBuffer`,
-   `SourceBufferList`, `isTypeSupported` with Chromium's answers; the
-   ISO BMFF byte stream format (WebM later, for YouTube); the coded
-   frame processing, removal and eviction; `URL.createObjectURL` of a
-   `MediaSource`. ADR.
-3. Text tracks: the WebVTT parser, `TextTrack`, `TextTrackList`,
-   `VTTCue`, `<track>` loading (the storyboard thumbnails of the
-   timeline).
-4. The Fullscreen API and the GUI window in fullscreen.
-   The plan checks whether Video.js needs the members that M14 left out
-   (the `ABSENT` list of `crates/engine/tests/media_exit.rs`), for
-   example `srcObject` and `getVideoPlaybackQuality()`.
-5. The exit test, with the owner's list (ground rules, 2026-11-20) on a
-   fixture that records the master playlist and the segments that
-   Chromium fetches while it plays (the rendition URLs are signed per
-   visit, so one visit records them all).
+What the page does (measured in step 1, `docs/player-diagnosis.md`): the
+hero is a Video.js 10 player with its hls.js adapter (`hlsjs-video`,
+hls.js 1.7.4). hls.js takes `MediaSource` (Chromium has no
+`ManagedMediaSource`), loads the playlists and segments with
+`XMLHttpRequest`, and transmuxes on the page thread: the page's bundle
+defines no worker bundle, so no worker starts. The stream is Mux's: 36 s,
+7 H.264 renditions (360p to 2160p, 24 fps) and 3 AAC renditions in
+fragmented MP4, 9 segments of 4 s each, signed URLs. hls.js appends with
+a negative `timestampOffset` (-0.0427 s); a rendition switch appends the
+new init segment and its segments (no `changeType`); the quality menu
+also calls `remove()`, which reopens an ended source. Without
+`HTMLMediaElement.textTracks` hls.js stops silently. The timeline
+preview takes the cues of a `kind=metadata` track (`storyboard.vtt`, 36
+cues with `#xywh` regions of `storyboard.jpg`). Fullscreen is requested
+on the player's container. The controls hide 2.0 s after the last input.
+
+What "works" means at the end of M15 (the owner's list of 2026-11-20 in
+testable form, with the numbers of step 1; the owner confirms the list):
+
+1. The hero on videojs.org (JavaScript on, replay of
+   `fixtures/js/videojs-player`, which has the whole stream): hls.js
+   loads the stream over Media Source Extensions, and the first view
+   equals Chromium's (the first frame, the time, the controls; the
+   picture-in-picture button is the one expected departure).
+2. Play and pause (the button, a click on the video, the keyboard), seek
+   by a click and by a drag on the timeline, the time display during
+   playback, mute and volume: states, events and frames as in Chromium.
+3. The thumbnails over the timeline while the pointer is on it (the
+   storyboard track and its image).
+4. Fullscreen by the player's button, its key and the API; the button and
+   the key leave it. In the GUI the window goes fullscreen and Escape
+   leaves it; headless, the container fills the viewport (Chromium's
+   headless viewport does not change).
+5. The keyboard shortcuts of the player (17 keys and the digits).
+6. During playback the controls hide 2.0 s after the last pointer or key
+   input, and come back on the next one.
+7. The buffering spinner shows while the player waits for data (a slow
+   or stalled replay) and goes away when the data comes.
+8. Rendition switches (hls.js's own choice under a slow replay, and the
+   quality menu) play without a glitch: no stall, no frame at the wrong
+   size, no audio gap.
+9. Audio in sync with the video over the whole stream, after seeks and
+   after rendition switches (the trace of M14 works item 4).
+10. Budgets in the GUI (release build) at 1280 x 720: no dropped frames;
+    CPU, memory, the time to `canplay`, from `play()` to the first frame
+    and of a seek within budgets (step 1 proposes: CPU at most 200 % of
+    a core in all threads, at most 600 MiB above the idle page, `canplay`
+    within 1.5 s, the first frame within 300 ms, a seek within 500 ms
+    playing and 250 ms paused; Chromium: 83 %, 670 MiB, 412 ms, 31 ms,
+    260 and 118 ms); step 7 sets the final limits from swb's
+    measurements as M14 did. The idle CPU after pause and end returns to
+    the page's own. Hostile streams and appends (corrupt and truncated
+    segments, segments that never end, appends past the quota) do not
+    crash or hang swb, and memory stays bounded.
+11. The APIs behind the player behave like Chromium's on the probe files
+    of step 1 beyond the page: Media Source Extensions with ISO BMFF
+    (events, `buffered`, gaps, overlaps, `timestampOffset`, `mode`,
+    append windows, `remove`, the quota and eviction, `endOfStream`,
+    `changeType`), WebVTT and text tracks, the Fullscreen API.
+12. No script error that Chromium does not have. The other targets keep
+    their scores with JavaScript on and off. Without the `media` feature
+    swb builds and passes its tests; `MediaSource.isTypeSupported`
+    answers false, so the player sets the master playlist as `src` and
+    shows its error dialog, as today.
+
+Not in M15: dedicated workers (backlog, owner 2026-11-30), Media Source
+Extensions in workers (`MediaSourceHandle`); WebM in Media Source
+Extensions, native HLS, AV1, YouTube; `playbackRate` other than 1
+(backlog of M14: the keys `>` and `<` and the Speed menu set the value
+without an error, and playback stays at 1); picture-in-picture; the
+rendering of captions (`::cue`; the page has no captions).
+
+Steps:
+
+1. Diagnosis and tools: 1a the page and 1b the APIs, two `implementer`
+   sessions in parallel, each with its own tool files.
+
+   Done (2026-11-30): `docs/player-diagnosis.md`.
+   - 1a, the page: the fixture `fixtures/js/videojs-player` (local; one
+     visit with the whole stream: 11 playlists, 100 segment URIs, 334 MB) from
+     `capture --js --steps ... --hls-all` (`tools/swbtools/hls.py`); the
+     slow replay `replay --slow` (Chromium side; swb's side is part of
+     step 6); the player log `tools/player/player-log.js` with 11
+     scenarios, three Chromium runs each; the budgets
+     (`tools/player/player_budget.py`, three runs).
+   - 1b, the APIs: test streams `fixtures/media/mse/` (41 files, 0.66
+     MB: init and media segments of fragmented MP4, H.264 and AAC, a
+     second rendition, a start at 10 s, a gap, corrupt segments, Mux's
+     layout; `tools/media/mse_streams.py`, `mp4info.py`); 10 probe files
+     with 96 cases (Media Source Extensions, workers, WebVTT and text
+     tracks, fullscreen), three equal Chromium runs each; the probe tool
+     puts a fullscreen window back to normal between cases.
+   - Findings: the page makes no worker; hls.js stops silently without
+     `textTracks`; of the `ABSENT` list only the picture-in-picture
+     members change the player (its button); Chromium's quota is 150 MiB
+     per video buffer and about 10.4 MiB per audio buffer, eviction takes
+     whole GOPs from the start inside the append and never the GOP at
+     `currentTime`; ranges merge at gaps up to one frame; playback stalls
+     before a gap and never skips it; `resize` comes when the first frame
+     of a new size is shown; FFmpeg's mov demuxer reads init plus segment
+     but ignores a second `moov` and reports no gap.
+   - Plan changes, applied below: the workers step left M15 (owner); the
+     minimal `textTracks` moved into the first Media Source Extensions
+     step; hls.js's `XMLHttpRequest` use and the quota are part of the
+     Media Source Extensions steps; swb's slow replay is part of step 6.
+2. ADR: Media Source Extensions (`implementer-hard`, with spikes that are
+   not committed if needed). The open questions are in
+   `docs/player-diagnosis.md` sections 8 and 9.11:
+   - Segment boundaries of the ISO BMFF byte stream (partial boxes between
+     appends, the boxes between segments, a `moof` whose `mdat` never
+     comes, `abort()`), and who reads the `moof`: swb's own reader of the
+     `traf`/`tfhd`/`tfdt`/`trun` boxes with FFmpeg only decoding, or an
+     FFmpeg demuxer per append through the custom I/O of ADR 0047.
+   - Coded frame processing (the measured rules for overlaps, `remove`,
+     append windows, `mode`, the one-frame merge), where it runs (a
+     thread of the media pipeline, with the events posted back: an append
+     of 20 MB takes Chromium up to 47 ms), and the cheap reads of
+     `buffered` and `currentTime` that the page makes thousands of times.
+   - The quota and eviction against the memory budgets of ADR 0047.
+   - The pipeline's input from track buffers instead of a byte source:
+     seeks, gaps and stalls, `readyState`, a new init segment (a new
+     decoder configuration at the next key frame without a glitch,
+     `resize` at the first frame of the new size), `endOfStream`, the
+     reopening of an ended source.
+   - Text tracks and fullscreen: short sections (the cue list and its
+     updates on the media clock, cue boundaries within 50 ms; fullscreen
+     in the top layer and the GUI window).
+3. Media Source Extensions: 3a the API objects (`MediaSource`,
+   `SourceBuffer`, `SourceBufferList`, `isTypeSupported` with Chromium's
+   answers, the object URL), the ISO BMFF byte stream and coded frame
+   processing (`buffered`, the quota, no playback yet), and an empty
+   `HTMLMediaElement.textTracks` (`implementer-hard`); 3b playback from
+   the track buffers (seeking, gaps, eviction, `endOfStream`, `duration`,
+   `readyState`, a new init segment) (`implementer-hard`); 3c hls.js on
+   the page (`implementer`): cross-origin `XMLHttpRequest` with
+   `arraybuffer` bodies up to 20 MB and `abort()`, the first frame,
+   playback of the whole stream, the quality menu, the cost of hls.js on
+   the page thread.
+4. Text tracks (`implementer`): the WebVTT parser, `TextTrack`,
+   `TextTrackList`, `TextTrackCue` and `VTTCue`, `<track>` loading
+   (CORS), `addTextTrack`, `activeCues` and `cuechange` on the media
+   clock; the storyboard thumbnails (item 3).
+5. Fullscreen (`implementer`): `requestFullscreen()` and
+   `exitFullscreen()` with the user activation rule, `fullscreenElement`,
+   `fullscreenEnabled`, the events, `:fullscreen`, `::backdrop` and the
+   top layer; the GUI window and Escape (item 4).
+6. The rest of the player (`implementer`): the keyboard shortcuts, the
+   auto-hide, the spinner (with the slow mode of swb's replay), rendition
+   switches under a slow replay, and the other gaps on the page (items 5
+   to 8).
+7. The exit test (`implementer`): each works item against Chromium on
+   the new fixture and the probe files of step 1, the budgets in the GUI
+   (`swbtools media-gui` with the hero), hostile cases for Media Source
+   Extensions.
+
+Then the maintenance review of M15.
 
 Later (backlog): native HLS (`<video src="x.m3u8">`; libavformat's HLS
 demuxer through swb's loader has no adaptive switching), WebM in Media
@@ -7588,6 +7731,41 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   sizing; sticky offsets; two float helpers), Skia data and Servo
   (`collapsed_margin.rs`, MPL-2.0); kept with attribution for now
   (ADR 0021).
+
+## Backlog from M15
+
+- Dedicated workers (owner, 2026-11-30: out of M15, because the
+  videojs.org player makes no worker). When a target needs them, they are
+  real (ground rules, 2026-11-20): a script runtime per worker on its own
+  thread, messages with transfer, Blob URLs, `importScripts`, module
+  workers, errors, `terminate`, limits; an ADR first. They replace the
+  `Worker` stand-in of M12. Chromium's behaviour is in
+  `tools/probes/web-workers.json`, `workers-modules.json` and
+  `workers-hls.json`; the members of the worker global that hls.js and
+  Sentry use are in `docs/player-diagnosis.md` section 9.11. Media Source
+  Extensions in workers (`MediaSourceHandle`) come with them.
+- M15 step 1: for a `<video src="*.m3u8">`, swb requests the master
+  playlist twice and a rendition playlist once (the media loader's probe
+  and the open?); Chromium asks once.
+- M15 step 1: PostHog drops events from headless Chromium (a bot), not
+  from swb, so swb sends two `POST`s that the videojs fixtures lack; a
+  replay rule for `/ph/i/v0/e/` would remove the two warnings (no effect
+  on the page; see also the M13 item about these requests).
+- M15 step 1, tools: `capture --hls-all` could also fetch the URLs of a
+  WebVTT file's cues (here the page loads `storyboard.jpg` itself; a page
+  that loads it only on hover would miss it). The player steps
+  (`tools/player/steps/`) use fixed coordinates; a step kind that gives
+  the center of a selector would remove them.
+- M15 step 1, tools: the probe tool restores a window that a case left
+  in fullscreen when Chromium refuses the next viewport size; it could
+  check the window state at the start of each case instead.
+- M15 step 1, test streams: none has `styp`, `sidx` or `emsg` boxes
+  (Mux's segments have none), and the first frame is at 0.08 s (no edit
+  list; a variant at 0 needs negative composition offsets). Add them if a
+  target needs them. The quota probe stream (12.7 MB) is made on request
+  into `out/media-local/`, not committed.
+- M15 step 1: `messageerror` of `postMessage` could not be provoked in
+  Chromium; find an input if a target needs it.
 
 ## Backlog from M14
 

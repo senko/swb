@@ -1,0 +1,159 @@
+"""Reads the records of a player log run (M15 step 1a, docs/testing.md "The
+videojs.org player"): `swbtools replay ... --init-script tools/player/player-log.js
+--record "JSON.stringify({state: JSON.parse(window.__pstate()), len: window.__plog.length,
+dump: window.__finalDump ? JSON.parse(window.__plogDump()) : null})"` writes a list of
+records; the last one has `dump` (the log) when the steps end with
+`{"eval": "window.__finalDump = true"}`.
+
+    python3 tools/player/plog.py show RUN.json [--kinds a,b] [--skip a,b] [--from T] [--to T]
+    python3 tools/player/plog.py states RUN.json
+    python3 tools/player/plog.py same RUN.json RUN.json...
+
+`show` prints the log in order (time in ms of the page, kind, fields); `states` the
+`__pstate()` record after the load and after each step group; `same` compares the
+runs without times: the calls and the events in order (the exact `currentTime`
+of a seek, the throttled events, the blob URLs, the input events, the feature
+reads and the attribute changes, whose order between timers varies, do not
+count). It prints the first difference.
+"""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+THROTTLED = {"timeupdate", "progress", "stalled", "suspend"}
+NOISE_FIELDS = {
+    "t",
+    "where",
+    "later",
+    "ct",
+    "buf",
+    "bufBefore",
+    "vp",
+    "rect",
+    "dur",
+    "ts",
+    "url",
+    "head",
+    "blobHead",
+    "reads",
+}
+
+
+def load(path: Path) -> list[dict[str, Any]]:
+    """The records of a run."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, list) or not data:
+        raise ValueError(f"{path}: not a list of records")
+    return data
+
+
+def log_of(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The log of the last record (an empty list if the run has no dump)."""
+    dump = records[-1].get("dump")
+    return dump["log"] if dump else []
+
+
+def show_lines(
+    log: list[dict[str, Any]],
+    kinds: set[str] | None = None,
+    skip: frozenset[str] = frozenset(),
+    start: float = float("-inf"),
+    end: float = float("inf"),
+) -> list[str]:
+    """One line per entry: the time, the kind and the other fields as JSON."""
+    out = []
+    for entry in log:
+        if (kinds and entry["k"] not in kinds) or entry["k"] in skip:
+            continue
+        if not start <= entry["t"] <= end:
+            continue
+        rest = {k: v for k, v in entry.items() if k not in ("t", "k")}
+        out.append(f"{entry['t']:9.1f} {entry['k']:9} {json.dumps(rest, ensure_ascii=False)[:420]}")
+    return out
+
+
+def reduce(log: list[dict[str, Any]]) -> list[str]:
+    """The entries of a log without what changes from run to run (times, the
+    exact seek targets, blob URLs, throttled events), one JSON text each."""
+    out = []
+    for entry in log:
+        if entry["k"] in ("input", "feature", "attr") or entry.get("ev") in THROTTLED:
+            continue
+        kept = {k: v for k, v in entry.items() if k not in NOISE_FIELDS}
+        if isinstance(kept.get("v"), str) and kept["v"].startswith("blob:"):
+            kept["v"] = "blob:"
+        if kept.get("p") == "currentTime":
+            kept["v"] = round(float(kept.get("v", 0)) * 2) / 2
+        out.append(json.dumps(kept, sort_keys=True))
+    return out
+
+
+def first_difference(a: list[str], b: list[str]) -> str | None:
+    """A description of the first entry where `a` and `b` differ, or None."""
+    for number, (x, y) in enumerate(zip(a, b, strict=False)):
+        if x != y:
+            return f"entry {number}:\n  {x[:300]}\n  {y[:300]}"
+    if len(a) != len(b):
+        return f"one run is a prefix of the other ({len(a)} and {len(b)} entries)"
+    return None
+
+
+def state_lines(records: list[dict[str, Any]]) -> list[str]:
+    """One line per `__pstate()` record."""
+    out = []
+    for record in records:
+        state = record["state"]
+        video = state["video"] or {}
+        out.append(
+            f"t={state['t']:9.1f} ct={video.get('ct')} paused={video.get('paused')} "
+            f"ended={video.get('ended')} rs={video.get('rs')} {video.get('vw')}x{video.get('vh')} "
+            f"muted={video.get('muted')} vol={video.get('vol')} rate={video.get('rate')} "
+            f"skin={state['skin']} fs={state['fsEl']}"
+        )
+    return out
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    show = commands.add_parser("show", help="the log in order")
+    show.add_argument("run", type=Path)
+    show.add_argument("--kinds", help="only these kinds (comma-separated)")
+    show.add_argument("--skip", help="not these kinds (comma-separated)")
+    show.add_argument("--from", dest="start", type=float, default=float("-inf"))
+    show.add_argument("--to", dest="end", type=float, default=float("inf"))
+    states = commands.add_parser("states", help="the state records")
+    states.add_argument("run", type=Path)
+    same = commands.add_parser("same", help="compare runs without times")
+    same.add_argument("runs", type=Path, nargs="+")
+    return parser
+
+
+def main(argv: list[str]) -> int:
+    parser = _parser()
+    args = parser.parse_args(argv[1:])
+    if args.command == "same":
+        if len(args.runs) < 2:
+            parser.error("same needs at least two runs")
+        runs = [reduce(log_of(load(path))) for path in args.runs]
+        status = 0
+        for path, run in zip(args.runs[1:], runs[1:], strict=True):
+            difference = first_difference(runs[0], run)
+            print(f"{path.name}: {'equal' if difference is None else 'differs at ' + difference}")
+            status |= difference is not None
+        return status
+    records = load(args.run)
+    if args.command == "states":
+        print("\n".join(state_lines(records)))
+        return 0
+    kinds = set(args.kinds.split(",")) if args.kinds else None
+    skip = frozenset(args.skip.split(",")) if args.skip else frozenset()
+    print("\n".join(show_lines(log_of(records), kinds, skip, args.start, args.end)))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

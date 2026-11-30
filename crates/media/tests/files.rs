@@ -152,11 +152,18 @@ fn table() -> Vec<(&'static str, Expect)> {
     ]
 }
 
+/// The files directly in `fixtures/media`; the streams of Media Source
+/// Extensions in `fixtures/media/mse/` are segments, not files that play
+/// alone, so the table does not list them.
 #[test]
 fn the_table_lists_every_test_file() {
     let mut names: Vec<String> = std::fs::read_dir(repo_path("fixtures/media"))
         .expect("fixtures/media is readable")
-        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter_map(|e| {
+            let e = e.ok()?;
+            e.file_type().ok()?.is_file().then_some(())?;
+            e.file_name().into_string().ok()
+        })
         .collect();
     names.sort();
     let listed: Vec<&str> = table().iter().map(|(n, _)| *n).collect();

@@ -214,3 +214,11 @@ Details and reasons are in [ADR 0025](adr/0025-javascript-approach.md).
   videojs.org.
 - `playbackRate` other than 1 is not in M14 (backlog). Chromium keeps
   the pitch at other rates, which needs time stretching of the audio.
+
+## Decisions from 2026-11-30: the videojs.org player (M15)
+
+- Dedicated workers are not in M15. The diagnosis found that the page
+  makes no worker: its build of hls.js transmuxes on the page thread.
+  Workers go to the backlog; when swb implements them, the rule of
+  2026-11-20 holds (their scripts run in their own runtime on another
+  thread). The `Worker` stand-in of M12 stays until then.

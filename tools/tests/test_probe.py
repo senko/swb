@@ -1158,3 +1158,37 @@ def test_probe_reports_a_frame_path_that_finds_no_frame():
     errors = [row.data["error"] for row in results[0].rows]
     assert "nothing matches '#nope'" in errors[0]
     assert "is not an iframe" in errors[1]
+
+
+@pytest.mark.usefixtures("chromium")
+def test_probe_runs_a_case_after_one_that_ends_in_fullscreen():
+    """Chromium keeps the window fullscreen after the navigation and refuses
+    `set_viewport_size`; the probe puts the window back first (M15 step 1b)."""
+    text = json.dumps(
+        {
+            "javascript": True,
+            "cases": [
+                {
+                    "name": "enter",
+                    "html": "<div id=a>x</div>",
+                    "measure": [
+                        {"js": "document.getElementById('a').requestFullscreen().then(() => 1)"},
+                        {"js": "document.fullscreenElement && document.fullscreenElement.id"},
+                    ],
+                },
+                {
+                    "name": "next",
+                    "html": "<p id=p>y</p>",
+                    "viewport": [320, 200],
+                    "measure": [{"js": "[innerWidth, innerHeight, !!document.fullscreenElement]"}],
+                },
+            ],
+        }
+    )
+    cases = parse_cases(text, "fullscreen.json")
+    results = asyncio.run(
+        in_chromium(lambda page, directory: _probe_all(cases, None, 1.0, page, directory))
+    )
+    entered = [row.data.get("value") for row in results[0].rows]
+    assert entered == [1, "a"]
+    assert results[1].rows[0].data["value"] == [320, 200, False]

@@ -70,6 +70,7 @@ def cmd_capture(args: argparse.Namespace) -> int:
         args.steps,
         args.max_responses,
         args.pause_ms,
+        args.hls_all,
     )
 
 
@@ -331,6 +332,8 @@ def cmd_replay(args: argparse.Namespace) -> int:
         args.missing_out,
         args.chromium_arg,
         args.animations == "on",
+        args.slow,
+        args.init_eval,
     )
 
 
@@ -409,6 +412,13 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=DEFAULT_PAUSE_MS,
         help=f"with --steps: pause after each step (default {DEFAULT_PAUSE_MS})",
+    )
+    p.add_argument(
+        "--hls-all",
+        action="store_true",
+        help="with --js: after the load and the steps, also fetch every URI that the "
+        "recorded HLS playlists list (renditions, audio, segments, init segments, keys), "
+        "in the same browser context and visit: the URIs of a CDN are signed per visit",
     )
     p.set_defaults(func=cmd_capture)
 
@@ -909,6 +919,22 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         metavar="FILE",
         help="script that runs in every frame before the page's scripts (add_init_script)",
+    )
+    p.add_argument(
+        "--init-eval",
+        action="append",
+        default=[],
+        metavar="JS",
+        help="script text that runs before --init-script (repeatable): an option for it",
+    )
+    p.add_argument(
+        "--slow",
+        action="append",
+        default=[],
+        metavar="RULE",
+        help="late answers: 'after=N,count=N,delay=MS,rate=BYTES,stall,match=REGEX' (repeatable; "
+        "of the requests that match REGEX the first N are served at once, the next COUNT get "
+        "their answer delay ms plus size/rate seconds late, or never with stall)",
     )
     p.add_argument(
         "--console-out",

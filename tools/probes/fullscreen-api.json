@@ -1,0 +1,389 @@
+{
+ "viewport": [
+  640,
+  400
+ ],
+ "javascript": true,
+ "cases": [
+  {
+   "name": "api-surface",
+   "html": "<!DOCTYPE html><style>body{margin:8px}</style><body><style>#box{width:200px;height:100px;background:#09f}</style><div id=box><video id=v width=160 height=90 muted></video></div><div id=other>other</div><iframe id=ifr srcdoc='<p>x</p>' width=100 height=50></iframe><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst el = document.getElementById('box');\nreturn {\n  enabled: document.fullscreenEnabled, element: document.fullscreenElement, wkEnabled: document.webkitFullscreenEnabled, wkElement: document.webkitFullscreenElement,\n  wkIsFullScreen: document.webkitIsFullScreen, wkCurrent: document.webkitCurrentFullScreenElement,\n  names: {\n    docExit: typeof document.exitFullscreen, docWkExit: typeof document.webkitExitFullscreen, docWkCancel: typeof document.webkitCancelFullScreen,\n    request: typeof el.requestFullscreen, wkRequest: typeof el.webkitRequestFullscreen, wkRequestCaps: typeof el.webkitRequestFullScreen,\n    mozRequest: typeof el.mozRequestFullScreen, msRequest: typeof el.msRequestFullscreen,\n    onchange: 'onfullscreenchange' in document, onerror: 'onfullscreenerror' in document, elOnchange: 'onfullscreenchange' in el, elWkOnchange: 'onwebkitfullscreenchange' in el, docWkOnchange: 'onwebkitfullscreenchange' in document,\n    videoEnter: typeof document.getElementById('v').webkitEnterFullscreen, videoExit: typeof document.getElementById('v').webkitExitFullscreen,\n    videoDisplaying: typeof document.getElementById('v').webkitDisplayingFullscreen, videoSupports: typeof document.getElementById('v').webkitSupportsFullscreen,\n    pip: [document.pictureInPictureEnabled, typeof document.exitPictureInPicture, typeof document.getElementById('v').requestPictureInPicture, 'disablePictureInPicture' in HTMLVideoElement.prototype, document.pictureInPictureElement],\n    orientation: [typeof screen.orientation, screen.orientation && typeof screen.orientation.lock],\n  },\n  requestLength: el.requestFullscreen.length,\n  matches: [el.matches(':fullscreen'), tryIt(() => el.matches(':-webkit-full-screen')), tryIt(() => document.documentElement.matches(':fullscreen'))],\n  fullscreenOptions: tryIt(() => typeof FullscreenOptions),\n  state: state(),\n  mediaDisplayMode: [matchMedia('(display-mode: fullscreen)').matches, matchMedia('(display-mode: browser)').matches],\n};\n})()"
+    }
+   ]
+  },
+  {
+   "name": "enter-replace-exit",
+   "html": "<!DOCTYPE html><style>body{margin:8px}</style><body><style>#box{width:200px;height:100px;background:#09f}</style><div id=box><video id=v width=160 height=90 muted></video></div><div id=other>other</div><iframe id=ifr srcdoc='<p>x</p>' width=100 height=50></iframe><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst box = document.getElementById('box'); watch(box); watch(document.getElementById('other')); watch(document.getElementById('v'));\nconst out = {before: state()};\nout.request = await req(box);\nout.sync = state();\nawait settle();\nout.entered = state();\nout.matches = [box.matches(':fullscreen'), document.documentElement.matches(':fullscreen'), document.getElementById('other').matches(':fullscreen')];\nout.ev = EV.splice(0);\nout.rect = (() => { const r = box.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })();\nout.mediaDisplayMode = matchMedia('(display-mode: fullscreen)').matches;\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// A new user activation: the same element again.\nconst out = {request: await req(document.getElementById('box'))};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// Another element while one is fullscreen (not inside it).\nconst out = {request: await req(document.getElementById('other'))};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// A descendant of the fullscreen element.\nconst out = {request: await req(document.getElementById('v'))};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\nconst out = {exit: await exit()};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\nconst out = {exit: await exit()};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\nconst out = {exit: await exit()};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()"
+    }
+   ]
+  },
+  {
+   "name": "activation",
+   "html": "<!DOCTYPE html><style>body{margin:8px}</style><body><style>#box{width:200px;height:100px;background:#09f}</style><div id=box><video id=v width=160 height=90 muted></video></div><div id=other>other</div><iframe id=ifr srcdoc='<p>x</p>' width=100 height=50></iframe><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst box = document.getElementById('box'); watch(box);\nconst out = {activeAtStart: [navigator.userActivation.isActive, navigator.userActivation.hasBeenActive]};\nout.first = await req(box);\nout.activeAfterFirst = [navigator.userActivation.isActive, navigator.userActivation.hasBeenActive];\nout.second = await req(box);\nawait settle();\nout.state = state();\nout.ev = EV.splice(0);\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\nconst out = {exit: await exit()};\nawait settle(); EV.splice(0);\nout.activeAfterExit = navigator.userActivation.isActive;\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// The activation of this call expires after about 5 s; the request comes later.\nconst box = document.getElementById('box'); watch(box);\nawait sleep(5500);\nconst out = {active: navigator.userActivation.isActive, request: await req(box)};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()"
+    }
+   ]
+  },
+  {
+   "name": "request-failures-and-targets",
+   "html": "<!DOCTYPE html><style>body{margin:8px}</style><body><style>#box{width:200px;height:100px;background:#09f}</style><div id=box><video id=v width=160 height=90 muted></video></div><div id=other>other</div><iframe id=ifr srcdoc='<p>x</p>' width=100 height=50></iframe><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\n// detached\nwatch(document.getElementById('box'));\nconst r = await (async () => { const d = document.createElement('div'); d.id = 'detached'; return await req(d); })();\nawait settle();\nconst out = {label: 'detached', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// display-none\nwatch(document.getElementById('box'));\nconst r = await (async () => { const d = document.createElement('div'); d.id = 'hidden'; d.style.display = 'none'; document.body.append(d); return await req(d); })();\nawait settle();\nconst out = {label: 'display-none', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// iframe-element\nwatch(document.getElementById('box'));\nconst r = await (async () => { return await req(document.getElementById('ifr')); })();\nawait settle();\nconst out = {label: 'iframe-element', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// svg-root\nwatch(document.getElementById('box'));\nconst r = await (async () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.id = 'svg'; document.body.append(s); return await req(s); })();\nawait settle();\nconst out = {label: 'svg-root', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// html-element\nwatch(document.getElementById('box'));\nconst r = await (async () => { return await req(document.documentElement); })();\nawait settle();\nconst out = {label: 'html-element', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// body-element\nwatch(document.getElementById('box'));\nconst r = await (async () => { return await req(document.body); })();\nawait settle();\nconst out = {label: 'body-element', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// bad-options\nwatch(document.getElementById('box'));\nconst r = await (async () => { return await req(document.getElementById('box'), {navigationUI: 'bogus'}); })();\nawait settle();\nconst out = {label: 'bad-options', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// navigation-ui-hide\nwatch(document.getElementById('box'));\nconst r = await (async () => { return await req(document.getElementById('box'), {navigationUI: 'hide'}); })();\nawait settle();\nconst out = {label: 'navigation-ui-hide', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// navigation-ui-show\nwatch(document.getElementById('box'));\nconst r = await (async () => { return await req(document.getElementById('box'), {navigationUI: 'show'}); })();\nawait settle();\nconst out = {label: 'navigation-ui-show', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// modal-dialog-open\nwatch(document.getElementById('box'));\nconst r = await (async () => { const dlg = document.createElement('dialog'); dlg.id = 'dlg'; dlg.textContent = 'd'; document.body.append(dlg); dlg.showModal(); const r = await req(document.getElementById('box')); window.__dlg = dlg; return r; })();\nawait settle();\nconst out = {label: 'modal-dialog-open', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// video-element\nwatch(document.getElementById('box'));\nconst r = await (async () => { return await req(document.getElementById('v')); })();\nawait settle();\nconst out = {label: 'video-element', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// shadow-host\nwatch(document.getElementById('box'));\nconst r = await (async () => { const h = document.createElement('div'); h.id = 'host'; document.body.append(h); const root = h.attachShadow({mode: 'open'}); root.innerHTML = '<p id=inner>x</p>'; const r1 = await req(root.getElementById('inner')); await settle(); const st = state(); return [r1, st.fs, document.fullscreenElement === h, document.fullscreenElement && root.fullscreenElement && root.fullscreenElement.id]; })();\nawait settle();\nconst out = {label: 'shadow-host', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()"
+    }
+   ]
+  },
+  {
+   "name": "fullscreen-style",
+   "html": "<!DOCTYPE html><style>body{margin:8px}</style><body><style>#box{width:200px;height:100px;background:#09f}</style><div id=box><video id=v width=160 height=90 muted></video></div><div id=other>other</div><iframe id=ifr srcdoc='<p>x</p>' width=100 height=50></iframe><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst box = document.getElementById('box');\nconst props = ['position', 'top', 'left', 'right', 'bottom', 'width', 'height', 'margin', 'padding', 'box-sizing', 'min-width', 'max-width', 'min-height', 'max-height', 'object-fit', 'transform', 'z-index', 'background-color', 'display', 'overflow', 'inset', 'opacity'];\nconst pick = (el, pseudo) => { const s = getComputedStyle(el, pseudo); return Object.fromEntries(props.map((p) => [p, s.getPropertyValue(p)])); };\nconst out = {before: pick(box)};\nout.request = await req(box);\nawait settle();\nout.during = pick(box);\nout.backdrop = pick(box, '::backdrop');\nout.rootDuring = {position: getComputedStyle(document.documentElement).position, overflow: getComputedStyle(document.documentElement).overflow};\nout.bodyDuring = getComputedStyle(document.body).position;\nout.otherHidden = [getComputedStyle(document.getElementById('other')).display, getComputedStyle(document.getElementById('other')).visibility, document.getElementById('other').getBoundingClientRect().width > 0];\nout.videoChild = (() => { const s = getComputedStyle(document.getElementById('v')); return [s.display, s.width]; })();\nout.scroll = [document.scrollingElement.scrollWidth, document.scrollingElement.scrollHeight, scrollX, scrollY];\nawait exit(); await settle();\nout.after = pick(box);\nreturn out;\n})()"
+    }
+   ],
+   "viewport": [
+    500,
+    400
+   ]
+  },
+  {
+   "name": "fullscreen-style-rules",
+   "html": "<!DOCTYPE html><style>body{margin:8px}</style><body><style>#box:fullscreen { background: rgb(255, 0, 0); } :-webkit-full-screen { color: rgb(0, 128, 0); } #box:fullscreen::backdrop { background: rgb(0, 0, 255); opacity: 0.5; } #box::backdrop { border: 3px solid red; } :root:has(:fullscreen) { outline: 2px solid; }</style><style>#box{width:200px;height:100px;background:#09f}</style><div id=box><video id=v width=160 height=90 muted></video></div><div id=other>other</div><iframe id=ifr srcdoc='<p>x</p>' width=100 height=50></iframe><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst box = document.getElementById('box');\nconst probe = () => { const s = getComputedStyle(box); return [s.backgroundColor, s.color, s.outlineStyle, getComputedStyle(box, '::backdrop').backgroundColor, getComputedStyle(box, '::backdrop').opacity]; };\nconst out = {before: probe()};\nawait req(box); await settle();\nout.during = probe();\nout.matchesSelectors = ['#box:fullscreen', ':fullscreen', '#box:-webkit-full-screen', ':-webkit-full-screen', ':fullscreen:not(#other)', 'html:has(:fullscreen)', ':root:fullscreen', 'body:fullscreen', '#box:fullscreen > video', '::backdrop'].map((s) => [s, tryIt(() => box.matches(s))]);\nout.rootOutline = getComputedStyle(document.documentElement).outlineStyle;\nout.backdropBorder = getComputedStyle(box, '::backdrop').borderTopWidth;\nawait exit(); await settle();\nout.after = probe();\nreturn out;\n})()"
+    }
+   ]
+  },
+  {
+   "name": "viewport-in-fullscreen",
+   "html": "<!DOCTYPE html><style>body{margin:8px}</style><body><style>#box{width:200px;height:100px;background:#09f}</style><div id=box><video id=v width=160 height=90 muted></video></div><div id=other>other</div><iframe id=ifr srcdoc='<p>x</p>' width=100 height=50></iframe><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst box = document.getElementById('box');\nconst out = {before: state(), dpr: devicePixelRatio, outer: [outerWidth, outerHeight], availScreen: [screen.availWidth, screen.availHeight], vv: [visualViewport.width, visualViewport.height]};\nwindow.__resizes = [];\naddEventListener('resize', () => window.__resizes.push([innerWidth, innerHeight]));\nawait req(box); await settle();\nout.during = state();\nout.outerDuring = [outerWidth, outerHeight];\nout.vvDuring = [visualViewport.width, visualViewport.height];\nout.mq = [matchMedia('(min-width: 900px)').matches, matchMedia('(display-mode: fullscreen)').matches, matchMedia('(max-height: 700px)').matches];\nout.boxRect = (() => { const r = box.getBoundingClientRect(); return [r.width, r.height]; })();\nawait exit(); await settle();\nout.after = state();\nout.outerAfter = [outerWidth, outerHeight];\nout.resizes = window.__resizes;\nreturn out;\n})()"
+    }
+   ],
+   "viewport": [
+    500,
+    400
+   ]
+  },
+  {
+   "name": "remove-or-change-fullscreen-element",
+   "html": "<!DOCTYPE html><style>body{margin:8px}</style><body><style>#box{width:200px;height:100px;background:#09f}</style><div id=box><video id=v width=160 height=90 muted></video></div><div id=other>other</div><iframe id=ifr srcdoc='<p>x</p>' width=100 height=50></iframe><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst box = document.getElementById('box'); watch(box);\nawait req(box); await settle(); EV.splice(0);\nconst out = {before: state()};\nbox.remove();\nout.sync = state();\nawait settle();\nout.after = state();\nout.ev = EV.splice(0);\nout.exitAfter = await exit();\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// Move the element in the tree while it is fullscreen.\nconst b2 = document.createElement('div'); b2.id = 'b2'; b2.textContent = 'b2'; document.body.append(b2); watch(b2);\nawait req(b2); await settle(); EV.splice(0);\ndocument.body.insertBefore(b2, document.body.firstChild);\nawait settle();\nconst out = {state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\nconst b3 = document.createElement('div'); b3.id = 'b3'; b3.textContent = 'b3'; document.body.append(b3); watch(b3);\nawait req(b3); await settle(); EV.splice(0);\nb3.style.display = 'none';\nawait settle();\nconst out = {state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\nconst b4 = document.createElement('div'); b4.id = 'b4'; document.body.append(b4); watch(b4);\nawait req(b4); await settle(); EV.splice(0);\ndocument.body.innerHTML = '<p>replaced</p>';\nawait settle();\nconst out = {state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\n// A navigation while fullscreen (same document, fragment) and the visibility.\nconst b5 = document.createElement('div'); b5.id = 'b5'; document.body.append(b5);\nawait req(b5); await settle(); EV.splice(0);\nlocation.hash = '#x';\nawait settle();\nconst out = {afterHash: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nreturn out;\n})()"
+    }
+   ]
+  },
+  {
+   "name": "event-handlers-and-promise-order",
+   "html": "<!DOCTYPE html><style>body{margin:8px}</style><body><style>#box{width:200px;height:100px;background:#09f}</style><div id=box><video id=v width=160 height=90 muted></video></div><div id=other>other</div><iframe id=ifr srcdoc='<p>x</p>' width=100 height=50></iframe><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nwindow.__order = [];\ndocument.onfullscreenchange = () => window.__order.push('document.onfullscreenchange');\ndocument.addEventListener('fullscreenchange', () => window.__order.push('document listener'));\ndocument.addEventListener('webkitfullscreenchange', () => window.__order.push('document webkit listener'));\ndocument.addEventListener('fullscreenchange', () => window.__order.push('document capture'), true);\nconst box = document.getElementById('box');\nbox.onfullscreenchange = () => window.__order.push('el.onfullscreenchange');\nbox.addEventListener('fullscreenchange', () => window.__order.push('el listener'));\nconst p = box.requestFullscreen().then(() => window.__order.push('promise resolved'));\nawait p; await settle();\nreturn window.__order;\n})()"
+    },
+    {
+     "js": "(async () => {\nwindow.__order = [];\nawait document.exitFullscreen().then(() => window.__order.push('exit promise resolved'));\nawait settle();\nreturn window.__order;\n})()"
+    },
+    {
+     "js": "(async () => {\n// Does the promise resolve before the event is dispatched?\nconst seq = [];\ndocument.addEventListener('fullscreenchange', () => seq.push('event'), {once: true});\nconst box = document.getElementById('box');\nconst p = box.requestFullscreen().then(() => seq.push('promise'));\nseq.push('after call');\nawait p; await settle();\nreturn seq;\n})()"
+    },
+    {
+     "js": "(async () => {\nconst seq = [];\ndocument.addEventListener('fullscreenchange', () => seq.push('event'), {once: true});\nconst p = document.exitFullscreen().then(() => seq.push('promise'));\nseq.push('after call');\nawait p; await settle();\nreturn seq;\n})()"
+    }
+   ]
+  },
+  {
+   "name": "webkit-names",
+   "html": "<!DOCTYPE html><style>body{margin:8px}</style><body><style>#box{width:200px;height:100px;background:#09f}</style><div id=box><video id=v width=160 height=90 muted></video></div><div id=other>other</div><iframe id=ifr srcdoc='<p>x</p>' width=100 height=50></iframe><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst box = document.getElementById('box'); watch(box);\nconst out = {};\nout.request = (() => { try { const r = box.webkitRequestFullscreen(); return r === undefined ? 'undefined' : r instanceof Promise ? 'promise' : String(r); } catch (e) { return 'throws ' + errName(e); } })();\nawait settle();\nout.entered = state(); out.isFullScreen = document.webkitIsFullScreen; out.ev = EV.splice(0);\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\nconst out = {};\nout.exit = (() => { try { const r = document.webkitExitFullscreen(); return r === undefined ? 'undefined' : r instanceof Promise ? 'promise' : String(r); } catch (e) { return 'throws ' + errName(e); } })();\nawait settle();\nout.exited = state(); out.ev = EV.splice(0);\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\nconst box = document.getElementById('box');\nconst out = {};\nout.request = (() => { try { const r = box.webkitRequestFullScreen(); return r === undefined ? 'undefined' : 'promise'; } catch (e) { return 'throws ' + errName(e); } })();\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\nconst out = {};\nout.cancel = (() => { try { document.webkitCancelFullScreen(); return 'ok'; } catch (e) { return 'throws ' + errName(e); } })();\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()"
+    }
+   ]
+  },
+  {
+   "name": "pixels-in-fullscreen",
+   "html": "<!DOCTYPE html><style>body{margin:8px}</style><body><style>html,body{background:#ffffff} #box{background:#0099ff} #other{background:#ffcc00;height:50px} #box:fullscreen{background:#00aa33} #box::backdrop{background:#ff00ff}</style><style>#box{width:200px;height:100px;background:#09f}</style><div id=box><video id=v width=160 height=90 muted></video></div><div id=other>other</div><iframe id=ifr srcdoc='<p>x</p>' width=100 height=50></iframe><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst box = document.getElementById('box');\nconst out = {before: state()};\nout.request = await req(box);\nawait settle();\nout.during = state();\nout.boxRect = (() => { const r = box.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })();\nout.bodyRect = (() => { const r = document.body.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })();\nreturn out;\n})()"
+    },
+    {
+     "pixels": "body",
+     "points": [
+      [
+       -6,
+       -6
+      ],
+      [
+       2,
+       2
+      ],
+      [
+       100,
+       50
+      ],
+      [
+       150,
+       120
+      ],
+      [
+       300,
+       150
+      ],
+      [
+       400,
+       300
+      ],
+      [
+       480,
+       380
+      ]
+     ]
+    }
+   ],
+   "viewport": [
+    500,
+    400
+   ]
+  },
+  {
+   "name": "pixels-backdrop-and-video",
+   "html": "<!DOCTYPE html><style>body{margin:8px}</style><body><style>html,body{background:#ffffff} #box{width:200px;height:100px;margin:50px;background:#0099ff} #box:fullscreen{width:240px;height:120px;margin:auto;background:#00aa33} #box::backdrop{background:#ff00ff}</style><div id=box></div><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst box = document.getElementById('box');\nconst out = {request: await req(box)};\nawait settle();\nout.rect = (() => { const r = box.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })();\nreturn out;\n})()"
+    },
+    {
+     "pixels": "body",
+     "points": [
+      [
+       -6,
+       -6
+      ],
+      [
+       100,
+       100
+      ],
+      [
+       250,
+       160
+      ],
+      [
+       300,
+       250
+      ],
+      [
+       400,
+       380
+      ]
+     ]
+    }
+   ],
+   "viewport": [
+    500,
+    400
+   ]
+  },
+  {
+   "name": "frame-fullscreen",
+   "html": "<!DOCTYPE html><style>body{margin:8px}</style><body><style>#box{width:200px;height:100px;background:#09f}</style><div id=box><video id=v width=160 height=90 muted></video></div><div id=other>other</div><iframe id=ifr srcdoc='<p>x</p>' width=100 height=50></iframe><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst ifr = document.getElementById('ifr');\nifr.srcdoc = '<p id=p>x</p>';\nawait sleep(300);\nconst d = ifr.contentDocument;\nconst out = {allowAttr: [ifr.allowFullscreen, ifr.getAttribute('allow')], frameEnabled: d.fullscreenEnabled};\nout.request = await (async () => { try { await d.getElementById('p').requestFullscreen(); return 'resolved'; } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 60); } })();\nawait settle();\nout.state = [document.fullscreenElement && document.fullscreenElement.tagName, d.fullscreenElement && d.fullscreenElement.tagName];\nout.ev = EV.splice(0);\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\nconst out = {exit: await exit()};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\nconst ifr = document.getElementById('ifr');\nifr.setAttribute('allowfullscreen', '');\nifr.srcdoc = '<p id=p>y</p>';\nawait sleep(300);\nconst d = ifr.contentDocument;\nconst out = {enabled: d.fullscreenEnabled};\nout.request = await (async () => { try { await d.getElementById('p').requestFullscreen(); return 'resolved'; } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 60); } })();\nawait settle();\nout.state = [document.fullscreenElement && document.fullscreenElement.tagName, d.fullscreenElement && d.fullscreenElement.tagName, d.getElementById('p').matches(':fullscreen'), ifr.matches(':fullscreen')];\nout.ev = EV.splice(0);\nreturn out;\n})()"
+    },
+    {
+     "js": "(async () => {\nconst ifr = document.getElementById('ifr');\nconst d = ifr.contentDocument;\nconst out = {exitInFrame: await (async () => { try { await d.exitFullscreen(); return 'resolved'; } catch (e) { return 'rejected ' + errName(e); } })()};\nawait settle();\nout.state = state();\nreturn out;\n})()"
+    }
+   ]
+  },
+  {
+   "name": "real-click-and-escape",
+   "html": "<!DOCTYPE html><body style='margin:0'><button id=btn style='position:absolute;left:10px;top:10px;width:120px;height:40px'>fs</button><div id=box style='position:absolute;left:10px;top:80px;width:200px;height:100px;background:#09f'>box</div><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n\nconst box = document.getElementById('box'); watch(box);\ndocument.getElementById('btn').addEventListener('click', async () => { EV.push('click'); try { await box.requestFullscreen(); EV.push('resolved'); } catch (e) { EV.push('rejected ' + errName(e)); } });\ndocument.addEventListener('keydown', (e) => EV.push('keydown ' + (e.key === ' ' ? 'Space' : e.key) + ' fs=' + (document.fullscreenElement ? 'yes' : 'no')));\ndocument.addEventListener('keyup', (e) => EV.push('keyup ' + (e.key === ' ' ? 'Space' : e.key)));\n</script></body>",
+   "steps": [
+    {
+     "click": "#btn"
+    },
+    {
+     "wait": 400
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "wait": 400
+    }
+   ],
+   "measure": [
+    {
+     "js": "(async () => {\nreturn {ev: EV.splice(0), state: state()};\n})()"
+    }
+   ]
+  },
+  {
+   "name": "real-click-twice-and-f11",
+   "html": "<!DOCTYPE html><body style='margin:0'><button id=btn style='position:absolute;left:10px;top:10px;width:120px;height:40px'>fs</button><div id=box style='position:absolute;left:10px;top:80px;width:200px;height:100px;background:#09f'>box</div><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n\nconst box = document.getElementById('box'); watch(box);\ndocument.getElementById('btn').addEventListener('click', async () => { EV.push('click'); try { await box.requestFullscreen(); EV.push('resolved'); } catch (e) { EV.push('rejected ' + errName(e)); } });\ndocument.addEventListener('keydown', (e) => EV.push('keydown ' + (e.key === ' ' ? 'Space' : e.key) + ' fs=' + (document.fullscreenElement ? 'yes' : 'no')));\ndocument.addEventListener('keyup', (e) => EV.push('keyup ' + (e.key === ' ' ? 'Space' : e.key)));\n</script></body>",
+   "steps": [
+    {
+     "click": "#btn"
+    },
+    {
+     "wait": 400
+    },
+    {
+     "click": "#box"
+    },
+    {
+     "click": "#btn"
+    },
+    {
+     "wait": 400
+    },
+    {
+     "key": "F11"
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "(async () => {\nreturn {ev: EV.splice(0), state: state()};\n})()"
+    }
+   ]
+  },
+  {
+   "name": "real-keys-in-fullscreen",
+   "html": "<!DOCTYPE html><body style='margin:0'><button id=btn style='position:absolute;left:10px;top:10px;width:120px;height:40px'>fs</button><div id=box style='position:absolute;left:10px;top:80px;width:200px;height:100px;background:#09f'>box</div><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst EV = [];\nconst vp = () => [innerWidth, innerHeight, document.documentElement.clientWidth, document.documentElement.clientHeight];\nconst state = () => ({fs: document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null, wk: document.webkitFullscreenElement ? (document.webkitFullscreenElement.id || 'el') : null, vp: vp(), screen: [screen.width, screen.height], active: navigator.userActivation.isActive});\nfor (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange', 'webkitfullscreenerror']) {\n  document.addEventListener(t, (e) => EV.push('doc.' + t + ' target=' + (e.target.id || e.target.tagName || 'doc') + ' fs=' + (document.fullscreenElement ? (document.fullscreenElement.id || document.fullscreenElement.tagName) : null)));\n}\nwindow.addEventListener('resize', () => EV.push('window.resize ' + innerWidth + 'x' + innerHeight));\nconst WATCHED = new WeakSet();\nfunction watch(el) { if (WATCHED.has(el)) return; WATCHED.add(el); for (const t of ['fullscreenchange', 'fullscreenerror', 'webkitfullscreenchange']) el.addEventListener(t, (e) => EV.push('el#' + el.id + '.' + t + ' bubbles=' + e.bubbles + ' type=' + e.constructor.name)); }\nconst settle = () => sleep(300);\nconst req = async (el, opts) => { try { const r = await el.requestFullscreen(opts); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\nconst exit = async () => { try { const r = await document.exitFullscreen(); return 'resolved ' + String(r); } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 70); } };\n\nconst box = document.getElementById('box'); watch(box);\ndocument.getElementById('btn').addEventListener('click', async () => { EV.push('click'); try { await box.requestFullscreen(); EV.push('resolved'); } catch (e) { EV.push('rejected ' + errName(e)); } });\ndocument.addEventListener('keydown', (e) => EV.push('keydown ' + (e.key === ' ' ? 'Space' : e.key) + ' fs=' + (document.fullscreenElement ? 'yes' : 'no')));\ndocument.addEventListener('keyup', (e) => EV.push('keyup ' + (e.key === ' ' ? 'Space' : e.key)));\n</script></body>",
+   "steps": [
+    {
+     "click": "#btn"
+    },
+    {
+     "wait": 400
+    },
+    {
+     "key": "f"
+    },
+    {
+     "key": "ArrowRight"
+    },
+    {
+     "key": "Space"
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "(async () => {\nreturn {ev: EV.splice(0), state: state()};\n})()"
+    }
+   ]
+  }
+ ]
+}

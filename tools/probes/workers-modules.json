@@ -1,0 +1,132 @@
+{
+ "viewport": [
+  400,
+  300
+ ],
+ "javascript": true,
+ "cases": [
+  {
+   "name": "module-static-import",
+   "html": "<!DOCTYPE html><body><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst once = (t, type, ms = 3000) => new Promise((res) => {\n  const timer = setTimeout(() => res({timeout: type}), ms);\n  t.addEventListener(type, (e) => { clearTimeout(timer); res(e); }, {once: true});\n});\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e) + ': ' + (e.message || '').slice(0, 80); } };\nconst D = (e) => (e && e.data !== undefined ? e.data : e && e.timeout ? 'timeout ' + e.timeout : e && e.type === 'error' ? {error: e.message, file: (e.filename || '').split('/').pop(), line: e.lineno, col: e.colno, errorProp: e.error} : e && e.type);\nconst JS = (text) => ({text, content_type: 'text/javascript'});\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst w = new Worker('m.js', {type: 'module'});\nconst msgs = [];\nw.addEventListener('message', (e) => msgs.push(e.data));\nawait sleep(500);\nw.terminate();\nreturn msgs;\n})()"
+    }
+   ],
+   "resources": {
+    "m.js": {
+     "text": "import {x, f} from './dep.js'; import def from './dep2.js'; import * as ns from './dep.js';\npostMessage({x, f: f(), def, ns: Object.keys(ns), metaUrl: import.meta.url.split('/').pop(), thisIs: typeof this, name: self.name, loc: location.pathname.split('/').pop(), isMod: typeof importScripts});",
+     "content_type": "text/javascript"
+    },
+    "dep.js": {
+     "text": "export const x = 5; export function f() { return 'f' + x; }",
+     "content_type": "text/javascript"
+    },
+    "dep2.js": {
+     "text": "export default 'default-export';",
+     "content_type": "text/javascript"
+    }
+   }
+  },
+  {
+   "name": "module-top-level-await-and-order",
+   "html": "<!DOCTYPE html><body><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst once = (t, type, ms = 3000) => new Promise((res) => {\n  const timer = setTimeout(() => res({timeout: type}), ms);\n  t.addEventListener(type, (e) => { clearTimeout(timer); res(e); }, {once: true});\n});\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e) + ': ' + (e.message || '').slice(0, 80); } };\nconst D = (e) => (e && e.data !== undefined ? e.data : e && e.timeout ? 'timeout ' + e.timeout : e && e.type === 'error' ? {error: e.message, file: (e.filename || '').split('/').pop(), line: e.lineno, col: e.colno, errorProp: e.error} : e && e.type);\nconst JS = (text) => ({text, content_type: 'text/javascript'});\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst w = new Worker('m.js', {type: 'module', name: 'modname'});\nconst msgs = [];\nw.addEventListener('message', (e) => msgs.push(e.data));\nw.postMessage('early');\nawait sleep(600);\nw.terminate();\nreturn msgs;\n})()"
+    }
+   ],
+   "resources": {
+    "m.js": {
+     "text": "const log = ['start'];\nawait new Promise((r) => setTimeout(r, 100));\nlog.push('after-await');\nself.onmessage = (e) => postMessage({got: e.data, log, name: self.name});\npostMessage('module-ready');",
+     "content_type": "text/javascript"
+    }
+   }
+  },
+  {
+   "name": "module-dynamic-import",
+   "html": "<!DOCTYPE html><body><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst once = (t, type, ms = 3000) => new Promise((res) => {\n  const timer = setTimeout(() => res({timeout: type}), ms);\n  t.addEventListener(type, (e) => { clearTimeout(timer); res(e); }, {once: true});\n});\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e) + ': ' + (e.message || '').slice(0, 80); } };\nconst D = (e) => (e && e.data !== undefined ? e.data : e && e.timeout ? 'timeout ' + e.timeout : e && e.type === 'error' ? {error: e.message, file: (e.filename || '').split('/').pop(), line: e.lineno, col: e.colno, errorProp: e.error} : e && e.type);\nconst JS = (text) => ({text, content_type: 'text/javascript'});\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst out = {};\nfor (const type of ['classic', 'module']) {\n  const w = new Worker(type + '.js', {type});\n  const msgs = [];\n  w.addEventListener('message', (e) => msgs.push(e.data));\n  w.addEventListener('error', (e) => msgs.push({error: e.message}));\n  await sleep(500);\n  out[type] = msgs;\n  w.terminate();\n}\nreturn out;\n})()"
+    }
+   ],
+   "resources": {
+    "classic.js": {
+     "text": "import('./dep.js').then((m) => postMessage({dyn: m.x}), (e) => postMessage({dynError: e.name + ': ' + e.message}));",
+     "content_type": "text/javascript"
+    },
+    "module.js": {
+     "text": "import('./dep.js').then((m) => postMessage({dyn: m.x, same: m === self.__m}), (e) => postMessage({dynError: e.name + ': ' + e.message}));\nconst again = await import('./dep.js'); postMessage({again: again.x});",
+     "content_type": "text/javascript"
+    },
+    "dep.js": {
+     "text": "export const x = 7;",
+     "content_type": "text/javascript"
+    }
+   }
+  },
+  {
+   "name": "module-errors",
+   "html": "<!DOCTYPE html><body><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst once = (t, type, ms = 3000) => new Promise((res) => {\n  const timer = setTimeout(() => res({timeout: type}), ms);\n  t.addEventListener(type, (e) => { clearTimeout(timer); res(e); }, {once: true});\n});\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e) + ': ' + (e.message || '').slice(0, 80); } };\nconst D = (e) => (e && e.data !== undefined ? e.data : e && e.timeout ? 'timeout ' + e.timeout : e && e.type === 'error' ? {error: e.message, file: (e.filename || '').split('/').pop(), line: e.lineno, col: e.colno, errorProp: e.error} : e && e.type);\nconst JS = (text) => ({text, content_type: 'text/javascript'});\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst out = {};\nconst run = async (label, url, opts) => {\n  let w;\n  try { w = new Worker(url, opts); } catch (e) { out[label] = 'throws ' + errName(e); return; }\n  const msgs = [];\n  w.addEventListener('message', (e) => msgs.push(e.data));\n  w.addEventListener('error', (e) => msgs.push({error: String(e.message).slice(0, 120), type: e.constructor.name, file: String(e.filename).split('/').pop(), line: e.lineno, col: e.colno}));\n  w.addEventListener('messageerror', () => msgs.push('messageerror'));\n  await sleep(500);\n  out[label] = msgs;\n  w.terminate();\n};\nawait run('missingImport', 'missing-import.js', {type: 'module'});\nawait run('syntaxErrorInModule', 'syntax.js', {type: 'module'});\nawait run('importStatementInClassic', 'm.js', {});\nawait run('importScriptsInModule', 'importscripts.js', {type: 'module'});\nawait run('exportOutOfRange', 'bad-export.js', {type: 'module'});\nawait run('badType', 'm.js', {type: 'bogus'});\nawait run('typeClassicExplicit', 'plain.js', {type: 'classic'});\nawait run('credentialsOmit', 'm.js', {type: 'module', credentials: 'omit'});\nawait run('credentialsBad', 'm.js', {type: 'module', credentials: 'bogus'});\nawait run('moduleWithName', 'plain.js', {name: 'N'});\nawait run('nonModuleMime', 'wrongmime.js', {type: 'module'});\nawait run('throwAtTop', 'throw.js', {type: 'module'});\nreturn out;\n})()"
+    }
+   ],
+   "resources": {
+    "m.js": {
+     "text": "import {x} from './dep.js'; postMessage(x);",
+     "content_type": "text/javascript"
+    },
+    "dep.js": {
+     "text": "export const x = 1;",
+     "content_type": "text/javascript"
+    },
+    "missing-import.js": {
+     "text": "import {x} from './nothing.js'; postMessage(x);",
+     "content_type": "text/javascript"
+    },
+    "syntax.js": {
+     "text": "export const = ;",
+     "content_type": "text/javascript"
+    },
+    "importscripts.js": {
+     "text": "try { importScripts('dep.js'); postMessage('ok'); } catch (e) { postMessage(e.name + ': ' + e.message); }",
+     "content_type": "text/javascript"
+    },
+    "bad-export.js": {
+     "text": "import {nope} from './dep.js'; postMessage(nope);",
+     "content_type": "text/javascript"
+    },
+    "plain.js": {
+     "text": "postMessage('plain ' + self.name);",
+     "content_type": "text/javascript"
+    },
+    "throw.js": {
+     "text": "throw new Error('top-level throw');",
+     "content_type": "text/javascript"
+    },
+    "wrongmime.js": {
+     "text": "postMessage('wrong mime ran');",
+     "content_type": "text/plain"
+    }
+   }
+  },
+  {
+   "name": "worker-url-kinds",
+   "html": "<!DOCTYPE html><body><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst once = (t, type, ms = 3000) => new Promise((res) => {\n  const timer = setTimeout(() => res({timeout: type}), ms);\n  t.addEventListener(type, (e) => { clearTimeout(timer); res(e); }, {once: true});\n});\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e) + ': ' + (e.message || '').slice(0, 80); } };\nconst D = (e) => (e && e.data !== undefined ? e.data : e && e.timeout ? 'timeout ' + e.timeout : e && e.type === 'error' ? {error: e.message, file: (e.filename || '').split('/').pop(), line: e.lineno, col: e.colno, errorProp: e.error} : e && e.type);\nconst JS = (text) => ({text, content_type: 'text/javascript'});\n</script></body>",
+   "measure": [
+    {
+     "js": "(async () => {\nconst out = {};\nconst run = async (label, make) => {\n  let w;\n  try { w = make(); } catch (e) { out[label] = 'throws ' + errName(e); return; }\n  const msgs = [];\n  w.addEventListener('message', (e) => msgs.push(e.data));\n  w.addEventListener('error', (e) => msgs.push({error: (e.message || '').slice(0, 80)}));\n  await sleep(500);\n  out[label] = msgs;\n  w.terminate();\n};\nconst src = 'postMessage({loc: location.protocol + \"//\" + (location.host ? \"H\" : \"\") + location.pathname.replace(/[0-9a-f-]{36}/, \"UUID\").replace(/case-[0-9]+/, \"CASE\").replace(/127[.]0[.]0[.]1:[0-9]+/, \"HOST\").slice(0, 60)});';\nawait run('relative', () => new Worker('w.js'));\nawait run('absolute', () => new Worker(new URL('w.js', location.href).href));\nawait run('dataUrl', () => new Worker('data:text/javascript,' + encodeURIComponent(src)));\nawait run('dataUrlBase64', () => new Worker('data:text/javascript;base64,' + btoa(src)));\nawait run('blobUrl', () => new Worker(URL.createObjectURL(new Blob([src], {type: 'text/javascript'}))));\nawait run('blobUrlNoType', () => new Worker(URL.createObjectURL(new Blob([src]))));\nawait run('blobUrlTextPlain', () => new Worker(URL.createObjectURL(new Blob([src], {type: 'text/plain'}))));\nawait run('blobUrlHtml', () => new Worker(URL.createObjectURL(new Blob([src], {type: 'text/html'}))));\nawait run('blobModule', () => new Worker(URL.createObjectURL(new Blob(['export {}; ' + src], {type: 'text/javascript'})), {type: 'module'}));\nawait run('otherOrigin', () => new Worker('http://example.invalid/w.js'));\nawait run('javascriptUrl', () => new Worker('javascript:postMessage(1)'));\nawait run('aboutBlank', () => new Worker('about:blank'));\nawait run('emptyString', () => new Worker(''));\nawait run('fileUrl', () => new Worker('file:///etc/hostname'));\nawait run('missingArg', () => new Worker());\nawait run('undefinedUrl', () => new Worker(undefined));\nawait run('objectWithToString', () => new Worker({toString() { return 'w.js'; }}));\nawait run('badUrl', () => new Worker('http://[bad'));\n// Revoke the Blob URL at once: the load is asynchronous.\nawait run('revokedAtOnce', () => { const u = URL.createObjectURL(new Blob([src], {type: 'text/javascript'})); const w = new Worker(u); URL.revokeObjectURL(u); return w; });\nawait run('revokedBefore', () => { const u = URL.createObjectURL(new Blob([src], {type: 'text/javascript'})); URL.revokeObjectURL(u); return new Worker(u); });\nreturn out;\n})()"
+    }
+   ],
+   "resources": {
+    "w.js": {
+     "text": "postMessage({loc: location.protocol + '//' + (location.host ? 'H' : '') + location.pathname.replace(/case-[0-9]+/, 'CASE')});",
+     "content_type": "text/javascript"
+    }
+   }
+  }
+ ]
+}

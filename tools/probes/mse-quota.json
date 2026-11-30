@@ -1,0 +1,139 @@
+{
+ "viewport": [
+  640,
+  400
+ ],
+ "javascript": true,
+ "cases": [
+  {
+   "name": "quota-video-bytes",
+   "html": "<!DOCTYPE html><body style=\"margin:0;background:#fff\"><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst R = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x);\nconst ranges = (tr) => { const a = []; for (let i = 0; i < tr.length; i++) a.push([R(tr.start(i)), R(tr.end(i))]); return a; };\nconst fetchBytes = async (n) => new Uint8Array(await (await fetch(n)).arrayBuffer());\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst waitEvent = (t, type, ms = 3000) => new Promise((res) => {\n  const timer = setTimeout(() => res('timeout'), ms);\n  t.addEventListener(type, () => { clearTimeout(timer); res(type); }, {once: true});\n});\nasync function open(opts = {}) {\n  const ms = new MediaSource();\n  const v = document.createElement('video');\n  v.muted = true; v.id = opts.id || 'v';\n  if (opts.width) { v.width = opts.width; v.height = opts.height; }\n  document.body.append(v);\n  const url = URL.createObjectURL(ms);\n  v.src = url;\n  const state = await waitEvent(ms, 'sourceopen');\n  return {ms, v, url, state};\n}\nfunction append(sb, data) {\n  return new Promise((res) => {\n    const seen = [];\n    const types = ['updatestart', 'update', 'error', 'abort', 'updateend'];\n    const on = (e) => { seen.push(e.type); if (e.type === 'updateend') { cleanup(); res(seen.join(',')); } };\n    const cleanup = () => types.forEach((t) => sb.removeEventListener(t, on));\n    types.forEach((t) => sb.addEventListener(t, on));\n    try { sb.appendBuffer(data); } catch (e) { cleanup(); res('throws ' + errName(e)); }\n  });\n}\nasync function feed(sb, names) {\n  const out = [];\n  for (const n of names) out.push(await append(sb, await fetchBytes(n)));\n  return out;\n}\nfunction removeRange(sb, a, b) {\n  return new Promise((res) => {\n    const seen = [];\n    const types = ['updatestart', 'update', 'error', 'abort', 'updateend'];\n    const on = (e) => { seen.push(e.type); if (e.type === 'updateend') { cleanup(); res(seen.join(',')); } };\n    const cleanup = () => types.forEach((t) => sb.removeEventListener(t, on));\n    types.forEach((t) => sb.addEventListener(t, on));\n    try { sb.remove(a, b); } catch (e) { cleanup(); res('throws ' + errName(e)); }\n  });\n}\nconst snap = (v) => ({rs: v.readyState, ns: v.networkState, ct: R(v.currentTime), d: R(v.duration), b: ranges(v.buffered), err: v.error ? v.error.code : null, w: v.videoWidth, h: v.videoHeight, paused: v.paused, ended: v.ended, seeking: v.seeking});\nfunction record(target, label, types, out) {\n  for (const t of types) target.addEventListener(t, () => out.push(label + '.' + t));\n}\nconst VT = 'video/mp4; codecs=\"avc1.64001e\"';\nconst AT = 'audio/mp4; codecs=\"mp4a.40.2\"';\nconst AVT = 'video/mp4; codecs=\"avc1.64001e,mp4a.40.2\"';\n</script></body>",
+   "files": {
+    "mse-noise-v-init.mp4": "out/media-local/mse-noise-v-init.mp4",
+    "mse-noise-v-0.m4s": "out/media-local/mse-noise-v-0.m4s",
+    "mse-noise-v-1.m4s": "out/media-local/mse-noise-v-1.m4s",
+    "mse-noise-v-2.m4s": "out/media-local/mse-noise-v-2.m4s",
+    "mse-noise-v-3.m4s": "out/media-local/mse-noise-v-3.m4s",
+    "mse-noise-a-init.mp4": "out/media-local/mse-noise-a-init.mp4",
+    "mse-noise-a-0.m4s": "out/media-local/mse-noise-a-0.m4s",
+    "mse-noise-a-1.m4s": "out/media-local/mse-noise-a-1.m4s",
+    "mse-noise-a-2.m4s": "out/media-local/mse-noise-a-2.m4s",
+    "mse-noise-a-3.m4s": "out/media-local/mse-noise-a-3.m4s"
+   },
+   "http": true,
+   "measure": [
+    {
+     "js": "(async () => {\nconst MB = 1024 * 1024;\nasync function noise(kind) {\n  const init = await fetchBytes('mse-noise-' + kind + '-init.mp4');\n  const segs = [];\n  for (let i = 0; i < 4; i++) segs.push(await fetchBytes('mse-noise-' + kind + '-' + i + '.m4s'));\n  return {init, segs};\n}\nasync function open2(kind) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(kind === 'v' ? VT : AT);\n  sb.mode = 'sequence';\n  const n = await noise(kind);\n  await append(sb, n.init);\n  return {ms, v, sb, n};\n}\n// Appends segments in turn until an append is refused or `max` is reached.\nasync function fill(sb, n, max, state = {count: 0, bytes: 0}) {\n  for (let i = 0; i < max; i++) {\n    const d = n.segs[state.count % 4];\n    const r = await append(sb, d);\n    if (r !== 'updatestart,update,updateend') { state.err = r; break; }\n    state.count++; state.bytes += d.length;\n  }\n  return state;\n}\n\nconst {ms, v, sb, n} = await open2('v');\nconst st = await fill(sb, n, 200);\nawait sleep(200);\nreturn {count: st.count, mb: R(st.bytes / MB), err: st.err, b: ranges(sb.buffered), updating: sb.updating, ms: ms.readyState, verr: v.error && v.error.code, segMb: n.segs.map((s) => R(s.length / MB))};\n})()"
+    }
+   ],
+   "viewport": [
+    640,
+    400
+   ]
+  },
+  {
+   "name": "quota-audio-bytes",
+   "html": "<!DOCTYPE html><body style=\"margin:0;background:#fff\"><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst R = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x);\nconst ranges = (tr) => { const a = []; for (let i = 0; i < tr.length; i++) a.push([R(tr.start(i)), R(tr.end(i))]); return a; };\nconst fetchBytes = async (n) => new Uint8Array(await (await fetch(n)).arrayBuffer());\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst waitEvent = (t, type, ms = 3000) => new Promise((res) => {\n  const timer = setTimeout(() => res('timeout'), ms);\n  t.addEventListener(type, () => { clearTimeout(timer); res(type); }, {once: true});\n});\nasync function open(opts = {}) {\n  const ms = new MediaSource();\n  const v = document.createElement('video');\n  v.muted = true; v.id = opts.id || 'v';\n  if (opts.width) { v.width = opts.width; v.height = opts.height; }\n  document.body.append(v);\n  const url = URL.createObjectURL(ms);\n  v.src = url;\n  const state = await waitEvent(ms, 'sourceopen');\n  return {ms, v, url, state};\n}\nfunction append(sb, data) {\n  return new Promise((res) => {\n    const seen = [];\n    const types = ['updatestart', 'update', 'error', 'abort', 'updateend'];\n    const on = (e) => { seen.push(e.type); if (e.type === 'updateend') { cleanup(); res(seen.join(',')); } };\n    const cleanup = () => types.forEach((t) => sb.removeEventListener(t, on));\n    types.forEach((t) => sb.addEventListener(t, on));\n    try { sb.appendBuffer(data); } catch (e) { cleanup(); res('throws ' + errName(e)); }\n  });\n}\nasync function feed(sb, names) {\n  const out = [];\n  for (const n of names) out.push(await append(sb, await fetchBytes(n)));\n  return out;\n}\nfunction removeRange(sb, a, b) {\n  return new Promise((res) => {\n    const seen = [];\n    const types = ['updatestart', 'update', 'error', 'abort', 'updateend'];\n    const on = (e) => { seen.push(e.type); if (e.type === 'updateend') { cleanup(); res(seen.join(',')); } };\n    const cleanup = () => types.forEach((t) => sb.removeEventListener(t, on));\n    types.forEach((t) => sb.addEventListener(t, on));\n    try { sb.remove(a, b); } catch (e) { cleanup(); res('throws ' + errName(e)); }\n  });\n}\nconst snap = (v) => ({rs: v.readyState, ns: v.networkState, ct: R(v.currentTime), d: R(v.duration), b: ranges(v.buffered), err: v.error ? v.error.code : null, w: v.videoWidth, h: v.videoHeight, paused: v.paused, ended: v.ended, seeking: v.seeking});\nfunction record(target, label, types, out) {\n  for (const t of types) target.addEventListener(t, () => out.push(label + '.' + t));\n}\nconst VT = 'video/mp4; codecs=\"avc1.64001e\"';\nconst AT = 'audio/mp4; codecs=\"mp4a.40.2\"';\nconst AVT = 'video/mp4; codecs=\"avc1.64001e,mp4a.40.2\"';\n</script></body>",
+   "files": {
+    "mse-noise-v-init.mp4": "out/media-local/mse-noise-v-init.mp4",
+    "mse-noise-v-0.m4s": "out/media-local/mse-noise-v-0.m4s",
+    "mse-noise-v-1.m4s": "out/media-local/mse-noise-v-1.m4s",
+    "mse-noise-v-2.m4s": "out/media-local/mse-noise-v-2.m4s",
+    "mse-noise-v-3.m4s": "out/media-local/mse-noise-v-3.m4s",
+    "mse-noise-a-init.mp4": "out/media-local/mse-noise-a-init.mp4",
+    "mse-noise-a-0.m4s": "out/media-local/mse-noise-a-0.m4s",
+    "mse-noise-a-1.m4s": "out/media-local/mse-noise-a-1.m4s",
+    "mse-noise-a-2.m4s": "out/media-local/mse-noise-a-2.m4s",
+    "mse-noise-a-3.m4s": "out/media-local/mse-noise-a-3.m4s"
+   },
+   "http": true,
+   "measure": [
+    {
+     "js": "(async () => {\nconst MB = 1024 * 1024;\nasync function noise(kind) {\n  const init = await fetchBytes('mse-noise-' + kind + '-init.mp4');\n  const segs = [];\n  for (let i = 0; i < 4; i++) segs.push(await fetchBytes('mse-noise-' + kind + '-' + i + '.m4s'));\n  return {init, segs};\n}\nasync function open2(kind) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(kind === 'v' ? VT : AT);\n  sb.mode = 'sequence';\n  const n = await noise(kind);\n  await append(sb, n.init);\n  return {ms, v, sb, n};\n}\n// Appends segments in turn until an append is refused or `max` is reached.\nasync function fill(sb, n, max, state = {count: 0, bytes: 0}) {\n  for (let i = 0; i < max; i++) {\n    const d = n.segs[state.count % 4];\n    const r = await append(sb, d);\n    if (r !== 'updatestart,update,updateend') { state.err = r; break; }\n    state.count++; state.bytes += d.length;\n  }\n  return state;\n}\n\nconst {ms, v, sb, n} = await open2('a');\nconst st = await fill(sb, n, 2000);\nawait sleep(200);\nreturn {count: st.count, kb: R(st.bytes / 1024), mb: R(st.bytes / MB), err: st.err, b: ranges(sb.buffered), ms: ms.readyState, segKb: n.segs.map((s) => R(s.length / 1024))};\n})()"
+    }
+   ],
+   "viewport": [
+    640,
+    400
+   ]
+  },
+  {
+   "name": "quota-two-buffers",
+   "html": "<!DOCTYPE html><body style=\"margin:0;background:#fff\"><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst R = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x);\nconst ranges = (tr) => { const a = []; for (let i = 0; i < tr.length; i++) a.push([R(tr.start(i)), R(tr.end(i))]); return a; };\nconst fetchBytes = async (n) => new Uint8Array(await (await fetch(n)).arrayBuffer());\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst waitEvent = (t, type, ms = 3000) => new Promise((res) => {\n  const timer = setTimeout(() => res('timeout'), ms);\n  t.addEventListener(type, () => { clearTimeout(timer); res(type); }, {once: true});\n});\nasync function open(opts = {}) {\n  const ms = new MediaSource();\n  const v = document.createElement('video');\n  v.muted = true; v.id = opts.id || 'v';\n  if (opts.width) { v.width = opts.width; v.height = opts.height; }\n  document.body.append(v);\n  const url = URL.createObjectURL(ms);\n  v.src = url;\n  const state = await waitEvent(ms, 'sourceopen');\n  return {ms, v, url, state};\n}\nfunction append(sb, data) {\n  return new Promise((res) => {\n    const seen = [];\n    const types = ['updatestart', 'update', 'error', 'abort', 'updateend'];\n    const on = (e) => { seen.push(e.type); if (e.type === 'updateend') { cleanup(); res(seen.join(',')); } };\n    const cleanup = () => types.forEach((t) => sb.removeEventListener(t, on));\n    types.forEach((t) => sb.addEventListener(t, on));\n    try { sb.appendBuffer(data); } catch (e) { cleanup(); res('throws ' + errName(e)); }\n  });\n}\nasync function feed(sb, names) {\n  const out = [];\n  for (const n of names) out.push(await append(sb, await fetchBytes(n)));\n  return out;\n}\nfunction removeRange(sb, a, b) {\n  return new Promise((res) => {\n    const seen = [];\n    const types = ['updatestart', 'update', 'error', 'abort', 'updateend'];\n    const on = (e) => { seen.push(e.type); if (e.type === 'updateend') { cleanup(); res(seen.join(',')); } };\n    const cleanup = () => types.forEach((t) => sb.removeEventListener(t, on));\n    types.forEach((t) => sb.addEventListener(t, on));\n    try { sb.remove(a, b); } catch (e) { cleanup(); res('throws ' + errName(e)); }\n  });\n}\nconst snap = (v) => ({rs: v.readyState, ns: v.networkState, ct: R(v.currentTime), d: R(v.duration), b: ranges(v.buffered), err: v.error ? v.error.code : null, w: v.videoWidth, h: v.videoHeight, paused: v.paused, ended: v.ended, seeking: v.seeking});\nfunction record(target, label, types, out) {\n  for (const t of types) target.addEventListener(t, () => out.push(label + '.' + t));\n}\nconst VT = 'video/mp4; codecs=\"avc1.64001e\"';\nconst AT = 'audio/mp4; codecs=\"mp4a.40.2\"';\nconst AVT = 'video/mp4; codecs=\"avc1.64001e,mp4a.40.2\"';\n</script></body>",
+   "files": {
+    "mse-noise-v-init.mp4": "out/media-local/mse-noise-v-init.mp4",
+    "mse-noise-v-0.m4s": "out/media-local/mse-noise-v-0.m4s",
+    "mse-noise-v-1.m4s": "out/media-local/mse-noise-v-1.m4s",
+    "mse-noise-v-2.m4s": "out/media-local/mse-noise-v-2.m4s",
+    "mse-noise-v-3.m4s": "out/media-local/mse-noise-v-3.m4s",
+    "mse-noise-a-init.mp4": "out/media-local/mse-noise-a-init.mp4",
+    "mse-noise-a-0.m4s": "out/media-local/mse-noise-a-0.m4s",
+    "mse-noise-a-1.m4s": "out/media-local/mse-noise-a-1.m4s",
+    "mse-noise-a-2.m4s": "out/media-local/mse-noise-a-2.m4s",
+    "mse-noise-a-3.m4s": "out/media-local/mse-noise-a-3.m4s"
+   },
+   "http": true,
+   "measure": [
+    {
+     "js": "(async () => {\nconst MB = 1024 * 1024;\nasync function noise(kind) {\n  const init = await fetchBytes('mse-noise-' + kind + '-init.mp4');\n  const segs = [];\n  for (let i = 0; i < 4; i++) segs.push(await fetchBytes('mse-noise-' + kind + '-' + i + '.m4s'));\n  return {init, segs};\n}\nasync function open2(kind) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(kind === 'v' ? VT : AT);\n  sb.mode = 'sequence';\n  const n = await noise(kind);\n  await append(sb, n.init);\n  return {ms, v, sb, n};\n}\n// Appends segments in turn until an append is refused or `max` is reached.\nasync function fill(sb, n, max, state = {count: 0, bytes: 0}) {\n  for (let i = 0; i < max; i++) {\n    const d = n.segs[state.count % 4];\n    const r = await append(sb, d);\n    if (r !== 'updatestart,update,updateend') { state.err = r; break; }\n    state.count++; state.bytes += d.length;\n  }\n  return state;\n}\n\n// Audio and video each have their own quota.\nconst {ms, v} = await open();\nconst vsb = ms.addSourceBuffer(VT), asb = ms.addSourceBuffer(AT);\nvsb.mode = 'sequence'; asb.mode = 'sequence';\nconst vn = await noise('v'), an = await noise('a');\nawait append(vsb, vn.init); await append(asb, an.init);\nconst vs = await fill(vsb, vn, 200);\nconst as = await fill(asb, an, 2000);\nconst again = await fill(vsb, vn, 5, {count: vs.count, bytes: vs.bytes});\nreturn {video: [vs.count, R(vs.bytes / MB), vs.err], audio: [as.count, R(as.bytes / 1024 / 1024), as.err], videoAgain: again.err || 'ok'};\n})()"
+    }
+   ],
+   "viewport": [
+    640,
+    400
+   ]
+  },
+  {
+   "name": "eviction-after-current-time",
+   "html": "<!DOCTYPE html><body style=\"margin:0;background:#fff\"><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst R = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x);\nconst ranges = (tr) => { const a = []; for (let i = 0; i < tr.length; i++) a.push([R(tr.start(i)), R(tr.end(i))]); return a; };\nconst fetchBytes = async (n) => new Uint8Array(await (await fetch(n)).arrayBuffer());\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst waitEvent = (t, type, ms = 3000) => new Promise((res) => {\n  const timer = setTimeout(() => res('timeout'), ms);\n  t.addEventListener(type, () => { clearTimeout(timer); res(type); }, {once: true});\n});\nasync function open(opts = {}) {\n  const ms = new MediaSource();\n  const v = document.createElement('video');\n  v.muted = true; v.id = opts.id || 'v';\n  if (opts.width) { v.width = opts.width; v.height = opts.height; }\n  document.body.append(v);\n  const url = URL.createObjectURL(ms);\n  v.src = url;\n  const state = await waitEvent(ms, 'sourceopen');\n  return {ms, v, url, state};\n}\nfunction append(sb, data) {\n  return new Promise((res) => {\n    const seen = [];\n    const types = ['updatestart', 'update', 'error', 'abort', 'updateend'];\n    const on = (e) => { seen.push(e.type); if (e.type === 'updateend') { cleanup(); res(seen.join(',')); } };\n    const cleanup = () => types.forEach((t) => sb.removeEventListener(t, on));\n    types.forEach((t) => sb.addEventListener(t, on));\n    try { sb.appendBuffer(data); } catch (e) { cleanup(); res('throws ' + errName(e)); }\n  });\n}\nasync function feed(sb, names) {\n  const out = [];\n  for (const n of names) out.push(await append(sb, await fetchBytes(n)));\n  return out;\n}\nfunction removeRange(sb, a, b) {\n  return new Promise((res) => {\n    const seen = [];\n    const types = ['updatestart', 'update', 'error', 'abort', 'updateend'];\n    const on = (e) => { seen.push(e.type); if (e.type === 'updateend') { cleanup(); res(seen.join(',')); } };\n    const cleanup = () => types.forEach((t) => sb.removeEventListener(t, on));\n    types.forEach((t) => sb.addEventListener(t, on));\n    try { sb.remove(a, b); } catch (e) { cleanup(); res('throws ' + errName(e)); }\n  });\n}\nconst snap = (v) => ({rs: v.readyState, ns: v.networkState, ct: R(v.currentTime), d: R(v.duration), b: ranges(v.buffered), err: v.error ? v.error.code : null, w: v.videoWidth, h: v.videoHeight, paused: v.paused, ended: v.ended, seeking: v.seeking});\nfunction record(target, label, types, out) {\n  for (const t of types) target.addEventListener(t, () => out.push(label + '.' + t));\n}\nconst VT = 'video/mp4; codecs=\"avc1.64001e\"';\nconst AT = 'audio/mp4; codecs=\"mp4a.40.2\"';\nconst AVT = 'video/mp4; codecs=\"avc1.64001e,mp4a.40.2\"';\n</script></body>",
+   "files": {
+    "mse-noise-v-init.mp4": "out/media-local/mse-noise-v-init.mp4",
+    "mse-noise-v-0.m4s": "out/media-local/mse-noise-v-0.m4s",
+    "mse-noise-v-1.m4s": "out/media-local/mse-noise-v-1.m4s",
+    "mse-noise-v-2.m4s": "out/media-local/mse-noise-v-2.m4s",
+    "mse-noise-v-3.m4s": "out/media-local/mse-noise-v-3.m4s",
+    "mse-noise-a-init.mp4": "out/media-local/mse-noise-a-init.mp4",
+    "mse-noise-a-0.m4s": "out/media-local/mse-noise-a-0.m4s",
+    "mse-noise-a-1.m4s": "out/media-local/mse-noise-a-1.m4s",
+    "mse-noise-a-2.m4s": "out/media-local/mse-noise-a-2.m4s",
+    "mse-noise-a-3.m4s": "out/media-local/mse-noise-a-3.m4s"
+   },
+   "http": true,
+   "measure": [
+    {
+     "js": "(async () => {\nconst MB = 1024 * 1024;\nasync function noise(kind) {\n  const init = await fetchBytes('mse-noise-' + kind + '-init.mp4');\n  const segs = [];\n  for (let i = 0; i < 4; i++) segs.push(await fetchBytes('mse-noise-' + kind + '-' + i + '.m4s'));\n  return {init, segs};\n}\nasync function open2(kind) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(kind === 'v' ? VT : AT);\n  sb.mode = 'sequence';\n  const n = await noise(kind);\n  await append(sb, n.init);\n  return {ms, v, sb, n};\n}\n// Appends segments in turn until an append is refused or `max` is reached.\nasync function fill(sb, n, max, state = {count: 0, bytes: 0}) {\n  for (let i = 0; i < max; i++) {\n    const d = n.segs[state.count % 4];\n    const r = await append(sb, d);\n    if (r !== 'updatestart,update,updateend') { state.err = r; break; }\n    state.count++; state.bytes += d.length;\n  }\n  return state;\n}\n\n// Fill the video buffer, move currentTime, append more: what is evicted?\n// Each segment is 1 s, so the buffered range after N appends is [0, N].\nconst table = [];\nfor (const target of [0, 0.5, 1, 2, 3.5, 10, 25, 'last-5', 'last-1']) {\n  const {ms, v, sb, n} = await open2('v');\n  const st = await fill(sb, n, 200);\n  const full = ranges(sb.buffered);\n  if (target !== 0) {\n    const end = full[full.length - 1][1];\n    const t = target === 'last-5' ? end - 5 : target === 'last-1' ? end - 1 : target;\n    v.currentTime = t;\n    await waitEvent(v, 'seeked', 5000);\n    await sleep(200);\n  }\n  const at = R(v.currentTime);\n  // Now append until refused again, a few at a time.\n  const extra = {count: st.count, bytes: st.bytes};\n  const log = [];\n  for (let round = 0; round < 5; round++) {\n    const r = await fill(sb, n, 1, extra);\n    log.push([extra.count, r.err || 'ok', JSON.stringify(ranges(sb.buffered))]);\n    delete extra.err;\n  }\n  table.push({target, ct: at, fullAt: st.count, full, log});\n  v.remove();\n}\nreturn table;\n})()"
+    }
+   ],
+   "viewport": [
+    640,
+    400
+   ]
+  },
+  {
+   "name": "quota-after-remove",
+   "html": "<!DOCTYPE html><body style=\"margin:0;background:#fff\"><script>\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\nconst R = (x) => (typeof x === 'number' ? Math.round(x * 1000) / 1000 : x);\nconst ranges = (tr) => { const a = []; for (let i = 0; i < tr.length; i++) a.push([R(tr.start(i)), R(tr.end(i))]); return a; };\nconst fetchBytes = async (n) => new Uint8Array(await (await fetch(n)).arrayBuffer());\nconst errName = (e) => (e && e.name) || String(e);\nconst tryIt = (f) => { try { return f(); } catch (e) { return 'throws ' + errName(e); } };\nconst waitEvent = (t, type, ms = 3000) => new Promise((res) => {\n  const timer = setTimeout(() => res('timeout'), ms);\n  t.addEventListener(type, () => { clearTimeout(timer); res(type); }, {once: true});\n});\nasync function open(opts = {}) {\n  const ms = new MediaSource();\n  const v = document.createElement('video');\n  v.muted = true; v.id = opts.id || 'v';\n  if (opts.width) { v.width = opts.width; v.height = opts.height; }\n  document.body.append(v);\n  const url = URL.createObjectURL(ms);\n  v.src = url;\n  const state = await waitEvent(ms, 'sourceopen');\n  return {ms, v, url, state};\n}\nfunction append(sb, data) {\n  return new Promise((res) => {\n    const seen = [];\n    const types = ['updatestart', 'update', 'error', 'abort', 'updateend'];\n    const on = (e) => { seen.push(e.type); if (e.type === 'updateend') { cleanup(); res(seen.join(',')); } };\n    const cleanup = () => types.forEach((t) => sb.removeEventListener(t, on));\n    types.forEach((t) => sb.addEventListener(t, on));\n    try { sb.appendBuffer(data); } catch (e) { cleanup(); res('throws ' + errName(e)); }\n  });\n}\nasync function feed(sb, names) {\n  const out = [];\n  for (const n of names) out.push(await append(sb, await fetchBytes(n)));\n  return out;\n}\nfunction removeRange(sb, a, b) {\n  return new Promise((res) => {\n    const seen = [];\n    const types = ['updatestart', 'update', 'error', 'abort', 'updateend'];\n    const on = (e) => { seen.push(e.type); if (e.type === 'updateend') { cleanup(); res(seen.join(',')); } };\n    const cleanup = () => types.forEach((t) => sb.removeEventListener(t, on));\n    types.forEach((t) => sb.addEventListener(t, on));\n    try { sb.remove(a, b); } catch (e) { cleanup(); res('throws ' + errName(e)); }\n  });\n}\nconst snap = (v) => ({rs: v.readyState, ns: v.networkState, ct: R(v.currentTime), d: R(v.duration), b: ranges(v.buffered), err: v.error ? v.error.code : null, w: v.videoWidth, h: v.videoHeight, paused: v.paused, ended: v.ended, seeking: v.seeking});\nfunction record(target, label, types, out) {\n  for (const t of types) target.addEventListener(t, () => out.push(label + '.' + t));\n}\nconst VT = 'video/mp4; codecs=\"avc1.64001e\"';\nconst AT = 'audio/mp4; codecs=\"mp4a.40.2\"';\nconst AVT = 'video/mp4; codecs=\"avc1.64001e,mp4a.40.2\"';\n</script></body>",
+   "files": {
+    "mse-noise-v-init.mp4": "out/media-local/mse-noise-v-init.mp4",
+    "mse-noise-v-0.m4s": "out/media-local/mse-noise-v-0.m4s",
+    "mse-noise-v-1.m4s": "out/media-local/mse-noise-v-1.m4s",
+    "mse-noise-v-2.m4s": "out/media-local/mse-noise-v-2.m4s",
+    "mse-noise-v-3.m4s": "out/media-local/mse-noise-v-3.m4s",
+    "mse-noise-a-init.mp4": "out/media-local/mse-noise-a-init.mp4",
+    "mse-noise-a-0.m4s": "out/media-local/mse-noise-a-0.m4s",
+    "mse-noise-a-1.m4s": "out/media-local/mse-noise-a-1.m4s",
+    "mse-noise-a-2.m4s": "out/media-local/mse-noise-a-2.m4s",
+    "mse-noise-a-3.m4s": "out/media-local/mse-noise-a-3.m4s"
+   },
+   "http": true,
+   "measure": [
+    {
+     "js": "(async () => {\nconst MB = 1024 * 1024;\nasync function noise(kind) {\n  const init = await fetchBytes('mse-noise-' + kind + '-init.mp4');\n  const segs = [];\n  for (let i = 0; i < 4; i++) segs.push(await fetchBytes('mse-noise-' + kind + '-' + i + '.m4s'));\n  return {init, segs};\n}\nasync function open2(kind) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(kind === 'v' ? VT : AT);\n  sb.mode = 'sequence';\n  const n = await noise(kind);\n  await append(sb, n.init);\n  return {ms, v, sb, n};\n}\n// Appends segments in turn until an append is refused or `max` is reached.\nasync function fill(sb, n, max, state = {count: 0, bytes: 0}) {\n  for (let i = 0; i < max; i++) {\n    const d = n.segs[state.count % 4];\n    const r = await append(sb, d);\n    if (r !== 'updatestart,update,updateend') { state.err = r; break; }\n    state.count++; state.bytes += d.length;\n  }\n  return state;\n}\n\nconst {ms, v, sb, n} = await open2('v');\nconst st = await fill(sb, n, 200);\nconst out = {full: [st.count, st.err, ranges(sb.buffered)]};\ndelete st.err;\nout.appendWhileFull = await append(sb, n.segs[0]);\nout.removeOne = await removeRange(sb, 0, 1);\nout.afterRemoveOne = ranges(sb.buffered);\nconst c0 = st.count;\nconst more = await fill(sb, n, 5, st);\nout.appendAfterRemove = [more.count - c0, more.err || 'ok'];\nout.after = ranges(sb.buffered);\nreturn out;\n})()"
+    }
+   ],
+   "viewport": [
+    640,
+    400
+   ]
+  }
+ ]
+}

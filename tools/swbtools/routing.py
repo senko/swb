@@ -12,6 +12,9 @@ pauses, so each hop is recorded and replayed like any other response.
 import asyncio
 import base64
 import logging
+import re
+import time
+from dataclasses import dataclass
 from typing import Any
 
 from playwright.async_api import BrowserContext, CDPSession, Error, Page
@@ -188,14 +191,103 @@ class Interceptor:
         await self.send("Fetch.continueRequest", {"requestId": event["requestId"]})
 
 
+@dataclass(frozen=True)
+class SlowRule:
+    """A slow replay rule (`replay --slow`, M15 step 1a): the answers to the
+    requests whose URL matches `match` (a regular expression searched in the
+    URL) are late. The first `after` matching requests are served at once.
+    Then the next `count` requests (all the rest when `count` is None) get
+    their answer `delay_ms` later, plus `len(body) / rate` seconds
+    when `rate` (bytes per second) is set, or never when `stall` is set. The
+    answer is one piece (`Fetch.fulfillRequest` cannot stream), so a
+    player that measures the bandwidth sees the whole time as the time to
+    the first byte and to the last byte."""
+
+    match: re.Pattern[str]
+    after: int = 0
+    delay_ms: int = 0
+    rate: int | None = None
+    stall: bool = False
+    count: int | None = None
+
+    def delay_for(self, body_length: int) -> float | None:
+        """The delay in seconds for an answer of `body_length` bytes; None
+        for a stall."""
+        if self.stall:
+            return None
+        seconds = self.delay_ms / 1000
+        if self.rate:
+            seconds += body_length / self.rate
+        return seconds
+
+
+def parse_slow_rule(text: str) -> SlowRule:
+    """Parses `after=N,count=N,delay=MS,rate=BYTES,stall,match=REGEX`: comma-separated
+    `key=value` items; `match` is required and last (its value is the rest of
+    the text, so that it can have commas). `stall` has no value. Raises
+    `ValueError` for anything else."""
+    head, sep, pattern = text.partition("match=")
+    if not sep or not pattern:
+        raise ValueError(f"--slow {text!r}: match=REGEX is required (and last)")
+    values: dict[str, int] = {}
+    stall = False
+    for item in (part.strip() for part in head.split(",")):
+        if not item:
+            continue
+        if item == "stall":
+            stall = True
+            continue
+        key, eq, value = item.partition("=")
+        if key not in ("after", "count", "delay", "rate") or not eq or not value.isdigit():
+            raise ValueError(
+                f"--slow {text!r}: bad item {item!r} "
+                "(after=N, count=N, delay=MS, rate=BYTES, stall)"
+            )
+        values[key] = int(value)
+    if values.get("rate") == 0:
+        raise ValueError(f"--slow {text!r}: rate must be above 0")
+    try:
+        regex = re.compile(pattern)
+    except re.error as error:
+        raise ValueError(f"--slow {text!r}: bad regular expression: {error}") from error
+    return SlowRule(
+        regex,
+        values.get("after", 0),
+        values.get("delay", 0),
+        values.get("rate"),
+        stall,
+        values.get("count"),
+    )
+
+
 class Replayer(Interceptor):
     """Serves every request from the fixture. A URL that is not in it is
     served by a replay pattern of the fixture (`Fixture.lookup`) or fails; the
-    failed URLs are in `missing`."""
+    failed URLs are in `missing`. With `slow` rules, some answers are late
+    (`SlowRule`); `served` has one `(seconds since the replayer was made,
+    URL, delay in seconds or None)` per answer."""
 
-    def __init__(self, fixture: Fixture) -> None:
+    def __init__(self, fixture: Fixture, slow: tuple[SlowRule, ...] = ()) -> None:
         super().__init__(fixture)
         self.missing: list[str] = []
+        self.slow = slow
+        self.served: list[tuple[float, str, float | None]] = []
+        self._matched = [0] * len(slow)
+        self._start = time.monotonic()
+
+    def _slow_delay(self, url: str, body_length: int) -> tuple[bool, float | None]:
+        """(late, delay): whether a rule makes this answer late, and by how
+        many seconds (None: for ever). The first rule that matches counts the
+        request."""
+        for number, rule in enumerate(self.slow):
+            if rule.match.search(url) is None:
+                continue
+            self._matched[number] += 1
+            late_number = self._matched[number] - rule.after
+            if late_number <= 0 or (rule.count is not None and late_number > rule.count):
+                return False, 0.0
+            return True, rule.delay_for(body_length)
+        return False, 0.0
 
     async def handle(self, event: dict[str, Any]) -> None:
         request = event["request"]
@@ -209,8 +301,20 @@ class Replayer(Interceptor):
             self.missing.append(url)
             await self.fail(event)
             return
-        log.info("served %s %s", method, url)
-        await self.fulfill(event, entry, self.fixture.read_body(entry))
+        body = self.fixture.read_body(entry)
+        late, delay = self._slow_delay(url, len(body))
+        self.served.append((round(time.monotonic() - self._start, 3), url, delay if late else 0.0))
+        if late:
+            log.info(
+                "slow %s %s: %s", method, url, "stalled" if delay is None else f"{delay:.2f} s"
+            )
+            if delay is None:
+                await asyncio.Event().wait()  # never set: until the page closes
+            else:
+                await asyncio.sleep(delay)
+        else:
+            log.info("served %s %s", method, url)
+        await self.fulfill(event, entry, body)
 
 
 class Recorder(Interceptor):
@@ -269,24 +373,49 @@ class Recorder(Interceptor):
             self.reused += 1
             await self.fulfill(event, reusable, self.fixture.read_body(reusable))
             return
-        if self.max_responses is not None and self._fetches >= self.max_responses:
-            if not self.refused:
-                log.warning("limit of %d responses reached: new requests fail", self.max_responses)
-            self.refused.append(url)
-            await self.fail(event)
-            return
-        self._fetches += 1
         headers = {
             name: value
             for name, value in request.get("headers", {}).items()
             if name.lower() not in _DROPPED_REQUEST_HEADERS
         }
+        fetched = await self._fetch(
+            url, method, headers, request.get("postData"), request_body_of(request)
+        )
+        if fetched is None:
+            await self.fail(event)
+            return
+        entry, body = fetched
+        await self.fulfill(event, entry, body)
+
+    async def fetch_record(self, url: str, method: str, headers: dict[str, str]) -> Entry | None:
+        """Fetches `url` from the network, records the response and returns
+        its entry (None if the fetch failed or the limit refused it). It is
+        for a capture that fetches URLs that the page did not request (the
+        URIs of HLS playlists, `capture --hls-all`)."""
+        fetched = await self._fetch(url, method, headers, None, None)
+        return None if fetched is None else fetched[0]
+
+    async def _fetch(
+        self,
+        url: str,
+        method: str,
+        headers: dict[str, str],
+        post_data: str | None,
+        request_body: bytes | None,
+    ) -> tuple[Entry, bytes] | None:
+        """The fetch and the record of `handle`. None: refused or failed."""
+        if self.max_responses is not None and self._fetches >= self.max_responses:
+            if not self.refused:
+                log.warning("limit of %d responses reached: new requests fail", self.max_responses)
+            self.refused.append(url)
+            return None
+        self._fetches += 1
         try:
             response = await self.context.request.fetch(
                 url,
                 method=method,
                 headers=headers,
-                data=request.get("postData"),
+                data=post_data,
                 max_redirects=0,
                 fail_on_status_code=False,
                 timeout=60_000,
@@ -295,15 +424,12 @@ class Recorder(Interceptor):
         except Error as error:
             log.warning("fetch failed: %s %s: %s", method, url, error)
             self.failed.append(url)
-            await self.fail(event)
-            return
+            return None
         pairs = [(header["name"], header["value"]) for header in response.headers_array]
-        entry = self.fixture.record(
-            method, url, response.status, pairs, body, request_body_of(request)
-        )
+        entry = self.fixture.record(method, url, response.status, pairs, body, request_body)
         if self.reuse_get and method == "GET" and 200 <= response.status < 300:
             self._reusable[url] = entry
         self.recorded.append(entry.url)
         self.statuses.append((response.status, method, entry.url))
         log.info("%d %s %s (%d bytes)", response.status, method, url, len(body))
-        await self.fulfill(event, entry, body)
+        return entry, body
