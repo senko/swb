@@ -199,3 +199,23 @@ What changes in this ADR:
   and the overflow menu draw as before and do nothing (M15 and later).
   Details and measurements: ADR 0047 "Implementation notes (M14 feature
   9)".
+
+## Update: Media Source Extensions, text tracks, fullscreen (2026-11-30, ADR 0048)
+
+M15 (ADR 0048) changes this ADR in three places:
+
+- **Scope.** A media element's resource can be a `MediaSource` (its Blob
+  URL as `src`): the element then plays the data that the page appends
+  (ADR 0048 sections 6 and 7) and fetches nothing. Without the `media`
+  feature `MediaSource` exists and supports no type, so pages fall back as
+  before.
+- **Sizes.** With MSE the natural size changes when the first frame of a
+  new size is shown (a rendition switch), with a `resize` event and a new
+  layout; before the first media segment it is the size of the init
+  segment's sample entry.
+- **Controls.** The fullscreen button of the native controls requests
+  fullscreen for the video element with the click's activation (ADR 0048
+  section 10; M15 step 5). The captions menu stays absent: cues are not
+  rendered in M15 (ADR 0048 section 9). `textTracks` exists (empty in step
+  3a; the tracks of the `<track>` children and of `addTextTrack` from step
+  4).

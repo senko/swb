@@ -3765,3 +3765,42 @@ limit). Item 7:
 met. Item 8: met (the Wikipedia video plays after a click with JavaScript off;
 the Mux files play; the media API exists on videojs.org, with the listed
 members missing).
+
+## Update: Media Source Extensions (2026-11-30, ADR 0048)
+
+ADR 0048 adds Media Source Extensions (M15). What changes in this ADR:
+
+- **Section 4, the boundary.** Two new C functions in `csrc/ffmpeg.c`: a
+  decoder for a codec (H.264, AAC) from its configuration bytes (the
+  `avcC` payload, the AudioSpecificConfig) and a time scale, and a packet
+  from bytes with its times, key flag and time scale (copied into FFmpeg's
+  padded buffer). The rules of section 4 apply (argument checks, opaque
+  handles, one `unsafe` operation per block, `just media-asan`). The spike
+  of ADR 0048 measured frames equal to those of the demuxer path.
+- **Section 5, input.** The pipeline has a second input besides the byte
+  source: a packet feed from the track buffers of a `MediaSource` (ADR 0048
+  section 6). It replaces the demuxer on the demux thread; there is no
+  fetch thread and no byte cache for it. The bytes of the track buffers draw
+  on the same page budget of 512 MiB (`Loader::media_budget()`) as the
+  byte caches, with reservations that fail at once (`QuotaExceededError`)
+  instead of waiting (ADR 0048 section 5).
+- **Section 6, threads.** The demux thread of an MSE element reads the
+  feed; the video thread, the queues, the frame budget, the bound of 16
+  open pipelines and suspend are unchanged. The watchdog does not count a
+  feed that waits for an append as a pipeline that needs data (ADR 0048
+  section 6, "The watchdog"): the no-progress limit of 10 s applies again
+  from the append that gives it a frame. A suspended MSE
+  pipeline keeps its track buffers. A new decoder configuration in the
+  stream (a new init segment) drains the old decoder and opens a new one
+  with the thread count of the new size.
+- **Section 7, the clock and seeks.** For the feed, a seek moves to the
+  random access point at or before the target in the track buffers; the
+  end of the buffered data is an underrun (`waiting`), never the end of
+  the stream, until `endOfStream()`; a gap is never skipped. A feed that
+  waits for an append has no pending work in virtual time.
+- **Sections 9 and 10, the natural size.** The pipeline reports the size of
+  each frame that becomes current, and the engine fires `resize` when it
+  changes (MSE rendition switches; also the backlog item of M14 feature
+  10a for files whose frames change size).
+- **Section 3, without the feature**: `MediaSource` exists and supports no
+  type (ADR 0048 section 1).

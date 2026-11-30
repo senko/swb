@@ -7677,33 +7677,82 @@ Steps:
    - Text tracks and fullscreen: short sections (the cue list and its
      updates on the media clock, cue boundaries within 50 ms; fullscreen
      in the top layer and the GUI window).
-3. Media Source Extensions: 3a the API objects (`MediaSource`,
-   `SourceBuffer`, `SourceBufferList`, `isTypeSupported` with Chromium's
-   answers, the object URL), the ISO BMFF byte stream and coded frame
-   processing (`buffered`, the quota, no playback yet), and an empty
-   `HTMLMediaElement.textTracks` (`implementer-hard`); 3b playback from
-   the track buffers (seeking, gaps, eviction, `endOfStream`, `duration`,
-   `readyState`, a new init segment) (`implementer-hard`); 3c hls.js on
-   the page (`implementer`): cross-origin `XMLHttpRequest` with
-   `arraybuffer` bodies up to 20 MB and `abort()`, the first frame,
-   playback of the whole stream, the quality menu, the cost of hls.js on
-   the page thread.
+
+   Done (2026-11-30): ADR 0048 "Media Source Extensions", with spikes
+   that are not committed (`out/m15-adr/spike.patch`, local).
+   - swb reads the ISO BMFF byte stream itself and FFmpeg only decodes
+     (two new C functions: a decoder from the `avcC` or the
+     AudioSpecificConfig, a packet from bytes). swb's frame table equals
+     `ffprobe` in decode times, sizes and key flags on all 90 Mux segments
+     and 28 test segments (12,245 frames). An FFmpeg demuxer per append was
+     rejected: it shifts Mux's presentation times by 8.5 to 16.7 ms where
+     Chromium does not, costs 31 ms per 20 MB append, and accepts
+     segments that Chromium refuses.
+   - An append of the largest segment (19.8 MB, 2160p) costs 6 to 8 ms
+     (Chromium 32 to 47 ms), so appends run on the page thread in a task;
+     in virtual time an append completes at the page time of its call.
+   - The state lives in the engine; the parser, the track buffers and the
+     packet feed are a new `swb-media` module (`mse/`). The quota (150 MiB
+     per video buffer, about 10.4 MiB per audio buffer) comes from the
+     page's media budget; eviction takes whole GOPs from the start, never
+     the GOP at `currentTime`.
+   - A rendition switch (a new decoder) loses no frame and shows the new
+     size at the segment boundary (the first frame after 6 ms at 720p, 63
+     ms at 2160p with 8 threads); a decoder from the init segment gives the
+     same pixels as the M14 demuxer path. The feed finishes the GOP it
+     started (the overlap result of the diagnosis).
+   - New probe case `start-gap-threshold`: Chromium plays from 0 when the
+     data starts by 0.98 s.
+   - Without the `media` feature, `MediaSource` exists and
+     `isTypeSupported` answers false.
+3. Media Source Extensions:
+   - 3a (`implementer-hard`): the API objects (`MediaSource`,
+     `SourceBuffer`, `SourceBufferList`, `isTypeSupported`, the object
+     URL), the ISO BMFF reader (with the NAL length check of an append),
+     coded frame processing, `buffered`, the quota and eviction, the
+     limits of ADR 0048 section 8, the cheap member reads of section 4,
+     the public lease on the media budget in `swb-net` (section 5), and
+     an empty `HTMLMediaElement.textTracks`; no playback and no FFmpeg
+     change. New probe rows: an edit list, `base-data-offset`, a `mehd`
+     duration, `appendBuffer` of a view, an audio frame across
+     `appendWindowStart` and inside another audio frame, `avc1` in
+     `audio/mp4`, an offset that puts the first frame 1 to 3 µs below 0,
+     the range merge with mixed frame durations (Mux's segments shifted
+     by 0.01 to 0.04 s; audio gaps of 0.02 and 0.03 s), the event order
+     of the Mux probe's appends; the quota limits calibrated on
+     `quota-video` and `quota-audio-bytes`.
+   - 3b (`implementer-hard`): playback from the track buffers: the two C
+     functions and their `media-asan` tests, the packet feed (the GOP
+     rule, a new decoder for a new configuration, `resize` at the first
+     frame of a new size, the start rule, seeks, gaps, `readyState`,
+     `endOfStream`, the reopening of an ended source, the watchdog rule
+     for a feed that waits for the page). New probe rows: a seek to a
+     position before a range, `ready-state-near-buffer-end` at 2.01 to
+     2.04 s. If it does not fit
+     one session: 3b1 one configuration (seeks, gaps, `readyState`,
+     `endOfStream`), 3b2 configuration changes and overlaps.
+   - 3c (`implementer`): hls.js on the page: cross-origin
+     `XMLHttpRequest` with `arraybuffer` bodies up to 20 MB and `abort()`,
+     the first frame, playback of the whole stream, the quality menu, the
+     cost of hls.js and of the member reads on the page thread.
 4. Text tracks (`implementer`): the WebVTT parser, `TextTrack`,
    `TextTrackList`, `TextTrackCue` and `VTTCue`, `<track>` loading
-   (CORS), `addTextTrack`, `activeCues` and `cuechange` on the media
-   clock; the storyboard thumbnails (item 3).
+   (CORS), `addTextTrack`, `activeCues` and `cuechange`, with cue
+   boundaries as due times of the media clock (ADR 0048 section 9); the
+   storyboard thumbnails (item 3).
 5. Fullscreen (`implementer`): `requestFullscreen()` and
    `exitFullscreen()` with the user activation rule, `fullscreenElement`,
    `fullscreenEnabled`, the events, `:fullscreen`, `::backdrop` and the
-   top layer; the GUI window and Escape (item 4).
+   top layer; the GUI window and Escape; the fullscreen button of the
+   default media controls (item 4; ADR 0048 section 10, ADR 0020).
 6. The rest of the player (`implementer`): the keyboard shortcuts, the
    auto-hide, the spinner (with the slow mode of swb's replay), rendition
    switches under a slow replay, and the other gaps on the page (items 5
    to 8).
 7. The exit test (`implementer`): each works item against Chromium on
    the new fixture and the probe files of step 1, the budgets in the GUI
-   (`swbtools media-gui` with the hero), hostile cases for Media Source
-   Extensions.
+   (`swbtools media-gui` with the hero), the hostile cases of ADR 0048
+   section 8.
 
 Then the maintenance review of M15.
 
@@ -7766,6 +7815,21 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   into `out/media-local/`, not committed.
 - M15 step 1: `messageerror` of `postMessage` could not be provoked in
   Chromium; find an input if a target needs it.
+- M15 step 2 (ADR 0048): `MediaSource.isTypeSupported` answers false for
+  Opus and FLAC in MP4, VP9, AV1, WebM, `audio/mpeg`, `audio/aac` and
+  `video/mp2t`, where Chromium answers true: swb has a byte stream reader
+  for ISO BMFF with H.264 and AAC only. WebM is also in the M15 "Later"
+  list (YouTube).
+- M15 step 2 (ADR 0048): the bytes of the track buffers come from the
+  page's 512 MiB media budget, so several large players on one page get
+  `QuotaExceededError` sooner than in Chromium.
+- M15 step 2: an audio frame across `appendWindowStart` (Chromium likely
+  trims it; not measured).
+- M15 step 2: FFmpeg's mov demuxer shifts presentation times by the
+  largest negative composition offset when there is no edit list (8.5 to
+  16.7 ms on Mux's segments). M14's playback of an MP4 file with negative
+  `ctts` offsets may differ from Chromium by that shift; measure with a
+  file in `media-frames`.
 
 ## Backlog from M14
 

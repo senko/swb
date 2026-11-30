@@ -4,6 +4,36 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-11-30: M15 step 2, ADR 0048 "Media Source Extensions"
+
+- Decision: swb reads the ISO BMFF byte stream itself and FFmpeg only
+  decodes. A spike compared this with an FFmpeg demuxer per append on
+  all 90 segments of the Mux stream and the 28 test segments: swb's
+  frame table equals `ffprobe` in decode times, sizes and key flags
+  (12,245 frames), and its presentation times are Chromium's; the
+  demuxer shifts them by 8.5 to 16.7 ms, costs 31 ms per 20 MB append and
+  accepts segments that Chromium refuses.
+- Appends run on the page thread in a task: the largest segment (19.8 MB)
+  costs 6 to 8 ms, against 32 to 47 ms in Chromium.
+- A second spike fed a decoder with packets from Rust across a rendition
+  switch: no frame lost, the new size at the segment boundary, the same
+  pixels as the M14 demuxer path.
+- The quota and eviction follow Chromium's measured numbers and come from
+  the page's media budget. Text tracks and fullscreen have short sections.
+- A new probe case: Chromium starts playback at 0 when the first data
+  starts by 0.98 s.
+- The review found three gaps in the design, now fixed in the ADR: a feed
+  that waits for an append would have tripped the 10 s watchdog of ADR
+  0047 (Chromium survives a 15 s stall); times in floating point seconds
+  would have dropped Mux's first GOP (hls.js's offset and the first frame
+  differ by 3.3e-9 s), so times are integer microseconds; and memory and
+  work per frame had no bound (now 64 bytes per frame charged, 1,000,000
+  frames per track buffer, 100,000 frames per task, incremental ranges).
+  The facts that the design states without a measurement are marked, with
+  probe rows for steps 3a and 3b.
+- Next: step 3a, the API objects, the byte stream reader and coded frame
+  processing.
+
 ## 2026-11-30: M15 step 1, the diagnosis of the videojs.org player
 
 - M15 planned in detail (roadmap): 12 works items from the owner's list

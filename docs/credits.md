@@ -339,6 +339,20 @@ Format: source, license (for code), what it influenced.
   — the color conversion of video frames (ADR 0047 section 9; the cap of
   the Cb-to-B coefficient at 2.0 was found by fitting Chromium's pixels,
   not from any source)
+- W3C Media Source Extensions (https://w3c.github.io/media-source/) and
+  its ISO BMFF byte stream format
+  (https://w3c.github.io/mse-byte-stream-format-isobmff/); ISO/IEC
+  14496-12 (the ISO base media file format: the boxes of the init and
+  media segments, the sample flags), ISO/IEC 14496-1 (the descriptors of
+  `esds`), ISO/IEC 14496-15 (`avcC` and the NAL unit length fields) and
+  ISO/IEC 14496-3 (AudioSpecificConfig); WHATWG HTML, text tracks and
+  `<track>`; W3C WebVTT (https://w3c.github.io/webvtt/); WHATWG Fullscreen
+  API (https://fullscreen.spec.whatwg.org/) — the design of ADR 0048 and
+  the box reader of its spike (written for swb, not committed). From
+  earlier reading: the step had no network, and no page was fetched for it.
+  The Chromium error messages that ADR 0048 quotes (for example
+  `CHUNK_DEMUXER_ERROR_APPEND_FAILED: ...`) are copied from the output of
+  the probe files (`MediaError.message` in Chromium), not from its source.
 - GNU Lesser General Public License 2.1 (FSF), FFmpeg's `LICENSE.md`
   and its "License and Legal Considerations" checklist
   (https://ffmpeg.org/legal.html; from earlier reading, the page was not
@@ -624,6 +638,11 @@ Format: source, license (for code), what it influenced.
   and read the installed headers of the build again (`avcodec.h`:
   `max_pixels`; `pixdesc.h`, `channel_layout.h`, `mem.h`); the license
   text `licenses/LGPL-2.1.txt` is FFmpeg's `COPYING.LGPLv2.1`, unchanged.
+  M15 step 2 (ADR 0048) used the API documentation of `av_new_packet`,
+  `av_packet_new_side_data` with `AV_PKT_DATA_NEW_EXTRADATA`,
+  `AVCodecContext.extradata` and `AV_INPUT_BUFFER_PADDING_SIZE` in the
+  installed headers for its spike, and the system's `ffprobe` 7.1.5 as a
+  reference for the frame tables.
 - PipeWire 1.4.2 (MIT; https://pipewire.org/) — the audio output of media
   builds (ADR 0047 section 8). Read: the headers and API documentation of
   `pipewire/stream.h`, `pipewire/thread-loop.h`, `pipewire/version.h` and

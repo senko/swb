@@ -1,0 +1,903 @@
+# ADR 0048: Media Source Extensions
+
+- Status: proposed
+- Date: 2026-11-30
+
+## Context
+
+M15 (roadmap, "M15: The videojs.org player") makes the player of
+videojs.org work. Its hls.js 1.7.4 plays Mux's HLS stream (H.264 and AAC in
+fragmented MP4, 7 video and 3 audio renditions, 9 segments of 4 s) over
+Media Source Extensions (MSE). The owner decided (ground rules, 2026-11-20
+and 2026-11-30): FFmpeg demuxes and decodes; swb writes MSE with the
+segment boundaries of its byte stream formats, the media clock and the
+synchronization; dedicated workers, `MediaSourceHandle`, WebM in MSE and
+native HLS are not in M15.
+
+Step 1 ([player-diagnosis.md](../player-diagnosis.md)) measured what the
+page does in Chromium 148 (sections 3 and 4), the APIs behind it (section 9,
+the probe files `tools/probes/mse-*.json`, `vtt-tracks.json`,
+`fullscreen-api.json`) and the open questions (sections 8 and 9.11). Its
+results are the input of this ADR; the section numbers below that start
+with "diagnosis" point there.
+
+What exists (base 2e1b710): the media element and the pipeline of ADR 0047.
+The pipeline reads a byte source on a demux thread (FFmpeg's demuxer
+through custom I/O, section 5), decodes audio there, decodes and converts
+video on a video thread, and reports to the element in the engine
+(`engine/src/media/`), which fires the events as media element tasks. The
+C boundary (`swb-media-ffi`) opens decoders only from a demuxer's stream
+(`swb_decoder_open`). The Blob URL store is in the binding state of
+`swb-web` (`file_api`, `BlobUrls`). The engine's media state answers a
+script's read of any member with one `MediaInfo` record
+(`EngineHost::media_state`).
+
+**The spikes.** This ADR was written with spikes that are not committed (the
+patch and the commands are in the notes of the step). A Rust example in
+`swb-media-ffi` reads the ISO BMFF byte stream itself (option A, below), and
+two new C functions open a decoder from codec configuration bytes and make a
+packet from bytes. Release build, one thread, the development machine (20
+cores, load average about 5 from other work); FFmpeg 9.0.2 in-process,
+`ffprobe` 7.1.5 of the system for the comparison.
+
+1. **Who reads the `moof`** (on the 90 media segments of the 10 renditions
+   of `fixtures/js/videojs-player`, with their 8 distinct init segments, and
+   the 28 test segments of `fixtures/media/mse/`; 12,245 frames):
+   - **A, swb's reader** (top-level box scan; `moov`, `trak`, `tkhd`,
+     `mdhd`, `hdlr`, `stsd` with `avc1`/`avcC` and `mp4a`/`esds`, `mvex`,
+     `trex`; `moof`, `traf`, `tfhd`, `tfdt`, `trun`): decode time stamp,
+     size and key flag equal `ffprobe -show_packets` for every frame;
+     durations equal wherever `ffprobe` gives one (it gives none for Mux's
+     video packets) except the last audio frame of two test segments
+     (`trun` says 512 samples, FFmpeg 1024). Presentation times equal
+     FFmpeg's for all test segments and Mux's audio. For Mux's video
+     FFmpeg adds a constant to every presentation time: 767, 850, 1500,
+     1406 and 1318 ticks of 1/90000 s (8.5 to 16.7 ms) by rendition (for
+     540p it is the largest negative composition offset, 850). Chromium's
+     `buffered` for Mux's first 540p segment is [0.043, 4.005]
+     (diagnosis 9.4); A gives [0.04267, 4.00497], FFmpeg's times give
+     0.0521 at the start. hls.js sets `timestampOffset` to -0.0426667 =
+     -3840/90000 so that A's first frame lands on 0.
+   - **B, a fresh libavformat demuxer per append** (init + segment through
+     the custom I/O): FFmpeg 9.0.2 in-process gives the same shifted
+     times as `ffprobe`.
+   - **Decoder configuration for A**: the `avcC` payload as extradata of
+     the H.264 decoder and the AudioSpecificConfig of the `esds` as
+     extradata of the AAC decoder. The frames that come out are equal in
+     RGBA (`Scaler`, hash per frame) to those of M14's path (demuxer and
+     its decoder): 96 of 96 frames of Mux's 720p segment 1, 25 of 25 of
+     `vb-1`. libavformat on the init segment alone also opens (0.55 ms
+     video, 0.80 ms audio) and gives the codec parameters, without color
+     tags or profile (it has no frame to read).
+   - **Cost of one append** (median; B includes the copy of init +
+     segment into one buffer):
+
+     | Segment | A, frame table only | A, frames copied out | A, in 64 KiB appends | B, open + read |
+     |---|---|---|---|---|
+     | 2160p segment 7, 19.8 MB, 96 frames | 0.002 ms | 6.1 ms | 8.0 ms | 30.8 ms (max 34.9; the open alone 29.2) |
+     | 720p segment 1, 1.57 MB, 96 frames | 0.001 ms | 0.32 ms | 0.41 ms | 4.2 ms |
+     | audio segment 0, 99 KB, 188 frames | 0.002 ms | 0.008 ms | 0.011 ms | 0.20 ms |
+
+     B's cost is `avformat_find_stream_info`, which decodes frames to find
+     the stream parameters. Chromium takes 32 to 47 ms from `updatestart`
+     to `updateend` for 16 to 20 MB and 2 ms for audio (diagnosis 8).
+   - **Broken segments** (`v-1-*`; Chromium in diagnosis 9.3):
+
+     | Segment | A (spike) | B | Chromium |
+     |---|---|---|---|
+     | `mdat` cut in half | holds 9,191 bytes, no frame yet (the spike parses whole boxes) | 11 packets | the 10 complete frames, then an error at the next append |
+     | `moof` claims 16 MiB | holds 18,687 bytes and waits | all 25 packets | waits, buffers nothing |
+     | 1500 random bytes in the `mdat` | 25 frames; the NAL unit lengths of samples 11 and 12 do not fill their samples (no false finding on the 63 Mux video segments and the test streams) | 25 packets, no error | code 3 at the append ("Failed to prepare video sample for decode") |
+
+   - **C boundary**: A needs two new functions (a decoder from a codec and
+     its configuration bytes, a packet from bytes with its times) and two
+     `unsafe` blocks on the Rust side of the same kind as the existing
+     ones; the parser is safe Rust. B needs no new function, or one more
+     (an open without `avformat_find_stream_info`) to lower its cost.
+2. **Decoding packets from track buffers.** A decoder from the `avcC` of
+   540p fed with the packets of segment 0, then Mux's 720p init segment
+   and segment 1, then from 720p to 2160p:
+
+   | Switch | Threads | Drain of the old decoder | Open of the new one | First frame of the new size (new decoder / same decoder with `AV_PKT_DATA_NEW_EXTRADATA`) |
+   |---|---|---|---|---|
+   | 540p to 720p | 1 | 0 frames held | 0.03 ms | 8.3 ms / 7.9 ms |
+   | 540p to 720p | 8 | 8 frames, 1.65 ms | 0.26 ms | 5.9 ms / 7.1 ms |
+   | 720p to 2160p | 8 | 8 frames, 2.75 ms | 0.31 ms | 63 ms / 64 ms |
+
+   In every case all frames come out once, in order, and the first frame
+   of the new size has the presentation time of the new segment's first
+   frame (4.004956 s, 8.008956 s): the size changes exactly at the
+   segment boundary. Steady decode cost: 540p 1.47 ms a frame and 720p
+   2.66 ms with one thread; with 8 threads 0.41, 0.68 and 5.4 ms (2160p).
+   Audio: segment 0 of `audio-hi-0`, 1 of `-med-0`, 2 of `-lo-0` and 3 of
+   `-hi-0` share one init segment (the same AudioSpecificConfig); one
+   decoder takes all four: 797 packets, 797 frames, 816,128 samples (the
+   sum of the `trun` durations), no repeated time stamp. An AAC decoder
+   opens in 0.36 to 0.97 ms.
+3. **Where coded frame processing runs.** A's frame table costs
+   microseconds; the copy of the frame bytes is the cost of an append:
+   6.1 to 8.0 ms for the largest segment of the stream (19.8 MB), against
+   Chromium's 32 to 47 ms.
+
+One more fact came from a new probe case (`mse-playback.json`,
+`start-gap-threshold`, three equal runs): with the data shifted by
+`timestampOffset`, Chromium starts playback from 0 (`readyState` 4, the time
+runs) when the first frame is at 0.98 s or earlier; at 1.03 s `readyState`
+is 1 and the time stays at 0.
+
+## Decision
+
+### 1. The objects and where their state lives
+
+**Engine.** The state of every `MediaSource` and `SourceBuffer` lives in
+the engine, in the document's media state (`engine/src/media/source.rs`, a
+new module beside `select.rs` and `load.rs`): a table of `MediaSource`
+records by id (`readyState`, `duration`, the attached element, the list of
+its buffers, the live seekable range) and a table of `SourceBuffer` records
+(`mode`, `updating`, `timestampOffset`, the append window, the parser state,
+the generate-timestamps and group times of the coded frame processing, the
+handle of its track buffers). The algorithms of the specification run
+there, not in the bindings.
+
+**Bindings.** `swb-web` binds `MediaSource`, `SourceBuffer` and
+`SourceBufferList` from the IDL of the specification (copied into
+`crates/web/idl/` under the W3C Software and Document License, ground rules
+2026-10-22; the members that
+Chromium has, diagnosis 9.3; not `appendBufferAsync`, not the
+`audioTracks`, `videoTracks` and `textTracks` of a buffer, not
+`handle`). A wrapper holds the record's id; every member calls a new
+`EngineHost` method (`media_source_command`, `source_buffer_command`, and
+cheap reads, section 4). `SourceBufferList` objects are kept per source (the
+same object on each read of `sourceBuffers` and `activeSourceBuffers`).
+
+**Byte stream and track buffers: `swb-media`.** A new module
+`crates/media/src/mse/` holds the parts that need no FFmpeg: the ISO BMFF
+segment parser (section 2), the track buffers and coded frame processing
+(section 3), eviction (section 5) and the packet feed of the pipeline
+(section 6). It is plain safe Rust with unit tests on the test streams and
+compiles in every build; the engine calls it.
+
+**The object URL.** `URL.createObjectURL(mediaSource)` makes a
+`blob:ORIGIN/UUID` URL as for a `Blob` and stores an entry of a new kind in
+`BlobUrls` (the source's id instead of bytes); the binding tells the engine
+(`EngineHost::media_source_url(id, url)`), which keeps the map from URL to
+source in the document. `revokeObjectURL` removes both. A `fetch()` or
+`XMLHttpRequest` of such a URL is a network error (`TypeError`, measured).
+The resource selection of the element (`select.rs`), when its URL is a
+`blob:` URL that maps to a `MediaSource`, attaches the source instead of
+fetching (section 7). An entry does not keep the source alive beyond the
+document (the store lives as long as the document, as for blobs).
+
+**Attachment.** One element per source: a source whose `readyState` is not
+`closed` fails a second attachment (code 4, measured); a source detached by
+`load()` or by removing `src` cannot be attached again in Chromium (code 4,
+measured: "a source can be attached once"); swb does the same (a flag
+"was attached" on the record).
+
+**`isTypeSupported`** (also the check of `addSourceBuffer` and
+`changeType`): the syntax rules of diagnosis 9.3 (type and parameter name
+case-insensitive, optional quotes, a missing closing quote accepted, white
+space ignored, `codecs` required and non-empty, other parameters ignored,
+the argument converted to a string, no argument or a Symbol a `TypeError`).
+`true` exactly for `video/mp4` and `audio/mp4` whose every codec is one
+that swb's byte stream parser and FFmpeg build handle:
+`avc1.XXXXXX` and `avc3.XXXXXX` (six hex digits, any case; the prefix is
+case-sensitive) in `video/mp4` (`avc1` in `audio/mp4`: unmeasured, a
+probe row of step 3a), and `mp4a.40.2`, `mp4a.40.5`, `mp4a.40.29`,
+`mp4a.67` in either. Chromium also answers `true` for `flac`
+and `opus` in MP4, VP9 and AV1 in MP4 and WebM, `audio/mpeg`, `audio/aac`
+and `video/mp2t`; swb answers `false` for them in M15 (a departure: no
+parser for those byte streams yet; each is a backlog item). A page then
+chooses another type (hls.js asks for `audio/mpeg` only for MP3 renditions;
+Mux's are AAC).
+
+**Without the `media` feature** (works item 12): `MediaSource`,
+`SourceBuffer` and `SourceBufferList` exist with their full surface (ADR
+0047 section 3: the element API exists in full); `isTypeSupported` answers
+`false` for every type and `addSourceBuffer` throws `NotSupportedError`. So
+`Hls.isSupported()` is false and the player sets the master playlist as
+`src` and shows its error dialog, as today.
+
+**Absent**: `ManagedMediaSource` (Chromium has none; hls.js then takes
+`MediaSource`), `MediaSourceHandle` and `MediaSource.prototype.handle`
+(they come with workers, backlog). `MediaSource.canConstructInDedicatedWorker`
+exists and is `false` (Chromium: `true`; swb has no worker MSE).
+
+### 2. The ISO BMFF byte stream
+
+The parser of a `SourceBuffer` follows the MSE byte stream format for ISO
+BMFF and ISO/IEC 14496-12; it is option A of the spike.
+
+- **Boxes.** It scans top-level boxes: a 32-bit size, the type, a 64-bit
+  size when the size is 1, 16 more header bytes for `uuid`. A size of 0
+  (to the end of the file) or a size below the header is an error. Known
+  top-level types: `ftyp`, `moov` (the init segment), `styp`, `moof`,
+  `mdat` (a media segment), and the boxes that are accepted and skipped:
+  `sidx`, `ssix`, `prft`, `emsg`, `free`, `skip`, `uuid`, `udta`, `meta`,
+  `pdin`, `mfra`. Any other type is an error at once, without waiting for
+  its bytes (Chromium fails 4,096 random bytes at once). Inside `moof` and
+  `moov`, unknown boxes are skipped (Mux has two `uuid` boxes in each
+  `moof`).
+- **Partial boxes.** The bytes of an incomplete box are held between
+  appends; complete boxes are parsed from the appended bytes in place, so
+  only the tail of an append is copied into the held buffer. A `moof` is
+  parsed when it is complete. In an `mdat`, each frame of the last `moof`
+  goes to coded frame processing as soon as its bytes are there (the
+  frames of a cut `mdat` that are complete are buffered, measured). The
+  held bytes of an `mdat` are those from the lowest data offset of a frame
+  not yet processed to the end of the received bytes; in the usual layout
+  (frames in `trun` order, as Mux's and the test streams) that is the one
+  incomplete frame, but two `traf`s whose frames are not in `mdat` order
+  can hold more (bounded by the `moof` limit and the quota, section 8).
+- **A box that never completes** (a `moof` that claims 16 MiB): the
+  parser waits, as Chromium does. The held bytes count against the
+  buffer's quota (section 5), so a page that keeps appending to an endless
+  box gets `QuotaExceededError` from `appendBuffer`, never unbounded
+  memory.
+- **The init segment.** `moov` with `mvex`/`trex` (without `mvex` the
+  segment is not fragmented: an error). Per `trak`: `tkhd` (track id),
+  `mdhd` (time scale, above 0), `hdlr` (`vide`, `soun`), the one entry of
+  `stsd`: `avc1`/`avc3` with `avcC` (and `pasp` for the aspect ratio,
+  `colr` for the color tag, as ADR 0047 section 9 uses the stream's tag),
+  or `mp4a` with `esds` (object type 0x40, or 0x66 to 0x68 for MPEG-2
+  AAC; the DecoderSpecificInfo is the decoder's configuration); the
+  `trex` defaults. Encrypted entries (`encv`, `enca`) and other codecs are
+  an error. Tracks must match the buffer's type (an audio init segment in
+  a video buffer is an error, measured). An init segment may come again at
+  any time, with the same or another configuration (a rendition switch:
+  measured, no `changeType` needed); it applies to the frames that follow.
+  An edit list (`edts`) is ignored in M15: Mux's and the test streams have
+  none; step 3a adds a probe case with one and follows Chromium.
+- **The media segment.** `moof` with `traf`s: `tfhd` (track id, which
+  must be in the init segment; the defaults; `default-base-is-moof`),
+  `tfdt` (version 0 or 1; required), `trun`s (data offset, first sample
+  flags, per-sample duration, size, flags, composition offset, signed in
+  version 1). A frame's decode time is `tfdt` plus the durations before
+  it, its presentation time the decode time plus the composition offset
+  (no shift: Chromium's times, spike 1); it is a random access point when
+  `sample_is_non_sync_sample` is clear. Data offsets count from the start
+  of the `moof` (`default-base-is-moof`, and the first `traf` without
+  it); a `tfhd` with `base-data-offset-present` names an offset in a file,
+  which a byte stream does not have: an error (Chromium not measured;
+  step 3a adds a probe row). Every frame's bytes must lie inside the
+  `mdat` that follows the `moof`.
+- **Checks at the append** (Chromium fails these at the append, not at the
+  decode): an H.264 sample must be a sequence of NAL units whose length
+  fields (size from the `avcC`) fill it exactly, each with a forbidden
+  zero bit of 0 (spike: finds the noise of `v-1-noise` and nothing in the
+  real streams); an AAC sample must not be empty. Limits: section 8.
+- **`abort()`** resets the parser: the held bytes and the current `moof`
+  go, the frames already processed stay (measured: 0.08 to 0.12 s
+  buffered after `abort()` in a segment); the next append must start at a
+  box (else an error, measured); the init segment's state stays. While a
+  segment is parsed in part, setting `timestampOffset` or `mode` throws
+  `InvalidStateError` (measured).
+- **Errors**: the append error algorithm of the specification: reset the
+  parser, `updating` false, `error` then `updateend` (tasks), then the end
+  of stream algorithm with a decode error. With the element at
+  `HAVE_NOTHING` that is code 4 and the source closes (its buffers are
+  removed); later it is code 3 and the source is `ended` (both measured).
+  The messages are Chromium's (`CHUNK_DEMUXER_ERROR_APPEND_FAILED:
+  RunSegmentParserLoop: stream parsing failed` for code 4; the probe rows
+  give the text of code 3).
+
+### 3. Coded frame processing and track buffers
+
+**The algorithm** is the specification's "coded frame processing" and the
+algorithms it calls (<https://w3c.github.io/media-source/>), per frame,
+with the rules that Chromium shows (diagnosis 9.3):
+
+- **Times are integer microseconds**, and every comparison of the
+  algorithm is on integers. A frame's time converts from ticks as
+  round(ticks × 10^6 / time scale), for each frame from its own tick count
+  (the `tfdt` plus the sum of the durations before it, in ticks), never by
+  adding rounded values. `timestampOffset`, `appendWindowStart` and
+  `appendWindowEnd` convert as round(seconds × 10^6) when the page sets
+  them. This matters at once for the target: hls.js sets
+  `timestampOffset` -0.0426667 and Mux's first frame is at 3840/90000 =
+  0.0426666… s; in floating point seconds the sum is -3.3e-9, below the
+  window start 0, and the window rule below would drop the whole first
+  GOP. In integers both are 42,667 µs and the first frame is at 0, as in
+  Chromium (`buffered` from 0 after the offset). A unit test uses Mux's
+  offset and first segment; step 3a adds a probe row with an offset that
+  puts the first frame 1 to 3 µs below 0.
+- `timestampOffset` is added to both times; any finite value, also
+  negative (hls.js: -0.0426667).
+- `mode = "sequence"`: the group start time sets the offset, so segments
+  follow one another whatever their `tfdt` (measured order 2, 0, 3, 1 gives
+  [0, 4]); `abort()` keeps the offset. `"segments"` is the default.
+- A discontinuity (a decode time that goes back, or jumps by more than two
+  frame durations) ends the coded frame group and asks for a new random
+  access point.
+- The append window: a frame is kept when its presentation time is at or
+  after `appendWindowStart` and its end at or before `appendWindowEnd`;
+  a dropped frame makes the following frames wait for the next random
+  access point, so the window cuts whole GOPs (measured: window 0.5 to 1.5
+  keeps [1.08, 1.48]). The window applies after the offset; with the
+  default start 0, frames before 0 are dropped silently. No partial trim
+  of audio frames in M15 (backlog: a probe of an audio frame across the
+  window start).
+- Overlaps: a new frame removes the frames of the track buffer whose
+  presentation time lies in its interval, and the frames that depend on
+  them up to the next random access point; a frame that only starts inside
+  an older frame removes that one only for video and only when it starts
+  within 1 µs of it (the specification's coded frame processing,
+  <https://w3c.github.io/media-source/#sourcebuffer-coded-frame-processing>,
+  the step for a frame that starts inside an existing frame; unmeasured in
+  Chromium). An audio frame that starts inside an older audio frame keeps
+  the older one (the same step; unmeasured, a probe row of step 3a).
+  Measured: a segment 0.5 s later replaces from its key frame; one 0.02 s
+  later leaves [0.08, 1.10].
+- `remove(start, end)`: the frames in [start, the next random access point
+  at or after end) go, with their dependents up to the next random access
+  point (measured: `remove(1.5, 2.5)` leaves [0.08, 1.48] and [3.08,
+  4.08]); `updatestart`, `update`, `updateend` as tasks; a range outside the
+  data is a no-op with the three events. A `remove` that takes the frame at
+  the playhead does not change `currentTime` or `readyState` at once
+  (measured); section 6 says what playback does.
+- Duration: frames past the current duration grow it (the duration change
+  algorithm, `durationchange`).
+
+**Track buffers.** One track buffer per track of the buffer's init segment
+(at most one video and one audio track per `SourceBuffer` in M15; a muxed
+buffer has two). A track buffer holds its frames in decode order: per frame
+the decode and presentation time (microseconds, after the offset), the
+duration, the key flag, the index of the decoder configuration that was
+current when it was appended (a list of configurations per track buffer:
+init segments with new bytes add one), and the bytes as an `Arc<[u8]>` (one
+allocation per frame; the feed of section 6 clones the `Arc`, not the
+bytes). An index by presentation time of the random access points answers
+the lookups of seeks, removals and eviction. Each frame costs memory
+beyond its bytes (the `Arc`, the table entry): it is charged as its size
+plus 64 bytes against the quota and the page budget (section 5), and a
+track buffer holds at most 1,000,000 frames, so that a page of 1-byte
+frames cannot hold memory that no budget sees.
+
+**`buffered`.** Of a buffer: the intersection of the ranges of its track
+buffers; the ranges of a track buffer are the union of the frames' [pts,
+pts + duration), with gaps of at most one frame duration of that track
+merged (measured with frames of equal duration: 0.04 s merges, 0.05 s does
+not). Which duration counts when they differ is not measured: Mux's video
+has frame durations of 3754 and 850 ticks, so "the largest" gives 41.7 ms
+and "the previous frame's" 9.4 ms, and hls.js's gap handling depends on
+the answer. Step 3a adds probe rows (Mux's 540p segment 0, then segment 1
+shifted by 0.01 to 0.04 s; audio gaps of 0.02 and 0.03 s) and sets the
+rule from them; until then the rule is the largest frame duration seen in
+the track. Of the element: the intersection
+of the active buffers' ranges; a buffer with an init segment and no frames
+makes it empty; a buffer without an init segment is left out; after
+`endOfStream()` the last range of each buffer extends to the highest end
+(measured). The range list of a track buffer is kept sorted and updated
+incrementally: an insert, a removal or an eviction changes only the ranges
+around the frames it touches (a loop of one-frame appends over a large
+buffer stays linear). A track buffer has at most 4,096 ranges; an append
+that would make more is an append error (a hostile page can make one range
+per frame; Chromium's limit, if any, is not measured). A read copies the
+ranges.
+
+### 4. Threads and events
+
+**An append runs on the page thread, in a task.** `appendBuffer(data)`
+checks (the "prepare append" steps: removed buffer, `updating`, the
+element's error, an `ended` source opens again with `sourceopen`, the
+eviction and the quota of section 5), takes the bytes, sets `updating`,
+queues `updatestart`, and queues an append entry in the media task queue of
+the engine (as the `Entry::Select` marker of `engine/src/media/`). The page
+pump runs the entry as its own task: the segment parser loop and the coded
+frame processing over the whole append, then `updating` false, `update`,
+`updateend`, and the element's state changes with their events
+(`durationchange`, `resize`, `loadedmetadata`, `loadeddata`, `canplay`,
+`canplaythrough`, `progress`, in the order of section 7). `remove()` runs
+the same way. The spike's numbers decide it: an append costs 6 to 8 ms for
+the largest segment of the stream (Chromium: 32 to 47 ms), 0.3 to 0.4 ms
+for a 720p segment, microseconds for audio; the parser and the coded frame
+processing have no blocking call. A pipeline thread would add a channel,
+a second copy of the buffer state for the cheap reads, and an order between
+threads that the tests would have to pin down.
+
+**Work per task.** One append entry processes at most 100,000 frames; if
+the append has more, the entry queues a continuation entry and the next
+task goes on from there (`updating` stays true; `update` and `updateend`
+come after the last part). Each of Mux's segments (96 video frames, 188
+audio frames) finishes in one task; a hostile append of tiny frames cannot
+hold the page thread for seconds. In virtual time the continuations run
+before virtual time moves, so an append still completes at the page time
+of its call.
+
+**The bytes.** `appendBuffer` detaches the `ArrayBuffer` (Chromium does,
+measured) and the engine takes its bytes without a copy when the argument
+is a whole `ArrayBuffer`; a view's bytes are copied (whether Chromium
+detaches the buffer of a view is not measured: a probe row of step 3a). The
+frames are then copied once out of the segment
+into their `Arc<[u8]>`, so that a removal frees the bytes of the frames it
+takes (a frame never keeps a whole segment alive).
+
+**Events** are tasks of the media element event task source (ADR 0047
+section 10, ADR 0028 section 7), each with its microtask checkpoint:
+`updatestart`, `update`, `updateend`, `error`, `abort` at the buffer;
+`sourceopen`, `sourceended`, `sourceclose` at the source;
+`addsourcebuffer`, `removesourcebuffer` at the lists. Two buffers update
+independently (measured). `abort()` while `updating` (the append entry has
+not run): the entry is dropped, `abort` then `updateend`, no `update`
+(measured order). A second `appendBuffer`, `remove`, `timestampOffset=`,
+`mode=`, `appendWindow*=`, `changeType`, `endOfStream()` or `duration=`
+while a buffer updates throws `InvalidStateError`; `buffered` and `abort()`
+do not (measured).
+
+**Cheap reads.** The page reads `currentTime` 5,931 times, `paused` 4,568
+and `buffered` 1,324 times in 51 s (diagnosis 8). A read of one member
+must not build the whole `MediaInfo` record, run the DOM change processing
+when no media element changed, or allocate the strings and range lists of
+the members it does not return. Step 3a splits the read into one host call
+per member (or a member selector) and keeps the source's and the buffers'
+`buffered` ranges computed (section 3); a read of `currentTime` reads the
+media clock. Budget, measured by step 3c on the hero: each of these reads
+at most 2 µs in a release build (`buffered` at most 5 µs with 3 ranges).
+
+**Virtual time.** The append entry is a queued task, so virtual time does
+not move between `appendBuffer` and `updateend`: an append completes at the
+page time of its call, on every run. Tests assert that `updateend`'s
+`performance.now()` equals the time of the call in virtual time, and that
+the order of the events equals Chromium's. Waiting for an append is never
+pending work of the pipeline (section 6).
+
+### 5. The quota and eviction
+
+**Limits per `SourceBuffer`** (diagnosis 9.5): 150 MiB of coded frame bytes
+for a buffer whose init segment has a video track (Chromium accepted 149.3
+MiB and refused the next 3.2 MB), and about 10.4 MiB for an audio-only
+buffer (Chromium: 334 appends of 31.9 KB accepted). swb counts the frame
+bytes plus 64 bytes per frame (section 3) plus the held bytes of an
+incomplete box; Chromium's figures are appended segment bytes, with the
+boxes. Step 3a calibrates both limits so that the probe rows `quota-video`
+and `quota-audio-bytes` give Chromium's counts with the test streams. The
+quota is per `SourceBuffer`: a muxed buffer has one quota for its two
+tracks, and its eviction removes, from the start, a video GOP and the audio
+frames of the same time range together, until the new bytes fit.
+
+**The page budget.** All track buffers and held bytes of a page draw on the
+media byte budget of ADR 0047 section 5 (`Loader::media_budget()`, 512 MiB,
+shared with the byte caches of the media resources). The budget's methods
+are `pub(crate)` in `swb-net` today and its `Reservation` type belongs to
+the fetch API, so step 3a adds a small public handle in `swb-net` for the
+track buffers: a lease on the media budget with a `try_grow` that fails at
+once (never waits) and a `shrink`, which gives its bytes back when it is
+dropped. An append grows the buffer's lease; a frame's bytes go back when
+the frame's last clone drops (so the frames of a GOP that the feed still
+holds stay counted, section 6). The lease never takes more than the
+budget: the byte caches of media resources may take their floor over the
+limit (ADR 0047 section 5), and when they hold the whole budget an append
+gets `QuotaExceededError` until they shrink. So the quota of a buffer is the
+smaller of its own limit and what the page has left; three 4K players
+(160 MiB each with audio) fit, a fourth gets `QuotaExceededError` sooner,
+and hls.js frees its back buffer on that error (diagnosis 8). The decoded
+frame budget (2 GiB per process) and the bound of 16 open pipelines (ADR
+0047 section 6) are unchanged: an MSE element's pipeline is one of the 16,
+and a suspended MSE pipeline keeps its track buffers (they are the only
+copy of the data) and frees its decoders and threads.
+
+**Eviction** runs inside `appendBuffer` (the specification's coded frame
+eviction, in "prepare append"), before the bytes are taken: when the bytes
+held plus the size of the new append exceed the quota, whole GOPs go from
+the start of the buffer (the lowest presentation times), each GOP from its
+random access point to the next, until the new bytes fit; never the GOP
+that contains `currentTime` or any GOP after it (measured: with the
+playhead at 10 s the data from 0 to 9 s goes first; at 0.5 s nothing
+goes). If the bytes still do not fit, `appendBuffer` throws
+`QuotaExceededError` synchronously, fires no event and leaves the source
+open (measured).
+
+### 6. The pipeline's input: a packet feed from the track buffers
+
+**A second input.** ADR 0047's pipeline reads its packets from a demuxer on
+the demux thread. For an element with a `MediaSource` the demux thread
+reads them from the track buffers instead (the "feed"): the rest of the
+pipeline (the audio decode and resample, the video thread, the queues, the
+clock, the frame budget, suspend) stays as it is, and the watchdog with the
+one change below ("The end of the data and gaps"). The
+input is an enum in `decode.rs` (`Demux` over a byte source, or `Feed`
+over the shared track buffers); the seeks and the end of the data differ.
+
+**Sharing.** The track buffers of a `SourceBuffer` are an
+`Arc<Mutex<TrackStore>>` with a condition variable. The page thread holds
+the lock to insert or remove frames (the parsing and the copy happen before
+it takes the lock) and to compute `buffered`; the feed holds it to take the
+next frames (it clones their `Arc`s) and to find a random access point. No
+lock is held while decoding or across an FFmpeg call. An append or a removal
+wakes the feed. The feed's wait has the pipeline's commands in its
+predicate: a stop, a seek, a suspend, a close, `endOfStream()`, a removal
+of its data and the watchdog's notify (ADR 0047 section 11) also wake it,
+and it checks its generation after each wake. A test closes the element
+while the feed waits and checks that the thread ends.
+
+**Which buffers play.** A source can have several buffers with a video
+track (Chromium accepts two video buffers, diagnosis 9.3). The feed reads
+the first buffer in `sourceBuffers` order that has a video track and the
+first that has an audio track; these are the `activeSourceBuffers`. The
+other buffers buffer and evict as usual and are not played, and the
+element's `buffered` leaves them out. Chromium's choice in this case is
+not measured (hls.js uses one buffer per kind).
+
+**Decoders from the init segment.** Two new C functions (ADR 0047 section
+4 rules: checks of every argument, opaque handles): a decoder for a codec
+(H.264, AAC) from its configuration bytes (the `avcC` payload or the
+AudioSpecificConfig) with the track's time scale, the thread count and
+`max_pixels` of ADR 0047 sections 6 and 11; and a packet from bytes with its
+times, flags and time scale (the bytes are copied into FFmpeg's padded
+packet buffer: 20 MB per 4 s at 2160p). The frames are equal to those of
+the demuxer path (spike 1). The color tags are the `colr` box of the sample
+entry when present, else the frame's tags (the SPS), then the untagged rule
+of ADR 0047 section 9.
+
+**The feed's position.** It reads each track in decode order from a
+position. A seek (and the start) puts it at the random access point at or
+before the target in each track (the frames before the target are decoded
+and dropped, as in ADR 0047 section 7). To keep playback steady while a
+page appends over the data ahead (hls.js's down switch, diagnosis 3.9), the
+feed **finishes the GOP it has started** from its own clones of that GOP's
+frames, whatever an append or a removal does to the track buffer meanwhile;
+at the end of the GOP it looks up the next random access point at or after
+the GOP's end in the current track buffer. Measured case (diagnosis 3.9):
+720p segment 1 was appended, then 360p segments 1 and 2 over the same
+range 48 ms later, and Chromium showed 720p from 3.99 s and 360p from 7.96
+s; with Mux's one key frame per segment this rule gives the same.
+
+The snapshot point: when the feed needs the first frame after a GOP (or
+at the start, or after a seek), it takes the whole next GOP of the track
+(clones of the frames' `Arc`s) under the track store's lock. An append's
+coded frame processing and a removal take the same lock, so the order of
+the two is the order in which they take the lock. In real time that
+depends on thread timing, as in Chromium (where the 48 ms case also
+depends on how far ahead the decoder runs). In virtual time the feed's
+step runs when the pipeline's update brings it there, which is not
+ordered against page tasks; the test of the 3.9 case accepts either GOP
+at the switch point and checks that no frame is lost and the sizes
+change only at GOP boundaries. The snapshot keeps the frames of at most
+one GOP per track alive after they leave the track buffer; their bytes
+stay charged to the page budget until the snapshot drops them (section
+5), so a hostile GOP cannot double memory unseen.
+
+**A new configuration.** A frame whose configuration index differs from
+the decoder's: the feed drains the decoder (its delayed frames come out),
+opens a decoder for the new configuration (new thread count and frame
+budget share for the new size), and continues at that frame, which is a
+random access point (a frame after a new init segment that is not one is
+dropped by the coded frame processing). Measured: no frame lost, the first
+frame of the new size at its time, 6 to 8 ms to the first frame at 720p
+and 63 ms at 2160p with 8 threads, so the queue of decoded frames (6 frames,
+250 ms at 24 fps) covers it when the feed runs ahead of the clock. A
+configuration with the same bytes keeps the decoder (Mux's three audio
+groups share one). Not `AV_PKT_DATA_NEW_EXTRADATA` on the old decoder: it
+works for H.264 at the same cost, but keeps the thread count of the old
+size, and does not cover a change of codec (`changeType`).
+
+**`resize` and the natural size.** `videoWidth` and `videoHeight` change
+when the first frame of a new size becomes the current frame, not at the
+append (measured); the pipeline reports the size of each frame that
+becomes current (today it reports it at the metadata) and the engine fires
+`resize` then. The first natural size comes from the init segment (`avc1`
+width and height with `pasp`) at `loadedmetadata`.
+
+**The end of the data and gaps.** At the end of what is buffered, the feed
+waits on the condition variable (no drain: a decoder that is not drained
+keeps its last frames back, so playback stops about 0.1 s before the
+buffered end, as Chromium's `waiting` at 0.96 to 0.98 s with data to 1.08
+s, measured). The queue runs dry, the element fires `waiting` and goes to
+`HAVE_CURRENT_DATA` (2), the clock stops (ADR 0047 section 7). A gap in the
+track buffer is the same: playback stops before it and **never skips it**
+(measured: no skip for 6 s, `ended` never fires); gaps of at most one frame
+are merged (section 3) and crossed. When an append fills the data, the
+feed continues and the element fires `canplay`, `playing`,
+`canplaythrough`, `progress` (measured order). In virtual time a feed that
+waits for an append has no pending work (the page's tasks bring the data),
+so the clock can jump as for a stalled network.
+
+**The watchdog.** ADR 0047's watchdog fails a pipeline with code 3 when its
+owner needs data and its threads made no progress for 10 s. A feed that
+waits for an append waits for the page, not for a stuck decoder or
+network thread: Chromium plays on after a stall of 15 s under the slow
+replay (diagnosis 3.9). So the feed's wait at the end of the buffered
+data or before a gap is not "needs data" for the watchdog: the owner does
+not register the pipeline with the watchdog while the feed has no frame
+to give and the track buffers have no data ahead of its position. The
+no-progress limit applies again from the next append or removal that
+gives the feed a frame. A test stalls a playing MSE element for 30 s (in
+virtual and in real time) and then appends: playback continues, no
+error.
+
+**`readyState`** comes from the buffered ranges at the current position
+and the decoded data: `HAVE_METADATA` (1) when all buffers have an init
+segment and the position is not in the element's `buffered` ranges or the
+frame at a seek target is not decoded yet; `HAVE_ENOUGH_DATA` (4) when it is
+(Chromium goes from 1 to 4 in one step, as for files); `HAVE_CURRENT_DATA`
+(2) at an underrun. Before the first range: at `currentTime` 0, a first
+buffered range that starts by about 1 s counts as covering the position
+(measured at the start only: data from 0.98 s plays from 0, data from
+1.03 s does not; Mux's data starts at 0 after hls.js's offset), and the
+clock runs from 0 through the gap with the first frame shown. A seek to a
+position before a range is unmeasured: step 3b adds probe rows (a seek to
+0 after a pause, a seek to 5 s with data from 5.9 s) and follows them. A
+seek target within the last frames of the buffered data waits for more
+data, as the decoder holds those frames back (measured: `readyState` 4 at
+2.0 s and 1 at 2.05 s with data to 2.08 s, so the threshold lies between
+0.03 and 0.08 s before the end). Step 3b uses the frames that the decoder
+holds back as the rule and extends the probe row
+`ready-state-near-buffer-end` to targets 2.01 to 2.04 s.
+
+**Seeks.** A seek inside the buffered ranges: the feed moves to the random
+access point at or before the target in each track and the decoders are
+flushed; the events are those of a seek with data (`seeking`, `waiting`,
+`seeked`, `canplay`, `playing` while playing, measured in diagnosis 3.3).
+Outside them: `seeking` stays true and `readyState` is 1 until an append
+covers the target; data elsewhere does not end it (measured). A seek past
+the buffered end with `duration` Infinity sets `currentTime` to the last
+buffered end (measured: 2.5 becomes 2.08).
+
+**`endOfStream()`**: the source goes to `ended`, `sourceended`, the
+duration becomes the highest buffered end (`durationchange`); the feed
+drains the decoders at the end of each track buffer; playback reaches the
+duration and fires `pause` then `ended` (measured); `readyState` stays 4.
+With an error argument: code 2 (`network`) or 3 (`decode`) with Chromium's
+messages; with no data: code 4 and the source closes (measured).
+
+**Reopening.** An `appendBuffer` or a `remove` on an `ended` source sets it
+`open` and fires `sourceopen` before `updatestart` (the "prepare append"
+and the `remove` steps; hls.js's quality menu relies on it, diagnosis 3.9).
+A feed that has drained its decoders treats new data like a seek to its
+position: flush, then the next random access point at or after the end of
+the last frame it fed. If the page sets `duration` beyond the data and does
+not call `endOfStream()` again, the element waits at the end with
+`readyState` 2, as Chromium did in one run of the quality menu (diagnosis
+3.9).
+
+**Audio and video over a rendition switch.** Each track has its own
+configuration list and decoder; the clock stays the audio clock (ADR 0047
+section 7). An audio group change appends the new init segment and
+segments over the same range: same configuration bytes, same decoder; the
+feed's GOP rule applies to audio frames (each one a random access point),
+so the samples already in the ring play and the new frames follow at their
+times without a gap (spike 2: no repeated or missing time stamp). Works
+item 9 measures the sync with the trace of M14.
+
+### 7. The element with Media Source Extensions
+
+- **Resource selection** (HTML and MSE "attaching to a media element"):
+  `src` (or a `source`'s URL) that is a Blob URL of a `MediaSource` in
+  this document: if the source is `closed` and was never attached, attach
+  it: the source becomes `open` and `sourceopen` is queued after
+  `loadstart`; `networkState` `NETWORK_LOADING`, `readyState` 0,
+  `duration` NaN (measured). Otherwise (revoked URL, attached elsewhere, a
+  second attachment): code 4 `MEDIA_ELEMENT_ERROR: Format error`. `src`
+  set and the URL revoked in the same task gives the error too (the
+  selection runs later, measured). `currentSrc` is the Blob URL.
+- **Detaching** (`load()`, `src` removed, the element's load algorithm):
+  the source closes: `readyState` `closed`, `duration` NaN, its buffers
+  removed (`removesourcebuffer` per buffer), `sourceclose`; the element
+  fires `abort` and `emptied` (measured order: `abort`,
+  `removesourcebuffer`, `sourceclose`, `emptied`); a read of a removed
+  buffer's `buffered` throws `InvalidStateError`.
+- **`duration`**: NaN until the first init segment; then the init
+  segment's duration if it has one (`mehd`, or a non-zero `mvhd`
+  duration: the specification; Chromium is unmeasured, step 3a adds a
+  probe row with a `mehd`), else Infinity (measured: NaN to Infinity);
+  `ms.duration = x`
+  sets it (below the highest buffered end: `InvalidStateError`; NaN or
+  negative: `TypeError`); `endOfStream()` sets the highest end. Each change
+  fires `durationchange`.
+- **`seekable`**: [0, duration] for a finite duration; for Infinity, the
+  live seekable range if set, else [0, the highest buffered end]
+  (measured: [0, 12.08] for data from 10 s), else empty.
+- **Events in order** (diagnosis 9.4 and 9.11 point 6): `loadstart`,
+  `sourceopen`; when every buffer in `sourceBuffers` has received an init
+  segment (the specification's "initialization segment received"
+  algorithm; measured: `readyState` stays 0 until every buffer has one)
+  `durationchange`, `resize`, `loadedmetadata` (`readyState` 1). In the
+  probe with Mux's real segments (diagnosis 9.4) these events came after
+  the first media segment; whether that follows from the order of the
+  probe's appends or from another rule is open, so step 3a adds the
+  probe's append order to the tests and compares the page's order of
+  appends and events with the log of diagnosis 3.1. With the
+  first data at the
+  position `loadeddata`, `canplay`, `canplaythrough` together, then
+  `progress`; at the end of the data `waiting` (`readyState` 2); after
+  `endOfStream()` and the end `pause`, `ended`. The page's own log
+  (diagnosis 3.1) is the check: `loadstart`, `sourceopen`,
+  `durationchange` (the `duration` setter), the appends,
+  `durationchange`, `resize` (960 x 540), `loadedmetadata`, `loadeddata`,
+  `canplay`, `canplaythrough`.
+- **`progress` and `suspend`** of a media resource do not apply to the
+  bytes of a `MediaSource` except the `progress` after appended data
+  (measured); no `stalled`.
+- **`HTMLMediaElement.textTracks`** (step 3a): a `TextTrackList` object,
+  the same on every read, with `length` 0, indexed access, `getTrackById`,
+  `onchange`, `onaddtrack`, `onremovetrack` and the `EventTarget` methods,
+  so that hls.js's test `textTracks && 'onchange' in textTracks` passes
+  (without it hls.js stops silently, diagnosis 4). Step 4 fills it.
+
+### 8. Limits for hostile appends
+
+| What | Limit | When it is passed |
+|---|---|---|
+| Bytes of one append | the buffer's quota (section 5) | `QuotaExceededError` from `appendBuffer`, no event |
+| Appends in flight | one per buffer (`updating`) | `InvalidStateError` |
+| Bytes held for an incomplete box | count against the quota | `QuotaExceededError` at the next append |
+| `SourceBuffer`s per source | 32 (Chromium: no limit up to 35 in the probe; swb's choice) | `QuotaExceededError` from `addSourceBuffer` (the specification's error for "cannot add more") |
+| Tracks per init segment | one video and one audio track used; more tracks of a kind, or a kind the buffer's type does not name: append error | `error`, code 4 or 3 |
+| Frames per `trun` | bounded by the box (each frame's fields must be in it) and at most 100,000 per `moof` | append error |
+| Frames per track buffer | 1,000,000; each frame charged as its size plus 64 bytes (section 3) | `QuotaExceededError` from `appendBuffer` when the next append cannot fit after eviction; an append error when one `moof` passes it |
+| Frames per append task | 100,000, then a continuation task (section 4) | not an error |
+| Ranges per track buffer | 4,096 (section 3) | append error |
+| `traf` per `moof`, `trun` per `traf` | at most the init segment's track count; at most 64 `trun` per `traf` | append error |
+| Bytes of one `moof` | 16 MiB (Mux's are about 2 KB); the held bytes count against the quota meanwhile | append error |
+| Box nesting | at most 16 levels inside `moov` and `moof`; at most 4 `stsd` entries read (the first one is used); the `esds` descriptors at most 4 levels deep | append error |
+| Bytes of one frame | 16 MiB (the packet bound of ADR 0047's pipeline) | append error |
+| Frame size | ADR 0047 section 11 (16,384 px per side, 8192 x 4352 pixels in all), checked on the init segment's sample entry and on each decoded frame as today | append error at the init segment (code 4 before metadata); code 3 in the decoder |
+| Time stamps | time scale above 0; `tfdt` and the sums of durations in ticks as 64-bit integers, the conversion to µs in `i128` (or checked arithmetic: an overflow is an append error); presentation times after the offset within ±2^53 µs, checked after the conversion (the page sees `f64` seconds, exact in that range) | append error |
+| Decoder configuration | at most 64 KiB of `avcC` or AudioSpecificConfig | append error |
+| Configurations per track buffer | at most 64 alive (the frames of older ones still in the buffer keep theirs); an init segment that would add a 65th: append error | append error |
+| MediaSource URLs | as Blob URLs (`MAX_BLOB_URLS` of `file_api`) | `QuotaExceededError` from `createObjectURL` |
+
+Every append error goes through the append error algorithm (section 2): no
+panic, no unbounded allocation, the page keeps running. The hostile-page set
+gets MSE cases in step 7 (the broken test segments, a `moof` that claims
+4 GiB, appends past the quota in a loop, 100 buffers, a segment of 200,000
+tiny frames, `timestampOffset` of ±1e300).
+
+### 9. Text tracks (short)
+
+- **State**: the cue lists live in the engine, per media element: its
+  `TextTrack` records (kind, label, language, id, mode, the cues by id with
+  start, end and `pauseOnExit`, the active set). The objects (`TextTrack`,
+  `TextTrackList`, `TextTrackCue`, `VTTCue`, `TextTrackCueList`) are
+  binding objects that hold ids, as `MediaSource` does; a `VTTCue` that is
+  not in a track keeps its values in the binding until `addCue`. The
+  fields that only scripts read (`line`, `position`, `size`, `align`,
+  `vertical`, `snapToLines`, the text) stay in the binding object.
+- **The WebVTT parser** is a module of `swb-engine` (`media/webvtt.rs`):
+  the file parser of the WebVTT specification with Chromium's measured
+  departures (diagnosis 9.7: `align:middle`, the settings with an
+  alignment ignored as a whole), and the cue text parser for
+  `getCueAsHTML()`, which builds a `DocumentFragment` through the DOM. It
+  runs on the page thread when a `<track>` load completes (2,000 cues
+  measured; the storyboard has 36).
+- **Loading**: a `<track>` whose track's mode becomes `hidden` or
+  `showing` (by script, or by `default`) fetches its `src` through the
+  page's loader with destination `track` and the CORS mode of the media
+  element's `crossorigin` attribute (no attribute and another origin: an
+  error, also with `Access-Control-Allow-Origin`, measured); the result is
+  `load` or `error` at the element and `readyState` 2 or 3; `addtrack` and
+  `change` on the list as measured.
+- **Cue times on the media clock**: the active set changes at cue
+  boundaries; the next boundary after the current media time (the
+  smallest start or end of the cues of the `hidden` and `showing` tracks
+  that is ahead) is one of the media due times of ADR 0047 section 9
+  (`media_next_due`), so the GUI wakes for it and virtual time stops at it:
+  `cuechange` on the track and `enter`/`exit` on the cues come within 50 ms
+  of the boundary (Chromium: within 50 ms, not at the 4 Hz of
+  `timeupdate`). A seek or a change of the cues runs the update once (one
+  `cuechange`, `exit` events before `enter` events, in cue order).
+  `pauseOnExit` pauses at the cue's end. `activeCues` reads the active set.
+- **Limits** (the parser runs on the page thread): a WebVTT file of at
+  most 16 MiB (read through the page's loader and its budget; larger:
+  `error` at the `<track>`), at most 100,000 cues per track (more cues in
+  a file are dropped with a `warn!`; an `addCue` past the limit throws
+  `QuotaExceededError`), at most 64 KiB of text per cue (cut), at most 256
+  text tracks per element (`addTextTrack` past it throws
+  `QuotaExceededError`). The parse of one file runs in one task; step 4
+  measures a 16 MiB file and lowers the limit if the task passes 50 ms.
+  Step 7 adds hostile cases for them.
+- **Not in M15**: rendering of cues (`::cue`, the `showing` display), the
+  native controls' captions menu, `VTTRegion`, in-band text tracks of
+  media files and of MSE.
+
+### 10. Fullscreen (short)
+
+- **The fullscreen element** joins the top layer of ADR 0037
+  (`Document`'s top layer, with its `::backdrop`): `requestFullscreen()`
+  pushes it, `exitFullscreen()` pops one level (a stack: measured), and
+  `fullscreenElement` is the top of the document's stack (for an element
+  in a shadow tree, its shadow host; for an element in a frame, the
+  frame's `iframe` in the parent document). The UA style of the
+  specification for `:fullscreen` (fixed, inset 0, the viewport's size,
+  `margin: 0`, `box-sizing: border-box`, `object-fit: contain`,
+  `transform: none`, with `!important`), `html` with
+  `overflow: hidden` while any element is fullscreen, `::backdrop` black;
+  `:fullscreen` matches the element (the free state bit `FULLSCREEN` of
+  `ElementState`); `:-webkit-full-screen` as an alias.
+- **User activation**: a request needs transient activation and consumes
+  it (measured); without it the promise rejects with `TypeError:
+  Permissions check failed` and `fullscreenerror` fires. The other
+  failures as measured (not connected, a bad `navigationUI`,
+  `exitFullscreen()` when not fullscreen).
+- **The promise and the events**: the promise resolves before
+  `fullscreenchange`, which is one event dispatched at the element and
+  bubbling to the document (measured order); `webkit` names for the
+  `webkit` calls only; the change runs at the next rendering update.
+- **The GUI** (winit): entering fullscreen hides swb's toolbar and calls
+  the window's borderless fullscreen; leaving restores both. The viewport
+  becomes the monitor's size, with a `resize` event. Escape while a
+  document has a fullscreen element fully exits fullscreen and is not
+  given to the page (today Escape stops the load); a fullscreen window that
+  the user leaves through the desktop exits fullscreen in the page too.
+- **Headless and tests**: as headless Chromium, the viewport does not
+  change, `screen.width` and `screen.height` equal the viewport,
+  `outerWidth` and `outerHeight` keep swb's values, `(display-mode:
+  fullscreen)` matches, and Escape is a key of the page (measured: it does
+  not exit). Tests leave fullscreen by `exitFullscreen()`, the player's
+  button or `f`.
+- **The native controls'** fullscreen button (ADR 0020) requests
+  fullscreen for the video element with the click's activation (step 5).
+
+### 11. Updates of ADR 0047 and ADR 0020
+
+Both get an update section with this ADR's date: ADR 0047 for the
+pipeline's second input (section 6), the two new C functions (section 4 of
+0047), the byte budget shared with the track buffers (section 5) and the
+per-frame size report; ADR 0020 for the element's MSE source, the text
+tracks list and the fullscreen button of the native controls.
+
+## Alternatives
+
+- **B: a fresh libavformat demuxer per append.** No new parser in swb and
+  no new C function. Rejected: FFmpeg's presentation times for Mux's video
+  differ from Chromium's by 8.5 to 16.7 ms (spike 1), so hls.js's
+  `timestampOffset` would not put the first frame at 0; it costs 30.8 ms
+  per 20 MB append and 4.2 ms per 720p segment (decoding inside
+  `avformat_find_stream_info`); it needs the whole `moof` and `mdat` before
+  it gives a frame; it returns frames where Chromium waits (a `moof` that
+  claims 16 MiB) and accepts what Chromium refuses (noise in the `mdat`);
+  and the decisions of MSE (offsets, windows, gaps, the merge threshold)
+  would still be swb's code on top of it.
+- **libavformat on the init segment alone, for the decoder parameters.**
+  Works (0.5 to 0.8 ms), but needs a demuxer handle per configuration,
+  gives no color tags without frames, and A's parser reads the same bytes
+  for nothing.
+- **Coded frame processing on a pipeline thread** with the events posted
+  back. Rejected for M15: the append costs at most 8 ms on the page thread
+  for the stream's largest segment, a thread would need a second copy of the
+  buffer state for the cheap reads and an order between threads for the
+  tests. If a future target appends larger segments, the parser can move to
+  a thread behind the same append entry (the entry then waits for it as
+  pending work).
+- **New extradata on the old decoder** at a rendition switch
+  (`AV_PKT_DATA_NEW_EXTRADATA`). Same cost and result for H.264 (spike 2),
+  but the thread count and the frame budget share stay those of the old
+  size, and a codec change needs a new decoder anyway.
+- **One segment as one allocation** in the track buffer (frames as slices
+  of it). Saves the per-frame copy (6 ms at 20 MB), but a removal or an
+  eviction of part of a segment keeps all of its bytes alive, which breaks
+  the quota's meaning.
+- **Answer `isTypeSupported` as Chromium for every type.** A page would
+  then append Opus, FLAC, VP9, MPEG audio or MPEG-TS that swb's parser
+  cannot read, and fail at the append instead of choosing a type that
+  works.
+- **Drop the GOP rule of the feed** (always read the current track
+  buffer). An append over the range that the decoder is in would hand it
+  frames of another GOP in the middle (a broken picture) or force a seek
+  and a stall where Chromium plays on (diagnosis 3.9).
+
+## Consequences
+
+- swb parses the ISO BMFF byte stream itself (the spike's reader has 670
+  lines without the checks of section 2 and without tests) and FFmpeg only
+  decodes MSE data; the M14 demuxer path is unchanged for media files.
+- `swb-media-ffi` gets two C functions and two `unsafe` blocks; `just
+  media-asan` covers them with the MSE tests.
+- The engine gets the MSE state and algorithms; `swb-media` the parser,
+  track buffers and the feed; `swb-web` the three interfaces and an entry
+  kind of the Blob URL store. Without the `media` feature the API exists
+  and answers that nothing is supported.
+- Appends run on the page thread: 6 to 8 ms for a 20 MB segment, which the
+  frame budget of the GUI absorbs at 24 fps; larger appends cost more in
+  proportion (at most the 150 MiB quota, about 50 ms).
+- The track buffers count against the page's media byte budget (512 MiB):
+  several large players on one page get `QuotaExceededError` sooner than
+  in Chromium.
+- Departures from Chromium, each in the backlog: `isTypeSupported` answers
+  `false` for the byte streams swb cannot parse; no partial trim of audio
+  frames at the append window start; edit lists and `base-data-offset`
+  until step 3a's probe rows; `canConstructInDedicatedWorker` is `false`;
+  32 buffers per source.
+- Open for the steps: the exact audio quota constant (3a), the cost of the
+  member reads (3a, 3c), the probe rows for edit lists and
+  `base-data-offset` (3a).
