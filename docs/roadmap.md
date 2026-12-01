@@ -7803,8 +7803,8 @@ Steps:
        a decoder of the new configuration (with the thread count of its
        size) replaces it; no frame is lost. An init segment with the same
        bytes keeps the decoder, also A, then B, then A. Every init segment
-       needs a random access point next (MSE step 3.3), so a GOP has one
-       configuration.
+       needs a random access point next (MSE "initialization segment
+       received"), so a GOP has one configuration.
      - `videoWidth` and `videoHeight` change and `resize` fires when the
        first frame of a new size becomes current. `resize-on-new-init`
        and `resize-with-change-type` equal Chromium's rows with no
@@ -7820,11 +7820,48 @@ Steps:
      `XMLHttpRequest` with `arraybuffer` bodies up to 20 MB and `abort()`,
      the first frame, playback of the whole stream, the quality menu, the
      cost of hls.js and of the member reads on the page thread.
-4. Text tracks (`implementer`): the WebVTT parser, `TextTrack`,
-   `TextTrackList`, `TextTrackCue` and `VTTCue`, `<track>` loading
-   (CORS), `addTextTrack`, `activeCues` and `cuechange`, with cue
-   boundaries as due times of the media clock (ADR 0048 section 9); the
-   storyboard thumbnails (item 3).
+
+     3c done (2026-12-01): hls.js on the videojs.org page (ADR 0048
+     "Implementation notes (M15 step 3c)").
+     - The player log of the hero in Chromium (three runs each of `idle`,
+       `play-end` and `quality`, kept in `out/m15-f3c/`) and in swb
+       (`swb --headless --init-script`, `tools/player/swb_run.py`): the
+       calls on `MediaSource` and `SourceBuffer`, the appends, the
+       `remove` ranges, `endOfStream`, the element's events and the
+       `resize` playheads are equal. The differences: the text tracks
+       (step 4), fullscreen and picture-in-picture (step 5),
+       `isTypeSupported("audio/mpeg")`, the timing of append events, and
+       one audio segment that Chromium appends after the 360p choice.
+     - The quality menu: 1080p, 360p, 2160p and Auto give the same
+       removals, reopenings, appends and `resize` events as Chromium, with
+       no error and no `waiting`. The first view equals Chromium's except
+       the fullscreen and picture-in-picture buttons.
+     - A stall that only real time showed: a removal cut the GOP that the
+       feed had copied, an append replaced that GOP with one of the same
+       start, and the feed waited at a gap (the 2160p choice stalled in 2
+       of 3 real-time runs). The feed now restarts in a GOP that starts
+       before the end of the last one and reaches past it.
+     - `XMLHttpRequest`: the 2160p segments (19.8 and 16.5 MB) arrive and
+       play with no change. A 20 MB body is in the heap twice until its
+       request is collected (backlog). An append of 20 MB copies the
+       bytes twice: 7.7 ms in the call, 5.8 ms in the append task.
+     - Costs (release media build, real time, budgets of diagnosis 6):
+       `canplay` 0.42 s (1.5 s); the `adapter` module 35 to 42 ms to
+       parse; hls.js's work 2.5 ms per segment; a read of `currentTime`
+       or `paused` 50 ns (2 µs); the first frame 70 ms after the click
+       (300 ms); 20 s at 720p with 476 of 480 frames shown, 4 dropped by
+       garbage collections of 20 to 25 ms (budget 0; backlog).
+     - `RUST_LOG=task-time` logs the page thread's tasks. The automation
+       test `videojs_player.rs` (3 tests, virtual time) compares the hero
+       with Chromium's first runs; an ignored test prints the costs.
+4. Text tracks (ADR 0048 section 9), two features:
+   - 4a (`implementer`): the WebVTT parser, `TextTrack`,
+     `TextTrackList`, `TextTrackCueList`, `TextTrackCue`, `VTTCue` and
+     `HTMLTrackElement`, `<track>` loading (CORS), `addTextTrack`; the
+     cases of `vtt-tracks.json` without the cue timing.
+   - 4b (`implementer`): `activeCues`, `cuechange`, `enter` and `exit`,
+     `pauseOnExit`, with cue boundaries as due times of the media clock;
+     the storyboard thumbnails of the hero (item 3).
 5. Fullscreen (`implementer`): `requestFullscreen()` and
    `exitFullscreen()` with the user activation rule, `fullscreenElement`,
    `fullscreenEnabled`, the events, `:fullscreen`, `::backdrop` and the
@@ -7982,6 +8019,36 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   then B, then A again, with a lag of more than one frame) report only
   the last size, so one `resize` fires; Chromium may fire one per frame
   that it presents (not measured).
+- M15 step 3c: 4 dropped frames in 20 s at 720p in real time (budget 0).
+  A full garbage collection of the page's heap pauses the page thread for
+  20 to 25 ms every 4.7 s (100 MiB live, about 400,000 objects, 21 MB/s of
+  garbage from the page's frame callbacks and resize observations). Fix
+  with an incremental or generational collector, or with less garbage per
+  frame. Step 7 measures it in the GUI.
+- M15 step 3c: the heap holds an `XMLHttpRequest` body twice (the
+  request's bytes and the `ArrayBuffer` that `response` clones): peak
+  resident memory of the quality scenario 997 MiB, 869 MiB with the bytes
+  moved. The move alone makes `xhr-handlers-of-unreferenced-requests-js-on`
+  end at the heap limit: no collection is due before a 60 MiB charge
+  crosses the limit, and `Heap::check_room` does not collect. Make a large
+  charge (above a tenth of the limit) request a collection, then move the
+  bytes at the first read of `response`.
+- M15 step 3c: Chromium finishes a `remove()` of an ended source 37 ms
+  after the call (the source reopens), swb in the call's task; after the
+  360p choice hls.js therefore appends one more audio segment in Chromium.
+  Copy the timing only if a page needs that order.
+- M15 step 3c, tools: the playhead at a quality-menu click in Chromium
+  varies by up to 4 s between runs; `swb_run.py --extras` aligns swb's
+  clicks to the first run with waits. A step kind that waits for a
+  playhead would remove the numbers.
+- M15 step 3c: a real-time run can show the old rendition for one more
+  GOP after a switch (the feed copied the GOP before the removal);
+  Chromium's choice depends on its read-ahead. Measure Chromium's rule
+  with a probe if a page depends on it.
+- M15 step 3c, tests: the real-time quality scenario (where the feed
+  stall showed) is not a checked test (timing-dependent, 60 s). The feed
+  unit test covers the rule; three runs of `swb_run.py run quality --real`
+  are the manual check.
 - M15 step 2: FFmpeg's mov demuxer shifts presentation times by the
   largest negative composition offset when there is no edit list (8.5 to
   16.7 ms on Mux's segments). M14's playback of an MP4 file with negative

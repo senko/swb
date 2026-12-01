@@ -1,0 +1,237 @@
+{
+ "idle": {
+  "element": [
+   "loadstart rs=0 0x0",
+   "durationchange rs=0 0x0",
+   "durationchange rs=1 960x540",
+   "resize rs=1 960x540",
+   "loadedmetadata rs=1 960x540",
+   "loadeddata rs=4 960x540",
+   "canplay rs=4 960x540",
+   "canplaythrough rs=4 960x540"
+  ],
+  "resize": [
+   [
+    960,
+    540,
+    0
+   ]
+  ],
+  "video": [
+   "append 676",
+   "append 812890"
+  ],
+  "audio": [
+   "append 620",
+   "append 67129",
+   "append 620",
+   "append 99077"
+  ],
+  "source": [
+   "sourceopen",
+   "duration 35.95354",
+   "addsourcebuffer",
+   "addsourcebuffer"
+  ]
+ },
+ "play-end": {
+  "element": [
+   "loadstart rs=0 0x0",
+   "durationchange rs=0 0x0",
+   "durationchange rs=1 960x540",
+   "resize rs=1 960x540",
+   "loadedmetadata rs=1 960x540",
+   "loadeddata rs=4 960x540",
+   "canplay rs=4 960x540",
+   "canplaythrough rs=4 960x540",
+   "play rs=4 960x540",
+   "playing rs=4 960x540",
+   "durationchange rs=4 960x540",
+   "resize rs=4 1280x720",
+   "pause rs=4 1280x720",
+   "ended rs=4 1280x720"
+  ],
+  "resize": [
+   [
+    960,
+    540,
+    0
+   ],
+   [
+    1280,
+    720,
+    3.97
+   ]
+  ],
+  "video": [
+   "append 676",
+   "append 812890",
+   "append 675",
+   "append 1565212",
+   "append 2730752",
+   "append 2676183",
+   "append 2238287",
+   "append 2640021",
+   "append 1906532",
+   "append 2707768",
+   "append 2414449"
+  ],
+  "audio": [
+   "append 620",
+   "append 67129",
+   "append 620",
+   "append 99077",
+   "append 97934",
+   "append 98631",
+   "append 97985",
+   "append 98699",
+   "append 97837",
+   "append 98370",
+   "append 98019",
+   "append 96903"
+  ],
+  "source": [
+   "sourceopen",
+   "duration 35.95354",
+   "addsourcebuffer",
+   "addsourcebuffer",
+   "endOfStream",
+   "sourceended"
+  ]
+ },
+ "quality": {
+  "element": [
+   "loadstart rs=0 0x0",
+   "durationchange rs=0 0x0",
+   "durationchange rs=1 960x540",
+   "resize rs=1 960x540",
+   "loadedmetadata rs=1 960x540",
+   "loadeddata rs=4 960x540",
+   "canplay rs=4 960x540",
+   "canplaythrough rs=4 960x540",
+   "play rs=4 960x540",
+   "playing rs=4 960x540",
+   "durationchange rs=4 960x540",
+   "resize rs=4 1280x720",
+   "durationchange rs=4 1280x720",
+   "durationchange rs=4 1280x720",
+   "resize rs=4 1920x1080",
+   "durationchange rs=4 1920x1080",
+   "durationchange rs=4 1920x1080",
+   "resize rs=4 640x360",
+   "durationchange rs=4 640x360",
+   "resize rs=4 3840x2160",
+   "durationchange rs=4 3840x2160",
+   "pause rs=4 3840x2160",
+   "ended rs=4 3840x2160"
+  ],
+  "resize": [
+   [
+    960,
+    540,
+    0
+   ],
+   [
+    1280,
+    720,
+    3.94
+   ],
+   [
+    1920,
+    1080,
+    11.95
+   ],
+   [
+    640,
+    360,
+    19.94
+   ],
+   [
+    3840,
+    2160,
+    27.97
+   ]
+  ],
+  "video": [
+   "append 676",
+   "append 812890",
+   "append 675",
+   "append 1565212",
+   "append 2730752",
+   "append 2676183",
+   "append 2238287",
+   "append 2640021",
+   "append 1906532",
+   "append 2707768",
+   "append 2414449",
+   "remove 12.971 35.925",
+   "remove 0.000 2.962",
+   "append 675",
+   "append 5079910",
+   "append 4131946",
+   "append 5061345",
+   "append 3784792",
+   "append 5001682",
+   "append 4508693",
+   "remove 20.979 35.925",
+   "remove 0.000 10.970",
+   "append 676",
+   "append 635437",
+   "append 408046",
+   "append 815767",
+   "append 626931",
+   "remove 28.987 35.925",
+   "remove 0.000 22.982",
+   "append 675",
+   "append 19809912",
+   "append 16534343"
+  ],
+  "audio": [
+   "append 620",
+   "append 67129",
+   "append 620",
+   "append 99077",
+   "append 97934",
+   "append 98631",
+   "append 97985",
+   "append 98699",
+   "append 97837",
+   "append 98370",
+   "append 98019",
+   "append 96903",
+   "remove 20.979 35.925",
+   "remove 0.000 10.970",
+   "append 620",
+   "append 51283",
+   "append 50099",
+   "append 50530",
+   "append 50440",
+   "append 49202",
+   "remove 28.987 35.925",
+   "remove 0.000 22.982",
+   "append 620",
+   "append 96903",
+   "append 98019"
+  ],
+  "source": [
+   "sourceopen",
+   "duration 35.95354",
+   "addsourcebuffer",
+   "addsourcebuffer",
+   "endOfStream",
+   "sourceended",
+   "sourceopen",
+   "duration 35.95354",
+   "endOfStream",
+   "sourceended",
+   "sourceopen",
+   "duration 35.95354",
+   "endOfStream",
+   "sourceended",
+   "sourceopen",
+   "duration 35.95354",
+   "endOfStream",
+   "sourceended"
+  ]
+ }
+}

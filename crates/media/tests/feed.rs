@@ -14,7 +14,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use common::driver::{TestWaker, options, settle, settle_update, wait_until};
-use common::feed::{Shown, append, core, demuxed, fed_to_end, filled, mse_bytes, play, source};
+use common::feed::{
+    Shown, append, core, demuxed, fed_to_end, filled, mse_bytes, note_frame, play, source,
+};
 use swb_media::mse::{AppendStep, ByteLease, SourceBufferCore, TypeKinds};
 use swb_media::pipeline::{Pipeline, PipelineSlots, Report};
 
@@ -459,4 +461,43 @@ fn a_seek_near_the_end_of_the_data_waits() {
             assert_eq!(p.current_frame().map(|f| f.pts_us), Some(pts), "{target}");
         }
     }
+}
+
+/// A restart of the feed at the random access point of a GOP that starts
+/// before the end of the frames given out (a rendition switch after a
+/// removal, ADR 0048 section 6, review of step 3c, finding 1) decodes the
+/// frames before that end and does not show them again: a paused video's
+/// current frame never goes back in time, and its time and pixels stay.
+#[test]
+fn a_restart_does_not_show_the_frames_again() {
+    let mut c = filled("v", &[0, 1]);
+    // The GOP of 1.08 s loses its end before the feed copies it.
+    c.remove(1_760_000, 2_080_000, None);
+    let waker = Arc::new(TestWaker::default());
+    let mut p = Pipeline::open_feed(source(&c, true, false), None, options(&waker));
+    let mut reports = Vec::new();
+    settle_update(&mut p, &waker, 0, &mut reports);
+    p.seek(1_280_000);
+    settle_update(&mut p, &waker, 0, &mut reports);
+    let mut shown = Shown::default();
+    note_frame(&p, &mut shown);
+    let before = shown.frames.clone();
+    assert_eq!(before.len(), 1, "{reports:?}");
+    assert_eq!(before[0].0, 1_280_000, "{reports:?}");
+    // The same GOP again, 20 ms earlier (its first frame overlaps the old
+    // GOP's key frame, so the old GOP goes whole): the feed restarts in it
+    // (nothing follows the frames that it gave out), and the frames of 1.06
+    // to 1.76 s are not shown again. Before the fix the last of them at or
+    // before 1.28 s, the one at 1.26 s, became the current frame.
+    assert!(c.set_timestamp_offset(-20_000));
+    append(&mut c, "v-1.m4s");
+    settle_update(&mut p, &waker, 0, &mut reports);
+    note_frame(&p, &mut shown);
+    assert_eq!(shown.frames, before, "{reports:?}");
+    assert!(!p.is_failed());
+    // Playing on shows the new GOP's frames after the end (1.76 s), in order.
+    play(&mut p, &waker, 0, 2_000_000, &mut shown);
+    let times = shown.times();
+    assert!(times.windows(2).all(|w| w[0] < w[1]), "{times:?}");
+    assert!(times.contains(&1_780_000), "{times:?}");
 }

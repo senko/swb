@@ -10,6 +10,7 @@ mod about;
 mod bench;
 mod gui;
 mod headless;
+mod init_script;
 mod stack;
 mod url_input;
 
@@ -144,6 +145,13 @@ struct Args {
     /// the probe tool (docs/testing.md).
     #[arg(long, value_name = "JSON", requires = "headless")]
     steps: Option<String>,
+
+    /// Headless: run this script file before every other script of the page
+    /// (the document of the URL on the command line; the replay tool's
+    /// `--init-script` in Chromium). For the player log of
+    /// `tools/player/player-log.js` (docs/testing.md).
+    #[arg(long, value_name = "FILE", requires = "headless")]
+    init_script: Option<PathBuf>,
 
     /// Use the bundled test fonts instead of the system fonts.
     #[arg(long)]
@@ -333,6 +341,7 @@ fn main() -> Result<()> {
         .map(url_input::parse_command_line_url)
         .transpose()
         .map_err(anyhow::Error::msg)?;
+    let fetcher = init_script::wrap(fetcher, args.init_script.as_deref(), url.as_ref())?;
 
     let javascript = args.js || args.javascript == Some(true);
     let animations = args.animations.unwrap_or(true);

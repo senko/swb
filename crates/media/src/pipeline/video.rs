@@ -51,6 +51,7 @@ pub(crate) fn spawn(
         target_us: 0,
         pending: None,
         drained: false,
+        replay_before: None,
     };
     thread::Builder::new()
         .name("swb-media-video".to_owned())
@@ -96,6 +97,9 @@ struct VideoWorker {
     pending: Option<Packet>,
     /// The decoder drained (until the next flush).
     drained: bool,
+    /// After a restart of the packet feed: the decoded frames that start
+    /// before this time are dropped ([`VideoWorker::replay`]).
+    replay_before: Option<i64>,
 }
 
 impl VideoWorker {
@@ -118,11 +122,8 @@ impl VideoWorker {
             }
             match self.decoder.receive()? {
                 Receive::Ready(raw) => {
-                    let (held, frame) = self.filter.offer(raw);
-                    for f in [held, frame].into_iter().flatten() {
-                        if !self.push(&f)? {
-                            return Ok(());
-                        }
+                    if !self.offer(raw)? {
+                        return Ok(());
                     }
                 }
                 Receive::Ended => {
@@ -149,6 +150,11 @@ impl VideoWorker {
                         Next::Stop => return Ok(()),
                         Next::Item(VideoItem::Packet(p)) => self.send(p)?,
                         Next::Item(VideoItem::End) => self.decoder.finish()?,
+                        Next::Item(VideoItem::Replay { before }) => {
+                            if !self.replay(before)? {
+                                return Ok(());
+                            }
+                        }
                         Next::Item(VideoItem::Flush { epoch, target_us }) => {
                             self.flush(epoch, target_us);
                         }
@@ -177,15 +183,59 @@ impl VideoWorker {
             // A drained decoder gives its delayed frames (at most its
             // reorder delay and threads), then `Ended`.
             while let Receive::Ready(raw) = self.decoder.receive()? {
-                let (held, frame) = self.filter.offer(raw);
-                for f in [held, frame].into_iter().flatten() {
-                    if !self.push(&f)? {
-                        return Ok(false);
-                    }
+                if !self.offer(raw)? {
+                    return Ok(false);
                 }
             }
         }
         self.replace(next);
+        Ok(true)
+    }
+
+    /// Takes a decoded frame: dropped when it is one that was shown before
+    /// a restart of the packet feed ([`VideoItem::Replay`]), else through
+    /// the seek filter to the queue. `false` when the run ended.
+    fn offer(&mut self, raw: RawVideoFrame) -> Result<bool, MediaError> {
+        if let Some(before) = self.replay_before {
+            match raw.pts_us() {
+                Some(pts) if pts < before => return Ok(true),
+                // Frames come out in presentation order: the first frame
+                // at `before` or later ends the replay.
+                Some(_) => self.replay_before = None,
+                None => {}
+            }
+        }
+        let (held, frame) = self.filter.offer(raw);
+        for f in [held, frame].into_iter().flatten() {
+            if !self.push(&f)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The packet feed restarted at a random access point (the frames
+    /// before `before` were given out): the decoder drains, so that the
+    /// frames of the packets before the restart come out (and are not
+    /// taken for replayed ones), and flushes for the key frame. `false`
+    /// when the run ended.
+    fn replay(&mut self, before: i64) -> Result<bool, MediaError> {
+        let stale = {
+            let st = self.shared.lock();
+            st.run != self.run || st.epoch != self.epoch
+        };
+        if stale {
+            return Ok(true);
+        }
+        self.decoder.finish()?;
+        while let Receive::Ready(raw) = self.decoder.receive()? {
+            if !self.offer(raw)? {
+                return Ok(false);
+            }
+        }
+        self.decoder.flush();
+        self.pending = None;
+        self.replay_before = Some(before);
         Ok(true)
     }
 
@@ -226,6 +276,7 @@ impl VideoWorker {
         self.awaiting_target = true;
         self.pending = None;
         self.drained = false;
+        self.replay_before = None;
         self.last_end = None;
         self.target_us = target_us;
     }

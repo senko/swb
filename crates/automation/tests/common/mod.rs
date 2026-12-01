@@ -228,6 +228,13 @@ impl Fetcher for Recording {
     }
 }
 
+/// A fetcher that inserts a script at the start of the `head` of the
+/// document at `url`, as the replay tool's `--init-script` runs one in
+/// Chromium before the page's scripts (the player log of
+/// `tools/player/player-log.js`); the code of `swb --init-script`.
+#[allow(unused_imports, reason = "only some of the test binaries use it")]
+pub(crate) use swb_automation::InitScriptFetcher as InitScript;
+
 /// The repository root.
 pub(crate) fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

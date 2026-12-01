@@ -4,6 +4,32 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-01: M15 step 3c, hls.js on the videojs.org page
+
+- The player log of the hero in Chromium (three runs each of `idle`,
+  `play-end` and `quality`, kept in `out/m15-f3c/`) and in swb (`swb
+  --headless --init-script`, `tools/player/swb_run.py`) agree on every
+  call of hls.js on `MediaSource` and `SourceBuffer` and on the element's
+  events. The differences that remain are listed with reasons (text
+  tracks are step 4, fullscreen step 5, the rest is timing).
+- The quality menu's four choices play as in Chromium. A real-time run
+  showed a stall at the 2160p choice that virtual time never showed: a
+  removal cut the GOP that the packet feed had copied, and the GOP that
+  replaced it was out of the feed's reach. The feed now restarts in such
+  a GOP. The review found that a restart gave out frames again (an older
+  frame while paused, about 21 ms of audio twice); after the fix, video
+  frames before the restart point are decoded and dropped, and audio is
+  trimmed at that point.
+- Costs on the page thread are within the proposed budgets except one:
+  4 frames of 480 drop in 20 s at 720p, each one at a full garbage
+  collection of the page's heap (20 to 25 ms). The fix (an incremental
+  or generational collector, or less garbage per frame) is in the
+  backlog.
+- `XMLHttpRequest` needed no change for the 20 MB segments; a body is in
+  the heap twice until its request is collected (backlog, with the
+  hostile case that the obvious fix breaks).
+- Next: step 4a, WebVTT and the text track objects.
+
 ## 2026-12-01: M15 step 3b2, configuration changes during playback
 
 - At a new init segment with other configuration bytes (a rendition

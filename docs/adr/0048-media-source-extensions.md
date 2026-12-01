@@ -1391,3 +1391,172 @@ GOP at 4 s, no frame lost, sizes change only at GOP boundaries, the audio group
 change without a gap). `engine/tests/media_source.rs`:
 `mse_playback_matches_chromium` runs `resize-on-new-init` and
 `resize-with-change-type` too, with no departure.
+
+## Implementation notes (M15 step 3c)
+
+hls.js on the videojs.org page: the player log of the hero in Chromium and
+in swb, `XMLHttpRequest` for the segments, the quality menu, the first view,
+the costs on the page thread, and a pass/fail test.
+
+**Where the code is.** `crates/swb/src/init_script.rs` (`--init-script`) and
+`crates/automation/src/init_script.rs` (the insertion into the document's
+bytes, shared with the automation tests),
+`media/src/feed.rs` (`Pos::After`, the restart in a replaced GOP),
+`web/src/runtime.rs` and `engine/src/media/source.rs` (the `task-time` log),
+`tools/player/swb_run.py` and `plog.py` (`expect`, `data`),
+`crates/automation/tests/videojs_player.rs` and its `data/`, the commands in
+`docs/testing.md` "The videojs.org player".
+
+**The logs.** Chromium (three runs of `idle`, `play-end` and `quality`; the
+runs agree in calls and events except for the cue changes of the storyboard
+and, at the third menu choice, the playhead of the click) and swb (media
+build, JavaScript on, the replay of `fixtures/js/videojs-player`, the same
+log script before the page's scripts, virtual and real time) give the same
+calls on `MediaSource` and `SourceBuffer` (appends by size and order,
+`timestampOffset`, `remove`, `endOfStream`, `duration`), the same events of
+the element in order with the same sizes, and the same `resize` playheads
+(3.96 s against 3.94 to 3.99 s, 11.97, 19.98, 27.99) in all three
+scenarios when the clicks of the menu come at the same playheads. Differences
+that remain, each with its reason:
+
+- The text tracks (step 4): no `addtrack`, `change` and `load` events of the
+  storyboard track, no `VTTCue` constructor calls of hls.js's feature test,
+  and swb's player sets the track `mode` to `hidden` and back to `disabled`
+  where Chromium sets `hidden` once.
+- Fullscreen and picture-in-picture (step 5): the skin makes two more probe
+  `video` elements and the hero has no two buttons (the controls row: the
+  time slider is 937 px wide against 865 px).
+- `MediaSource.isTypeSupported("audio/mpeg")` is false (backlog of step 2).
+- An append completes at the page time of its call (section 4): `update`
+  comes at once, in Chromium 4 to 60 ms later, and the two buffers' first
+  `update` events come in the order of the calls (Chromium: the smaller
+  append first); `buffered` at `loadedmetadata` is `[0, 3.962]` (Chromium's
+  `[0, 0.709]`: the video append is still running).
+- The order of an event and of an append call that is not an order of the
+  API: `loadeddata`, `canplay` and `canplaythrough` come before the append of
+  the audio group's init segment in virtual time (the first frame is decoded
+  during the page's task) and after it in Chromium (the first frame takes 23
+  ms); `endOfStream()` comes before the last video `update`.
+- After the choice of 360p Chromium appends the first segment of the audio
+  rendition (51,283 bytes, 0 to 3.97 s) before the segments ahead of the
+  playhead; swb does not. The audio playlist arrives while the `remove()`
+  calls run: Chromium finishes a `remove()` of an ended source 37 ms after
+  the call (the source reopens through the demuxer), swb in the task of the
+  call, and with the buffer still full hls.js takes its start position 0 as the
+  load position. The segment plays nothing (the playhead is at 15 s). The
+  test lists it as its one departure.
+- The element's size when hls.js caps the level to the player's size
+  (`1168.2 x 148.5` in Chromium, during the hero's reveal animation, and
+  `1180 x 150` in swb): the same level is chosen.
+
+**`XMLHttpRequest`.** hls.js reads `readyState`, `status`, `statusText`,
+`response`, `responseURL`, `responseType`, `getAllResponseHeaders()`,
+`getResponseHeader()`, `onreadystatechange`, `onprogress` (`loaded`,
+`total`, `lengthComputable`), `abort()`, `setRequestHeader` (for `Range`
+only on a byte-range playlist) and `timeout` through its own timer; all were
+there (M8). The 2160p segments (19.8 and 16.5 MB, cross-origin `GET`, no
+`Range`) arrive and play in the quality scenario; no change was needed. The
+bytes of a body: in flight they count against the document's API budget of
+256 MiB outside the heap (`API_BUDGET`, ADR 0028 section 16) and return when
+the response reaches the heap; in the state of the request they count against
+the document's heap of 256 MiB (`HEAP_LIMIT`), and the first read of `response`
+clones them into the `ArrayBuffer` (a copy that costs about as much as the one of
+`appendBuffer`, 6 to 8 ms for 20 MB), so a
+20 MB segment is in the heap twice until the request is collected; `open()`
+and a lost reference give them back. Moving the bytes into the `ArrayBuffer`
+instead (no copy, one hold) lowers the peak resident memory of the quality
+scenario from 997 to 869 MiB and of `play-end` from 633 to 534 MiB, but
+`xhr-handlers-of-unreferenced-requests-js-on` (30 responses of 60 MiB that the
+page does not keep) then ends at the heap limit: the heap grew to 289 MiB
+between two safepoints, because the trigger of a collection (80 % of the limit
+with 10 % allocated) does not fire before a charge of 60 MiB crosses the limit,
+and a small allocation that checks the room without collecting
+(`Heap::check_room`) ended the script. Not kept: the fix is a collection after
+a large charge (backlog). An
+`appendBuffer` of a 20 MB `Uint8Array` copies the bytes twice and no more:
+the snapshot of the view's bytes that the call takes (the page may change
+its buffer; section 4), and the copy of each frame out of the segment into
+its own `Arc` (section 4; the parser hands that vector on, the track buffer
+does not copy it again). The cost is
+7.7 ms and 5.9 ms for the 19.8 and the 16.5 MB segment in the call and 5.8 and
+4.0 ms in the append task. The live heap of the page with the 2160p segments
+is 100 MiB at its largest after a collection, the peak resident memory 997 MiB
+for the quality scenario (with the 2160p choice) and 633 MiB for `play-end`
+(720p; the budget of the diagnosis: 600 MiB above the idle page for 720p).
+
+**A stall that only real time showed.** The first runs of the quality
+scenario in real time stalled at the choice of 2160p in 2 of 3 runs (the
+playhead stopped at 28.78 s with `readyState` 2 for the rest of the run,
+and no error), while the virtual-time runs and the test passed. The removal
+at the choice cut the 360p GOP at 28.862 s; the feed copied that GOP (it
+finishes the GOP it has started, section 6) before the 2160p segment came;
+the append then replaced the GOP with one that starts at the same time (the
+renditions' first frames differ by microseconds), and `gop_after` passes
+over GOPs that start inside the GOP before (section 6), so the next GOP,
+after a gap of 3 s, was beyond reach: the feed waited for data that was
+already there. Fix: when no GOP follows, the feed restarts in a GOP that
+starts before `end` and reaches past it (what a seek to `end` would find),
+from its random access point (`feed::tests::a_gop_that_replaces_the_cut_gop_the_feed_was_in_plays`
+fails without the change). Each restart reaches past the earlier `end`, so
+a track restarts at most once per GOP.
+
+The frames before `end` were given out already, so no frame time before
+`end` reaches the output again (review of step 3c, findings 1 and 2).
+Video: the feed gives the packets from the random access point (the decoder
+needs them) and, once, `FeedRead::Replay { before: end }` ahead of the first
+one. The video thread (`VideoItem::Replay`) drains the decoder, so that the
+frames of the packets before the restart come out and are not taken for
+replayed ones, flushes it, and drops the decoded frames that start before
+`end` (the first frame at `end` or later ends the drop). Without it a paused
+video showed an older frame (the last replayed frame at or before the
+playhead); while playing the late rule dropped them. Audio: each frame is its
+own GOP and nothing drops audio by time, so the feed itself drops the
+frames that end at or before `end` and trims the frame that straddles `end`
+to start there (the `trim_us` of the append window: the packet keeps the
+whole frame and the decoder drops the samples before `end`). Trimming plays
+the rest of the straddling frame and leaves no gap of up to one frame; a drop
+would leave one. Tests: `feed::tests::audio_after_a_restart_plays_each_time_once`
+(another frame alignment and a `timestampOffset`), `a_loop_of_restarts_gives_out_each_time_once`
+(40 removals and appends: three frames each, each time once, no gap),
+`a_video_restart_is_announced_once` (20 restarts of a growing GOP) and the
+pipeline test `tests/feed.rs` `a_restart_does_not_show_the_frames_again` (the
+paused current frame stays). A GOP that survives a cut with only its first
+frames (an append that overlaps its later frames) is not this case: `gop_after`
+finds the new GOP at once (the half frame rule), as before.
+
+Four real-time runs after the fix: no
+stall. A real-time run of the quality scenario plays 360p to 31.99 s in some
+runs instead of 2160p from 27.99 s (the feed had copied the 360p GOP before
+the removal): the same rule as the 48 ms case of section 6, and Chromium's
+choice depends on its read-ahead in the same way.
+
+**Costs on the page thread** (release media build, headless, real time,
+the hero at 1280 x 800, this machine; the log `task-time`, the ignored test
+`the_costs_of_the_hero_on_the_page_thread`, three runs where noted; the
+budgets of diagnosis 6):
+
+| What | swb | Budget | Chromium |
+|---|---|---|---|
+| navigation to `canplay` | 419 to 429 ms | 1.5 s | 412 to 458 ms |
+| navigation to the first `isTypeSupported` (hls.js is up) | 212 to 218 ms | | 283 ms |
+| the `adapter` module (600 KB), parse and compile in its fetch task | 35 to 42 ms (4 runs) | | |
+| evaluation of its graph, the largest task after it (hydration, `new Hls`) | 37 to 45 ms | | |
+| an XHR completion task (hls.js's `onreadystatechange`, the transmux request) | mean 0.7 ms (80 tasks), 14 ms the first | | |
+| the `appendBuffer` call and the append task, a 2.7 MB video segment | 0.1 to 0.4 ms and 0.3 to 0.8 ms | | 32 to 47 ms for 20 MB |
+| the same for the 19.8 MB segment | 7.7 ms and 5.8 ms | | |
+| the page thread for the 8 pairs of segments of `play-end` | about 40 ms of tasks in 140 ms (hls.js's work 2.5 ms a segment) | 3 s | 950 ms |
+| a read of `currentTime`, `paused` | 49 to 54 and 51 to 57 ns (the loop's own call, 41 ns, is taken off) | 2 µs | |
+| a read of `readyState`, `buffered.length`, `buffered.end(0)` | 264 to 268, 520 to 525 and 340 to 359 ns | 5 µs | |
+| the reads of a `play-end` run (3,700 `currentTime`, 3,400 `paused`, 1,550 `readyState`, 600 `buffered`, 190 of the buffers') | under 2 ms | | |
+| click on play to the first frame shown | 68 to 74 ms | 300 ms | 31 ms (135) |
+| 20 s at 720p | 476 shown, 4 dropped, 480 decoded and due | no dropped frame | 479 / 0 |
+
+The page itself costs more than the media: during playback its 60 Hz frame
+callbacks (3.1 ms in the mean, 1.7 ms of resize observations after each) take
+a quarter of the page thread. The 4 dropped frames are one in 4.7 s: a full
+garbage collection of the page's heap pauses the page thread for 20 to 25
+ms (100 MiB live, about 400,000 objects; a collection costs 21 ms for
+400,000 small objects and 0.1 ms for 100 MiB of `ArrayBuffer`s, measured
+with a test that is not kept), at the page's garbage of 21 MB a second; a pause of
+20 ms in a frame period of 17 ms delays a 24 fps frame past its time. Fixing it needs an incremental
+or generational collector, or less garbage per frame: backlog.

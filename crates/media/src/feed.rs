@@ -24,6 +24,15 @@
 //! source opened again) goes on from the end of the last GOP
 //! ([`TrackRead::Reopened`]: the decoder is flushed first).
 //!
+//! **A restart** (M15 step 3c): when an append replaced the rest of the GOP
+//! that the feed was in and no GOP follows, the feed goes on at the random
+//! access point of the GOP that reaches past the end of the frames given out
+//! ([`pos_after`]). No frame time before that end comes out again: video
+//! frames before it still go to the decoder, which needs them, and
+//! [`TrackRead::Replay`] tells the pipeline to drop them after decoding;
+//! audio frames that end before it are dropped here, and the frame that
+//! straddles it is trimmed to start there ([`audio_after_restart`]).
+//!
 //! **A new configuration** (M15 step 3b2, ADR 0048 section 6): each track
 //! knows the configuration of its decoder. Before a frame whose
 //! configuration has other bytes (a new initialization segment: a rendition
@@ -140,6 +149,11 @@ enum Pos {
         max_end: i64,
         /// The configurations of the copied frames.
         configs: Vec<CurrentConfig>,
+        /// Set when the feed restarted in this GOP at its random access
+        /// point, though the GOP starts before `end` (the end of the frames
+        /// given out before): the frames before `end` were given out
+        /// already ([`pos_after`]).
+        replay_to: Option<i64>,
     },
     /// Looks for the GOP after the GOP whose lowest time was `prev_min` and
     /// whose frames ended at `end`.
@@ -163,6 +177,10 @@ pub(crate) enum TrackRead {
     /// The drained track has data again: its decoder is flushed, then the
     /// frames follow.
     Reopened,
+    /// The video feed restarted at a random access point before this time:
+    /// the decoder drains and flushes, and drops the decoded frames that
+    /// start before this time (they were given out before).
+    Replay(i64),
 }
 
 /// What [`TrackFeed::fill`] found.
@@ -182,12 +200,48 @@ fn snapshot_pos(snap: Option<GopSnapshot>, last_seq: u64, after: (i64, i64)) -> 
             frames: s.frames.into(),
             max_end: s.max_end,
             configs: s.configs,
+            replay_to: None,
         },
         None => Pos::After {
             prev_min: after.0,
             end: after.1,
         },
     }
+}
+
+/// Where the feed goes after a GOP whose lowest time was `prev_min` and whose
+/// frames ended at `end`: the next GOP; else (no GOP follows `end`) a GOP that
+/// starts before `end` and reaches past it, from its random access point; else
+/// the end of the data after `endOfStream()`; `None`: wait for an append.
+///
+/// The second case: an append replaced the rest of the GOP that the feed was
+/// in (a switch to another rendition after a removal had cut the GOP, M15 step
+/// 3c). Its frames after `end` cannot decode without its random access point,
+/// so the feed goes on at the start of the GOP (`replay_to` is `end`). The
+/// frames before `end` were given out already: the track feed does not give
+/// them out again as audio (it drops them, and trims the frame that straddles
+/// `end`), and tells the video decoder to decode and drop them
+/// ([`TrackRead::Replay`]). Each such restart reaches past the last `end`, so
+/// a track of N GOPs restarts at most N times.
+fn pos_after(track: &TrackBuffer, prev_min: i64, end: i64, ended: bool) -> Option<Pos> {
+    let next = track.gop_after(prev_min, end);
+    if let NextGop::Gop(key) = next {
+        let snap = track.snapshot(key, 0, SNAPSHOT_FRAMES)?;
+        return Some(snapshot_pos(Some(snap), 0, (prev_min, end)));
+    }
+    let inside = track
+        .gop_at(end, 0)
+        .filter(|key| key.0 < end)
+        .and_then(|key| track.snapshot(key, 0, SNAPSHOT_FRAMES))
+        .filter(|snap| !snap.frames.is_empty());
+    if let Some(snap) = inside {
+        let mut pos = snapshot_pos(Some(snap), 0, (prev_min, end));
+        if let Pos::Gop { replay_to, .. } = &mut pos {
+            *replay_to = Some(end);
+        }
+        return Some(pos);
+    }
+    (ended && matches!(next, NextGop::None)).then_some(Pos::Drained { prev_min, end })
 }
 
 /// The decoder configuration of a track's feed, borrowed apart from its position
@@ -250,6 +304,11 @@ struct TrackFeed {
     next: Option<Frame>,
     /// The end was given out ([`TrackRead::End`]).
     end_sent: bool,
+    /// Video: the restart that [`TrackRead::Replay`] still has to give out.
+    replay: Option<i64>,
+    /// Audio: after a restart, the frames that end at or before this time
+    /// are dropped and the frame that straddles it is trimmed to start at it.
+    audio_from: Option<i64>,
 }
 
 impl TrackFeed {
@@ -273,6 +332,9 @@ impl TrackFeed {
         }
         if std::mem::take(&mut self.end_sent) {
             return TrackRead::Reopened;
+        }
+        if let Some(before) = self.replay.take() {
+            return TrackRead::Replay(before);
         }
         if let Some((_, config)) = &self.pending {
             return TrackRead::Config(Arc::clone(config));
@@ -327,6 +389,7 @@ impl TrackFeed {
                     last_seq,
                     max_end,
                     configs,
+                    replay_to,
                 } => match frames.pop_front() {
                     // An empty frame has nothing to decode (and an empty
                     // packet would drain the decoder). The loop is bounded
@@ -334,15 +397,22 @@ impl TrackFeed {
                     // limit): each turn takes one frame from the copy.
                     Some(frame) if frame.bytes.is_empty() => None,
                     Some(frame) => {
+                        let marks = RestartMarks {
+                            video: &mut self.replay,
+                            audio_from: &mut self.audio_from,
+                        };
+                        let frame = marks.apply(self.kind, replay_to, frame);
                         let note = ConfigNote {
                             kind: self.kind,
                             config: &mut self.config,
                             pending: &mut self.pending,
                         };
-                        if note.note(&frame, configs, track) {
-                            return Step::Frame(frame);
+                        match frame {
+                            Some(frame) if note.note(&frame, configs, track) => {
+                                return Step::Frame(frame);
+                            }
+                            _ => None,
                         }
-                        None
                     }
                     // The copy is used up: look at the live GOP again for
                     // frames after the last one (one binary search and at
@@ -379,16 +449,9 @@ impl TrackFeed {
                         }
                     },
                 },
-                Pos::After { prev_min, end } => match track.gop_after(*prev_min, *end) {
-                    NextGop::Gop(key) => match track.snapshot(key, 0, SNAPSHOT_FRAMES) {
-                        Some(snap) => Some(snapshot_pos(Some(snap), 0, (*prev_min, *end))),
-                        None => return Step::Wait,
-                    },
-                    NextGop::None if ended => Some(Pos::Drained {
-                        prev_min: *prev_min,
-                        end: *end,
-                    }),
-                    NextGop::Gap | NextGop::None => return Step::Wait,
+                Pos::After { prev_min, end } => match pos_after(track, *prev_min, *end, ended) {
+                    Some(pos) => Some(pos),
+                    None => return Step::Wait,
                 },
                 Pos::Drained { prev_min, end } => {
                     if ended || !matches!(track.gop_after(*prev_min, *end), NextGop::Gop(_)) {
@@ -419,7 +482,63 @@ impl TrackFeed {
         self.next = None;
         self.pending = None;
         self.end_sent = false;
+        self.replay = None;
+        self.audio_from = None;
     }
+}
+
+/// The state of a track feed that a restart (`replay_to` of [`Pos::Gop`])
+/// sets, borrowed apart from its position.
+struct RestartMarks<'a> {
+    /// Video: the restart that [`TrackRead::Replay`] still has to give out.
+    video: &'a mut Option<i64>,
+    /// Audio: the end of the frames given out before the restart.
+    audio_from: &'a mut Option<i64>,
+}
+
+impl RestartMarks<'_> {
+    /// The first frame of a copy that restarted notes the restart; then an
+    /// audio frame is dropped or trimmed ([`audio_after_restart`]) until
+    /// one is given out. `None`: the frame is not given out.
+    fn apply(self, kind: TrackKind, replay_to: &mut Option<i64>, frame: Frame) -> Option<Frame> {
+        if let Some(end) = replay_to.take() {
+            match kind {
+                TrackKind::Video => *self.video = Some(end),
+                TrackKind::Audio => *self.audio_from = Some(end),
+            }
+        }
+        match *self.audio_from {
+            Some(from) if kind == TrackKind::Audio => {
+                let after = audio_after_restart(frame, from);
+                // The first frame that is given out ends the restart.
+                if after.is_some() {
+                    *self.audio_from = None;
+                }
+                after
+            }
+            _ => Some(frame),
+        }
+    }
+}
+
+/// An audio frame after a restart at `from` (the end of the frames given out
+/// before): `None` when it ends at or before `from` (given out already). A
+/// frame that straddles `from` is trimmed to start there, by the append
+/// window's way (`trim_us`, [`Packet::from_frame`]): the part before `from`
+/// was given out and does not play again, and the rest plays, so no gap of up
+/// to one frame opens (a drop of the frame would leave one).
+fn audio_after_restart(mut frame: Frame, from: i64) -> Option<Frame> {
+    if frame.end() <= from {
+        return None;
+    }
+    let cut = from.saturating_sub(frame.pts);
+    if cut > 0 {
+        frame.pts = from;
+        frame.dts = frame.dts.saturating_add(cut);
+        frame.duration -= cut;
+        frame.trim_us = frame.trim_us.saturating_add(cut);
+    }
+    Some(frame)
 }
 
 /// What [`Feed::read`] gives.
@@ -442,6 +561,10 @@ pub(crate) enum FeedRead {
     End(TrackKind),
     /// The drained track `kind` has data again: its decoder is flushed.
     Reopened(TrackKind),
+    /// The track `kind` (video) restarted at a random access point before
+    /// `before`: the decoder drains, is flushed, and drops the frames that
+    /// start before `before` (they were given out already).
+    Replay { kind: TrackKind, before: i64 },
     /// Nothing now.
     Wait,
 }
@@ -453,6 +576,7 @@ fn at_once(kind: TrackKind, read: TrackRead) -> Option<FeedRead> {
         TrackRead::End => Some(FeedRead::End(kind)),
         TrackRead::Reopened => Some(FeedRead::Reopened(kind)),
         TrackRead::Config(config) => Some(FeedRead::Config { kind, config }),
+        TrackRead::Replay(before) => Some(FeedRead::Replay { kind, before }),
         TrackRead::Frame(_) | TrackRead::Wait => None,
     }
 }
@@ -484,6 +608,8 @@ impl Feed {
                 pending: None,
                 next: None,
                 end_sent: false,
+                replay: None,
+                audio_from: None,
             })
         };
         Feed {
@@ -690,13 +816,24 @@ mod tests {
         }])
     }
 
+    /// Reads packets until the feed waits; the presentation times. The
+    /// `before` of each [`FeedRead::Replay`] goes to `replays`.
+    fn read_with_replays(feed: &mut Feed, replays: &mut Vec<i64>) -> Vec<i64> {
+        let mut got = Vec::new();
+        loop {
+            match feed.read(false) {
+                Ok(FeedRead::Packet { packet, .. }) => {
+                    got.push(packet.pts_us().expect("a time"));
+                }
+                Ok(FeedRead::Replay { before, .. }) => replays.push(before),
+                _ => return got,
+            }
+        }
+    }
+
     /// Reads packets until the feed waits; the presentation times.
     fn read_all(feed: &mut Feed) -> Vec<i64> {
-        let mut got = Vec::new();
-        while let Ok(FeedRead::Packet { packet, .. }) = feed.read(false) {
-            got.push(packet.pts_us().expect("a time"));
-        }
-        got
+        read_with_replays(feed, &mut Vec::new())
     }
 
     fn video_feed(core: &SourceBufferCore) -> Feed {
@@ -739,6 +876,240 @@ mod tests {
         got.extend(read_all(&mut feed));
         let expected: Vec<i64> = (0..9).map(|i| i * 40_000).collect();
         assert_eq!(got, expected);
+    }
+
+    /// `n` frames of 40 ms from the frame `first`, which is a key frame (a
+    /// GOP of its own).
+    fn gop(first: u64, n: u64) -> Vec<u8> {
+        let samples = (first..first + n)
+            .map(|i| Sample {
+                duration: 3600,
+                key: i == first,
+                cts: 0,
+                size: 8,
+            })
+            .collect();
+        build::segment(&[Traf {
+            track: 1,
+            tfdt: first * 3600,
+            samples,
+        }])
+    }
+
+    /// A removal cuts the next GOP before the feed copies it, the feed plays
+    /// the cut GOP to its end, and an append then replaces that GOP with a
+    /// GOP that starts at the same time (hls.js's switch to another
+    /// rendition: the quality menu of videojs.org, measured in real time at
+    /// the 2160p choice): the feed goes on in the new GOP from its random
+    /// access point and does not wait for data that is already there.
+    #[test]
+    fn a_gop_that_replaces_the_cut_gop_the_feed_was_in_plays() {
+        let mut c = built();
+        append_bytes(&mut c, &gop(0, 25));
+        append_bytes(&mut c, &gop(25, 25));
+        // The second GOP loses its end before the feed copies it.
+        c.remove(1_500_000, 2_000_000, None);
+        let mut feed = video_feed(&c);
+        let mut replays = Vec::new();
+        let got = read_with_replays(&mut feed, &mut replays);
+        assert_eq!(got.len(), 25 + 13);
+        assert_eq!(replays, Vec::<i64>::new());
+        // The replacement: the same start, the whole GOP. The decoder needs
+        // all its frames; the one restart tells the pipeline that the 13
+        // frames before the end of the old GOP (1.52 s) are not to be shown
+        // again.
+        append_bytes(&mut c, &gop(25, 25));
+        let got = read_with_replays(&mut feed, &mut replays);
+        let expected: Vec<i64> = (25..50).map(|i| i * 40_000).collect();
+        assert_eq!(got, expected);
+        assert_eq!(replays, [1_520_000]);
+        // Nothing follows: the feed waits and does not repeat the GOP.
+        assert_eq!(read_with_replays(&mut feed, &mut replays).len(), 0);
+        assert_eq!(replays.len(), 1);
+    }
+
+    /// A buffer with the init segment of the built audio stream.
+    fn built_audio() -> SourceBufferCore {
+        let mut c = SourceBufferCore::new(
+            TypeKinds {
+                video: false,
+                audio: true,
+            },
+            Arc::new(NoLease) as Arc<dyn ByteLease>,
+        );
+        append_bytes(&mut c, &build::init_audio());
+        c
+    }
+
+    /// `n` audio frames of 1024 samples (21 333 us at 48 kHz), each a GOP of
+    /// its own, from the sample `first`.
+    fn audio_frames(first: u64, n: u64) -> Vec<u8> {
+        let samples = (0..n)
+            .map(|_| Sample {
+                duration: 1024,
+                key: true,
+                cts: 0,
+                size: 8,
+            })
+            .collect();
+        build::segment(&[Traf {
+            track: 1,
+            tfdt: first,
+            samples,
+        }])
+    }
+
+    fn audio_feed(core: &SourceBufferCore) -> Feed {
+        let source = FeedSource {
+            video: None,
+            audio: Some(core.feed_handle()),
+        };
+        let (_, audio @ Some(_)) = source.configs() else {
+            panic!("the configuration");
+        };
+        Feed::new(&source, None, audio, 0)
+    }
+
+    /// Reads packets until the feed waits; the part of the timeline each one
+    /// plays: its start (after the trim) and its end, and its original time.
+    fn read_audio(feed: &mut Feed) -> Vec<(i64, i64, i64)> {
+        let mut got = Vec::new();
+        while let Ok(FeedRead::Packet {
+            packet, trim_to, ..
+        }) = feed.read(false)
+        {
+            let pts = packet.pts_us().expect("a time");
+            let end = pts + packet.duration_us().expect("a duration");
+            got.push((trim_to.unwrap_or(pts), end, pts));
+        }
+        got
+    }
+
+    /// The samples of frame `i` start at this sample number in a stream
+    /// without a shift; `us` converts it.
+    fn samples_to_us(samples: u64) -> i64 {
+        i64::try_from(samples * 1_000_000 / 48_000).expect("fits")
+    }
+
+    /// Each packet starts where the one before ends (the times are rounded
+    /// to microseconds): nothing plays twice, and no gap opens.
+    fn assert_continuous(got: &[(i64, i64, i64)]) {
+        for w in got.windows(2) {
+            let gap = w[1].0 - w[0].1;
+            assert!((-2..=2).contains(&gap), "gap {gap} us: {w:?}");
+        }
+    }
+
+    /// After a removal of the last audio frame and an append whose frames
+    /// have another alignment (a shift of the samples, or a
+    /// `timestampOffset`), the frame that starts before the end of what the
+    /// feed gave out and ends after it is trimmed to start at that end: its
+    /// time plays once (review of step 3c, finding 1).
+    #[test]
+    fn audio_after_a_restart_plays_each_time_once() {
+        for by_offset in [false, true] {
+            let mut c = built_audio();
+            append_bytes(&mut c, &audio_frames(0, 10));
+            let mut feed = audio_feed(&c);
+            let mut got = read_audio(&mut feed);
+            assert_eq!(got.len(), 10);
+            assert_continuous(&got);
+            // The last frame goes; its replacement starts 300 samples (6.25
+            // ms, 0.29 of a frame) after the old one: it straddles the end
+            // of the frame that was given out by 0.71 of a frame.
+            let last = got[9].2;
+            let end = got[9].1;
+            c.remove(last, i64::MAX / 2, None);
+            // Only the replacement of that frame is there: the feed restarts
+            // in it (a later frame would be the next GOP, and the feed
+            // would go on there, over a gap of less than a frame).
+            let shift = if by_offset {
+                assert!(c.set_timestamp_offset(samples_to_us(300)));
+                0
+            } else {
+                300
+            };
+            append_bytes(&mut c, &audio_frames(9 * 1024 + shift, 1));
+            let mut more = read_audio(&mut feed);
+            assert_eq!(more.len(), 1, "{more:?}");
+            append_bytes(&mut c, &audio_frames(10 * 1024 + shift, 5));
+            more.extend(read_audio(&mut feed));
+            assert_eq!(more.len(), 6, "{more:?}");
+            // The first one is trimmed to start at the end; no time before
+            // it comes out again.
+            assert_eq!(more[0].0, end, "by_offset {by_offset}");
+            assert!(more[0].2 < end);
+            got.extend(more);
+            assert_continuous(&got);
+            // Nothing more, also after another look.
+            assert_eq!(read_audio(&mut feed).len(), 0);
+        }
+    }
+
+    /// A loop of removals and appends at the feed's position (a rendition
+    /// switch again and again): the frames given out are bounded (each
+    /// append's frames once), and no time comes out twice.
+    #[test]
+    fn a_loop_of_restarts_gives_out_each_time_once() {
+        let mut c = built_audio();
+        append_bytes(&mut c, &audio_frames(0, 10));
+        let mut feed = audio_feed(&c);
+        let mut got = read_audio(&mut feed);
+        assert_eq!(got.len(), 10);
+        let rounds: u64 = 40;
+        for round in 0..rounds {
+            let last = got.last().expect("a frame").2;
+            c.remove(last, i64::MAX / 2, None);
+            // 100 to 450 samples after the old frame's start: a straddle of
+            // more than half a frame, so the feed restarts there.
+            let shift = 100 + (round * 53) % 350;
+            let first = u64::try_from(last).expect("positive") * 48_000 / 1_000_000 + shift;
+            append_bytes(&mut c, &audio_frames(first, 1));
+            let mut more = read_audio(&mut feed);
+            append_bytes(&mut c, &audio_frames(first + 1024, 2));
+            more.extend(read_audio(&mut feed));
+            assert_eq!(more.len(), 3, "round {round}: {more:?}");
+            got.extend(more);
+        }
+        assert_eq!(got.len(), 10 + 3 * usize::try_from(rounds).expect("small"));
+        assert!(got.iter().all(|g| g.0 < g.1));
+        assert_continuous(&got);
+    }
+
+    /// A video track that restarts tells the pipeline once, before the first
+    /// packet of the restart; the frames before the end still come out (the
+    /// decoder needs them). A loop of removals and appends of a GOP that
+    /// grows by a frame each time: one marker per restart, at the end of the
+    /// frames given out before, and the packets bounded.
+    #[test]
+    fn a_video_restart_is_announced_once() {
+        let mut c = built();
+        append_bytes(&mut c, &gop(0, 25));
+        let mut feed = video_feed(&c);
+        let mut replays = Vec::new();
+        let first = read_with_replays(&mut feed, &mut replays);
+        assert_eq!((first.len(), replays.len()), (25, 0));
+        let rounds: i64 = 20;
+        let mut packets = 25;
+        for round in 0..rounds {
+            let frames = 25 + round;
+            // The last frame goes; the GOP comes again with one more.
+            c.remove((frames - 1) * 40_000, i64::MAX / 2, None);
+            append_bytes(
+                &mut c,
+                &gop(0, u64::try_from(frames + 1).expect("positive")),
+            );
+            let got = read_with_replays(&mut feed, &mut replays);
+            assert_eq!(got.len(), usize::try_from(frames + 1).expect("positive"));
+            assert_eq!(replays.len(), usize::try_from(round + 1).expect("positive"));
+            assert_eq!(replays.last(), Some(&(frames * 40_000)));
+            packets += got.len();
+        }
+        // Bounded: each restart gives out the GOP once.
+        assert_eq!(
+            packets,
+            25 + (0..rounds).map(|r| 26 + r).sum::<i64>() as usize
+        );
     }
 
     /// A GOP of more than `SNAPSHOT_FRAMES` frames is copied in parts; a

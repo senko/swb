@@ -136,6 +136,11 @@ pub(crate) enum VideoItem {
     Flush { epoch: u64, target_us: i64 },
     /// The end of the stream: drain the decoder.
     End,
+    /// The packet feed restarted at a random access point that lies before
+    /// `before` (ADR 0048 section 6): the frames before the restart come out
+    /// of the decoder, which then flushes, and the frames that start before
+    /// `before` are decoded and dropped (they were shown before).
+    Replay { before: i64 },
     /// A new decoder configuration of a media source (ADR 0048 section 6):
     /// drain the decoder (its frames play), then this decoder replaces it.
     /// At most one is in the queue or being switched to

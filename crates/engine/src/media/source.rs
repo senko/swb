@@ -1147,8 +1147,18 @@ impl Media {
             return;
         };
         let before = frame_total(&buffer.core);
+        let started = std::time::Instant::now();
         let step = buffer.core.run(mse::limits::FRAMES_PER_TASK);
         let after = frame_total(&buffer.core);
+        // The cost of the parser and of the coded frame processing in this
+        // task, for the measurements of the player (docs/testing.md "The
+        // videojs.org player"; the log target `task-time`).
+        log::trace!(
+            target: "task-time",
+            "append of buffer {id:?}: {:.3} ms, {} frames",
+            started.elapsed().as_secs_f64() * 1e3,
+            after.saturating_sub(before)
+        );
         let (source, window) = (buffer.source, buffer.window);
         let first = buffer.core.take_first_init();
         if let Some(first) = &first {

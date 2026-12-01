@@ -2368,6 +2368,57 @@ tools/player/player_budget.py --runs 3`): as `swbtools media-cpu` for the hero a
 the navigation to `canplay`, from the click on play to the first presented
 frame, and of two seeks (see the module comment). Run it on an idle machine.
 
+**The same log in swb (M15 step 3c).** `swb --headless --init-script FILE` inserts the file
+as an inline script at the start of the `head` of the document that the command line names
+(the replay tool's `--init-script`; `crates/swb/src/init_script.rs`; the insertion is
+`swb_automation::insert_init_script`, which works on the document's bytes, matches `<head`
+in any case outside comments and escapes `</script` and `<!--`; the automation tests use the
+same `InitScriptFetcher`). `python3
+tools/player/swb_run.py run SCENARIO --out RUN.json [--real] [--extras A,B,...]` runs a
+scenario of `tools/player/steps/` in a media build (`target/release/swb`, `--replay
+fixtures/js/videojs-player`, JavaScript on, the capture's time as the page clock) with
+`player-log.js`, and writes the records that `plog.py` reads (`show`, `states`, `same`; the
+steps, `:has-text()` clicks and the waits of the groups are explained in the module comment of
+`swb_run.py`; `--rust-log SPEC --err-out FILE` keeps the log of swb). It uses the virtual page
+clock unless `--real` is given: the media pipelines decode in real time either way, but only
+`--real` shows the races between the page and the pipelines (the first real-time runs of the
+quality scenario stalled at the 2160p choice in 2 of 3 runs; step 3c). Playwright's calls take
+real time between two steps, swb's take none, so the quality menu's clicks need `--extras
+0,2.56,3.96,3.8,11.6` to come at the playheads of Chromium's first run (7.1, 15.6 and 24.0 s);
+the clicks of Chromium's three runs themselves differ by up to 4 s at the third choice. The
+Chromium runs of step 3c (`idle`, `play-end` and `quality`, three each) are in
+`out/m15-f3c/` (local). To compare two runs: `python3 tools/player/plog.py same A B` (the
+first difference), `expect RUN...` (the reduction that the test compares, below). To look at
+hls.js's own log in both browsers, copy the fixture to another directory of `fixtures/js/`
+(symbolic links to the files, a real copy of `adapter.*.js`) and change `De(t.debug||!1,` in the
+copy of the adapter script to `De(!0,`: hls.js then logs through `console` (swb:
+`RUST_LOG=console=debug`; Chromium: `--console-out`). The two logs, with the numbers and the
+URLs taken out, show where hls.js's state differs (step 3c found the order of an audio
+playlist and a `remove()` that way).
+
+The page thread's costs: `RUST_LOG=warn,task-time=debug` logs each task of the page's
+scripts that takes 1 ms or more (`trace`: all), named by its kind, the URL of a module's fetch
+(its parse and compile are in that task), the garbage collections that it ran (the pause and
+the live bytes), and the append tasks of the source buffers (`append of buffer N: ms, frames`).
+The ignored test `crates/automation/tests/videojs_player.rs`
+`the_costs_of_the_hero_on_the_page_thread` prints the numbers of the cost table of ADR 0048
+(M15 step 3c): `cargo test --release --features swb/media -p swb-automation -p swb --test
+videojs_player -- --ignored --nocapture` (the cost of one read of `currentTime`, `paused`,
+`readyState` and `buffered`, the times to `canplay`, the first frame and the frames of 20 s,
+the time of each `appendBuffer` call and the reads that the page makes).
+
+The pass/fail test `crates/automation/tests/videojs_player.rs` (needs `fixtures/js/videojs-player`
+and the feature `media`; `just test-media`; about 40 s): the scenarios `idle`, `play-end` and
+`quality` in virtual time against `data/videojs-player-chromium.json`, which is `plog.py expect`
+of the first Chromium run of each: the events of the page's `video` with `readyState` and size, the
+`resize` playheads (within 0.1 s), the appends and removals of each buffer and the source's
+events. The steps are `data/videojs-player-steps.json` (`python3 tools/player/swb_run.py
+steps-data --out FILE`; `tools/tests/test_swb_run.py` tests the converter). New Chromium data:
+run each scenario three times with the command above (`--out out/m15-f3c/chromium-SCENARIO-N.json`),
+check them with `plog.py same` and `expect`, then `python3 tools/player/plog.py data
+out/m15-f3c --out crates/automation/tests/data/videojs-player-chromium.json` (the first run of
+each scenario).
+
 ## Hostile-page set
 
 swb must never panic, hang or exhaust memory on content from the network.

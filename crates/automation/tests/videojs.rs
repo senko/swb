@@ -145,13 +145,13 @@ use common::console;
 use common::departures::Departures;
 use common::records::{Difference, paced, pixel_problems};
 use common::{
-    PIXEL_TOLERANCE, fixture, load_at_capture_animated, load_at_capture_without_media,
+    InitScript, PIXEL_TOLERANCE, fixture, load_at_capture_animated, load_at_capture_without_media,
     on_page_thread, replay_page_with, repo_root, step_groups, value,
 };
 use serde_json::{Value, json};
 use swb_automation::run_steps;
 use swb_engine::{ClockMode, Page, PageClock, Url};
-use swb_net::{CookieJar, Fetcher, NetError, ReplayFetcher, Request, Response, StreamResponse};
+use swb_net::ReplayFetcher;
 
 /// The largest difference, in CSS px, of a coordinate or a size in the
 /// rectangles of a record, and of the widths of the bars. Measured over the
@@ -873,39 +873,6 @@ fn js_off_animations_leave_the_first_view_alone() {
     });
 }
 
-/// A fetcher that inserts a script at the start of the `head` of the
-/// document at `url`, as the replay tool's `--init-script` runs one in
-/// Chromium before the page's scripts.
-struct InitScript {
-    inner: Arc<dyn Fetcher>,
-    url: Url,
-    script: &'static str,
-}
-
-impl Fetcher for InitScript {
-    fn fetch(&self, request: &Request) -> Result<Response, NetError> {
-        let mut response = self.inner.fetch(request)?;
-        if request.url == self.url && response.status == 200 {
-            let html = String::from_utf8_lossy(&response.body).into_owned();
-            let at = html
-                .find("<head")
-                .and_then(|h| html[h..].find('>').map(|e| h + e + 1))
-                .unwrap_or(0);
-            let tag = format!("<script>{}</script>", self.script);
-            response.body = format!("{}{tag}{}", &html[..at], &html[at..]).into_bytes();
-        }
-        Ok(response)
-    }
-
-    fn fetch_stream(&self, request: &Request) -> Result<StreamResponse, NetError> {
-        self.inner.fetch_stream(request)
-    }
-
-    fn cookie_jar(&self) -> Option<&CookieJar> {
-        self.inner.cookie_jar()
-    }
-}
-
 /// The player of videojs.org with media on (review of M14 feature 6a): the
 /// page gives the `video` the HLS playlist as `src` and plays it through
 /// Media Source Extensions (M15). Chromium 148 without `MediaSource` (the
@@ -931,11 +898,11 @@ fn without_media_source_the_player_fails_and_shows_its_error_dialog() {
         let meta: Value =
             serde_json::from_str(&std::fs::read_to_string(dir.join("fixture.json")).unwrap())
                 .unwrap();
-        let fetcher = Arc::new(InitScript {
-            inner: Arc::new(ReplayFetcher::load(&dir).unwrap()),
-            url: Url::parse(meta["url"].as_str().unwrap()).unwrap(),
-            script: include_str!("data/videojs-no-mse-init.js"),
-        });
+        let fetcher = Arc::new(InitScript::new(
+            Arc::new(ReplayFetcher::load(&dir).unwrap()),
+            Url::parse(meta["url"].as_str().unwrap()).unwrap(),
+            include_str!("data/videojs-no-mse-init.js").to_owned(),
+        ));
         // As the replay tool: animations off.
         let mut page = load_at_capture_animated(&dir, Duration::from_millis(1500), fetcher, false);
         // The step group of the recording: 3 s.

@@ -10,6 +10,7 @@
 
 mod client;
 mod headless;
+mod init_script;
 mod methods;
 mod protocol;
 mod server;
@@ -25,6 +26,7 @@ use swb_engine::Page;
 
 pub use client::{Client, ClientError};
 pub use headless::HeadlessBrowser;
+pub use init_script::{InitScriptFetcher, insert_init_script};
 pub use protocol::{Request, Response, RpcError};
 pub use steps::{answer_line, resolve_frame, run_steps};
 

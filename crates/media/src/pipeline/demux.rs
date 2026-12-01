@@ -614,6 +614,11 @@ impl DemuxWorker {
                 self.pump_audio(Pump::Free)?;
             }
             FeedRead::Reopened(kind) => self.reopen_track(kind)?,
+            FeedRead::Replay { kind, before } => {
+                if kind == TrackKind::Video && self.video_stream.is_some() {
+                    self.push_video(VideoItem::Replay { before })?;
+                }
+            }
             FeedRead::Config { kind, config } => self.switch_config(kind, config)?,
             FeedRead::Wait => self.wait_feed(seen, ended),
         }

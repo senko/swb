@@ -8,13 +8,17 @@ records; the last one has `dump` (the log) when the steps end with
     python3 tools/player/plog.py show RUN.json [--kinds a,b] [--skip a,b] [--from T] [--to T]
     python3 tools/player/plog.py states RUN.json
     python3 tools/player/plog.py same RUN.json RUN.json...
+    python3 tools/player/plog.py expect RUN.json [RUN.json...]
+    python3 tools/player/plog.py data DIR --out FILE
 
 `show` prints the log in order (time in ms of the page, kind, fields); `states` the
 `__pstate()` record after the load and after each step group; `same` compares the
 runs without times: the calls and the events in order (the exact `currentTime`
 of a seek, the throttled events, the blob URLs, the input events, the feature
 reads and the attribute changes, whose order between timers varies, do not
-count). It prints the first difference.
+count). It prints the first difference. `expect` prints, as JSON, what the exit test of M15
+step 3c compares (`expected`): the data of
+`crates/automation/tests/data/videojs-player-chromium.json`.
 """
 
 import argparse
@@ -101,6 +105,37 @@ def first_difference(a: list[str], b: list[str]) -> str | None:
     return None
 
 
+def expected(log: list[dict[str, Any]]) -> dict[str, Any]:
+    """What `crates/automation/tests/videojs_player.rs` compares of a run: the events of the
+    page's `video` in order (`NAME rs=N WxH`, without the throttled events), the playhead at
+    each `resize`, the calls on each source buffer (`append BYTES`, `remove START END`), and the
+    source's `duration` writes, `endOfStream()` calls and events. Each part keeps its own order,
+    so that the order between the two buffers (a matter of timing) does not count."""
+    kinds: dict[str, str] = {}
+    out: dict[str, Any] = {"element": [], "resize": [], "video": [], "audio": [], "source": []}
+    for entry in log:
+        kind, name = entry["k"], entry.get("m") or entry.get("ev")
+        if kind == "call" and name == "addSourceBuffer":
+            kinds[f"sb#{len(kinds) + 1}"] = entry["a"][0].split("/")[0]
+        elif kind == "call" and entry.get("o") in kinds:
+            part = out[kinds[entry["o"]]]
+            if name == "appendBuffer":
+                part.append(f"append {entry['bytes']}")
+            elif name == "remove":
+                part.append(f"remove {entry['a'][0]:.3f} {entry['a'][1]:.3f}")
+        elif kind == "call" and name == "endOfStream":
+            out["source"].append("endOfStream")
+        elif kind == "set" and entry.get("p") == "duration":
+            out["source"].append(f"duration {entry['v']}")
+        elif kind == "ms-ev":
+            out["source"].append(name)
+        elif kind == "media-ev" and entry["o"] == "video#1" and name not in THROTTLED:
+            out["element"].append(f"{name} rs={entry['rs']} {entry['vw']}x{entry['vh']}")
+            if name == "resize":
+                out["resize"].append([entry["vw"], entry["vh"], round(entry["ct"], 2)])
+    return out
+
+
 def state_lines(records: list[dict[str, Any]]) -> list[str]:
     """One line per `__pstate()` record."""
     out = []
@@ -129,7 +164,17 @@ def _parser() -> argparse.ArgumentParser:
     states.add_argument("run", type=Path)
     same = commands.add_parser("same", help="compare runs without times")
     same.add_argument("runs", type=Path, nargs="+")
+    expect = commands.add_parser("expect", help="the data of the exit test, as JSON")
+    expect.add_argument("runs", type=Path, nargs="+")
+    data = commands.add_parser(
+        "data", help="the data file of the exit test from DIR/chromium-SCENARIO-1.json"
+    )
+    data.add_argument("directory", type=Path)
+    data.add_argument("--out", type=Path, required=True)
     return parser
+
+
+EXIT_TEST_SCENARIOS = ("idle", "play-end", "quality")
 
 
 def main(argv: list[str]) -> int:
@@ -145,6 +190,20 @@ def main(argv: list[str]) -> int:
             print(f"{path.name}: {'equal' if difference is None else 'differs at ' + difference}")
             status |= difference is not None
         return status
+    if args.command == "data":
+        data = {
+            name: expected(log_of(load(args.directory / f"chromium-{name}-1.json")))
+            for name in EXIT_TEST_SCENARIOS
+        }
+        args.out.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+        return 0
+    if args.command == "expect":
+        results = [expected(log_of(load(path))) for path in args.runs]
+        for path, result in zip(args.runs[1:], results[1:], strict=True):
+            if result != results[0]:
+                print(f"{path.name} differs from {args.runs[0].name}", file=sys.stderr)
+        print(json.dumps(results[0], indent=1))
+        return 0
     records = load(args.run)
     if args.command == "states":
         print("\n".join(state_lines(records)))

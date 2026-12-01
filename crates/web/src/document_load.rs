@@ -111,7 +111,16 @@ impl ScriptRuntime {
     /// loads get their answers, and the script elements whose graphs are
     /// complete are ready.
     pub fn module_fetched(&mut self, id: u64, script: Option<FetchedScript>) {
-        let ready = self.task("a module script", |rt| {
+        // The URL names the task in the `task-time` log (the parse and
+        // compile of the module are in this task); the name is built only
+        // when that log is on (debug level: the tasks of 1 ms and more).
+        let name = match &script {
+            Some(s) if log::log_enabled!(target: "task-time", log::Level::Debug) => {
+                format!("module {}", s.url)
+            }
+            _ => "a module script".to_owned(),
+        };
+        let ready = self.task(&name, |rt| {
             crate::scripts::module_fetched(rt, id, script).map_err(task_error)
         });
         if let Ok(ready) = ready {

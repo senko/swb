@@ -890,6 +890,7 @@ impl ScriptRuntime {
         }
         self.shared.port_hub.next_task();
         let started = Instant::now();
+        let collections = self.rt.heap().stats().collections;
         let remaining = self.script_budget.saturating_sub(self.long_task_time) + LONG_TASK;
         self.rt
             .set_deadline(started.checked_add(self.time_limit.min(remaining)));
@@ -918,7 +919,27 @@ impl ScriptRuntime {
         // up the budget of this one.
         let messages =
             state_mut(&mut self.rt).map_or(Duration::ZERO, |state| state.message_cost.take_time());
-        self.count_time(started.elapsed().saturating_sub(messages));
+        let elapsed = started.elapsed().saturating_sub(messages);
+        // The cost of each task, for the measurements of the player (the
+        // log target `task-time`, docs/testing.md "The videojs.org player"):
+        // `debug` for the tasks of 1 ms and more, `trace` for all.
+        let level = if elapsed >= TASK_TIME_LOG {
+            log::Level::Debug
+        } else {
+            log::Level::Trace
+        };
+        log::log!(target: "task-time", level, "{name}: {:.3} ms", elapsed.as_secs_f64() * 1e3);
+        let stats = self.rt.heap().stats();
+        if stats.collections != collections {
+            log::debug!(
+                target: "task-time",
+                "  the task collected garbage {} time(s), the last pause {:.2} ms, live {} KiB",
+                stats.collections - collections,
+                stats.last_pause.as_secs_f64() * 1e3,
+                stats.live_bytes >> 10
+            );
+        }
+        self.count_time(elapsed);
         result
     }
 
@@ -933,11 +954,18 @@ impl ScriptRuntime {
         if heap.scope_depth() > 0 || !heap.gc_due() {
             return;
         }
+        let started = Instant::now();
         if let Err(error) = self.rt.safepoint() {
             let error = task_error(error);
             report_line(&self.rt, "the heap", &error.to_string());
             self.count_termination(&error);
         }
+        log::debug!(
+            target: "task-time",
+            "garbage collection after a task: {:.2} ms, heap {} KiB",
+            started.elapsed().as_secs_f64() * 1e3,
+            self.rt.heap().heap_size() >> 10
+        );
     }
 
     /// Adds the time of a long task to the document's total; stops the
@@ -995,6 +1023,10 @@ impl ScriptRuntime {
 /// The time of a task from which it counts against the document's budget
 /// (the threshold of a long task in the Long Tasks API).
 const LONG_TASK: Duration = Duration::from_millis(50);
+
+/// The time from which a task is logged at level `debug` (below it: `trace`)
+/// with the target `task-time`.
+const TASK_TIME_LOG: Duration = Duration::from_millis(1);
 
 /// The longest that the `storage` events of a document hold up the commit that replaces
 /// it, apart from the listener that runs when the time ends.
