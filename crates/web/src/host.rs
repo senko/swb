@@ -473,6 +473,133 @@ pub enum MediaTask {
     ResolvePlay(u64),
     /// Reject the pending `play()` promises up to the number.
     RejectPlay(u64, PlayRejection),
+    /// A simple event at a Media Source Extensions object (ADR 0048
+    /// section 4): `sourceopen` at a `MediaSource`, `updateend` at a
+    /// `SourceBuffer`, `addsourcebuffer` at a list. A load of the element
+    /// does not drop it.
+    Mse(MseTarget, &'static str),
+}
+
+// ----- Media Source Extensions (M15 step 3a, ADR 0048) -----
+
+/// The id of a `MediaSource` or `SourceBuffer` record of the engine.
+pub type MseId = u64;
+
+/// The target of an event of Media Source Extensions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MseTarget {
+    /// A `MediaSource`.
+    Source(MseId),
+    /// The `sourceBuffers` list of a `MediaSource`.
+    Buffers(MseId),
+    /// The `activeSourceBuffers` list of a `MediaSource`.
+    ActiveBuffers(MseId),
+    /// A `SourceBuffer`.
+    Buffer(MseId),
+}
+
+/// `MediaSource.readyState`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceState {
+    /// `"closed"`.
+    Closed,
+    /// `"open"`.
+    Open,
+    /// `"ended"`.
+    Ended,
+}
+
+/// What a `MediaSource` reports to the bindings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SourceInfo {
+    /// `readyState`.
+    pub state: SourceState,
+    /// `duration` in seconds.
+    pub duration: f64,
+    /// The ids of `sourceBuffers`, in order.
+    pub buffers: Vec<MseId>,
+    /// The ids of `activeSourceBuffers`, in order.
+    pub active: Vec<MseId>,
+}
+
+/// The argument of `endOfStream()`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndOfStreamKind {
+    /// `"network"`.
+    Network,
+    /// `"decode"`.
+    Decode,
+}
+
+/// What a script asks a `MediaSource` to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SourceCommand {
+    /// `addSourceBuffer(type)`: the id of the new buffer.
+    AddSourceBuffer(String),
+    /// `removeSourceBuffer(buffer)`.
+    RemoveSourceBuffer(MseId),
+    /// `endOfStream(error)`.
+    EndOfStream(Option<EndOfStreamKind>),
+    /// `duration = seconds` (any value; the engine checks it).
+    SetDuration(f64),
+    /// `setLiveSeekableRange(start, end)`.
+    SetLiveSeekableRange(f64, f64),
+    /// `clearLiveSeekableRange()`.
+    ClearLiveSeekableRange,
+}
+
+/// What a `SourceBuffer` reports to the bindings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SourceBufferInfo {
+    /// The buffer was removed from its `MediaSource`.
+    pub removed: bool,
+    /// `updating`.
+    pub updating: bool,
+    /// `mode` is `"sequence"`.
+    pub sequence: bool,
+    /// `timestampOffset`, `appendWindowStart`, `appendWindowEnd`.
+    pub timestamp_offset: f64,
+    pub window_start: f64,
+    pub window_end: f64,
+    /// The quota of the buffer in bytes: an append of more bytes is refused
+    /// before its copy.
+    pub quota: usize,
+}
+
+/// What a script asks a `SourceBuffer` to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SourceBufferCommand {
+    /// `appendBuffer(data)` with a copy of the bytes.
+    Append(Vec<u8>),
+    /// `abort()`.
+    Abort,
+    /// `remove(start, end)`.
+    Remove(f64, f64),
+    /// `mode = "sequence"` (true) or `"segments"`.
+    SetSequence(bool),
+    /// `timestampOffset = seconds`.
+    SetTimestampOffset(f64),
+    /// `appendWindowStart = seconds`.
+    SetWindowStart(f64),
+    /// `appendWindowEnd = seconds`.
+    SetWindowEnd(f64),
+    /// `changeType(type)`.
+    ChangeType(String),
+}
+
+/// The exception of a Media Source Extensions call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MseError {
+    /// `InvalidStateError` with its message.
+    InvalidState(String),
+    /// `NotSupportedError`.
+    NotSupported(String),
+    /// `QuotaExceededError`.
+    QuotaExceeded(String),
+    /// `NotFoundError`.
+    NotFound(String),
+    /// `TypeError`.
+    Type(String),
 }
 
 /// The state of a CSS animation for the bindings (ADR 0044 section 7).
@@ -1145,6 +1272,110 @@ pub trait EngineHost: Any {
     fn can_play_type(&mut self, mime_type: &str) -> &'static str {
         let _ = mime_type;
         ""
+    }
+
+    /// `currentTime` of the media element `node`, without the rest of
+    /// [`EngineHost::media_state`] (ADR 0048 section 4: the cheap reads).
+    fn media_current_time(&mut self, node: NodeId) -> f64 {
+        self.media_state(node).current_time
+    }
+
+    /// `paused` of the media element `node` (a cheap read).
+    fn media_paused(&mut self, node: NodeId) -> bool {
+        self.media_state(node).paused
+    }
+
+    /// `buffered` of the media element `node` (a cheap read).
+    fn media_buffered(&mut self, node: NodeId) -> Vec<(f64, f64)> {
+        self.media_state(node).buffered
+    }
+
+    // ----- Media Source Extensions (ADR 0048) -----
+
+    /// `MediaSource.isTypeSupported(type)` (the default: nothing is).
+    fn media_source_type_supported(&mut self, type_: &str) -> bool {
+        let _ = type_;
+        false
+    }
+
+    /// `new MediaSource()`: the id of its record. The default has no
+    /// engine: every source stays closed.
+    fn media_source_new(&mut self) -> MseId {
+        0
+    }
+
+    /// What the `MediaSource` `id` reports.
+    fn media_source_info(&mut self, id: MseId) -> SourceInfo {
+        let _ = id;
+        SourceInfo {
+            state: SourceState::Closed,
+            duration: f64::NAN,
+            buffers: Vec::new(),
+            active: Vec::new(),
+        }
+    }
+
+    /// Runs a command of a script on the `MediaSource` `id`: the id of a new
+    /// `SourceBuffer` for `addSourceBuffer`.
+    fn media_source_command(
+        &mut self,
+        id: MseId,
+        command: SourceCommand,
+    ) -> Result<Option<MseId>, MseError> {
+        let _ = (id, command);
+        Err(MseError::InvalidState(
+            "The MediaSource's readyState is not 'open'.".to_owned(),
+        ))
+    }
+
+    /// `URL.createObjectURL(mediaSource)` made `url` for the source `id`.
+    fn media_source_url(&mut self, id: MseId, url: &str) {
+        let _ = (id, url);
+    }
+
+    /// `URL.revokeObjectURL(url)` of a `MediaSource`'s URL.
+    fn media_source_url_revoked(&mut self, url: &str) {
+        let _ = url;
+    }
+
+    /// The `MediaSource` or `SourceBuffer` objects `ids` were collected: the
+    /// engine may drop their records.
+    fn mse_released(&mut self, ids: &[MseId]) {
+        let _ = ids;
+    }
+
+    /// What the `SourceBuffer` `id` reports.
+    fn source_buffer_info(&mut self, id: MseId) -> SourceBufferInfo {
+        let _ = id;
+        SourceBufferInfo {
+            removed: true,
+            updating: false,
+            sequence: false,
+            timestamp_offset: 0.0,
+            window_start: 0.0,
+            window_end: f64::INFINITY,
+            quota: usize::MAX,
+        }
+    }
+
+    /// `buffered` of the `SourceBuffer` `id`, in seconds.
+    fn source_buffer_buffered(&mut self, id: MseId) -> Result<Vec<(f64, f64)>, MseError> {
+        let _ = id;
+        Err(MseError::InvalidState(
+            "This SourceBuffer has been removed from the parent media source.".to_owned(),
+        ))
+    }
+
+    /// Runs a command of a script on the `SourceBuffer` `id`.
+    fn source_buffer_command(
+        &mut self,
+        id: MseId,
+        command: SourceBufferCommand,
+    ) -> Result<(), MseError> {
+        let _ = (id, command);
+        Err(MseError::InvalidState(
+            "This SourceBuffer has been removed from the parent media source.".to_owned(),
+        ))
     }
 
     /// The entry list of `form` as a submission by `submitter` would send

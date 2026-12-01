@@ -49,6 +49,11 @@ pub(crate) struct TargetData {
     pub(crate) port: Option<Box<crate::message_port::PortState>>,
     /// The record of an `Animation` (`animations.rs`).
     pub(crate) animation: Option<Box<crate::animations::AnimationData>>,
+    /// The record of a `MediaSource`, `SourceBuffer` or `SourceBufferList`
+    /// (`media_source.rs`).
+    pub(crate) mse: Option<Box<crate::media_source::MseData>>,
+    /// The element of a `TextTrackList` or `TextTrack` (`media_source.rs`).
+    pub(crate) text_track: Option<Box<crate::media_source::TrackData>>,
 }
 
 impl GenericData for TargetData {
@@ -72,6 +77,9 @@ impl GenericData for TargetData {
         }
         if let Some(animation) = &self.animation {
             animation.trace(tracer);
+        }
+        if let Some(mse) = &self.mse {
+            mse.trace(tracer);
         }
     }
 

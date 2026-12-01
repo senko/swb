@@ -22,6 +22,7 @@ mod can_play;
 mod clock;
 mod error;
 mod info;
+pub mod mse;
 mod origin;
 pub mod output;
 mod ring;

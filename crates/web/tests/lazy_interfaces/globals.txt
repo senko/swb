@@ -343,6 +343,8 @@ HTMLIFrameElement:dwc
 HTMLEmbedElement:dwc
 HTMLObjectElement:dwc
 HTMLMediaElement:dwc
+TextTrackList:dwc
+TextTrack:dwc
 HTMLVideoElement:dwc
 MediaError:dwc
 TimeRanges:dwc
@@ -412,6 +414,9 @@ StorageEvent:dwc
 BeforeUnloadEvent:dwc
 IntersectionObserver:dwc
 IntersectionObserverEntry:dwc
+MediaSource:dwc
+SourceBuffer:dwc
+SourceBufferList:dwc
 PerformanceTiming:dwc
 PerformanceNavigation:dwc
 PerformanceEntry:dwc

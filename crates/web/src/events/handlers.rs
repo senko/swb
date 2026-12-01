@@ -69,6 +69,10 @@ pub(crate) enum Class {
     Window,
     /// Only `Document`.
     Document,
+    /// Only event targets that are not nodes (the IDL attributes of
+    /// `MediaSource`, `SourceBuffer`, `SourceBufferList`, `TextTrackList`):
+    /// no content attribute.
+    Object,
 }
 
 /// An event handler: the name of its IDL and content attribute, and the
@@ -349,7 +353,7 @@ fn applies(dom: &Document, element: NodeId, name: &Name) -> bool {
     match name.class {
         Class::Global | Class::Element => true,
         Class::Window => is_body_or_frameset(dom, element),
-        Class::Document => false,
+        Class::Document | Class::Object => false,
     }
 }
 
@@ -890,6 +894,7 @@ mod tests {
         // `timeout`.
         idl.extend(idl_names(include_str!("../../idl/xhr.idl")));
         idl.extend(idl_names(include_str!("../../idl/file-api.idl")));
+        idl.extend(idl_names(include_str!("../../idl/media-source.idl")));
         let mut table: Vec<&str> = NAMES.iter().map(|n| n.attr).collect();
         idl.sort_unstable();
         idl.dedup();

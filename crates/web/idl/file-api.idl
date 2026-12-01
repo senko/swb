@@ -19,8 +19,10 @@
 //   it, deprecated) are missing; `webkitRelativePath` is `""`.
 // - `Blob.bytes()` is in the standard since 2024; Chromium has it.
 // - `URL.createObjectURL` and `revokeObjectURL` are partial interface URL
-//   here; `createObjectURL` takes a `Blob` (Chromium has no `MediaSource`
-//   here).
+//   here; `createObjectURL` takes a `Blob` or a `MediaSource` (the partial
+//   interface of Media Source Extensions, media-source.idl; M15 step 3a) as
+//   `any`: the code converts it, and other values throw Chromium's
+//   "parameter 1 is not of type 'Blob'." (a union would name the union).
 
 [Exposed=Window]
 interface Blob {
@@ -91,6 +93,6 @@ interface FileReader : EventTarget {
 };
 
 partial interface URL {
-  static DOMString createObjectURL(Blob obj);
+  static DOMString createObjectURL(any obj);
   static undefined revokeObjectURL(DOMString url);
 };

@@ -110,7 +110,8 @@ pub(super) fn candidate(cx: &Cx<'_>, source: NodeId) -> Candidate {
         return Candidate::Fail;
     }
     match cx.base.join(src) {
-        Ok(url) if cx.may_load(&url) => Candidate::Use(url),
+        // A `blob:` URL may name a `MediaSource` (the caller looks).
+        Ok(url) if cx.may_load(&url) || url.scheme() == "blob" => Candidate::Use(url),
         Ok(url) => {
             log::warn!("not allowed to load the media {url}");
             Candidate::Fail

@@ -81,6 +81,10 @@ pub(crate) enum Slot {
     MediaError,
     /// `document.styleSheets` (`StyleSheetList`).
     StyleSheets,
+    /// `textTracks` of a media element (`TextTrackList`).
+    TextTracks,
+    /// `track` of a `track` element (`TextTrack`).
+    TextTrack,
 }
 
 /// The parsed tokens of token lists by element and attribute name.
@@ -394,6 +398,9 @@ pub(crate) struct DocState {
     /// settled: by element, the engine's number of the promise, the promise
     /// and its realm, in the order of the calls (`media_element.rs`).
     pub(crate) plays: HashMap<NodeId, VecDeque<(u64, Gc<Object>, u32)>>,
+    /// The wrappers of the Media Source Extensions objects of the document
+    /// (`media_source.rs`).
+    pub(crate) mse: crate::media_source::MseObjects,
     /// The window's `CustomElementRegistry` (`custom_elements/`).
     pub(crate) custom: crate::custom_elements::Registry,
     /// The elements that scripts set as `popoverTargetElement`, by invoker
@@ -530,6 +537,7 @@ impl DocState {
         self.scripts.trace(tracer);
         self.cssom.trace(tracer);
         self.animations.trace(tracer);
+        self.mse.trace(tracer);
         self.adopted.trace(tracer);
         self.messages.trace(tracer);
         for reader in self.readers.values() {

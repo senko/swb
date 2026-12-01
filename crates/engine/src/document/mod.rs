@@ -988,6 +988,83 @@ impl swb_web::EngineHost for DocumentState {
         swb_media::can_play_type(mime_type).as_str()
     }
 
+    // The cheap reads (ADR 0048 section 4) build no `MediaInfo`. They
+    // process the DOM changes first, as `media_state` does: without changes
+    // that is a check of the journal's generation; with them the work is the
+    // page's own and comes once per change (measured: a scan of the journal
+    // per read instead cost 45 to 106 µs a read when the page changes the
+    // DOM between reads, against 1.6 µs).
+
+    fn media_current_time(&mut self, node: NodeId) -> f64 {
+        self.process_changes();
+        self.media.current_time(node)
+    }
+
+    fn media_paused(&mut self, node: NodeId) -> bool {
+        self.process_changes();
+        self.media.paused(node)
+    }
+
+    fn media_buffered(&mut self, node: NodeId) -> Vec<(f64, f64)> {
+        self.process_changes();
+        self.media.buffered(node)
+    }
+
+    fn media_source_type_supported(&mut self, type_: &str) -> bool {
+        crate::media::source::type_supported(type_)
+    }
+
+    fn media_source_new(&mut self) -> swb_web::MseId {
+        self.media.mse_new()
+    }
+
+    fn media_source_info(&mut self, id: swb_web::MseId) -> swb_web::SourceInfo {
+        self.process_changes();
+        self.media.mse_source_info(id)
+    }
+
+    fn media_source_command(
+        &mut self,
+        id: swb_web::MseId,
+        command: swb_web::SourceCommand,
+    ) -> Result<Option<swb_web::MseId>, swb_web::MseError> {
+        self.mse_source_command(id, command)
+    }
+
+    fn media_source_url(&mut self, id: swb_web::MseId, url: &str) {
+        self.media.mse_url(id, url);
+    }
+
+    fn media_source_url_revoked(&mut self, url: &str) {
+        self.media.mse_url_revoked(url);
+    }
+
+    fn mse_released(&mut self, ids: &[swb_web::MseId]) {
+        self.media.mse_released(ids);
+    }
+
+    fn source_buffer_info(&mut self, id: swb_web::MseId) -> swb_web::SourceBufferInfo {
+        self.process_changes();
+        self.media.mse_buffer_info(id)
+    }
+
+    fn source_buffer_buffered(
+        &mut self,
+        id: swb_web::MseId,
+    ) -> Result<Vec<(f64, f64)>, swb_web::MseError> {
+        self.process_changes();
+        self.media.mse_buffered(id)
+    }
+
+    fn source_buffer_command(
+        &mut self,
+        id: swb_web::MseId,
+        command: swb_web::SourceBufferCommand,
+    ) -> Result<(), swb_web::MseError> {
+        self.process_changes();
+        self.media.mse_buffer_command(id, command)
+    }
+
     fn form_entries(
         &mut self,
         form: NodeId,

@@ -1,0 +1,247 @@
+{
+ "cases": [
+  {
+   "name": "mux-segments-in-media-source",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\n// The first video segment and the first two audio segments of videojs.org's stream (Mux: no styp,\n// two uuid boxes in each moof, 90 kHz video with irregular durations, 48 kHz AAC).\nconst {ms, v} = await open();\nconst vsb = ms.addSourceBuffer('video/mp4; codecs=\"avc1.640020\"');\nconst asb = ms.addSourceBuffer('audio/mp4; codecs=\"mp4a.40.2\"');\nconst ev = [];\nrecord(v, 'v', ['loadedmetadata', 'loadeddata', 'canplay', 'resize', 'durationchange', 'error', 'waiting', 'playing'], ev);\nconst out = {};\nout.vInit = await append(vsb, await fetchBytes('v-init.mp4'));\nout.aInit = await append(asb, await fetchBytes('a-init.mp4'));\nout.afterInit = {wh: [v.videoWidth, v.videoHeight], d: v.duration, rs: v.readyState};\nout.v0 = await append(vsb, await fetchBytes('v-0.m4s'));\nout.a0 = await append(asb, await fetchBytes('a-hi-0.m4s'));\nout.a1 = await append(asb, await fetchBytes('a-hi-1.m4s'));\nout.buffered = {video: ranges(vsb.buffered), audio: ranges(asb.buffered), element: ranges(v.buffered)};\nawait sleep(300); out.rs = v.readyState;\nv.currentTime = 1; await waitEvent(v, 'seeked'); await sleep(300);\nout.at1 = {rs: v.readyState, ct: R(v.currentTime), size: [v.videoWidth, v.videoHeight]};\nms.endOfStream(); await sleep(200);\nout.ended = {d: R(ms.duration), ms: ms.readyState, b: ranges(v.buffered)};\nout.ev = ev;\n// The audio rendition at another bit rate replaces the first segment.\nout.aLo = await append(asb, await fetchBytes('a-lo-0.m4s'));\nout.afterLo = ranges(asb.buffered);\nreturn out;\n})()",
+     "value": {
+      "vInit": "updatestart,update,updateend",
+      "aInit": "updatestart,update,updateend",
+      "afterInit": {
+       "wh": [
+        0,
+        0
+       ],
+       "d": NaN,
+       "rs": 0
+      },
+      "v0": "updatestart,update,updateend",
+      "a0": "updatestart,update,updateend",
+      "a1": "updatestart,update,updateend",
+      "buffered": {
+       "video": [
+        [
+         0.043,
+         4.005
+        ]
+       ],
+       "audio": [
+        [
+         0,
+         8
+        ]
+       ],
+       "element": [
+        [
+         0.043,
+         4.005
+        ]
+       ]
+      },
+      "rs": 4,
+      "at1": {
+       "rs": 4,
+       "ct": 1,
+       "size": [
+        960,
+        540
+       ]
+      },
+      "ended": {
+       "d": 8,
+       "ms": "ended",
+       "b": [
+        [
+         0.043,
+         8
+        ]
+       ]
+      },
+      "ev": [
+       "v.durationchange",
+       "v.resize",
+       "v.loadedmetadata",
+       "v.loadeddata",
+       "v.canplay",
+       "v.canplay",
+       "v.durationchange"
+      ],
+      "aLo": "updatestart,update,updateend",
+      "afterLo": [
+       [
+        0,
+        8
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "mux-storyboard-track",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nconst v = document.createElement('video'); document.body.append(v);\nconst t = document.createElement('track'); t.kind = 'metadata'; t.label = 'thumbnails'; t.src = 'storyboard.vtt'; t.default = true; v.append(t);\nawait waitEvent(t, ['load', 'error']);\nconst cues = Array.from(t.track.cues);\nreturn {mode: t.track.mode, n: cues.length, first: [cues[0].startTime, cues[0].endTime, cues[0].text.split('/').pop()], last: [cues[cues.length - 1].startTime, cues[cues.length - 1].endTime, cues[cues.length - 1].text.split('/').pop()], gaps: cues.slice(1).filter((c, i) => Math.abs(c.startTime - cues[i].endTime) > 0.0005).length, rs: t.readyState};\n})()",
+     "value": {
+      "mode": "hidden",
+      "n": 36,
+      "first": [
+       0,
+       0.996,
+       "storyboard.jpg#xywh=0,0,284,160"
+      ],
+      "last": [
+       34.858,
+       35.954,
+       "storyboard.jpg#xywh=0,1120,284,160"
+      ],
+      "gaps": 0,
+      "rs": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "mux-merge-mixed-durations",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\n// Mux's 540p segment 0 (durations of 3754 and 850 ticks of 90000), then\n// segment 1 shifted by 0.005 to 0.3 s: which gap joins the ranges?\nconst out = {};\nfor (const gap of [0.005, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.08, 0.1, 0.15, 0.2, 0.3]) {\n  const {ms, v} = await open(); const sb = ms.addSourceBuffer('video/mp4; codecs=\"avc1.640020\"');\n  await feed(sb, ['v-init.mp4', 'v-0.m4s']);\n  sb.timestampOffset = gap;\n  await append(sb, await fetchBytes('v-1.m4s'));\n  out[String(gap)] = ranges(sb.buffered);\n}\nreturn out;\n})()",
+     "value": {
+      "0.005": [
+       [
+        0.043,
+        8.014
+       ]
+      ],
+      "0.01": [
+       [
+        0.043,
+        8.019
+       ]
+      ],
+      "0.02": [
+       [
+        0.043,
+        8.029
+       ]
+      ],
+      "0.03": [
+       [
+        0.043,
+        8.039
+       ]
+      ],
+      "0.04": [
+       [
+        0.043,
+        8.049
+       ]
+      ],
+      "0.05": [
+       [
+        0.043,
+        8.059
+       ]
+      ],
+      "0.06": [
+       [
+        0.043,
+        8.069
+       ]
+      ],
+      "0.08": [
+       [
+        0.043,
+        8.089
+       ]
+      ],
+      "0.1": [
+       [
+        0.043,
+        8.109
+       ]
+      ],
+      "0.15": [
+       [
+        0.043,
+        4.005
+       ],
+       [
+        4.155,
+        8.159
+       ]
+      ],
+      "0.2": [
+       [
+        0.043,
+        4.005
+       ],
+       [
+        4.205,
+        8.209
+       ]
+      ],
+      "0.3": [
+       [
+        0.043,
+        4.005
+       ],
+       [
+        4.305,
+        8.309
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "mux-append-order",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\n// The order of the page's appends (hls.js: the duration from the playlist,\n// then video and audio init segments, then the first segments) and the\n// element's events between them.\nconst ev = [];\nconst ms = new MediaSource();\nconst v = document.createElement('video'); v.muted = true; document.body.append(v);\nrecord(v, 'v', ['loadstart', 'durationchange', 'resize', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'progress'], ev);\nrecord(ms, 'ms', ['sourceopen'], ev);\nv.src = URL.createObjectURL(ms);\nawait waitEvent(ms, 'sourceopen');\nms.duration = 36;\nev.push('duration=36 rs=' + v.readyState + ' d=' + v.duration);\nconst vsb = ms.addSourceBuffer('video/mp4; codecs=\"avc1.640020\"');\nconst asb = ms.addSourceBuffer('audio/mp4; codecs=\"mp4a.40.2\"');\nconst step = async (sb, label, name) => { ev.push(label + ' ' + await append(sb, await fetchBytes(name)) + ' rs=' + v.readyState); };\nawait step(vsb, 'v-init', 'v-init.mp4');\nawait step(asb, 'a-init', 'a-init.mp4');\nawait sleep(50);\nev.push('inits rs=' + v.readyState + ' d=' + v.duration);\nawait step(vsb, 'v-0', 'v-0.m4s');\nawait step(asb, 'a-0', 'a-hi-0.m4s');\nawait sleep(300);\nev.push('end rs=' + v.readyState);\nreturn ev;\n})()",
+     "value": [
+      "v.loadstart",
+      "ms.sourceopen",
+      "duration=36 rs=0 d=36",
+      "v.durationchange",
+      "v-init updatestart,update,updateend rs=0",
+      "a-init updatestart,update,updateend rs=0",
+      "v.durationchange",
+      "v.resize",
+      "v.loadedmetadata",
+      "inits rs=1 d=36",
+      "v-0 updatestart,update,updateend rs=1",
+      "a-0 updatestart,update,updateend rs=1",
+      "v.loadeddata",
+      "v.canplay",
+      "v.canplaythrough",
+      "v.progress",
+      "end rs=4"
+     ]
+    }
+   ]
+  }
+ ]
+}

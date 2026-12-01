@@ -64,6 +64,7 @@ fn deliver(rt: &mut Runtime, delivery: MediaDelivery) -> VmResult<()> {
         MediaTask::Event(kind) => crate::scripts::fire_at_element(rt, target, kind),
         MediaTask::ResolvePlay(upto) => settle_plays(rt, owner, upto, None),
         MediaTask::RejectPlay(upto, why) => settle_plays(rt, owner, upto, Some(why)),
+        MediaTask::Mse(object, kind) => crate::media_source::deliver(rt, object, kind),
     }
 }
 
@@ -204,7 +205,12 @@ impl GenericData for RangesData {
     }
 }
 
-fn new_ranges(rt: &mut Runtime, realm: u32, ranges: Vec<(f64, f64)>) -> VmResult<Gc<Object>> {
+/// A new `TimeRanges` of `ranges` (seconds).
+pub(crate) fn new_ranges(
+    rt: &mut Runtime,
+    realm: u32,
+    ranges: Vec<(f64, f64)>,
+) -> VmResult<Gc<Object>> {
     let data = rt.alloc_host_data(RangesData(ranges))?;
     rt.new_host_object(realm, g::TIME_RANGES, data)
 }
@@ -316,8 +322,9 @@ impl g::html_media_element::HTMLMediaElementImpl for WebState {
         Ok(engine_mut(cx.rt)?.media_state(this).network_state)
     }
 
+    /// A cheap read (ADR 0048 section 4): only the ranges.
     fn buffered(cx: &mut Cx<'_>, this: NodeId) -> b::Result<Gc<Object>> {
-        let ranges = engine_mut(cx.rt)?.media_state(this).buffered;
+        let ranges = engine_mut(cx.rt)?.media_buffered(this);
         let realm = cx.realm();
         Ok(new_ranges(cx.rt, realm, ranges)?)
     }
@@ -330,8 +337,9 @@ impl g::html_media_element::HTMLMediaElementImpl for WebState {
         Ok(engine_mut(cx.rt)?.media_state(this).seeking)
     }
 
+    /// A cheap read (ADR 0048 section 4).
     fn current_time(cx: &mut Cx<'_>, this: NodeId) -> b::Result<f64> {
-        Ok(engine_mut(cx.rt)?.media_state(this).current_time)
+        Ok(engine_mut(cx.rt)?.media_current_time(this))
     }
 
     /// `currentTime = seconds`: HTML "seek" (a value that is no finite
@@ -345,8 +353,9 @@ impl g::html_media_element::HTMLMediaElementImpl for WebState {
         Ok(engine_mut(cx.rt)?.media_state(this).duration)
     }
 
+    /// A cheap read (ADR 0048 section 4).
     fn paused(cx: &mut Cx<'_>, this: NodeId) -> b::Result<bool> {
-        Ok(engine_mut(cx.rt)?.media_state(this).paused)
+        Ok(engine_mut(cx.rt)?.media_paused(this))
     }
 
     fn default_playback_rate(cx: &mut Cx<'_>, this: NodeId) -> b::Result<f64> {
@@ -439,6 +448,23 @@ impl g::html_media_element::HTMLMediaElementImpl for WebState {
         let ranges = engine_mut(cx.rt)?.media_state(this).seekable;
         let realm = cx.realm();
         Ok(new_ranges(cx.rt, realm, ranges)?)
+    }
+
+    /// `textTracks`: the `TextTrackList` of the element, the same object on
+    /// every read (M15 step 3a, ADR 0048 section 7; step 4 adds the rest).
+    fn text_tracks(cx: &mut Cx<'_>, this: NodeId) -> b::Result<Gc<Object>> {
+        if let Some(list) = side_object(cx.rt, this, Slot::TextTracks)? {
+            return Ok(list);
+        }
+        let realm = cx.realm();
+        let list = crate::media_source::new_track_object(
+            cx.rt,
+            realm,
+            g::TEXT_TRACK_LIST,
+            crate::media_source::TrackData::List(this),
+        )?;
+        set_side_object(cx.rt, this, Slot::TextTracks, list)?;
+        Ok(list)
     }
 
     fn error(cx: &mut Cx<'_>, this: NodeId) -> b::Result<Option<Gc<Object>>> {

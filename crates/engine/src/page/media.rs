@@ -569,6 +569,14 @@ impl Page {
             .sum()
     }
 
+    /// The bytes on the page's media byte budget (`Loader::media_budget`):
+    /// the track buffers of Media Source Extensions, the bytes of their
+    /// appends and the media loads. For the tests of leaks.
+    #[doc(hidden)]
+    pub fn media_budget_used(&self) -> usize {
+        self.loader.media_budget().used()
+    }
+
     /// The video frames that the pipeline of the media element `node` of the
     /// top-level document converted to pixels (a hidden video converts
     /// none, ADR 0047 section 6). For tests; `None` for an element without

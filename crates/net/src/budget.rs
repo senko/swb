@@ -149,9 +149,88 @@ impl Drop for Reservation {
     }
 }
 
+/// A share of the page's media byte budget for memory outside the network
+/// layer: the track buffers of a Media Source Extensions `SourceBuffer`
+/// (ADR 0048 section 5). It grows without waiting, shrinks as its owner
+/// frees bytes, and gives back what it holds when it is dropped.
+#[derive(Debug)]
+pub struct MediaLease {
+    budget: Arc<ByteBudget>,
+    held: AtomicUsize,
+}
+
+impl MediaLease {
+    /// An empty lease on `budget` (`Loader::media_budget`).
+    pub fn new(budget: &Arc<ByteBudget>) -> Arc<MediaLease> {
+        Arc::new(MediaLease {
+            budget: Arc::clone(budget),
+            held: AtomicUsize::new(0),
+        })
+    }
+
+    /// Takes `bytes` if the budget has them; false at once otherwise.
+    pub fn try_grow(&self, bytes: usize) -> bool {
+        if !self.budget.try_add(bytes) {
+            return false;
+        }
+        self.held.fetch_add(bytes, Ordering::Relaxed);
+        true
+    }
+
+    /// Takes `bytes` even when the budget passes its limit (a bounded
+    /// overhead that a check before let in).
+    pub fn grow(&self, bytes: usize) {
+        self.budget.add(bytes);
+        self.held.fetch_add(bytes, Ordering::Relaxed);
+    }
+
+    /// Gives back `bytes` (at most what the lease holds).
+    pub fn shrink(&self, bytes: usize) {
+        let taken = self
+            .held
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |held| {
+                Some(held.saturating_sub(bytes))
+            })
+            .unwrap_or_else(|held| held);
+        self.budget.sub(taken.min(bytes));
+    }
+
+    /// The bytes that the lease holds.
+    pub fn held(&self) -> usize {
+        self.held.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for MediaLease {
+    fn drop(&mut self) {
+        self.budget.sub(self.held.swap(0, Ordering::Relaxed));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_media_lease_grows_without_waiting_and_returns_on_drop() {
+        let budget = ByteBudget::new(100);
+        let other = Reservation::new(&budget, 30).unwrap();
+        let lease = MediaLease::new(&budget);
+        assert!(lease.try_grow(70));
+        assert!(!lease.try_grow(1));
+        assert_eq!(budget.used(), 100);
+        lease.shrink(20);
+        assert_eq!((lease.held(), budget.used()), (50, 80));
+        // More than it holds gives back only what it holds.
+        lease.shrink(60);
+        assert_eq!((lease.held(), budget.used()), (0, 30));
+        lease.grow(90);
+        assert_eq!(budget.used(), 120);
+        drop(lease);
+        assert_eq!(budget.used(), 30);
+        drop(other);
+        assert_eq!(budget.used(), 0);
+    }
 
     #[test]
     fn reservations_stay_within_the_limit_and_return_their_bytes() {

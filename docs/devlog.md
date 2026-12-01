@@ -4,6 +4,37 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-01: M15 step 3a, Media Source Extensions without playback
+
+- `MediaSource`, `SourceBuffer` and `SourceBufferList` exist, with swb's
+  own reader of the ISO BMFF byte stream and coded frame processing in
+  integer microseconds (`swb_media::mse`, plain Rust, every build). The
+  track buffers' bytes come from the page's media budget.
+- The engine test runs the probe files of step 1b in swb: every row equals
+  Chromium's, except the listed departures and what needs playback.
+- 8 new probe rows decided rules that ADR 0048 left open: Chromium applies
+  edit lists and `mehd`, refuses `base-data-offset`, does not detach an
+  appended buffer (the ADR said it did), trims audio frames across
+  `appendWindowStart`, and rounds times to the microsecond with halves up.
+- `textTracks` alone broke the videojs.org hero (the player then sets
+  `track.track.mode`), so `HTMLTrackElement.track` came forward from step 4.
+- On the videojs.org fixture hls.js appends and the video waits at
+  `readyState` 1 for playback (step 3b).
+- The review found that samples sharing bytes in the `mdat` multiplied an
+  append's memory (64x measured), and that the track buffer did quadratic
+  work per frame (a GOP of 40,000 frames: 0.5 s); fixed with tests, with
+  the other findings (held bytes on the budget, eviction with an empty
+  video track, out-of-range `remove()` times, lease tests).
+- Learned: the fixes of single quadratic paths did not converge (each
+  round left another: a long GOP next to dense key frames, overlaps that
+  recompute the whole range, eviction one GOP at a time). The third round
+  bounds the work in general: the track buffers count their steps, a task
+  stops after 500,000 steps (about 6 ms) and the append goes on in the next
+  task, and an append fails after 10^9 steps (about 10 s). Eviction runs in
+  one batch. Real streams take at most 1.3 million steps per append.
+- Next: step 3b1, playback from the track buffers with one configuration
+  per track; then 3b2, configuration changes.
+
 ## 2026-11-30: M15 step 2, ADR 0048 "Media Source Extensions"
 
 - Decision: swb reads the ISO BMFF byte stream itself and FFmpeg only

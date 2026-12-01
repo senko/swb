@@ -132,6 +132,7 @@ mod location;
 mod matrix;
 mod media_element;
 mod media_queries;
+mod media_source;
 mod message_port;
 mod messaging;
 mod mime;
@@ -165,11 +166,12 @@ pub use clock::{ClockMode, PageClock};
 pub use events::{DispatchTarget, EventInterface, TrustedEvent, UserEvent, UserKind, modifiers};
 pub use host::{
     AnimationCommand, AnimationInfo, ControlSnapshot, ControlValidity, ControlWrite, DomRect,
-    EngineHost, EventOrigins, FormDataEntry, FormDataValue, FrameHost, ImageInfo, KeyframeInfo,
-    LentDocuments, MediaCommand, MediaDelivery, MediaErrorInfo, MediaInfo, MediaTask,
-    NavigationInfo, NavigationKind, NewFrame, ObservedBox, ObservedPosition, OffsetMetrics,
-    PlayRejection, PlayStart, RangeTextMode, RetiredFrame, ScrollAlign, ScrollMetrics,
-    ScrollRequest, SelectionKey, SelectionRange, Viewport,
+    EndOfStreamKind, EngineHost, EventOrigins, FormDataEntry, FormDataValue, FrameHost, ImageInfo,
+    KeyframeInfo, LentDocuments, MediaCommand, MediaDelivery, MediaErrorInfo, MediaInfo, MediaTask,
+    MseError, MseId, MseTarget, NavigationInfo, NavigationKind, NewFrame, ObservedBox,
+    ObservedPosition, OffsetMetrics, PlayRejection, PlayStart, RangeTextMode, RetiredFrame,
+    ScrollAlign, ScrollMetrics, ScrollRequest, SelectionKey, SelectionRange, SourceBufferCommand,
+    SourceBufferInfo, SourceCommand, SourceInfo, SourceState, Viewport,
 };
 pub use idle_callbacks::IDLE_PERIOD_MS;
 pub use messaging::{Mail, MailTarget};

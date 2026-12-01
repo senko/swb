@@ -559,6 +559,10 @@ struct BlobUrlEntry {
 #[derive(Debug, Default)]
 pub(crate) struct BlobUrls {
     entries: HashMap<String, BlobUrlEntry>,
+    /// The URLs of `MediaSource` objects (Media Source Extensions,
+    /// `media_source.rs`): the id of the source. A request of one is a
+    /// network error.
+    sources: HashMap<String, u64>,
     bytes: ByteShare,
 }
 
@@ -566,6 +570,26 @@ impl BlobUrls {
     /// Counts in the budget of the page's frames.
     pub(crate) fn join_page(&mut self, page: &Rc<Cell<u64>>) {
         self.bytes.join(page);
+    }
+
+    /// Adds the URL `url` of the `MediaSource` `id`; false when the store
+    /// is full.
+    pub(crate) fn add_source(&mut self, url: String, id: u64) -> bool {
+        if self.entries.len() + self.sources.len() >= MAX_BLOB_URLS {
+            return false;
+        }
+        self.sources.insert(url, id);
+        true
+    }
+
+    /// Removes the URL `url` if it is a `MediaSource`'s: its id.
+    pub(crate) fn remove_source(&mut self, url: &str) -> Option<u64> {
+        self.sources.remove(url.split('#').next().unwrap_or(url))
+    }
+
+    /// True if a URL of the `MediaSource` `id` is in the store.
+    pub(crate) fn has_source(&self, id: u64) -> bool {
+        self.sources.values().any(|&s| s == id)
     }
 
     /// The bytes and the type of the entry for `url`.
@@ -595,7 +619,9 @@ pub(crate) fn create_object_url(cx: &mut Cx<'_>, obj: Platform) -> b::Result<Str
         let uuid = crate::crypto::random_uuid()?;
         let url = format!("blob:{}/{uuid}", blob_origin(&document_url));
         let urls = &mut state_mut(cx.rt)?.blob_urls;
-        if urls.entries.len() >= MAX_BLOB_URLS || !urls.bytes.fits(charge, MAX_BLOB_URL_BYTES) {
+        if urls.entries.len() + urls.sources.len() >= MAX_BLOB_URLS
+            || !urls.bytes.fits(charge, MAX_BLOB_URL_BYTES)
+        {
             log::warn!("a document has too many Blob URLs");
             return Err(Exception::dom(
                 "QuotaExceededError",
@@ -622,7 +648,17 @@ pub(crate) fn revoke_object_url(cx: &mut Cx<'_>, url: &str) -> b::Result<()> {
     if let Some(entry) = urls.entries.remove(key) {
         urls.bytes.remove(entry.charge);
     }
+    if let Some(id) = urls.remove_source(key) {
+        crate::media_source::url_revoked(cx, id, key)?;
+    }
     Ok(())
+}
+
+/// A new Blob URL (`blob:ORIGIN/UUID`) of the current document.
+pub(crate) fn new_blob_url(cx: &mut Cx<'_>) -> b::Result<String> {
+    let document_url = crate::scripts::document_url(cx.rt);
+    let uuid = crate::crypto::random_uuid()?;
+    Ok(format!("blob:{}/{uuid}", blob_origin(&document_url)))
 }
 
 // ----- Blobs held by waiting operations -----

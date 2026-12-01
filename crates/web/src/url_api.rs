@@ -355,8 +355,19 @@ enum ParseFailure {
 }
 
 impl g::url::URLImpl for WebState {
-    fn create_object_url(cx: &mut Cx<'_>, obj: Platform) -> b::Result<String> {
-        crate::file_api::create_object_url(cx, obj)
+    /// `createObjectURL(obj)` of a `Blob` or a `MediaSource`; any other
+    /// value throws Chromium's message, which names `Blob` only (measured,
+    /// `blob-urls`).
+    fn create_object_url(cx: &mut Cx<'_>, obj: swb_js::Value) -> b::Result<String> {
+        if cx.rt.implements(obj, g::BLOB) {
+            let blob = b::convert::platform(cx.rt, obj, g::BLOB, "Blob")?;
+            return crate::file_api::create_object_url(cx, blob);
+        }
+        if cx.rt.implements(obj, g::MEDIA_SOURCE) {
+            let source = b::convert::platform(cx.rt, obj, g::MEDIA_SOURCE, "MediaSource")?;
+            return crate::media_source::create_object_url(cx, source);
+        }
+        Err(Exception::NotOfType("Blob".into()).argument(0))
     }
 
     fn revoke_object_url(cx: &mut Cx<'_>, url: String) -> b::Result<()> {

@@ -1,0 +1,84 @@
+// Source: Media Source Extensions™, W3C Editor's Draft,
+// https://w3c.github.io/media-source/ (the IDL blocks of MediaSource,
+// SourceBuffer, SourceBufferList and their enumerations), copied on
+// 2026-11-30 for M15 step 3a (ADR 0048).
+//
+// This file includes material copied from Media Source Extensions™.
+// Copyright © 2026 World Wide Web Consortium.
+// https://www.w3.org/copyright/software-license-2023/ (W3C Software and
+// Document License; the full notice is in THIRD_PARTY_NOTICES.md).
+//
+// swb cut and changed this file (ADR 0048 section 1):
+//
+// - `Exposed=(Window,DedicatedWorker)` is `Exposed=Window` (swb has no
+//   workers); `MediaSource.handle` and `MediaSourceHandle` are absent, and
+//   so is `ManagedMediaSource` (Chromium has none).
+// - `SourceBuffer` has no `audioTracks`, `videoTracks` and `textTracks`
+//   (Chromium has none, diagnosis 9.3).
+// - `sourceBuffers` and `activeSourceBuffers` are `[SameObject]` (the
+//   prose of the specification says so).
+// - The partial interface URL with `createObjectURL(MediaSource)` is in
+//   file-api.idl; its argument is `any` there (the union `(Blob or
+//   MediaSource)` would change Chromium's error message).
+
+enum ReadyState {
+  "closed",
+  "open",
+  "ended",
+};
+
+enum EndOfStreamError {
+  "network",
+  "decode",
+};
+
+[Exposed=Window]
+interface MediaSource : EventTarget {
+  constructor();
+  [SameObject] readonly attribute SourceBufferList sourceBuffers;
+  [SameObject] readonly attribute SourceBufferList activeSourceBuffers;
+  readonly attribute ReadyState readyState;
+  attribute unrestricted double duration;
+  attribute EventHandler onsourceopen;
+  attribute EventHandler onsourceended;
+  attribute EventHandler onsourceclose;
+  static readonly attribute boolean canConstructInDedicatedWorker;
+  SourceBuffer addSourceBuffer(DOMString type);
+  undefined removeSourceBuffer(SourceBuffer sourceBuffer);
+  undefined endOfStream(optional EndOfStreamError error);
+  undefined setLiveSeekableRange(double start, double end);
+  undefined clearLiveSeekableRange();
+  static boolean isTypeSupported(DOMString type);
+};
+
+enum AppendMode {
+  "segments",
+  "sequence",
+};
+
+[Exposed=Window]
+interface SourceBuffer : EventTarget {
+  attribute AppendMode mode;
+  readonly attribute boolean updating;
+  readonly attribute TimeRanges buffered;
+  attribute double timestampOffset;
+  attribute double appendWindowStart;
+  attribute unrestricted double appendWindowEnd;
+  attribute EventHandler onupdatestart;
+  attribute EventHandler onupdate;
+  attribute EventHandler onupdateend;
+  attribute EventHandler onerror;
+  attribute EventHandler onabort;
+  undefined appendBuffer(BufferSource data);
+  undefined abort();
+  undefined changeType(DOMString type);
+  undefined remove(double start, unrestricted double end);
+};
+
+[Exposed=Window]
+interface SourceBufferList : EventTarget {
+  readonly attribute unsigned long length;
+  attribute EventHandler onaddsourcebuffer;
+  attribute EventHandler onremovesourcebuffer;
+  getter SourceBuffer (unsigned long index);
+};

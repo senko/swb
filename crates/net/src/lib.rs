@@ -51,7 +51,7 @@ pub mod test_server;
 #[cfg(test)]
 mod test_util;
 
-pub use budget::{ByteBudget, Reservation};
+pub use budget::{ByteBudget, MediaLease, Reservation};
 pub use cookies::{Cookie, CookieJar, SameSite, TimeSource};
 pub use cors::{
     CorsFailure, ResponseKind, console_message, filter_response, is_cors_safelisted_header,

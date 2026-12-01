@@ -2049,10 +2049,10 @@ than once makes one call per query.
 |---|---|---|
 | `mse-support.json` | 6 | `MediaSource.isTypeSupported` for 132 type strings (Mux's codec strings, H.264 profiles, AAC variants, HEVC, AV1, VP9 in MP4 and WebM, Opus, case, white space, quoting, garbage), the API surface (`ManagedMediaSource`, `canConstructInDedicatedWorker`, `MediaSourceHandle`), the initial state and errors of a closed source, a `MediaSource` made in a dedicated worker and attached through its handle (`srcObject`) |
 | `mse-lifecycle.json` | 9 | `sourceopen`, `sourceclose`, the object URL (revoked early, two elements, reuse), `addSourceBuffer` errors and limits, `removeSourceBuffer`, the events of an append in order with `updating`, `appendBuffer` with other argument types, a busy buffer, `abort()`, `endOfStream()` with and without an error, `duration` and `setLiveSeekableRange` |
-| `mse-buffers.json` | 14 | `buffered` of the buffer and of the element after appends in order, out of order, with a gap, with overlaps, with audio and video apart and muxed; a non-zero start; `timestampOffset`; `mode`; append windows; `remove`; the errors of corrupt, truncated, wrong-type and out-of-order segments; `changeType` |
+| `mse-buffers.json` | 20 | `buffered` of the buffer and of the element after appends in order, out of order, with a gap, with overlaps, with audio and video apart and muxed; a non-zero start; `timestampOffset`; `mode`; append windows; `remove`; the errors of corrupt, truncated, wrong-type and out-of-order segments; `changeType`; (step 3a) an edit list and `mehd` and `base-data-offset` (the page changes the test streams with a small box editor), `appendBuffer` of a view, audio frames across `appendWindowStart` and inside another frame, the gaps that join ranges, `avc1` in `audio/mp4`, offsets that put the first frame just below 0 |
 | `mse-playback.json` | 11 | the element's `readyState`, `networkState` and events while data arrives, playback to the end, over a gap and the size of a gap that it crosses, `readyState` near the end of the buffer, a seek into an unbuffered range then an append, a stall and its end, a frame size change (`resize`, `videoWidth`) with and without `changeType`, audio only, and the pixels of the frame at four paused times |
 | `mse-quota.json` | 5 | (local: `out/media-local/mse-noise-*`) the bytes that a buffer takes before `QuotaExceededError`, what an append evicts after `currentTime` moved, a quota after `remove` |
-| `mse-real.json` | 2 | (local: `fixtures/js/videojs/files`) Mux's real segments in a `MediaSource`; the real `storyboard.vtt` as a `<track>` |
+| `mse-real.json` | 4 | (local: `fixtures/js/videojs/files`, `fixtures/js/videojs-player`) Mux's real segments in a `MediaSource`; the real `storyboard.vtt` as a `<track>`; (step 3a) the gap that joins ranges with Mux's mixed frame durations (540p segment 1 shifted), the events of Mux's appends in order |
 | `workers-modules.json` | 5 | module workers (static and dynamic `import`, top-level `await`, errors), the kinds of worker URL (relative, `data:`, `blob:`, other origin, revoked) |
 | `workers-hls.json` | 15 | the Blob worker of hls.js (`(fn.toString())(true)` in a `Blob`) and of Sentry's replay (`new Blob([source])`), the members of the worker global, transferred buffers over 16 MB, typed arrays, `DataView`, the errors of the transfer list, message order between two workers and the page, the timing of the first message, an exception in a handler, `messageerror`, `close()`, `terminate()` in a loop, nested workers, Blob URLs across threads, 120 workers, timers |
 | `vtt-tracks.json` | 13 | the WebVTT parser (98 inputs: headers, timings, settings, ids, `NOTE`, `STYLE`, `REGION`, bad lines, BOM, CR LF, tags, entities, 2000 cues), `getCueAsHTML()`, `<track>` loading (`readyState`, `load` and `error`, `default`, `kind`, a CORS case, the thumbnails markup of videojs.org), `textTracks` and its events, `addTextTrack`, `VTTCue`, `activeCues` at paused times, `cuechange` after a seek and during playback, `pauseOnExit` |
@@ -2074,6 +2074,23 @@ with `windowState: "normal"`) and sets the size again;
 Chromium keeps `screen.width` and `screen.height` at the viewport size and
 does not resize the viewport in fullscreen; Escape and F11 do not leave
 fullscreen (the key events reach the page).
+
+**Tests of Media Source Extensions (M15 step 3a).**
+`crates/engine/tests/media_source.rs` runs the cases of `mse-support`,
+`mse-lifecycle`, `mse-buffers`, `mse-quota` (needs
+`out/media-local/mse-noise-*`, else skipped) and `mse-real` (needs the local
+videojs fixtures, else skipped) in swb and compares the rows with Chromium's
+answers in `crates/engine/tests/data/mse-*.json` (Chromium 148, three equal
+runs). The departures are listed in the test (types without a parser, the
+absent worker members, the Mux gap, the evaluation's serialization time) and
+so are the values that need playback (`readyState` 4, `loadeddata`,
+`canplay`: step 3b). After a change of a case, run `swbtools probe --json` on
+its file three times, check that the runs are equal, and replace the data
+file. Two tests run in the default build (`isTypeSupported` false, an empty
+`textTracks`). The unit tests of `swb_media::mse` compare the reader's frame
+tables with `crates/media/tests/data/mse-frames.txt` (decode and
+presentation times in µs, sizes, key flags of every test segment, from
+`mp4info.py --packets`).
 
 ### Media builds (M14 feature 3, ADR 0047)
 

@@ -154,6 +154,19 @@ impl DocumentState {
         self.media.info(node, muted)
     }
 
+    /// A command of a script on a `MediaSource` (M15 step 3a).
+    pub(crate) fn mse_source_command(
+        &mut self,
+        id: swb_web::MseId,
+        command: swb_web::SourceCommand,
+    ) -> Result<Option<swb_web::MseId>, swb_web::MseError> {
+        self.process_changes();
+        let now = self.media_now();
+        let result = self.with_media(now, |media, cx| media.mse_source_command(cx, id, command));
+        self.sync_media_images(None);
+        result
+    }
+
     /// `load()`: the media element load algorithm, with a load that does not
     /// wait for the user under `preload=none`.
     pub(crate) fn media_load(&mut self, node: NodeId) {

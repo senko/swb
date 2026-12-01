@@ -61,6 +61,7 @@ mod load;
 mod playback;
 mod retained;
 mod select;
+pub(crate) mod source;
 mod step;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -155,6 +156,8 @@ pub(crate) enum Phase {
     Waiting,
     /// The `src` attribute failed.
     Failed,
+    /// A `MediaSource` is attached (M15 step 3a, `source.rs`).
+    Source,
 }
 
 /// An entry of the queue of media element tasks.
@@ -171,6 +174,9 @@ pub(super) enum Entry {
     /// The stable-state step of the resource selection of `node` waits here
     /// (see the module comment).
     Select { node: NodeId, epoch: u32 },
+    /// Work of Media Source Extensions that runs as a task of its own (an
+    /// append, a removal, the metadata; `source.rs`).
+    Mse(source::MseOp),
 }
 
 /// The playback that runs without a pipeline after a late failure (see
@@ -307,6 +313,18 @@ pub(crate) struct Element {
     // ----- The default controls (feature 9) -----
     /// The state of the pointer and the auto-hide of the default controls.
     pub(crate) controls: controls::Controls,
+    // ----- Media Source Extensions (M15 step 3a) -----
+    /// The attached `MediaSource` (`source.rs`).
+    pub(crate) source: Option<swb_web::MseId>,
+    /// The natural size from the initialization segment, after the
+    /// metadata.
+    pub(crate) mse_size: Option<(u32, u32)>,
+    /// The metadata marker is queued.
+    pub(crate) mse_metadata_queued: bool,
+    /// The page time (microseconds) of the last `progress` after an append.
+    pub(crate) mse_progress_at: Option<i64>,
+    /// The element's `buffered` at that `progress` (seconds).
+    pub(crate) mse_buffered_seen: Vec<(f64, f64)>,
 }
 
 impl Element {
@@ -356,6 +374,11 @@ impl Element {
             box_size: None,
             painted_at: 0,
             controls: controls::Controls::default(),
+            source: None,
+            mse_size: None,
+            mse_metadata_queued: false,
+            mse_progress_at: None,
+            mse_buffered_seen: Vec::new(),
         }
     }
 
@@ -451,7 +474,9 @@ impl Element {
                         && self.damage.is_none())
                     || (self.meta.is_some() && !self.suspend_sent && !fetch.net_idle())
             }
-            Phase::Empty | Phase::Deferred | Phase::Waiting | Phase::Failed => false,
+            Phase::Empty | Phase::Deferred | Phase::Waiting | Phase::Failed | Phase::Source => {
+                false
+            }
         }
     }
 
@@ -510,6 +535,8 @@ pub(crate) struct Media {
     pub(crate) retained: retained::Retained,
     /// The number of updates of the painted flags (`Element::painted_at`).
     pub(super) paint_tick: u64,
+    /// The `MediaSource` and `SourceBuffer` records (`source.rs`).
+    pub(super) sources: source::Sources,
 }
 
 impl Media {
@@ -528,6 +555,7 @@ impl Media {
             ui: controls::PointerState::default(),
             retained: retained::Retained::default(),
             paint_tick: 0,
+            sources: source::Sources::default(),
         }
     }
 
@@ -535,6 +563,7 @@ impl Media {
     /// frame).
     pub(crate) fn clear(&mut self) {
         self.elements.clear();
+        self.sources = source::Sources::default();
         self.events.clear();
         self.retained.clear();
         self.resync_all = true;
@@ -609,8 +638,11 @@ impl Media {
             // `task_begin` drops a task of an older epoch at its delivery
             // too, so this check changes no result; it only saves the
             // budget of `MAX_DELIVERY` and the round trip for tasks that a
-            // load dropped (a flood of loads queues many).
-            if self.elements.get(&owner).is_some_and(|e| e.epoch != epoch) {
+            // load dropped (a flood of loads queues many). A load does not
+            // drop the events of Media Source Extensions.
+            if !matches!(task, MediaTask::Mse(..))
+                && self.elements.get(&owner).is_some_and(|e| e.epoch != epoch)
+            {
                 continue;
             }
             out.push(MediaDelivery {
@@ -627,6 +659,9 @@ impl Media {
     /// false if a load of its element dropped it since it was handed over.
     /// A settling of promises counts as delivered.
     pub(crate) fn task_begin(&mut self, owner: NodeId, epoch: u32, task: MediaTask) -> bool {
+        if matches!(task, MediaTask::Mse(..)) {
+            return true;
+        }
         let Some(element) = self.elements.get_mut(&owner) else {
             return true;
         };
@@ -705,13 +740,45 @@ impl Media {
                 muted: muted_attribute,
                 ..MediaInfo::default()
             },
-            |element| element.info(self.now_ms()),
+            |element| {
+                let mut info = element.info(self.now_ms());
+                if let Some(id) = element.source {
+                    self.mse_fill_info(id, element, &mut info);
+                }
+                info
+            },
         )
+    }
+
+    /// `currentTime` of `node` (a cheap read, ADR 0048 section 4).
+    pub(crate) fn current_time(&self, node: NodeId) -> f64 {
+        self.elements
+            .get(&node)
+            .map_or(0.0, |e| e.position(self.now_ms()))
+    }
+
+    /// `paused` of `node` (a cheap read).
+    pub(crate) fn paused(&self, node: NodeId) -> bool {
+        self.elements.get(&node).is_none_or(|e| e.paused)
+    }
+
+    /// `buffered` of `node` (a cheap read): no other member is built.
+    pub(crate) fn buffered(&self, node: NodeId) -> Vec<(f64, f64)> {
+        let Some(element) = self.elements.get(&node) else {
+            return Vec::new();
+        };
+        if let Some(id) = element.source {
+            return self.mse_element_buffered(id);
+        }
+        match (&element.fetch, &element.meta) {
+            (Some(fetch), Some(m)) => fetch.buffered(m.duration),
+            _ => Vec::new(),
+        }
     }
 
     /// Whether virtual time must wait for a media element.
     pub(crate) fn pending(&self) -> bool {
-        self.elements.values().any(Element::pending)
+        self.elements.values().any(Element::pending) || self.mse_pending()
     }
 
     /// The page time (ms) of the next media due time: a frame or

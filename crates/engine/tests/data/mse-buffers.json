@@ -1,0 +1,2195 @@
+{
+ "cases": [
+  {
+   "name": "buffered-in-order",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nasync function vbuf(names, type = VT) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const steps = [];\n  for (const n of names) {\n    const r = await append(sb, await fetchBytes(n));\n    steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, tryIt(() => ranges(sb.buffered))]);\n  }\n  return {ms, v, sb, steps};\n}\n\nconst {ms, v, sb, steps} = await vbuf(['v-init.mp4', 'v-0.m4s', 'v-1.m4s', 'v-2.m4s', 'v-3.m4s']);\nreturn {steps, element: ranges(v.buffered), rs: v.readyState, d: v.duration};\n})()",
+     "value": {
+      "steps": [
+       [
+        "v-init.mp4",
+        "ok",
+        []
+       ],
+       [
+        "v-0.m4s",
+        "ok",
+        [
+         [
+          0.08,
+          1.08
+         ]
+        ]
+       ],
+       [
+        "v-1.m4s",
+        "ok",
+        [
+         [
+          0.08,
+          2.08
+         ]
+        ]
+       ],
+       [
+        "v-2.m4s",
+        "ok",
+        [
+         [
+          0.08,
+          3.08
+         ]
+        ]
+       ],
+       [
+        "v-3.m4s",
+        "ok",
+        [
+         [
+          0.08,
+          4.08
+         ]
+        ]
+       ]
+      ],
+      "element": [
+       [
+        0.08,
+        4.08
+       ]
+      ],
+      "rs": 4,
+      "d": Infinity
+     }
+    }
+   ]
+  },
+  {
+   "name": "buffered-out-of-order",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nasync function vbuf(names, type = VT) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const steps = [];\n  for (const n of names) {\n    const r = await append(sb, await fetchBytes(n));\n    steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, tryIt(() => ranges(sb.buffered))]);\n  }\n  return {ms, v, sb, steps};\n}\n\nconst {ms, v, sb, steps} = await vbuf(['v-init.mp4', 'v-2.m4s', 'v-0.m4s', 'v-3.m4s', 'v-1.m4s']);\nreturn {steps, element: ranges(v.buffered), rs: v.readyState};\n})()",
+     "value": {
+      "steps": [
+       [
+        "v-init.mp4",
+        "ok",
+        []
+       ],
+       [
+        "v-2.m4s",
+        "ok",
+        [
+         [
+          2.08,
+          3.08
+         ]
+        ]
+       ],
+       [
+        "v-0.m4s",
+        "ok",
+        [
+         [
+          0.08,
+          1.08
+         ],
+         [
+          2.08,
+          3.08
+         ]
+        ]
+       ],
+       [
+        "v-3.m4s",
+        "ok",
+        [
+         [
+          0.08,
+          1.08
+         ],
+         [
+          2.08,
+          4.08
+         ]
+        ]
+       ],
+       [
+        "v-1.m4s",
+        "ok",
+        [
+         [
+          0.08,
+          4.08
+         ]
+        ]
+       ]
+      ],
+      "element": [
+       [
+        0.08,
+        4.08
+       ]
+      ],
+      "rs": 4
+     }
+    }
+   ]
+  },
+  {
+   "name": "buffered-with-gap",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nasync function vbuf(names, type = VT) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const steps = [];\n  for (const n of names) {\n    const r = await append(sb, await fetchBytes(n));\n    steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, tryIt(() => ranges(sb.buffered))]);\n  }\n  return {ms, v, sb, steps};\n}\n\nconst out = {};\n{\n  const {ms, v, sb, steps} = await vbuf(['v-init.mp4', 'v-0.m4s', 'v-1.m4s', 'v-gap-2.m4s', 'v-gap-3.m4s']);\n  out.gapBetweenSegments = {steps, element: ranges(v.buffered)};\n}\n{\n  const {ms, v, sb, steps} = await vbuf(['v-init.mp4', 'v-0.m4s', 'v-2.m4s']);\n  out.missingSegment = {steps, element: ranges(v.buffered)};\n}\n{\n  const {ms, v, sb, steps} = await vbuf(['v-init.mp4', 'v-0.m4s', 'v-3.m4s']);\n  out.twoRanges = {steps, element: ranges(v.buffered)};\n  await append(sb, await fetchBytes('v-2.m4s'));\n  out.thenFill = ranges(sb.buffered);\n  await append(sb, await fetchBytes('v-1.m4s'));\n  out.thenFill2 = ranges(sb.buffered);\n}\nreturn out;\n})()",
+     "value": {
+      "gapBetweenSegments": {
+       "steps": [
+        [
+         "v-init.mp4",
+         "ok",
+         []
+        ],
+        [
+         "v-0.m4s",
+         "ok",
+         [
+          [
+           0.08,
+           1.08
+          ]
+         ]
+        ],
+        [
+         "v-1.m4s",
+         "ok",
+         [
+          [
+           0.08,
+           2.08
+          ]
+         ]
+        ],
+        [
+         "v-gap-2.m4s",
+         "ok",
+         [
+          [
+           0.08,
+           2.08
+          ],
+          [
+           2.56,
+           3.56
+          ]
+         ]
+        ],
+        [
+         "v-gap-3.m4s",
+         "ok",
+         [
+          [
+           0.08,
+           2.08
+          ],
+          [
+           2.56,
+           4.56
+          ]
+         ]
+        ]
+       ],
+       "element": [
+        [
+         0.08,
+         2.08
+        ],
+        [
+         2.56,
+         4.56
+        ]
+       ]
+      },
+      "missingSegment": {
+       "steps": [
+        [
+         "v-init.mp4",
+         "ok",
+         []
+        ],
+        [
+         "v-0.m4s",
+         "ok",
+         [
+          [
+           0.08,
+           1.08
+          ]
+         ]
+        ],
+        [
+         "v-2.m4s",
+         "ok",
+         [
+          [
+           0.08,
+           1.08
+          ],
+          [
+           2.08,
+           3.08
+          ]
+         ]
+        ]
+       ],
+       "element": [
+        [
+         0.08,
+         1.08
+        ],
+        [
+         2.08,
+         3.08
+        ]
+       ]
+      },
+      "twoRanges": {
+       "steps": [
+        [
+         "v-init.mp4",
+         "ok",
+         []
+        ],
+        [
+         "v-0.m4s",
+         "ok",
+         [
+          [
+           0.08,
+           1.08
+          ]
+         ]
+        ],
+        [
+         "v-3.m4s",
+         "ok",
+         [
+          [
+           0.08,
+           1.08
+          ],
+          [
+           3.08,
+           4.08
+          ]
+         ]
+        ]
+       ],
+       "element": [
+        [
+         0.08,
+         1.08
+        ],
+        [
+         3.08,
+         4.08
+        ]
+       ]
+      },
+      "thenFill": [
+       [
+        0.08,
+        1.08
+       ],
+       [
+        2.08,
+        4.08
+       ]
+      ],
+      "thenFill2": [
+       [
+        0.08,
+        4.08
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "buffered-overlap",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nasync function vbuf(names, type = VT) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const steps = [];\n  for (const n of names) {\n    const r = await append(sb, await fetchBytes(n));\n    steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, tryIt(() => ranges(sb.buffered))]);\n  }\n  return {ms, v, sb, steps};\n}\n\nconst out = {};\n{\n  const {ms, v, sb, steps} = await vbuf(['v-init.mp4', 'v-0.m4s', 'v-1.m4s', 'v-1.m4s']);\n  out.sameTwice = steps.map((s) => s[2]);\n  sb.timestampOffset = 0.5;\n  await append(sb, await fetchBytes('v-1.m4s'));\n  out.shifted = ranges(sb.buffered);\n  sb.timestampOffset = -0.5;\n  await append(sb, await fetchBytes('v-2.m4s'));\n  out.shiftedBack = ranges(sb.buffered);\n}\n{\n  // A key frame replaces the frames after it; a second rendition's segment over the same time.\n  const {ms, v, sb, steps} = await vbuf(['v-init.mp4', 'v-0.m4s', 'v-1.m4s', 'v-2.m4s']);\n  sb.timestampOffset = 0.04;\n  await append(sb, await fetchBytes('v-1.m4s'));\n  out.overlapMiddle = ranges(sb.buffered);\n  sb.timestampOffset = 0;\n  const {sb: sb2, steps: s2} = await vbuf(['v-init.mp4', 'v-0.m4s']);\n  sb2.timestampOffset = 0.02;\n  await append(sb2, await fetchBytes('v-0.m4s'));\n  out.overlapTiny = ranges(sb2.buffered);\n}\nreturn out;\n})()",
+     "value": {
+      "sameTwice": [
+       [],
+       [
+        [
+         0.08,
+         1.08
+        ]
+       ],
+       [
+        [
+         0.08,
+         2.08
+        ]
+       ],
+       [
+        [
+         0.08,
+         2.08
+        ]
+       ]
+      ],
+      "shifted": [
+       [
+        0.08,
+        2.58
+       ]
+      ],
+      "shiftedBack": [
+       [
+        0.08,
+        2.58
+       ]
+      ],
+      "overlapMiddle": [
+       [
+        0.08,
+        2.12
+       ]
+      ],
+      "overlapTiny": [
+       [
+        0.08,
+        1.1
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "buffered-audio-video-mix",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nasync function vbuf(names, type = VT) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const steps = [];\n  for (const n of names) {\n    const r = await append(sb, await fetchBytes(n));\n    steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, tryIt(() => ranges(sb.buffered))]);\n  }\n  return {ms, v, sb, steps};\n}\n\nconst {ms, v} = await open();\nconst vsb = ms.addSourceBuffer(VT), asb = ms.addSourceBuffer(AT);\nconst out = {};\nawait feed(vsb, ['v-init.mp4', 'v-0.m4s', 'v-1.m4s']);\nout.videoOnly = {v: ranges(vsb.buffered), a: ranges(asb.buffered), el: ranges(v.buffered), rs: v.readyState};\nawait feed(asb, ['a-init.mp4']);\nout.audioInit = {el: ranges(v.buffered), rs: v.readyState};\nawait feed(asb, ['a-0.m4s']);\nout.audio0 = {a: ranges(asb.buffered), el: ranges(v.buffered), rs: v.readyState};\nawait feed(asb, ['a-1.m4s', 'a-2.m4s']);\nout.audio012 = {a: ranges(asb.buffered), el: ranges(v.buffered)};\nawait feed(vsb, ['v-2.m4s', 'v-3.m4s']);\nout.all = {v: ranges(vsb.buffered), a: ranges(asb.buffered), el: ranges(v.buffered)};\nawait feed(asb, ['a-3.m4s']);\nout.allAudio = {a: ranges(asb.buffered), el: ranges(v.buffered)};\nms.endOfStream();\nawait sleep(100);\nout.ended = {d: R(ms.duration), v: ranges(vsb.buffered), a: ranges(asb.buffered), el: ranges(v.buffered)};\nout.activeCount = ms.activeSourceBuffers.length;\nreturn out;\n})()",
+     "value": {
+      "videoOnly": {
+       "v": [
+        [
+         0.08,
+         2.08
+        ]
+       ],
+       "a": [],
+       "el": [
+        [
+         0.08,
+         2.08
+        ]
+       ],
+       "rs": 0
+      },
+      "audioInit": {
+       "el": [],
+       "rs": 0
+      },
+      "audio0": {
+       "a": [
+        [
+         0,
+         1.003
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         1.003
+        ]
+       ],
+       "rs": 1
+      },
+      "audio012": {
+       "a": [
+        [
+         0,
+         3.008
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         2.08
+        ]
+       ]
+      },
+      "all": {
+       "v": [
+        [
+         0.08,
+         4.08
+        ]
+       ],
+       "a": [
+        [
+         0,
+         3.008
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         3.008
+        ]
+       ]
+      },
+      "allAudio": {
+       "a": [
+        [
+         0,
+         4.011
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         4.011
+        ]
+       ]
+      },
+      "ended": {
+       "d": 4.08,
+       "v": [
+        [
+         0.08,
+         4.08
+        ]
+       ],
+       "a": [
+        [
+         0,
+         4.011
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         4.08
+        ]
+       ]
+      },
+      "activeCount": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "buffered-muxed",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nasync function vbuf(names, type = VT) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const steps = [];\n  for (const n of names) {\n    const r = await append(sb, await fetchBytes(n));\n    steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, tryIt(() => ranges(sb.buffered))]);\n  }\n  return {ms, v, sb, steps};\n}\n\nconst out = {};\n{\n  const {ms, v, sb, steps} = await vbuf(['av-init.mp4', 'av-0.m4s', 'av-1.m4s', 'av-2.m4s', 'av-3.m4s'], AVT);\n  out.muxed = {steps, el: ranges(v.buffered), w: v.videoWidth, d: v.duration};\n}\n{\n  // A muxed buffer that gets a video-only init segment, and the audio-only type with a muxed init.\n  const {ms, v, sb, steps} = await vbuf(['v-init.mp4', 'v-0.m4s'], AVT);\n  out.videoInMuxedType = {steps, el: ranges(v.buffered)};\n}\n{\n  const {ms, v, sb, steps} = await vbuf(['av-init.mp4', 'av-0.m4s'], VT);\n  out.muxedInVideoType = {steps, el: ranges(v.buffered), err: v.error && v.error.code};\n}\n{\n  const {ms, v, sb, steps} = await vbuf(['av-init.mp4', 'av-0.m4s'], AT);\n  out.muxedInAudioType = {steps, el: ranges(v.buffered), err: v.error && v.error.code};\n}\n{\n  const {ms, v, sb, steps} = await vbuf(['a-init.mp4', 'a-0.m4s'], VT);\n  out.audioInVideoType = {steps, el: ranges(v.buffered), err: v.error && v.error.code};\n}\nreturn out;\n})()",
+     "value": {
+      "muxed": {
+       "steps": [
+        [
+         "av-init.mp4",
+         "ok",
+         []
+        ],
+        [
+         "av-0.m4s",
+         "ok",
+         [
+          [
+           0,
+           1.019
+          ]
+         ]
+        ],
+        [
+         "av-1.m4s",
+         "ok",
+         [
+          [
+           0,
+           2
+          ]
+         ]
+        ],
+        [
+         "av-2.m4s",
+         "ok",
+         [
+          [
+           0,
+           3.003
+          ]
+         ]
+        ],
+        [
+         "av-3.m4s",
+         "ok",
+         [
+          [
+           0,
+           4.08
+          ]
+         ]
+        ]
+       ],
+       "el": [
+        [
+         0,
+         4.08
+        ]
+       ],
+       "w": 320,
+       "d": Infinity
+      },
+      "videoInMuxedType": {
+       "steps": [
+        [
+         "v-init.mp4",
+         "updatestart,error,updateend",
+         []
+        ],
+        [
+         "v-0.m4s",
+         "throws InvalidStateError",
+         "throws InvalidStateError"
+        ]
+       ],
+       "el": []
+      },
+      "muxedInVideoType": {
+       "steps": [
+        [
+         "av-init.mp4",
+         "updatestart,error,updateend",
+         []
+        ],
+        [
+         "av-0.m4s",
+         "throws InvalidStateError",
+         "throws InvalidStateError"
+        ]
+       ],
+       "el": [],
+       "err": 4
+      },
+      "muxedInAudioType": {
+       "steps": [
+        [
+         "av-init.mp4",
+         "updatestart,error,updateend",
+         []
+        ],
+        [
+         "av-0.m4s",
+         "throws InvalidStateError",
+         "throws InvalidStateError"
+        ]
+       ],
+       "el": [],
+       "err": 4
+      },
+      "audioInVideoType": {
+       "steps": [
+        [
+         "a-init.mp4",
+         "updatestart,error,updateend",
+         []
+        ],
+        [
+         "a-0.m4s",
+         "throws InvalidStateError",
+         "throws InvalidStateError"
+        ]
+       ],
+       "el": [],
+       "err": 4
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "buffered-start-time",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nasync function vbuf(names, type = VT) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const steps = [];\n  for (const n of names) {\n    const r = await append(sb, await fetchBytes(n));\n    steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, tryIt(() => ranges(sb.buffered))]);\n  }\n  return {ms, v, sb, steps};\n}\n\nconst out = {};\n{\n  const {ms, v, sb, steps} = await vbuf(['start10-init.mp4', 'start10-0.m4s', 'start10-1.m4s'], AVT);\n  out.start10 = {steps, el: ranges(v.buffered), rs: v.readyState, ct: v.currentTime, d: v.duration, seekable: ranges(v.seekable)};\n  ms.endOfStream(); await sleep(200);\n  out.ended = {d: R(v.duration), b: ranges(v.buffered), rs: v.readyState, ct: v.currentTime};\n  v.play(); await sleep(600);\n  out.playing = {ct: R(v.currentTime), rs: v.readyState, paused: v.paused};\n}\n{\n  // Data starting at 0.08 with currentTime 0.\n  const {ms, v, sb, steps} = await vbuf(['v-init.mp4', 'v-0.m4s']);\n  await sleep(100);\n  out.start008 = {rs: v.readyState, ct: v.currentTime, b: ranges(v.buffered)};\n  v.currentTime = 0.5; await sleep(100);\n  out.seekInside = {rs: v.readyState, ct: R(v.currentTime), seeking: v.seeking};\n  v.currentTime = 0.04; await sleep(100);\n  out.seekBeforeStart = {rs: v.readyState, ct: R(v.currentTime), seeking: v.seeking};\n}\nreturn out;\n})()",
+     "value": {
+      "start10": {
+       "steps": [
+        [
+         "start10-init.mp4",
+         "ok",
+         []
+        ],
+        [
+         "start10-0.m4s",
+         "ok",
+         [
+          [
+           10,
+           11.019
+          ]
+         ]
+        ],
+        [
+         "start10-1.m4s",
+         "ok",
+         [
+          [
+           10,
+           12.08
+          ]
+         ]
+        ]
+       ],
+       "el": [
+        [
+         10,
+         12.08
+        ]
+       ],
+       "rs": 1,
+       "ct": 0,
+       "d": Infinity,
+       "seekable": [
+        [
+         0,
+         12.08
+        ]
+       ]
+      },
+      "ended": {
+       "d": 12.08,
+       "b": [
+        [
+         10,
+         12.08
+        ]
+       ],
+       "rs": 1,
+       "ct": 0
+      },
+      "playing": {
+       "ct": 0,
+       "rs": 1,
+       "paused": false
+      },
+      "start008": {
+       "rs": 4,
+       "ct": 0,
+       "b": [
+        [
+         0.08,
+         1.08
+        ]
+       ]
+      },
+      "seekInside": {
+       "rs": 4,
+       "ct": 0.5,
+       "seeking": false
+      },
+      "seekBeforeStart": {
+       "rs": 4,
+       "ct": 0.04,
+       "seeking": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "timestamp-offset",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nasync function vbuf(names, type = VT) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const steps = [];\n  for (const n of names) {\n    const r = await append(sb, await fetchBytes(n));\n    steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, tryIt(() => ranges(sb.buffered))]);\n  }\n  return {ms, v, sb, steps};\n}\n\nconst out = {};\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer(VT);\nawait append(sb, await fetchBytes('v-init.mp4'));\nout.initial = sb.timestampOffset;\nsb.timestampOffset = 10;\nout.read = sb.timestampOffset;\nawait append(sb, await fetchBytes('v-0.m4s'));\nout.plus10 = ranges(sb.buffered);\nsb.timestampOffset = -0.08;\nawait append(sb, await fetchBytes('v-1.m4s'));\nout.minus = ranges(sb.buffered);\nsb.timestampOffset = 100000;\nout.big = sb.timestampOffset;\nout.nan = tryIt(() => { sb.timestampOffset = NaN; });\nout.inf = tryIt(() => { sb.timestampOffset = Infinity; });\nout.str = tryIt(() => { sb.timestampOffset = '2'; return sb.timestampOffset; });\nout.nullv = tryIt(() => { sb.timestampOffset = null; return sb.timestampOffset; });\nout.undef = tryIt(() => { sb.timestampOffset = undefined; return sb.timestampOffset; });\n// Negative: the frames before zero are dropped.\nsb.timestampOffset = -1;\nawait append(sb, await fetchBytes('v-2.m4s'));\nout.minus1 = ranges(sb.buffered);\nsb.timestampOffset = -5;\nout.minus5 = await append(sb, await fetchBytes('v-3.m4s'));\nout.afterMinus5 = ranges(sb.buffered);\nout.elementEnd = ranges(v.buffered);\nreturn out;\n})()",
+     "value": {
+      "initial": 0,
+      "read": 10,
+      "plus10": [
+       [
+        10.08,
+        11.08
+       ]
+      ],
+      "minus": [
+       [
+        1,
+        2
+       ],
+       [
+        10.08,
+        11.08
+       ]
+      ],
+      "big": 100000,
+      "nan": "throws TypeError",
+      "inf": "throws TypeError",
+      "str": 2,
+      "nullv": 0,
+      "undef": "throws TypeError",
+      "minus1": [
+       [
+        1,
+        2.08
+       ],
+       [
+        10.08,
+        11.08
+       ]
+      ],
+      "minus5": "updatestart,update,updateend",
+      "afterMinus5": [
+       [
+        1,
+        2.08
+       ],
+       [
+        10.08,
+        11.08
+       ]
+      ],
+      "elementEnd": [
+       [
+        1,
+        2.08
+       ],
+       [
+        10.08,
+        11.08
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "mode-sequence",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nasync function vbuf(names, type = VT) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const steps = [];\n  for (const n of names) {\n    const r = await append(sb, await fetchBytes(n));\n    steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, tryIt(() => ranges(sb.buffered))]);\n  }\n  return {ms, v, sb, steps};\n}\n\nconst out = {};\n{\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(VT);\n  out.defaultMode = sb.mode;\n  out.setBad = tryIt(() => { sb.mode = 'bogus'; return sb.mode; });\n  await append(sb, await fetchBytes('v-init.mp4'));\n  sb.mode = 'sequence';\n  out.set = sb.mode;\n  out.steps = [];\n  for (const n of ['v-2.m4s', 'v-0.m4s', 'v-3.m4s', 'v-1.m4s']) {\n    const r = await append(sb, await fetchBytes(n));\n    out.steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, R(sb.timestampOffset), ranges(sb.buffered)]);\n  }\n  out.backToSegments = tryIt(() => { sb.mode = 'segments'; return sb.mode; });\n  out.setSequenceAgain = tryIt(() => { sb.mode = 'sequence'; return sb.mode; });\n  out.tsInSequence = tryIt(() => { sb.timestampOffset = 0; return R(sb.timestampOffset); });\n}\n{\n  // sequence mode: the first segment decides the offset; the buffer ends at the group end.\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(VT);\n  sb.mode = 'sequence';\n  out.fresh = [];\n  for (const n of ['v-init.mp4', 'v-1.m4s', 'v-2.m4s']) {\n    const r = await append(sb, await fetchBytes(n));\n    out.fresh.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, R(sb.timestampOffset), ranges(sb.buffered)]);\n  }\n  sb.abort();\n  out.afterAbort = [R(sb.timestampOffset), ranges(sb.buffered)];\n  await append(sb, await fetchBytes('v-init.mp4'));\n  await append(sb, await fetchBytes('v-0.m4s'));\n  out.afterAbortAppend = [R(sb.timestampOffset), ranges(sb.buffered)];\n}\n{\n  // sequence mode with audio and video: the offsets are per buffer.\n  const {ms, v} = await open();\n  const vsb = ms.addSourceBuffer(VT), asb = ms.addSourceBuffer(AT);\n  vsb.mode = 'sequence'; asb.mode = 'sequence';\n  await feed(vsb, ['v-init.mp4', 'v-1.m4s']); await feed(asb, ['a-init.mp4', 'a-1.m4s']);\n  out.av = {v: [R(vsb.timestampOffset), ranges(vsb.buffered)], a: [R(asb.timestampOffset), ranges(asb.buffered)], el: ranges(v.buffered)};\n}\nreturn out;\n})()",
+     "value": {
+      "defaultMode": "segments",
+      "setBad": "segments",
+      "set": "sequence",
+      "steps": [
+       [
+        "v-2.m4s",
+        "ok",
+        -2.08,
+        [
+         [
+          0,
+          1
+         ]
+        ]
+       ],
+       [
+        "v-0.m4s",
+        "ok",
+        0.92,
+        [
+         [
+          0,
+          2
+         ]
+        ]
+       ],
+       [
+        "v-3.m4s",
+        "ok",
+        -1.08,
+        [
+         [
+          0,
+          3
+         ]
+        ]
+       ],
+       [
+        "v-1.m4s",
+        "ok",
+        1.92,
+        [
+         [
+          0,
+          4
+         ]
+        ]
+       ]
+      ],
+      "backToSegments": "segments",
+      "setSequenceAgain": "sequence",
+      "tsInSequence": 0,
+      "fresh": [
+       [
+        "v-init.mp4",
+        "ok",
+        0,
+        []
+       ],
+       [
+        "v-1.m4s",
+        "ok",
+        -1.08,
+        [
+         [
+          0,
+          1
+         ]
+        ]
+       ],
+       [
+        "v-2.m4s",
+        "ok",
+        -1.08,
+        [
+         [
+          0,
+          2
+         ]
+        ]
+       ]
+      ],
+      "afterAbort": [
+       -1.08,
+       [
+        [
+         0,
+         2
+        ]
+       ]
+      ],
+      "afterAbortAppend": [
+       1.92,
+       [
+        [
+         0,
+         3
+        ]
+       ]
+      ],
+      "av": {
+       "v": [
+        -1.08,
+        [
+         [
+          0,
+          1
+         ]
+        ]
+       ],
+       "a": [
+        -1.003,
+        [
+         [
+          0,
+          1.003
+         ]
+        ]
+       ],
+       "el": [
+        [
+         0,
+         1
+        ]
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "append-window",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nasync function vbuf(names, type = VT) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const steps = [];\n  for (const n of names) {\n    const r = await append(sb, await fetchBytes(n));\n    steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, tryIt(() => ranges(sb.buffered))]);\n  }\n  return {ms, v, sb, steps};\n}\n\nconst out = {};\nconst run = async (ws, we, names = ['v-0.m4s', 'v-1.m4s']) => {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(VT);\n  await append(sb, await fetchBytes('v-init.mp4'));\n  const set = tryIt(() => { sb.appendWindowStart = ws; sb.appendWindowEnd = we; return 'ok'; });\n  const res = [];\n  for (const n of names) res.push(await append(sb, await fetchBytes(n)));\n  return {set, ws: sb.appendWindowStart, we: sb.appendWindowEnd, b: ranges(sb.buffered), res};\n};\nout.none = await run(0, Infinity);\nout.start05 = await run(0.5, Infinity);\nout.end05 = await run(0, 0.5);\nout.mid = await run(0.5, 1.5);\nout.start1 = await run(1.1, Infinity);\nout.endOnKey = await run(0, 1.08);\nout.endBelowStart = await run(1, 0.5);\nout.equal = await run(1, 1);\nout.negativeStart = await run(-1, Infinity);\nout.nanStart = await run(NaN, Infinity);\nout.tiny = await run(0.09, 0.11);\n{\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(VT);\n  out.defaults = [sb.appendWindowStart, sb.appendWindowEnd];\n  out.setEndLowerThanStart = tryIt(() => { sb.appendWindowStart = 2; sb.appendWindowEnd = 1; });\n  out.setStartAboveEnd = tryIt(() => { sb.appendWindowEnd = 5; sb.appendWindowStart = 6; });\n  out.afterSets = [sb.appendWindowStart, sb.appendWindowEnd];\n  out.startNegInf = tryIt(() => { sb.appendWindowStart = -Infinity; });\n  out.endNaN = tryIt(() => { sb.appendWindowEnd = NaN; });\n  out.endZero = tryIt(() => { sb.appendWindowEnd = 0; return sb.appendWindowEnd; });\n}\n{\n  // Window with a timestamp offset: the window applies after the offset.\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(VT);\n  await append(sb, await fetchBytes('v-init.mp4'));\n  sb.timestampOffset = 10; sb.appendWindowStart = 10.5; sb.appendWindowEnd = 11;\n  await append(sb, await fetchBytes('v-0.m4s'));\n  out.withOffset = ranges(sb.buffered);\n}\nreturn out;\n})()",
+     "value": {
+      "none": {
+       "set": "ok",
+       "ws": 0,
+       "we": Infinity,
+       "b": [
+        [
+         0.08,
+         2.08
+        ]
+       ],
+       "res": [
+        "updatestart,update,updateend",
+        "updatestart,update,updateend"
+       ]
+      },
+      "start05": {
+       "set": "ok",
+       "ws": 0.5,
+       "we": Infinity,
+       "b": [
+        [
+         1.08,
+         2.08
+        ]
+       ],
+       "res": [
+        "updatestart,update,updateend",
+        "updatestart,update,updateend"
+       ]
+      },
+      "end05": {
+       "set": "ok",
+       "ws": 0,
+       "we": 0.5,
+       "b": [
+        [
+         0.08,
+         0.44
+        ]
+       ],
+       "res": [
+        "updatestart,update,updateend",
+        "updatestart,update,updateend"
+       ]
+      },
+      "mid": {
+       "set": "ok",
+       "ws": 0.5,
+       "we": 1.5,
+       "b": [
+        [
+         1.08,
+         1.48
+        ]
+       ],
+       "res": [
+        "updatestart,update,updateend",
+        "updatestart,update,updateend"
+       ]
+      },
+      "start1": {
+       "set": "ok",
+       "ws": 1.1,
+       "we": Infinity,
+       "b": [],
+       "res": [
+        "updatestart,update,updateend",
+        "updatestart,update,updateend"
+       ]
+      },
+      "endOnKey": {
+       "set": "ok",
+       "ws": 0,
+       "we": 1.08,
+       "b": [
+        [
+         0.08,
+         1.08
+        ]
+       ],
+       "res": [
+        "updatestart,update,updateend",
+        "updatestart,update,updateend"
+       ]
+      },
+      "endBelowStart": {
+       "set": "throws TypeError",
+       "ws": 1,
+       "we": Infinity,
+       "b": [
+        [
+         1.08,
+         2.08
+        ]
+       ],
+       "res": [
+        "updatestart,update,updateend",
+        "updatestart,update,updateend"
+       ]
+      },
+      "equal": {
+       "set": "throws TypeError",
+       "ws": 1,
+       "we": Infinity,
+       "b": [
+        [
+         1.08,
+         2.08
+        ]
+       ],
+       "res": [
+        "updatestart,update,updateend",
+        "updatestart,update,updateend"
+       ]
+      },
+      "negativeStart": {
+       "set": "throws TypeError",
+       "ws": 0,
+       "we": Infinity,
+       "b": [
+        [
+         0.08,
+         2.08
+        ]
+       ],
+       "res": [
+        "updatestart,update,updateend",
+        "updatestart,update,updateend"
+       ]
+      },
+      "nanStart": {
+       "set": "throws TypeError",
+       "ws": 0,
+       "we": Infinity,
+       "b": [
+        [
+         0.08,
+         2.08
+        ]
+       ],
+       "res": [
+        "updatestart,update,updateend",
+        "updatestart,update,updateend"
+       ]
+      },
+      "tiny": {
+       "set": "ok",
+       "ws": 0.09,
+       "we": 0.11,
+       "b": [],
+       "res": [
+        "updatestart,update,updateend",
+        "updatestart,update,updateend"
+       ]
+      },
+      "defaults": [
+       0,
+       Infinity
+      ],
+      "setEndLowerThanStart": "throws TypeError",
+      "setStartAboveEnd": "throws TypeError",
+      "afterSets": [
+       2,
+       5
+      ],
+      "startNegInf": "throws TypeError",
+      "endNaN": "throws TypeError",
+      "endZero": "throws TypeError",
+      "withOffset": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "remove-ranges",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nasync function vbuf(names, type = VT) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const steps = [];\n  for (const n of names) {\n    const r = await append(sb, await fetchBytes(n));\n    steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, tryIt(() => ranges(sb.buffered))]);\n  }\n  return {ms, v, sb, steps};\n}\n\nconst out = {};\nconst run = async (a, b, names = ['v-0.m4s', 'v-1.m4s', 'v-2.m4s', 'v-3.m4s']) => {\n  const {ms, v, sb} = await vbuf(['v-init.mp4', ...names]);\n  const ev = [];\n  const res = await removeRange(sb, a, b);\n  return {res, b: ranges(sb.buffered), el: ranges(v.buffered), rs: v.readyState};\n};\nout.middle = await run(1.5, 2.5);\nout.onKey = await run(1.08, 2.08);\nout.start = await run(0, 1.5);\nout.toEnd = await run(2, Infinity);\nout.all = await run(0, Infinity);\nout.tiny = await run(1.5, 1.52);\nout.beyond = await run(10, 20);\nout.negative = await run(-5, 0.5);\nout.reversed = await run(3, 1);\nout.equal = await run(1, 1);\nout.nan = await run(NaN, 1);\nout.infStart = await run(Infinity, Infinity);\nout.noEnd = await (async () => { const {ms, v, sb} = await vbuf(['v-init.mp4', 'v-0.m4s']); return tryIt(() => sb.remove(0)); })();\n// Remove with duration NaN and with a set duration.\n{\n  const {ms, v, sb} = await vbuf(['v-init.mp4', 'v-0.m4s']);\n  out.durationBefore = ms.duration;\n  out.removeToDuration = [await removeRange(sb, 0, ms.duration), ranges(sb.buffered)];\n}\n{\n  const {ms, v, sb} = await vbuf(['v-init.mp4', 'v-0.m4s']);\n  ms.duration = 5;\n  out.removeNegativeDuration = tryIt(() => sb.remove(0, NaN));\n  out.removeBeyondDuration = [await removeRange(sb, 0, 10), ranges(sb.buffered)];\n}\n// Append after remove-all: no new init segment needed.\n{\n  const {ms, v, sb} = await vbuf(['v-init.mp4', 'v-0.m4s']);\n  await removeRange(sb, 0, Infinity);\n  out.appendAfterRemoveAll = [await append(sb, await fetchBytes('v-1.m4s')), ranges(sb.buffered), v.error && v.error.code];\n}\n// Remove the part with currentTime in it.\n{\n  const {ms, v, sb} = await vbuf(['v-init.mp4', 'v-0.m4s', 'v-1.m4s']);\n  v.currentTime = 1.5; await sleep(200);\n  out.beforeRemove = {rs: v.readyState, ct: R(v.currentTime)};\n  await removeRange(sb, 1, 2);\n  await sleep(200);\n  out.afterRemoveAtCt = {rs: v.readyState, ct: R(v.currentTime), b: ranges(v.buffered)};\n}\nreturn out;\n})()",
+     "value": {
+      "middle": {
+       "res": "updatestart,update,updateend",
+       "b": [
+        [
+         0.08,
+         1.48
+        ],
+        [
+         3.08,
+         4.08
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         1.48
+        ],
+        [
+         3.08,
+         4.08
+        ]
+       ],
+       "rs": 4
+      },
+      "onKey": {
+       "res": "updatestart,update,updateend",
+       "b": [
+        [
+         0.08,
+         1.08
+        ],
+        [
+         2.08,
+         4.08
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         1.08
+        ],
+        [
+         2.08,
+         4.08
+        ]
+       ],
+       "rs": 4
+      },
+      "start": {
+       "res": "updatestart,update,updateend",
+       "b": [
+        [
+         2.08,
+         4.08
+        ]
+       ],
+       "el": [
+        [
+         2.08,
+         4.08
+        ]
+       ],
+       "rs": 4
+      },
+      "toEnd": {
+       "res": "updatestart,update,updateend",
+       "b": [
+        [
+         0.08,
+         2
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         2
+        ]
+       ],
+       "rs": 4
+      },
+      "all": {
+       "res": "updatestart,update,updateend",
+       "b": [],
+       "el": [],
+       "rs": 4
+      },
+      "tiny": {
+       "res": "updatestart,update,updateend",
+       "b": [
+        [
+         0.08,
+         1.48
+        ],
+        [
+         2.08,
+         4.08
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         1.48
+        ],
+        [
+         2.08,
+         4.08
+        ]
+       ],
+       "rs": 4
+      },
+      "beyond": {
+       "res": "updatestart,update,updateend",
+       "b": [
+        [
+         0.08,
+         4.08
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         4.08
+        ]
+       ],
+       "rs": 4
+      },
+      "negative": {
+       "res": "throws TypeError",
+       "b": [
+        [
+         0.08,
+         4.08
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         4.08
+        ]
+       ],
+       "rs": 4
+      },
+      "reversed": {
+       "res": "throws TypeError",
+       "b": [
+        [
+         0.08,
+         4.08
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         4.08
+        ]
+       ],
+       "rs": 4
+      },
+      "equal": {
+       "res": "throws TypeError",
+       "b": [
+        [
+         0.08,
+         4.08
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         4.08
+        ]
+       ],
+       "rs": 4
+      },
+      "nan": {
+       "res": "throws TypeError",
+       "b": [
+        [
+         0.08,
+         4.08
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         4.08
+        ]
+       ],
+       "rs": 4
+      },
+      "infStart": {
+       "res": "throws TypeError",
+       "b": [
+        [
+         0.08,
+         4.08
+        ]
+       ],
+       "el": [
+        [
+         0.08,
+         4.08
+        ]
+       ],
+       "rs": 4
+      },
+      "noEnd": "throws TypeError",
+      "durationBefore": Infinity,
+      "removeToDuration": [
+       "updatestart,update,updateend",
+       []
+      ],
+      "removeNegativeDuration": "throws TypeError",
+      "removeBeyondDuration": [
+       "updatestart,update,updateend",
+       []
+      ],
+      "appendAfterRemoveAll": [
+       "updatestart,update,updateend",
+       [
+        [
+         1.08,
+         2.08
+        ]
+       ],
+       null
+      ],
+      "beforeRemove": {
+       "rs": 4,
+       "ct": 1.5
+      },
+      "afterRemoveAtCt": {
+       "rs": 4,
+       "ct": 1.5,
+       "b": [
+        [
+         0.08,
+         0.92
+        ]
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "append-errors",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nasync function vbuf(names, type = VT) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const steps = [];\n  for (const n of names) {\n    const r = await append(sb, await fetchBytes(n));\n    steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, tryIt(() => ranges(sb.buffered))]);\n  }\n  return {ms, v, sb, steps};\n}\n\nconst out = {};\nconst run = async (label, names, type = VT) => {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const ev = [];\n  record(ms, 'ms', ['sourceended', 'sourceclose', 'sourceopen'], ev);\n  record(v, 'v', ['error', 'emptied', 'loadedmetadata', 'durationchange'], ev);\n  const steps = [];\n  for (const n of names) {\n    const sbev = []; for (const t of ['updatestart', 'update', 'error', 'abort', 'updateend']) sb.addEventListener(t, () => sbev.push(t + (sb.updating ? '(u)' : '')), {once: false});\n    const r = await new Promise((res) => { const f = () => { setTimeout(() => res(sbev.join(',')), 0); sb.removeEventListener('updateend', f); }; sb.addEventListener('updateend', f); try { sb.appendBuffer(n instanceof Uint8Array ? n : null); } catch (e) { res('throws ' + errName(e)); } });\n    await sleep(50);\n    steps.push([r, tryIt(() => ranges(sb.buffered)), ms.readyState, v.error && [v.error.code, v.error.message.replace(/ms=.*/, '')]]);\n  }\n  await sleep(200);\n  out[label] = {steps, ev, vrs: v.readyState, ns: v.networkState, msState: ms.readyState, updating: tryIt(() => sb.updating)};\n  return {ms, v, sb};\n};\nconst f = async (n) => fetchBytes(n);\nawait run('segmentBeforeInit', [await f('v-0.m4s')]);\nawait run('initTwice', [await f('v-init.mp4'), await f('v-init.mp4'), await f('v-0.m4s')]);\nawait run('noiseInMdat', [await f('v-init.mp4'), await f('v-1-noise.m4s'), await f('v-2.m4s')]);\nawait run('truncatedSegment', [await f('v-init.mp4'), await f('v-1-truncated.m4s'), await f('v-2.m4s')]);\nawait run('badMoofSize', [await f('v-init.mp4'), await f('v-1-badsize.m4s'), await f('v-2.m4s')]);\nawait run('garbage', [await f('garbage.bin')]);\nawait run('garbageAfterInit', [await f('v-init.mp4'), await f('garbage.bin'), await f('v-0.m4s')]);\nawait run('zeros', [new Uint8Array(1000)]);\nawait run('audioInitInVideoBuffer', [await f('a-init.mp4')]);\nawait run('otherSizeInit', [await f('v-init.mp4'), await f('v-0.m4s'), await f('vb-init.mp4'), await f('vb-1.m4s')]);\nawait run('segmentOfOtherRendition', [await f('v-init.mp4'), await f('v-0.m4s'), await f('vb-1.m4s')]);\nreturn out;\n})()",
+     "value": {
+      "segmentBeforeInit": {
+       "steps": [
+        [
+         "updatestart(u),error,updateend",
+         "throws InvalidStateError",
+         "closed",
+         [
+          4,
+          "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: RunSegmentParserLoop: stream parsing failed. append_window_start=0 append_window_end=inf"
+         ]
+        ]
+       ],
+       "ev": [
+        "ms.sourceended",
+        "v.error",
+        "ms.sourceclose"
+       ],
+       "vrs": 0,
+       "ns": 3,
+       "msState": "closed",
+       "updating": false
+      },
+      "initTwice": {
+       "steps": [
+        [
+         "updatestart(u),update,updateend",
+         [],
+         "open",
+         null
+        ],
+        [
+         "updatestart(u),update,updateend",
+         [],
+         "open",
+         null
+        ],
+        [
+         "updatestart(u),update,updateend",
+         [
+          [
+           0.08,
+           1.08
+          ]
+         ],
+         "open",
+         null
+        ]
+       ],
+       "ev": [
+        "v.durationchange",
+        "v.loadedmetadata"
+       ],
+       "vrs": 4,
+       "ns": 2,
+       "msState": "open",
+       "updating": false
+      },
+      "noiseInMdat": {
+       "steps": [
+        [
+         "updatestart(u),update,updateend",
+         [],
+         "open",
+         null
+        ],
+        [
+         "updatestart(u),error,updateend",
+         [],
+         "ended",
+         [
+          3,
+          "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: Failed to prepare video sample for decode"
+         ]
+        ],
+        [
+         "throws InvalidStateError",
+         [],
+         "ended",
+         [
+          3,
+          "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: Failed to prepare video sample for decode"
+         ]
+        ]
+       ],
+       "ev": [
+        "v.durationchange",
+        "v.loadedmetadata",
+        "ms.sourceended",
+        "v.error"
+       ],
+       "vrs": 1,
+       "ns": 1,
+       "msState": "ended",
+       "updating": false
+      },
+      "truncatedSegment": {
+       "steps": [
+        [
+         "updatestart(u),update,updateend",
+         [],
+         "open",
+         null
+        ],
+        [
+         "updatestart(u),update,updateend",
+         [
+          [
+           1.08,
+           1.48
+          ]
+         ],
+         "open",
+         null
+        ],
+        [
+         "updatestart(u),error,updateend",
+         [
+          [
+           1.08,
+           1.48
+          ]
+         ],
+         "ended",
+         [
+          3,
+          "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: Failed to prepare video sample for decode"
+         ]
+        ]
+       ],
+       "ev": [
+        "v.durationchange",
+        "v.loadedmetadata",
+        "ms.sourceended",
+        "v.error"
+       ],
+       "vrs": 1,
+       "ns": 1,
+       "msState": "ended",
+       "updating": false
+      },
+      "badMoofSize": {
+       "steps": [
+        [
+         "updatestart(u),update,updateend",
+         [],
+         "open",
+         null
+        ],
+        [
+         "updatestart(u),update,updateend",
+         [],
+         "open",
+         null
+        ],
+        [
+         "updatestart(u),update,updateend",
+         [],
+         "open",
+         null
+        ]
+       ],
+       "ev": [
+        "v.durationchange",
+        "v.loadedmetadata"
+       ],
+       "vrs": 1,
+       "ns": 2,
+       "msState": "open",
+       "updating": false
+      },
+      "garbage": {
+       "steps": [
+        [
+         "updatestart(u),error,updateend",
+         "throws InvalidStateError",
+         "closed",
+         [
+          4,
+          "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: RunSegmentParserLoop: stream parsing failed. append_window_start=0 append_window_end=inf"
+         ]
+        ]
+       ],
+       "ev": [
+        "ms.sourceended",
+        "v.error",
+        "ms.sourceclose"
+       ],
+       "vrs": 0,
+       "ns": 3,
+       "msState": "closed",
+       "updating": false
+      },
+      "garbageAfterInit": {
+       "steps": [
+        [
+         "updatestart(u),update,updateend",
+         [],
+         "open",
+         null
+        ],
+        [
+         "updatestart(u),error,updateend",
+         [],
+         "ended",
+         [
+          3,
+          "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: RunSegmentParserLoop: stream parsing failed. append_window_start=0 append_window_end=inf"
+         ]
+        ],
+        [
+         "throws InvalidStateError",
+         [],
+         "ended",
+         [
+          3,
+          "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: RunSegmentParserLoop: stream parsing failed. append_window_start=0 append_window_end=inf"
+         ]
+        ]
+       ],
+       "ev": [
+        "v.durationchange",
+        "v.loadedmetadata",
+        "ms.sourceended",
+        "v.error"
+       ],
+       "vrs": 1,
+       "ns": 1,
+       "msState": "ended",
+       "updating": false
+      },
+      "zeros": {
+       "steps": [
+        [
+         "updatestart(u),error,updateend",
+         "throws InvalidStateError",
+         "closed",
+         [
+          4,
+          "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: RunSegmentParserLoop: stream parsing failed. append_window_start=0 append_window_end=inf"
+         ]
+        ]
+       ],
+       "ev": [
+        "ms.sourceended",
+        "v.error",
+        "ms.sourceclose"
+       ],
+       "vrs": 0,
+       "ns": 3,
+       "msState": "closed",
+       "updating": false
+      },
+      "audioInitInVideoBuffer": {
+       "steps": [
+        [
+         "updatestart(u),error,updateend",
+         "throws InvalidStateError",
+         "closed",
+         [
+          4,
+          "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: audio object type 0x40 does not match what is specified in the mimetype."
+         ]
+        ]
+       ],
+       "ev": [
+        "ms.sourceended",
+        "v.error",
+        "ms.sourceclose"
+       ],
+       "vrs": 0,
+       "ns": 3,
+       "msState": "closed",
+       "updating": false
+      },
+      "otherSizeInit": {
+       "steps": [
+        [
+         "updatestart(u),update,updateend",
+         [],
+         "open",
+         null
+        ],
+        [
+         "updatestart(u),update,updateend",
+         [
+          [
+           0.08,
+           1.08
+          ]
+         ],
+         "open",
+         null
+        ],
+        [
+         "updatestart(u),update,updateend",
+         [
+          [
+           0.08,
+           1.08
+          ]
+         ],
+         "open",
+         null
+        ],
+        [
+         "updatestart(u),update,updateend",
+         [
+          [
+           0.08,
+           2.08
+          ]
+         ],
+         "open",
+         null
+        ]
+       ],
+       "ev": [
+        "v.durationchange",
+        "v.loadedmetadata"
+       ],
+       "vrs": 4,
+       "ns": 2,
+       "msState": "open",
+       "updating": false
+      },
+      "segmentOfOtherRendition": {
+       "steps": [
+        [
+         "updatestart(u),update,updateend",
+         [],
+         "open",
+         null
+        ],
+        [
+         "updatestart(u),update,updateend",
+         [
+          [
+           0.08,
+           1.08
+          ]
+         ],
+         "open",
+         null
+        ],
+        [
+         "updatestart(u),update,updateend",
+         [
+          [
+           0.08,
+           2.08
+          ]
+         ],
+         "open",
+         null
+        ]
+       ],
+       "ev": [
+        "v.durationchange",
+        "v.loadedmetadata"
+       ],
+       "vrs": 4,
+       "ns": 2,
+       "msState": "open",
+       "updating": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "append-after-error",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nasync function vbuf(names, type = VT) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const steps = [];\n  for (const n of names) {\n    const r = await append(sb, await fetchBytes(n));\n    steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, tryIt(() => ranges(sb.buffered))]);\n  }\n  return {ms, v, sb, steps};\n}\n\n// A parse error makes the media element fail: what the buffer and source say after it.\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer(VT);\nawait append(sb, await fetchBytes('v-init.mp4'));\nawait append(sb, await fetchBytes('v-0.m4s'));\nconst ev = [];\nrecord(ms, 'ms', ['sourceended', 'sourceclose', 'sourceopen'], ev);\nrecord(v, 'v', ['error', 'emptied', 'abort'], ev);\nconst bad = await append(sb, await fetchBytes('v-1-noise.m4s'));\nawait sleep(300);\nconst out = {bad, ev: ev.slice(), ms: ms.readyState, err: v.error && v.error.code, ns: v.networkState, rs: v.readyState, upd: sb.updating};\nout.sbCount = [ms.sourceBuffers.length, ms.activeSourceBuffers.length];\nout.next = await append(sb, await fetchBytes('v-2.m4s'));\nout.b = tryIt(() => ranges(sb.buffered));\nout.mode = sb.mode;\nout.ev2 = ev;\nreturn out;\n})()",
+     "value": {
+      "bad": "updatestart,error,updateend",
+      "ev": [
+       "ms.sourceended",
+       "v.error"
+      ],
+      "ms": "ended",
+      "err": 3,
+      "ns": 1,
+      "rs": 4,
+      "upd": false,
+      "sbCount": [
+       1,
+       1
+      ],
+      "next": "throws InvalidStateError",
+      "b": [
+       [
+        0.08,
+        1.08
+       ]
+      ],
+      "mode": "segments",
+      "ev2": [
+       "ms.sourceended",
+       "v.error"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "change-type",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nasync function vbuf(names, type = VT) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(type);\n  const steps = [];\n  for (const n of names) {\n    const r = await append(sb, await fetchBytes(n));\n    steps.push([n, r === 'updatestart,update,updateend' ? 'ok' : r, tryIt(() => ranges(sb.buffered))]);\n  }\n  return {ms, v, sb, steps};\n}\n\nconst out = {};\n{\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(VT);\n  await feed(sb, ['v-init.mp4', 'v-0.m4s']);\n  out.sameType = tryIt(() => { sb.changeType(VT); return 'ok'; });\n  out.otherCodec = tryIt(() => { sb.changeType('video/mp4; codecs=\"avc1.640020\"'); return 'ok'; });\n  out.audioType = tryIt(() => { sb.changeType(AT); return 'ok'; });\n  out.webm = tryIt(() => { sb.changeType('video/webm; codecs=\"vp8\"'); return 'ok'; });\n  out.bad = tryIt(() => sb.changeType('video/x-nothing'));\n  out.empty = tryIt(() => sb.changeType(''));\n  out.noArg = tryIt(() => sb.changeType());\n  out.mode = sb.mode;\n  out.b = ranges(sb.buffered);\n}\n{\n  // New init segment of another frame size after changeType: the buffer keeps its data.\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(VT);\n  await feed(sb, ['v-init.mp4', 'v-0.m4s']);\n  const ev = []; record(v, 'v', ['resize', 'loadedmetadata', 'durationchange', 'error', 'emptied'], ev);\n  out.sizeBefore = [v.videoWidth, v.videoHeight];\n  sb.changeType(VT);\n  out.afterChangeType = [await append(sb, await fetchBytes('vb-init.mp4')), await append(sb, await fetchBytes('vb-1.m4s'))];\n  await sleep(200);\n  out.size = {b: ranges(sb.buffered), wh: [v.videoWidth, v.videoHeight], ev, err: v.error && v.error.code, rs: v.readyState};\n}\n{\n  // The same without changeType.\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(VT);\n  await feed(sb, ['v-init.mp4', 'v-0.m4s']);\n  const ev = []; record(v, 'v', ['resize', 'loadedmetadata', 'durationchange', 'error', 'emptied'], ev);\n  out.noChange = [await append(sb, await fetchBytes('vb-init.mp4')), await append(sb, await fetchBytes('vb-1.m4s'))];\n  await sleep(200);\n  out.noChangeState = {b: ranges(sb.buffered), wh: [v.videoWidth, v.videoHeight], ev, err: v.error && v.error.code, rs: v.readyState};\n}\n{\n  // changeType in the middle of a segment, and after endOfStream.\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(VT);\n  await append(sb, await fetchBytes('v-init.mp4'));\n  const seg = await fetchBytes('v-0.m4s');\n  await append(sb, seg.subarray(0, 4000));\n  out.inSegment = tryIt(() => { sb.changeType(VT); return 'ok'; });\n  sb.abort();\n  ms.endOfStream();\n  out.afterEnd = tryIt(() => { sb.changeType(VT); return 'ok'; });\n  out.msAfter = ms.readyState;\n}\nreturn out;\n})()",
+     "value": {
+      "sameType": "ok",
+      "otherCodec": "ok",
+      "audioType": "ok",
+      "webm": "ok",
+      "bad": "throws NotSupportedError",
+      "empty": "throws TypeError",
+      "noArg": "throws TypeError",
+      "mode": "segments",
+      "b": [
+       [
+        0.08,
+        1.08
+       ]
+      ],
+      "sizeBefore": [
+       320,
+       240
+      ],
+      "afterChangeType": [
+       "updatestart,update,updateend",
+       "updatestart,update,updateend"
+      ],
+      "size": {
+       "b": [
+        [
+         0.08,
+         2.08
+        ]
+       ],
+       "wh": [
+        320,
+        240
+       ],
+       "ev": [],
+       "err": null,
+       "rs": 4
+      },
+      "noChange": [
+       "updatestart,update,updateend",
+       "updatestart,update,updateend"
+      ],
+      "noChangeState": {
+       "b": [
+        [
+         0.08,
+         2.08
+        ]
+       ],
+       "wh": [
+        320,
+        240
+       ],
+       "ev": [],
+       "err": null,
+       "rs": 4
+      },
+      "inSegment": "ok",
+      "afterEnd": "ok",
+      "msAfter": "open"
+     }
+    }
+   ]
+  },
+  {
+   "name": "init-edit-list-and-mehd",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\n// An edit list (media_time 7200 of 90000: 0.08 s) in the video trak, and a\n// `mehd` of 5000 (movie time scale 1000: 5 s) in the `mvex`.\nconst out = {};\nconst init = await fetchBytes('v-init.mp4');\n{\n  const t = tree(init); const trak = find(find(t, 'moov').kids, 'trak');\n  const elst = full('elst', [1, 0, 7200, 0x00010000]);\n  trak.kids.splice(1, 0, {type: 'edts', kids: [elst]});\n  const {ms, v} = await open(); const sb = ms.addSourceBuffer(VT);\n  out.editList = [await append(sb, ser(t)), await append(sb, await fetchBytes('v-0.m4s')), ranges(sb.buffered)];\n  await sleep(100); out.editListDuration = [ms.duration, v.duration];\n}\n{\n  const t = tree(init); const mvex = find(find(t, 'moov').kids, 'mvex');\n  mvex.kids.unshift(full('mehd', [5000]));\n  const {ms, v} = await open(); const sb = ms.addSourceBuffer(VT);\n  out.mehd = await append(sb, ser(t));\n  await sleep(100);\n  out.mehdDuration = [ms.duration, v.duration, v.readyState];\n  out.mehdSeg = [await append(sb, await fetchBytes('v-0.m4s')), ranges(sb.buffered)];\n}\nreturn out;\n})()",
+     "value": {
+      "editList": [
+       "updatestart,update,updateend",
+       "updatestart,update,updateend",
+       [
+        [
+         0,
+         1
+        ]
+       ]
+      ],
+      "editListDuration": [
+       Infinity,
+       Infinity
+      ],
+      "mehd": "updatestart,update,updateend",
+      "mehdDuration": [
+       5,
+       5,
+       1
+      ],
+      "mehdSeg": [
+       "updatestart,update,updateend",
+       [
+        [
+         0.08,
+         1.08
+        ]
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "base-data-offset",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\n// A tfhd with base-data-offset-present: the base 0 (the start of the moof\n// if it counts from there) and the trun's data offset grown by the 8 bytes\n// of the field; and the base set to the moof's own length.\nconst out = {};\nfor (const variant of ['zero', 'moofSize']) {\n  const seg = await fetchBytes('v-0.m4s');\n  const t = tree(seg); const moof = find(t, 'moof'); const traf = find(moof.kids, 'traf');\n  const tfhdNode = find(traf.kids, 'tfhd'); const old = tfhdNode.raw;\n  const flags = u32(old, 8) & 0xffffff;\n  const tfhd = new Uint8Array(old.length + 8);\n  tfhd.set(old.subarray(0, 16), 0); tfhd.set(old.subarray(16), 24);\n  put32(tfhd, 0, tfhd.length); put32(tfhd, 8, (flags | 1) & ~0x20000);\n  const trunNode = find(traf.kids, 'trun'); const trun = trunNode.raw.slice();\n  put32(trun, 16, u32(trun, 16) + 8);\n  trunNode.raw = trun; tfhdNode.raw = tfhd;\n  const moofLen = ser([moof]).length;\n  put32(tfhd, 20, variant === 'zero' ? 0 : moofLen);\n  const {ms, v} = await open(); const sb = ms.addSourceBuffer(VT);\n  await append(sb, await fetchBytes('v-init.mp4'));\n  const r = await append(sb, ser(t));\n  await sleep(100);\n  out[variant] = [r, tryIt(() => ranges(sb.buffered)), ms.readyState, v.error && [v.error.code, v.error.message]];\n}\nreturn out;\n})()",
+     "value": {
+      "zero": [
+       "updatestart,error,updateend",
+       [],
+       "ended",
+       [
+        3,
+        "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: Failure parsing MP4: TFHD base-data-offset not allowed by MSE. See https://www.w3.org/TR/mse-byte-stream-format-isobmff/#movie-fragment-relative-addressing"
+       ]
+      ],
+      "moofSize": [
+       "updatestart,error,updateend",
+       [],
+       "ended",
+       [
+        3,
+        "PipelineStatus::CHUNK_DEMUXER_ERROR_APPEND_FAILED: Failure parsing MP4: TFHD base-data-offset not allowed by MSE. See https://www.w3.org/TR/mse-byte-stream-format-isobmff/#movie-fragment-relative-addressing"
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "append-a-view",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\n// appendBuffer of a view into a larger buffer: is the buffer detached?\nconst init = await fetchBytes('v-init.mp4');\nconst big = new ArrayBuffer(init.length + 32);\nnew Uint8Array(big).set(init, 16);\nconst {ms, v} = await open(); const sb = ms.addSourceBuffer(VT);\nconst view = new Uint8Array(big, 16, init.length);\nconst r = [];\nsb.appendBuffer(view);\nr.push(big.byteLength, view.byteLength);\nawait new Promise((res) => sb.addEventListener('updateend', res, {once: true}));\nconst big2 = new ArrayBuffer(init.length); new Uint8Array(big2).set(init);\nconst dv = new DataView(big2, 0, init.length);\nsb.appendBuffer(dv);\nr.push(big2.byteLength, dv.byteLength);\nawait new Promise((res) => sb.addEventListener('updateend', res, {once: true}));\nreturn {r, b: ranges(sb.buffered), rs: v.readyState};\n})()",
+     "value": {
+      "r": [
+       774,
+       742,
+       742,
+       742
+      ],
+      "b": [],
+      "rs": 1
+     }
+    }
+   ]
+  },
+  {
+   "name": "audio-window-and-overlap",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\n// An audio frame (21.3 ms) across appendWindowStart; an audio segment\n// 0.01 s later over another (each frame starts inside an older one); audio\n// gaps of 0.02 and 0.03 s (one frame is 21.3 ms).\nconst out = {};\nfor (const ws of [0.01, 0.03]) {\n  const {ms, v} = await open(); const sb = ms.addSourceBuffer(AT);\n  await append(sb, await fetchBytes('a-init.mp4'));\n  sb.appendWindowStart = ws;\n  await append(sb, await fetchBytes('a-0.m4s'));\n  out['window' + ws] = ranges(sb.buffered);\n}\n{\n  const {ms, v} = await open(); const sb = ms.addSourceBuffer(AT);\n  await feed(sb, ['a-init.mp4', 'a-0.m4s']);\n  sb.timestampOffset = 0.01;\n  await append(sb, await fetchBytes('a-0.m4s'));\n  out.inside = ranges(sb.buffered);\n}\nfor (const gap of [0.02, 0.021, 0.022, 0.025, 0.03]) {\n  const {ms, v} = await open(); const sb = ms.addSourceBuffer(AT);\n  await feed(sb, ['a-init.mp4', 'a-0.m4s']);\n  sb.timestampOffset = gap;\n  await append(sb, await fetchBytes('a-1.m4s'));\n  out['gap' + gap] = ranges(sb.buffered);\n}\n// Video frames of 40 ms: the gap that still joins.\nfor (const gap of [0.04, 0.041, 0.045, 0.049, 0.05, 0.06, 0.08]) {\n  const {ms, v} = await open(); const sb = ms.addSourceBuffer(VT);\n  await feed(sb, ['v-init.mp4', 'v-0.m4s']);\n  sb.timestampOffset = gap;\n  await append(sb, await fetchBytes('v-1.m4s'));\n  out['vgap' + gap] = ranges(sb.buffered);\n}\nreturn out;\n})()",
+     "value": {
+      "window0.01": [
+       [
+        0.01,
+        1.003
+       ]
+      ],
+      "window0.03": [
+       [
+        0.03,
+        1.003
+       ]
+      ],
+      "inside": [
+       [
+        0,
+        1.013
+       ]
+      ],
+      "gap0.02": [
+       [
+        0,
+        2.025
+       ]
+      ],
+      "gap0.021": [
+       [
+        0,
+        2.026
+       ]
+      ],
+      "gap0.022": [
+       [
+        0,
+        1.003
+       ],
+       [
+        1.025,
+        2.027
+       ]
+      ],
+      "gap0.025": [
+       [
+        0,
+        1.003
+       ],
+       [
+        1.028,
+        2.03
+       ]
+      ],
+      "gap0.03": [
+       [
+        0,
+        1.003
+       ],
+       [
+        1.033,
+        2.035
+       ]
+      ],
+      "vgap0.04": [
+       [
+        0.08,
+        2.12
+       ]
+      ],
+      "vgap0.041": [
+       [
+        0.08,
+        1.08
+       ],
+       [
+        1.121,
+        2.121
+       ]
+      ],
+      "vgap0.045": [
+       [
+        0.08,
+        1.08
+       ],
+       [
+        1.125,
+        2.125
+       ]
+      ],
+      "vgap0.049": [
+       [
+        0.08,
+        1.08
+       ],
+       [
+        1.129,
+        2.129
+       ]
+      ],
+      "vgap0.05": [
+       [
+        0.08,
+        1.08
+       ],
+       [
+        1.13,
+        2.13
+       ]
+      ],
+      "vgap0.06": [
+       [
+        0.08,
+        1.08
+       ],
+       [
+        1.14,
+        2.14
+       ]
+      ],
+      "vgap0.08": [
+       [
+        0.08,
+        1.08
+       ],
+       [
+        1.16,
+        2.16
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "video-codec-in-audio-type",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nconst t = 'audio/mp4; codecs=\"avc1.64001e\"';\nconst out = {supported: MediaSource.isTypeSupported(t), muxed: MediaSource.isTypeSupported('audio/mp4; codecs=\"avc1.64001e,mp4a.40.2\"')};\nconst {ms, v} = await open();\nlet sb = null;\nout.add = tryIt(() => { sb = ms.addSourceBuffer(t); return 'ok'; });\nif (sb) {\n  out.init = await append(sb, await fetchBytes('v-init.mp4'));\n  out.seg = await append(sb, await fetchBytes('v-0.m4s'));\n  await sleep(100);\n  out.state = [tryIt(() => ranges(sb.buffered)), ms.readyState, v.readyState, v.videoWidth, v.error && v.error.code];\n}\nreturn out;\n})()",
+     "value": {
+      "supported": false,
+      "muxed": false,
+      "add": "throws NotSupportedError"
+     }
+    }
+   ]
+  },
+  {
+   "name": "offset-just-below-zero",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\n// The first frame (0.08 s) shifted to 0, 0.5 us below, and 1 to 3 us below.\nconst out = {};\nfor (const off of [-0.08, -0.0800005, -0.080001, -0.080002, -0.080003]) {\n  const {ms, v} = await open(); const sb = ms.addSourceBuffer(VT);\n  await append(sb, await fetchBytes('v-init.mp4'));\n  sb.timestampOffset = off;\n  await feed(sb, ['v-0.m4s', 'v-1.m4s']);\n  out[String(off)] = ranges(sb.buffered).map((r) => r.map((x) => Math.round(x * 1e6) / 1e6));\n}\nreturn out;\n})()",
+     "value": {
+      "-0.08": [
+       [
+        0,
+        2
+       ]
+      ],
+      "-0.0800005": [
+       [
+        0,
+        2
+       ]
+      ],
+      "-0.080001": [
+       [
+        1,
+        2
+       ]
+      ],
+      "-0.080002": [
+       [
+        1,
+        2
+       ]
+      ],
+      "-0.080003": [
+       [
+        1,
+        2
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

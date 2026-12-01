@@ -75,7 +75,8 @@ pub(crate) enum RangeMode {
 }
 
 /// The text of a `swbtools probe --json` output with the `NaN` of a number
-/// (Python writes it) made `null`, so that it is JSON. Text in strings stays.
+/// (Python writes it) and of `Infinity` and `-Infinity` made `null`, so
+/// that it is JSON. Text in strings stays.
 pub(crate) fn chromium_json(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let (mut in_string, mut escaped) = (false, false);
@@ -91,7 +92,13 @@ pub(crate) fn chromium_json(text: &str) -> String {
             }
         } else if c == '"' {
             in_string = true;
-        } else if let Some(after) = rest.strip_prefix("NaN") {
+        } else if let Some(after) = rest
+            .strip_prefix("NaN")
+            .or_else(|| rest.strip_prefix("-Infinity"))
+            .or_else(|| rest.strip_prefix("Infinity"))
+        {
+            // `JSON.stringify` writes `null` for these too (M15: the
+            // `duration` of Media Source Extensions is often +Infinity).
             out.push_str("null");
             rest = after;
             continue;

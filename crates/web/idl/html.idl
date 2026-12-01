@@ -663,7 +663,40 @@ interface HTMLMediaElement : HTMLElement {
   attribute double volume;
   attribute boolean muted;
   [CEReactions, Reflect="muted"] attribute boolean defaultMuted;
+  [SameObject] readonly attribute TextTrackList textTracks;
   readonly attribute MediaError? error;
+};
+
+// M15 step 3a (ADR 0048 section 7): `textTracks`, so that hls.js finds
+// `textTracks` with `onchange`: the `TextTrack` of each `track` child of the
+// element, and `HTMLTrackElement.track` with its `mode` as a value (the
+// player of videojs.org sets `track.mode` as soon as `textTracks` exists).
+// Step 4 adds the cues, the loading, the events and `addTextTrack`.
+[Exposed=Window]
+interface TextTrackList : EventTarget {
+  readonly attribute unsigned long length;
+  getter TextTrack (unsigned long index);
+  TextTrack? getTrackById(DOMString id);
+
+  attribute EventHandler onchange;
+  attribute EventHandler onaddtrack;
+  attribute EventHandler onremovetrack;
+};
+
+enum TextTrackMode { "disabled",  "hidden",  "showing" };
+enum TextTrackKind { "subtitles",  "captions",  "descriptions",  "chapters",  "metadata" };
+
+[Exposed=Window]
+interface TextTrack : EventTarget {
+  readonly attribute TextTrackKind kind;
+  readonly attribute DOMString label;
+  readonly attribute DOMString language;
+
+  readonly attribute DOMString id;
+
+  attribute TextTrackMode mode;
+
+  attribute EventHandler oncuechange;
 };
 
 [Exposed=Window]
@@ -708,6 +741,8 @@ interface HTMLTrackElement : HTMLElement {
   [CEReactions, Reflect] attribute DOMString srclang;
   [CEReactions, Reflect] attribute DOMString label;
   [CEReactions, Reflect] attribute boolean default;
+
+  [SameObject] readonly attribute TextTrack track;
 };
 
 [Exposed=Window]

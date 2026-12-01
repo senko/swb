@@ -7721,6 +7721,36 @@ Steps:
      by 0.01 to 0.04 s; audio gaps of 0.02 and 0.03 s), the event order
      of the Mux probe's appends; the quota limits calibrated on
      `quota-video` and `quota-audio-bytes`.
+
+     Done (2026-12-01): Media Source Extensions without playback (ADR 0048
+     "Implementation notes (M15 step 3a)").
+     - `swb_media::mse` (plain Rust, every build) reads the ISO BMFF byte
+       stream (partial boxes between appends, the init segment with edit
+       lists and `mehd`, the frame table, the NAL length check) and runs
+       coded frame processing in integer microseconds into track buffers
+       of GOPs, with ranges, `remove()`, eviction and the quota (150 MiB
+       per video buffer, 11,830,000 bytes per audio buffer, 64 bytes more
+       per frame: Chromium's append counts). The bytes come from the page's
+       media budget through `swb_net::MediaLease`.
+     - The engine keeps the `MediaSource` and `SourceBuffer` records, the
+       object URL, attach and detach, the append and removal tasks (an
+       append completes at the page time of its call), the element's
+       metadata, `duration`, `buffered` and `seekable`. The bindings come
+       from the W3C IDL. `textTracks` lists the `TextTrack` of each
+       `track` child, and `HTMLTrackElement.track` has a stored `mode`:
+       without them the videojs.org hero did not render.
+     - Every row of `mse-support`, `mse-lifecycle`, `mse-buffers`,
+       `mse-quota` and `mse-real` equals Chromium's, except the listed
+       departures and the values that need playback (step 3b). 8 new probe
+       rows: Chromium applies edit lists and `mehd`, refuses
+       `base-data-offset`, does not detach an appended buffer, trims audio
+       frames across `appendWindowStart`, refuses `avc1` in `audio/mp4`,
+       rounds times to the microsecond with halves up, and joins gaps up to
+       the largest frame duration (40 ms video, 21.3 ms audio).
+     - On the videojs.org fixture hls.js appends the first segments and the
+       element waits at `readyState` 1 (960 x 540, `[0, 3.962]` buffered).
+       A read of `currentTime` or `paused` costs 0.15 µs, of `buffered`
+       with 3 ranges 0.6 µs.
    - 3b (`implementer-hard`): playback from the track buffers: the two C
      functions and their `media-asan` tests, the packet feed (the GOP
      rule, a new decoder for a new configuration, `resize` at the first
@@ -7728,9 +7758,11 @@ Steps:
      `endOfStream`, the reopening of an ended source, the watchdog rule
      for a feed that waits for the page). New probe rows: a seek to a
      position before a range, `ready-state-near-buffer-end` at 2.01 to
-     2.04 s. If it does not fit
-     one session: 3b1 one configuration (seeks, gaps, `readyState`,
-     `endOfStream`), 3b2 configuration changes and overlaps.
+     2.04 s. In two commits (decided at 3a, for the size of 3a): 3b1 one
+     configuration per track (the C functions, the feed, seeks, gaps,
+     `readyState`, `endOfStream`, the reopening, the watchdog rule), 3b2
+     configuration changes and overlaps (a new decoder, `resize`,
+     `changeType`, the rendition switch of diagnosis 3.9).
    - 3c (`implementer`): hls.js on the page: cross-origin
      `XMLHttpRequest` with `arraybuffer` bodies up to 20 MB and `abort()`,
      the first frame, playback of the whole stream, the quality menu, the
@@ -7823,8 +7855,45 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
 - M15 step 2 (ADR 0048): the bytes of the track buffers come from the
   page's 512 MiB media budget, so several large players on one page get
   `QuotaExceededError` sooner than in Chromium.
-- M15 step 2: an audio frame across `appendWindowStart` (Chromium likely
-  trims it; not measured).
+- M15 step 3a: the gap that joins two ranges. Chromium joins gaps up to
+  0.1 s (not 0.15 s) in Mux's 540p video, whose largest frame lasts 74 ms;
+  swb's rule (the largest frame duration of the track) matches 40 ms video
+  and 21.3 ms audio exactly but joins only up to 74 ms there. Find the rule
+  with probe rows of other frame durations. Mux's segments as they come
+  have no gap.
+- M15 step 3a: a removed, unreachable media element keeps its
+  `MediaSource` and track buffers until the document goes (nodes are never
+  freed), so a page that makes many players in a loop fills the 512 MiB
+  media budget. The probe case `eviction-after-current-time` (nine 150 MiB
+  buffers in one page) cannot run in swb for the same reason.
+- M15 step 3a, tests: `Page::evaluate` serializes a promise's value when
+  the page loop sees it settled, after tasks that came later (Playwright
+  serializes at the settlement), so a probe row that logs events into an
+  array that the result holds can show later events (`end-of-stream`).
+- M15 step 3a: audio frames across `appendWindowEnd` (Chromium may trim
+  the end as it trims the start; not measured; swb drops the frame), and
+  the message of the element's code 4 after `endOfStream()` without an
+  init segment (not measured; swb: "MEDIA_ELEMENT_ERROR: Format error").
+- M15 step 3a: the limit of 1,000,000 frames per track buffer has no test
+  (it needs about 100 MB of frames); the code checks it at the append and
+  in the quota.
+- M15 step 3a review: when the audio track leads eviction (a muxed buffer
+  whose video track has no GOP), the eviction removes no video frames.
+- M15 step 3a review: each overlap removal recomputes the ranges of the
+  whole touched range, so a re-append of Mux's audio over the same times
+  takes 1.3 million steps (3 tasks). Recompute once at the end of a task
+  (a dirty window) to make such appends linear.
+- M15 step 3a review: eviction (synchronous in `appendBuffer()`) and
+  `remove()` stay outside the work budget; they are linear plus one
+  recompute (200,000 one-frame GOPs: 39 ms; 1,000,000 estimated at 200
+  ms). When the page budget refuses the bytes, a batch can evict more
+  than the one-GOP-at-a-time loop did.
+- M15 step 3a review, code: `SourceBufferCore::process_frame` and the
+  engine's `mse_buffer_command` are long, and
+  `engine/src/media/source.rs` (1,360 lines) could split into records,
+  commands and tasks; the parser copies each frame's bytes twice (into
+  `ParsedFrame::data`, then into `FrameBytes`). Look at the second copy if
+  the packet feed of step 3b shows it in profiles.
 - M15 step 2: FFmpeg's mov demuxer shifts presentation times by the
   largest negative composition offset when there is no edit list (8.5 to
   16.7 ms on Mux's segments). M14's playback of an MP4 file with negative

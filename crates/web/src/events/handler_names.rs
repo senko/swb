@@ -164,4 +164,16 @@ pub(super) const NAMES: &[Name] = &[
     h!(Document, "pointerlockerror"),
     h!(Document, "freeze"),
     h!(Document, "resume"),
+    // Media Source Extensions (media-source.idl) and `TextTrackList`
+    // (html.idl): IDL attributes of objects only (M15 step 3a).
+    h!(Object, "sourceopen"),
+    h!(Object, "sourceended"),
+    h!(Object, "sourceclose"),
+    h!(Object, "updatestart"),
+    h!(Object, "update"),
+    h!(Object, "updateend"),
+    h!(Object, "addsourcebuffer"),
+    h!(Object, "removesourcebuffer"),
+    h!(Object, "addtrack"),
+    h!(Object, "removetrack"),
 ];

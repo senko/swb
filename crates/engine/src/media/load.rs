@@ -18,6 +18,7 @@ use swb_web::{MediaErrorInfo, MediaTask, PlayRejection};
 use super::backend::{self, Failure, Fetch};
 use super::playback::autoplay_attribute;
 use super::select::{self, Candidate, Cx, Pointer};
+use super::source::Attach;
 use super::{
     Element, HAVE_ENOUGH_DATA, HAVE_NOTHING, MAX_ELEMENTS, Media, NETWORK_EMPTY, NETWORK_IDLE,
     NETWORK_LOADING, NETWORK_NO_SOURCE, Phase, PreloadAttr,
@@ -89,8 +90,14 @@ impl Media {
             // Chromium fires `timeupdate` also when the position is 0.
             queue.push("timeupdate");
         }
-        // The fetch is dropped: its pipeline closes.
+        // The fetch is dropped: its pipeline closes; an attached
+        // `MediaSource` detaches (its events come after `abort`).
         element.fetch = None;
+        let detached = element.source.take();
+        element.mse_size = None;
+        element.mse_metadata_queued = false;
+        element.mse_progress_at = None;
+        element.mse_buffered_seen = Vec::new();
         element.ready_state = HAVE_NOTHING;
         element.meta = None;
         element.error = None;
@@ -132,8 +139,19 @@ impl Media {
         // The resource selection algorithm, step 1.
         element.network_state = NETWORK_NO_SOURCE;
         element.phase = Phase::Selecting;
+        let mut detach = detached;
         for name in queue {
+            // Measured order: `abort`, `removesourcebuffer`, `sourceclose`,
+            // `emptied`.
+            if name != "abort"
+                && let Some(id) = detach.take()
+            {
+                self.mse_detach(node, id);
+            }
             self.queue(node, name);
+        }
+        if let Some(id) = detach {
+            self.mse_detach(node, id);
         }
         if let Some(upto) = unsettled {
             self.push_task(node, node, MediaTask::RejectPlay(upto, PlayRejection::Load));
@@ -281,18 +299,32 @@ impl Media {
             return;
         }
         let url = match cx.base.join(src) {
-            Ok(url) if cx.may_load(&url) => url,
-            Ok(url) => {
-                log::warn!("not allowed to load the media {url}");
-                self.fail_attribute(node, backend::FORMAT_ERROR);
-                return;
-            }
+            Ok(url) => url,
             Err(error) => {
                 log::warn!("media URL {src:?}: {error}");
                 self.fail_attribute(node, backend::FORMAT_ERROR);
                 return;
             }
         };
+        // A `MediaSource`'s object URL attaches the source (M15 step 3a).
+        match self.mse_attach(node, url.as_str()) {
+            Attach::Attached => {
+                if let Some(element) = self.elements.get_mut(&node) {
+                    element.current_src = url.to_string();
+                }
+                return;
+            }
+            Attach::Failed => {
+                self.fail_attribute(node, backend::FORMAT_ERROR);
+                return;
+            }
+            Attach::NotSource => {}
+        }
+        if !cx.may_load(&url) {
+            log::warn!("not allowed to load the media {url}");
+            self.fail_attribute(node, backend::FORMAT_ERROR);
+            return;
+        }
         if let Some(element) = self.elements.get_mut(&node) {
             element.current_src = url.to_string();
         }
@@ -323,6 +355,24 @@ impl Media {
                 Candidate::Skip => {}
                 Candidate::Fail => self.queue_for(node, source, "error"),
                 Candidate::Use(url) => {
+                    match self.mse_attach(node, url.as_str()) {
+                        Attach::Attached => {
+                            if let Some(element) = self.elements.get_mut(&node) {
+                                element.current_src = url.to_string();
+                            }
+                            return;
+                        }
+                        Attach::Failed => {
+                            self.queue_for(node, source, "error");
+                            continue;
+                        }
+                        Attach::NotSource if !cx.may_load(&url) => {
+                            log::warn!("not allowed to load the media {url}");
+                            self.queue_for(node, source, "error");
+                            continue;
+                        }
+                        Attach::NotSource => {}
+                    }
                     if let Some(element) = self.elements.get_mut(&node) {
                         element.current_src = url.to_string();
                         element.candidate = Some(source);

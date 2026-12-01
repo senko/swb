@@ -1,0 +1,545 @@
+{
+  "cases": [
+    {
+      "name": "is-type-supported-h264-aac",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst types = ['video/mp4; codecs=\"avc1.640020\"', 'video/mp4; codecs=\"avc1.64001f\"', 'video/mp4; codecs=\"avc1.64002a\"', 'video/mp4; codecs=\"avc1.640033\"', 'video/mp4; codecs=\"avc1.640034\"', 'audio/mp4; codecs=\"mp4a.40.2\"', 'video/mp4; codecs=\"mp4a.40.2,avc1.640020\"', 'video/mp4; codecs=\"avc1.640020,mp4a.40.2\"', 'video/mp4; codecs=\"avc1.64002a,mp4a.40.2\"', 'video/mp4;codecs=avc1.640020', 'audio/mp4;codecs=mp4a.40.2', 'video/mp4; codecs=\"avc1.42E01E\"', 'video/mp4; codecs=\"avc1.42001e\"', 'video/mp4; codecs=\"avc1.4d401f\"', 'video/mp4; codecs=\"avc1.4D4028\"', 'video/mp4; codecs=\"avc1.64001e\"', 'video/mp4; codecs=\"avc1.640028\"', 'video/mp4; codecs=\"avc1.64003c\"', 'video/mp4; codecs=\"avc1.640036\"', 'video/mp4; codecs=\"avc1.6e001e\"', 'video/mp4; codecs=\"avc1.7a001e\"', 'video/mp4; codecs=\"avc1.f4001e\"', 'video/mp4; codecs=\"avc1.58A01E\"', 'video/mp4; codecs=\"avc1.640000\"', 'video/mp4; codecs=\"avc1.6400ff\"', 'video/mp4; codecs=\"avc1\"', 'video/mp4; codecs=\"avc3.640020\"', 'video/mp4; codecs=\"avc1.640020,avc1.64001e\"', 'audio/mp4; codecs=\"mp4a.40.1\"', 'audio/mp4; codecs=\"mp4a.40.5\"', 'audio/mp4; codecs=\"mp4a.40.29\"', 'audio/mp4; codecs=\"mp4a.40.34\"', 'audio/mp4; codecs=\"mp4a.40.42\"', 'audio/mp4; codecs=\"mp4a.40.3\"', 'audio/mp4; codecs=\"mp4a.40\"', 'audio/mp4; codecs=\"mp4a\"', 'audio/mp4; codecs=\"mp4a.67\"', 'audio/mp4; codecs=\"mp4a.69\"', 'audio/mp4; codecs=\"mp4a.6B\"', 'audio/mp4; codecs=\"mp4a.6b\"', 'audio/mp4; codecs=\"mp4a.A5\"', 'audio/mp4; codecs=\"ac-3\"', 'audio/mp4; codecs=\"ec-3\"', 'audio/mp4; codecs=\"flac\"', 'audio/mp4; codecs=\"opus\"', 'audio/mp4; codecs=\"Opus\"', 'audio/mp4; codecs=\"vorbis\"', 'audio/mp4; codecs=\"alac\"', 'audio/aac', 'audio/mpeg', 'audio/mpeg; codecs=\"mp3\"', 'audio/mp3', 'video/mp2t; codecs=\"avc1.64001e,mp4a.40.2\"', 'video/mp2t', 'audio/mp2t'];\nconst out = {};\nfor (const t of types) out[t] = MediaSource.isTypeSupported(t);\nreturn out;\n})()",
+          "value": {
+            "video/mp4; codecs=\"avc1.640020\"": true,
+            "video/mp4; codecs=\"avc1.64001f\"": true,
+            "video/mp4; codecs=\"avc1.64002a\"": true,
+            "video/mp4; codecs=\"avc1.640033\"": true,
+            "video/mp4; codecs=\"avc1.640034\"": true,
+            "audio/mp4; codecs=\"mp4a.40.2\"": true,
+            "video/mp4; codecs=\"mp4a.40.2,avc1.640020\"": true,
+            "video/mp4; codecs=\"avc1.640020,mp4a.40.2\"": true,
+            "video/mp4; codecs=\"avc1.64002a,mp4a.40.2\"": true,
+            "video/mp4;codecs=avc1.640020": true,
+            "audio/mp4;codecs=mp4a.40.2": true,
+            "video/mp4; codecs=\"avc1.42E01E\"": true,
+            "video/mp4; codecs=\"avc1.42001e\"": true,
+            "video/mp4; codecs=\"avc1.4d401f\"": true,
+            "video/mp4; codecs=\"avc1.4D4028\"": true,
+            "video/mp4; codecs=\"avc1.64001e\"": true,
+            "video/mp4; codecs=\"avc1.640028\"": true,
+            "video/mp4; codecs=\"avc1.64003c\"": true,
+            "video/mp4; codecs=\"avc1.640036\"": true,
+            "video/mp4; codecs=\"avc1.6e001e\"": true,
+            "video/mp4; codecs=\"avc1.7a001e\"": true,
+            "video/mp4; codecs=\"avc1.f4001e\"": true,
+            "video/mp4; codecs=\"avc1.58A01E\"": true,
+            "video/mp4; codecs=\"avc1.640000\"": true,
+            "video/mp4; codecs=\"avc1.6400ff\"": true,
+            "video/mp4; codecs=\"avc1\"": false,
+            "video/mp4; codecs=\"avc3.640020\"": true,
+            "video/mp4; codecs=\"avc1.640020,avc1.64001e\"": true,
+            "audio/mp4; codecs=\"mp4a.40.1\"": false,
+            "audio/mp4; codecs=\"mp4a.40.5\"": true,
+            "audio/mp4; codecs=\"mp4a.40.29\"": true,
+            "audio/mp4; codecs=\"mp4a.40.34\"": false,
+            "audio/mp4; codecs=\"mp4a.40.42\"": false,
+            "audio/mp4; codecs=\"mp4a.40.3\"": false,
+            "audio/mp4; codecs=\"mp4a.40\"": false,
+            "audio/mp4; codecs=\"mp4a\"": false,
+            "audio/mp4; codecs=\"mp4a.67\"": true,
+            "audio/mp4; codecs=\"mp4a.69\"": false,
+            "audio/mp4; codecs=\"mp4a.6B\"": false,
+            "audio/mp4; codecs=\"mp4a.6b\"": false,
+            "audio/mp4; codecs=\"mp4a.A5\"": false,
+            "audio/mp4; codecs=\"ac-3\"": false,
+            "audio/mp4; codecs=\"ec-3\"": false,
+            "audio/mp4; codecs=\"flac\"": true,
+            "audio/mp4; codecs=\"opus\"": true,
+            "audio/mp4; codecs=\"Opus\"": true,
+            "audio/mp4; codecs=\"vorbis\"": false,
+            "audio/mp4; codecs=\"alac\"": false,
+            "audio/aac": true,
+            "audio/mpeg": true,
+            "audio/mpeg; codecs=\"mp3\"": false,
+            "audio/mp3": false,
+            "video/mp2t; codecs=\"avc1.64001e,mp4a.40.2\"": true,
+            "video/mp2t": true,
+            "audio/mp2t": false
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// The same strings through canPlayType of a media element, for comparison.\nconst v = document.createElement('video');\nconst out = {};\nfor (const t of ['video/mp4; codecs=\"avc1.640020\"', 'audio/mp4; codecs=\"mp4a.40.2\"', 'video/mp4; codecs=\"avc1.640020,mp4a.40.2\"', 'video/mp2t', 'application/vnd.apple.mpegurl'])\n  out[t] = v.canPlayType(t);\nreturn out;\n})()",
+          "value": {
+            "video/mp4; codecs=\"avc1.640020\"": "probably",
+            "audio/mp4; codecs=\"mp4a.40.2\"": "probably",
+            "video/mp4; codecs=\"avc1.640020,mp4a.40.2\"": "probably",
+            "video/mp2t": "",
+            "application/vnd.apple.mpegurl": "maybe"
+          }
+        }
+      ]
+    },
+    {
+      "name": "is-type-supported-other",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst types = ['video/mp4; codecs=\"hvc1.1.6.L93.B0\"', 'video/mp4; codecs=\"hev1.1.6.L93.B0\"', 'video/mp4; codecs=\"hvc1.2.4.L120.B0\"', 'video/mp4; codecs=\"dvh1.05.06\"', 'video/mp4; codecs=\"av01.0.05M.08\"', 'video/mp4; codecs=\"av01.0.08M.08\"', 'video/mp4; codecs=\"av01.0.12M.10\"', 'video/mp4; codecs=\"vp09.00.10.08\"', 'video/mp4; codecs=\"vp9\"', 'video/mp4; codecs=\"vp8\"', 'video/mp4; codecs=\"vp09.00.10.08,opus\"', 'video/mp4; codecs=\"avc1.64001e,opus\"', 'video/webm; codecs=\"vp8\"', 'video/webm; codecs=\"vp8,vorbis\"', 'video/webm; codecs=\"vp9\"', 'video/webm; codecs=\"vp09.00.10.08\"', 'video/webm; codecs=\"vp9,opus\"', 'video/webm; codecs=\"vp09.00.10.08,opus\"', 'video/webm; codecs=\"av01.0.05M.08\"', 'video/webm; codecs=\"avc1.64001e\"', 'video/webm; codecs=\"opus\"', 'audio/webm; codecs=\"opus\"', 'audio/webm; codecs=\"vorbis\"', 'audio/webm', 'video/webm', 'video/ogg; codecs=\"theora,vorbis\"', 'audio/ogg; codecs=\"opus\"', 'video/x-matroska', 'video/quicktime', 'video/3gpp', 'application/x-mpegURL', 'application/vnd.apple.mpegurl', 'application/dash+xml', 'application/octet-stream', 'text/vtt', 'image/png'];\nconst out = {};\nfor (const t of types) out[t] = MediaSource.isTypeSupported(t);\nreturn out;\n})()",
+          "value": {
+            "video/mp4; codecs=\"hvc1.1.6.L93.B0\"": false,
+            "video/mp4; codecs=\"hev1.1.6.L93.B0\"": false,
+            "video/mp4; codecs=\"hvc1.2.4.L120.B0\"": false,
+            "video/mp4; codecs=\"dvh1.05.06\"": false,
+            "video/mp4; codecs=\"av01.0.05M.08\"": true,
+            "video/mp4; codecs=\"av01.0.08M.08\"": true,
+            "video/mp4; codecs=\"av01.0.12M.10\"": true,
+            "video/mp4; codecs=\"vp09.00.10.08\"": true,
+            "video/mp4; codecs=\"vp9\"": false,
+            "video/mp4; codecs=\"vp8\"": false,
+            "video/mp4; codecs=\"vp09.00.10.08,opus\"": true,
+            "video/mp4; codecs=\"avc1.64001e,opus\"": true,
+            "video/webm; codecs=\"vp8\"": true,
+            "video/webm; codecs=\"vp8,vorbis\"": true,
+            "video/webm; codecs=\"vp9\"": true,
+            "video/webm; codecs=\"vp09.00.10.08\"": true,
+            "video/webm; codecs=\"vp9,opus\"": true,
+            "video/webm; codecs=\"vp09.00.10.08,opus\"": true,
+            "video/webm; codecs=\"av01.0.05M.08\"": true,
+            "video/webm; codecs=\"avc1.64001e\"": false,
+            "video/webm; codecs=\"opus\"": true,
+            "audio/webm; codecs=\"opus\"": true,
+            "audio/webm; codecs=\"vorbis\"": true,
+            "audio/webm": false,
+            "video/webm": false,
+            "video/ogg; codecs=\"theora,vorbis\"": false,
+            "audio/ogg; codecs=\"opus\"": false,
+            "video/x-matroska": false,
+            "video/quicktime": false,
+            "video/3gpp": false,
+            "application/x-mpegURL": false,
+            "application/vnd.apple.mpegurl": false,
+            "application/dash+xml": false,
+            "application/octet-stream": false,
+            "text/vtt": false,
+            "image/png": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "is-type-supported-syntax",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst types = ['video/mp4', 'audio/mp4', 'VIDEO/MP4; codecs=\"avc1.64001e\"', 'Video/Mp4; Codecs=\"avc1.64001e\"', 'video/mp4; CODECS=\"avc1.64001e\"', 'video/mp4; codecs=\"AVC1.64001E\"', 'video/mp4; codecs=avc1.64001e', \"video/mp4; codecs='avc1.64001e'\", 'video/mp4;codecs=\"avc1.64001e\"', 'video/mp4 ; codecs = \"avc1.64001e\"', '  video/mp4; codecs=\"avc1.64001e\"', 'video/mp4; codecs=\"avc1.64001e\"  ', 'video/mp4; codecs=\"  avc1.64001e  \"', 'video/mp4; codecs=\"avc1.64001e, mp4a.40.2\"', 'video/mp4; codecs=\"avc1.64001e ,mp4a.40.2\"', 'video/mp4; codecs=\"avc1.64001e,\"', 'video/mp4; codecs=\",avc1.64001e\"', 'video/mp4; codecs=\"\"', 'video/mp4; codecs', 'video/mp4; codecs=', 'video/mp4; codecs=\"avc1.64001e', 'video/mp4; codecs=\"avc1.64001e\"; codecs=\"mp4a.40.2\"', 'video/mp4; profiles=\"isom\"; codecs=\"avc1.64001e\"', 'video/mp4; codecs=\"avc1.64001e\"; profiles=\"isom\"', 'video/mp4; charset=utf-8', 'video/mp4; codecs=\"avc1.64001e\"; x=y', 'video/mp4;;codecs=\"avc1.64001e\"', 'video/mp4; codecs=\"avc1.64001e\";', 'video/*', 'video', 'video/', '/mp4', '', ' ', 'garbage', 'video/mp4; garbage', '\\x00', 'video/mp4\\x00', 'video/mp4; codecs=\"avc1.64001e\\x00\"', 'video/mp4; codecs=\"é\"'];\ntypes.push('video/mp4; codecs=\"' + 'a'.repeat(100000) + '\"');\nconst out = [];\nfor (const t of types) out.push([t.length > 60 ? t.slice(0, 40) + '...(' + t.length + ')' : t, tryIt(() => MediaSource.isTypeSupported(t))]);\nreturn out;\n})()",
+          "value": [
+            [
+              "video/mp4",
+              false
+            ],
+            [
+              "audio/mp4",
+              false
+            ],
+            [
+              "VIDEO/MP4; codecs=\"avc1.64001e\"",
+              true
+            ],
+            [
+              "Video/Mp4; Codecs=\"avc1.64001e\"",
+              true
+            ],
+            [
+              "video/mp4; CODECS=\"avc1.64001e\"",
+              true
+            ],
+            [
+              "video/mp4; codecs=\"AVC1.64001E\"",
+              false
+            ],
+            [
+              "video/mp4; codecs=avc1.64001e",
+              true
+            ],
+            [
+              "video/mp4; codecs='avc1.64001e'",
+              false
+            ],
+            [
+              "video/mp4;codecs=\"avc1.64001e\"",
+              true
+            ],
+            [
+              "video/mp4 ; codecs = \"avc1.64001e\"",
+              true
+            ],
+            [
+              "  video/mp4; codecs=\"avc1.64001e\"",
+              true
+            ],
+            [
+              "video/mp4; codecs=\"avc1.64001e\"  ",
+              true
+            ],
+            [
+              "video/mp4; codecs=\"  avc1.64001e  \"",
+              true
+            ],
+            [
+              "video/mp4; codecs=\"avc1.64001e, mp4a.40.2\"",
+              true
+            ],
+            [
+              "video/mp4; codecs=\"avc1.64001e ,mp4a.40.2\"",
+              true
+            ],
+            [
+              "video/mp4; codecs=\"avc1.64001e,\"",
+              false
+            ],
+            [
+              "video/mp4; codecs=\",avc1.64001e\"",
+              false
+            ],
+            [
+              "video/mp4; codecs=\"\"",
+              false
+            ],
+            [
+              "video/mp4; codecs",
+              false
+            ],
+            [
+              "video/mp4; codecs=",
+              false
+            ],
+            [
+              "video/mp4; codecs=\"avc1.64001e",
+              true
+            ],
+            [
+              "video/mp4; codecs=\"avc1.64001e\"; codecs=\"mp4a.40.2\"",
+              true
+            ],
+            [
+              "video/mp4; profiles=\"isom\"; codecs=\"avc1.64001e\"",
+              true
+            ],
+            [
+              "video/mp4; codecs=\"avc1.64001e\"; profiles=\"isom\"",
+              true
+            ],
+            [
+              "video/mp4; charset=utf-8",
+              false
+            ],
+            [
+              "video/mp4; codecs=\"avc1.64001e\"; x=y",
+              true
+            ],
+            [
+              "video/mp4;;codecs=\"avc1.64001e\"",
+              true
+            ],
+            [
+              "video/mp4; codecs=\"avc1.64001e\";",
+              true
+            ],
+            [
+              "video/*",
+              false
+            ],
+            [
+              "video",
+              false
+            ],
+            [
+              "video/",
+              false
+            ],
+            [
+              "/mp4",
+              false
+            ],
+            [
+              "",
+              false
+            ],
+            [
+              " ",
+              false
+            ],
+            [
+              "garbage",
+              false
+            ],
+            [
+              "video/mp4; garbage",
+              false
+            ],
+            [
+              "\u0000",
+              false
+            ],
+            [
+              "video/mp4\u0000",
+              false
+            ],
+            [
+              "video/mp4; codecs=\"avc1.64001e\u0000\"",
+              false
+            ],
+            [
+              "video/mp4; codecs=\"é\"",
+              false
+            ],
+            [
+              "video/mp4; codecs=\"aaaaaaaaaaaaaaaaaaaaa...(100020)",
+              false
+            ]
+          ]
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nreturn {\n  noArgs: tryIt(() => MediaSource.isTypeSupported()),\n  undef: tryIt(() => MediaSource.isTypeSupported(undefined)),\n  nul: tryIt(() => MediaSource.isTypeSupported(null)),\n  num: tryIt(() => MediaSource.isTypeSupported(1)),\n  obj: tryIt(() => MediaSource.isTypeSupported({toString() { return 'video/mp4'; }})),\n  arr: tryIt(() => MediaSource.isTypeSupported(['video/mp4'])),\n  sym: tryIt(() => MediaSource.isTypeSupported(Symbol('x'))),\n  thisless: tryIt(() => { const f = MediaSource.isTypeSupported; return f('video/mp4'); }),\n};\n})()",
+          "value": {
+            "noArgs": "throws TypeError",
+            "undef": false,
+            "nul": false,
+            "num": false,
+            "obj": false,
+            "arr": false,
+            "sym": "throws TypeError",
+            "thisless": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "api-surface",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst names = (o) => Object.getOwnPropertyNames(o).sort();\nreturn {\n  ms: names(MediaSource.prototype),\n  msStatic: names(MediaSource),\n  sb: names(SourceBuffer.prototype),\n  sbl: names(SourceBufferList.prototype),\n  bufferedChange: typeof BufferedChangeEvent,\n  managed: typeof ManagedMediaSource,\n  managedSb: typeof ManagedSourceBuffer,\n  handle: typeof MediaSourceHandle,\n  handleProto: typeof MediaSourceHandle === 'function' ? names(MediaSourceHandle.prototype) : null,\n  canWorker: MediaSource.canConstructInDedicatedWorker,\n  srcObject: 'srcObject' in HTMLMediaElement.prototype,\n  rvfc: 'requestVideoFrameCallback' in HTMLVideoElement.prototype,\n  vpq: 'getVideoPlaybackQuality' in HTMLVideoElement.prototype,\n  webkitPrefixed: typeof WebKitMediaSource + ',' + typeof WebKitSourceBuffer,\n  tag: [Object.prototype.toString.call(new MediaSource()), String(MediaSource.prototype[Symbol.toStringTag])],\n  isTypeSupportedLength: MediaSource.isTypeSupported.length,\n};\n})()",
+          "value": {
+            "ms": [
+              "activeSourceBuffers",
+              "addSourceBuffer",
+              "clearLiveSeekableRange",
+              "constructor",
+              "duration",
+              "endOfStream",
+              "onsourceclose",
+              "onsourceended",
+              "onsourceopen",
+              "readyState",
+              "removeSourceBuffer",
+              "setLiveSeekableRange",
+              "sourceBuffers"
+            ],
+            "msStatic": [
+              "canConstructInDedicatedWorker",
+              "isTypeSupported",
+              "length",
+              "name",
+              "prototype"
+            ],
+            "sb": [
+              "abort",
+              "appendBuffer",
+              "appendWindowEnd",
+              "appendWindowStart",
+              "buffered",
+              "changeType",
+              "constructor",
+              "mode",
+              "onabort",
+              "onerror",
+              "onupdate",
+              "onupdateend",
+              "onupdatestart",
+              "remove",
+              "timestampOffset",
+              "updating"
+            ],
+            "sbl": [
+              "constructor",
+              "length",
+              "onaddsourcebuffer",
+              "onremovesourcebuffer"
+            ],
+            "bufferedChange": "undefined",
+            "managed": "undefined",
+            "managedSb": "undefined",
+            "handle": "function",
+            "handleProto": [
+              "constructor"
+            ],
+            "canWorker": true,
+            "srcObject": true,
+            "rvfc": true,
+            "vpq": true,
+            "webkitPrefixed": "undefined,undefined",
+            "tag": [
+              "[object MediaSource]",
+              "MediaSource"
+            ],
+            "isTypeSupportedLength": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "initial-state",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst ms = new MediaSource();\nconst url = URL.createObjectURL(ms);\nconst r = {\n  readyState: ms.readyState, duration: ms.duration, sbs: ms.sourceBuffers.length, active: ms.activeSourceBuffers.length,\n  urlShape: url.replace(/[0-9a-f-]{36}/, 'UUID').replace(/:\\/\\/[^/]*/, '://ORIGIN'),\n  addClosed: tryIt(() => ms.addSourceBuffer(VT)),\n  durationClosed: tryIt(() => { ms.duration = 5; return ms.duration; }),\n  endClosed: tryIt(() => ms.endOfStream()),\n  removeClosed: tryIt(() => ms.removeSourceBuffer({})),\n  clearClosed: tryIt(() => ms.clearLiveSeekableRange()),\n  setSeekableClosed: tryIt(() => ms.setLiveSeekableRange(0, 1)),\n  ctorArgs: tryIt(() => new MediaSource(1).readyState),\n  twoUrls: URL.createObjectURL(ms) === url,\n  sbl: [Object.prototype.toString.call(ms.sourceBuffers), typeof ms.sourceBuffers.item, ms.sourceBuffers[0]],\n};\nURL.revokeObjectURL(url);\nreturn r;\n})()",
+          "value": {
+            "readyState": "closed",
+            "duration": NaN,
+            "sbs": 0,
+            "active": 0,
+            "urlShape": "blob:null/UUID",
+            "addClosed": "throws InvalidStateError",
+            "durationClosed": "throws InvalidStateError",
+            "endClosed": "throws InvalidStateError",
+            "removeClosed": "throws TypeError",
+            "clearClosed": "throws InvalidStateError",
+            "setSeekableClosed": "throws InvalidStateError",
+            "ctorArgs": "closed",
+            "twoUrls": false,
+            "sbl": [
+              "[object SourceBufferList]",
+              "undefined",
+              null
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "media-source-in-a-dedicated-worker",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\n// MSE in a worker (hls.js attachTransferred): the worker makes the MediaSource and\n// hands its handle to the page, which sets it as srcObject.\nconst src = `\nconst out = {typeofMediaSource: typeof MediaSource, typeofHandle: typeof MediaSourceHandle, canConstruct: MediaSource.canConstructInDedicatedWorker,\n  supported: ['video/mp4; codecs=\"avc1.64001e\"', 'audio/mp4; codecs=\"mp4a.40.2\"', 'video/mp4; codecs=\"hvc1.1.6.L93.B0\"'].map((t) => MediaSource.isTypeSupported(t))};\nconst ms = new MediaSource();\nout.initial = [ms.readyState, typeof ms.handle, ms.handle && ms.handle.constructor.name, Object.getOwnPropertyNames(ms.__proto__).sort()];\npostMessage({kind: 'info', out});\npostMessage({kind: 'handle', handle: ms.handle}, [ms.handle]);\nlet sb;\nms.addEventListener('sourceopen', () => { postMessage({kind: 'sourceopen', rs: ms.readyState}); sb = ms.addSourceBuffer('video/mp4; codecs=\"avc1.64001e\"'); sb.addEventListener('updateend', () => postMessage({kind: 'updateend', b: Array.from({length: sb.buffered.length}, (_, i) => [sb.buffered.start(i), sb.buffered.end(i)]), d: ms.duration})); postMessage({kind: 'ready'}); });\nms.addEventListener('sourceclose', () => postMessage({kind: 'sourceclose'}));\nonmessage = (e) => { sb.appendBuffer(e.data.bytes); };\n`;\nconst w = new Worker(URL.createObjectURL(new Blob([src], {type: 'text/javascript'})));\nconst log = [];\nconst waiters = [];\nw.addEventListener('message', (e) => { log.push(e.data.kind); if (e.data.kind === 'info') out.info = e.data.out; if (e.data.kind === 'handle') out.handle = e.data.handle; if (e.data.kind === 'updateend') out.updateend = [e.data.b, R(e.data.d)]; });\nw.addEventListener('error', (e) => log.push('error ' + e.message));\nconst out = {};\nconst v = document.createElement('video'); v.muted = true; document.body.append(v);\nawait sleep(300);\nout.handleType = out.handle && out.handle.constructor.name;\nout.srcObject = tryIt(() => { v.srcObject = out.handle; return 'set'; });\nawait sleep(500);\nout.afterAttach = {log: log.slice(), ns: v.networkState, rs: v.readyState, err: v.error && v.error.code};\nconst init = await fetchBytes('v-init.mp4'); const seg = await fetchBytes('v-0.m4s');\nw.postMessage({bytes: init}); await sleep(300);\nw.postMessage({bytes: seg}); await sleep(500);\nout.afterAppend = {log: log.slice(), updateend: out.updateend, rs: v.readyState, wh: [v.videoWidth, v.videoHeight], d: v.duration, b: ranges(v.buffered)};\nout.createObjectUrlOfHandle = tryIt(() => URL.createObjectURL(out.handle));\nout.srcObjectRead = [typeof v.srcObject, v.srcObject === out.handle, v.currentSrc];\nw.terminate();\ndelete out.handle;\nreturn out;\n})()",
+          "value": {
+            "info": {
+              "typeofMediaSource": "function",
+              "typeofHandle": "function",
+              "canConstruct": true,
+              "supported": [
+                true,
+                true,
+                false
+              ],
+              "initial": [
+                "closed",
+                "object",
+                "MediaSourceHandle",
+                [
+                  "activeSourceBuffers",
+                  "addSourceBuffer",
+                  "clearLiveSeekableRange",
+                  "constructor",
+                  "duration",
+                  "endOfStream",
+                  "handle",
+                  "onsourceclose",
+                  "onsourceended",
+                  "onsourceopen",
+                  "readyState",
+                  "removeSourceBuffer",
+                  "setLiveSeekableRange",
+                  "sourceBuffers"
+                ]
+              ]
+            },
+            "handleType": "MediaSourceHandle",
+            "srcObject": "set",
+            "afterAttach": {
+              "log": [
+                "info",
+                "handle",
+                "sourceopen",
+                "ready"
+              ],
+              "ns": 2,
+              "rs": 0,
+              "err": null
+            },
+            "updateend": [
+              [
+                [
+                  0.08,
+                  1.08
+                ]
+              ],
+              Infinity
+            ],
+            "afterAppend": {
+              "log": [
+                "info",
+                "handle",
+                "sourceopen",
+                "ready",
+                "updateend",
+                "updateend"
+              ],
+              "updateend": [
+                [
+                  [
+                    0.08,
+                    1.08
+                  ]
+                ],
+                Infinity
+              ],
+              "rs": 4,
+              "wh": [
+                320,
+                240
+              ],
+              "d": Infinity,
+              "b": [
+                [
+                  0.08,
+                  1.08
+                ]
+              ]
+            },
+            "createObjectUrlOfHandle": "throws TypeError",
+            "srcObjectRead": [
+              "object",
+              true,
+              ""
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

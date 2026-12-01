@@ -262,6 +262,21 @@ Time below.
 > Wide Web Consortium.
 > https://www.w3.org/copyright/software-license-2023/
 
+## W3C Media Source Extensions: IDL (W3C Software and Document License)
+
+`crates/web/idl/media-source.idl` contains IDL blocks from Media Source
+Extensions™ (W3C Editor's Draft, https://w3c.github.io/media-source/,
+copied on 2026-11-30): `MediaSource`, `SourceBuffer`, `SourceBufferList`
+and the enumerations `ReadyState`, `EndOfStreamError` and `AppendMode`.
+swb cut members and changed `Exposed` (the header of the file lists the
+changes). The license text is in the section of W3C High Resolution Time
+below.
+
+> This software or document includes material copied from or derived
+> from Media Source Extensions™, https://w3c.github.io/media-source/.
+> Copyright © 2026 World Wide Web Consortium.
+> https://www.w3.org/copyright/software-license-2023/
+
 ## W3C CSSOM View, Screen Orientation and Geometry Interfaces: IDL (W3C Software and Document License)
 
 `crates/web/idl/cssom-view.idl` contains IDL blocks, copied on

@@ -56,20 +56,32 @@ impl Media {
         // front of the queue: the tasks before it were delivered. A marker
         // of an older epoch (a later load replaced it) is dropped.
         let mut progressed = false;
-        while let Some(&Entry::Select { node, epoch }) = self.events.front() {
-            self.events.pop_front();
-            // A stale marker counts as progress too: the tasks behind it
-            // wait for the next round of the page.
-            progressed = true;
-            if self
-                .elements
-                .get(&node)
-                .is_some_and(|e| e.epoch == epoch && e.phase == Phase::Selecting)
-            {
-                self.selection_step(cx, node);
-                if strict {
+        loop {
+            match self.events.front() {
+                Some(&Entry::Select { node, epoch }) => {
+                    self.events.pop_front();
+                    // A stale marker counts as progress too: the tasks
+                    // behind it wait for the next round of the page.
+                    progressed = true;
+                    if self
+                        .elements
+                        .get(&node)
+                        .is_some_and(|e| e.epoch == epoch && e.phase == Phase::Selecting)
+                    {
+                        self.selection_step(cx, node);
+                        if strict {
+                            return true;
+                        }
+                    }
+                }
+                // An append, a removal or the metadata of Media Source
+                // Extensions: a task of its own, after the events before it.
+                Some(&Entry::Mse(op)) => {
+                    self.events.pop_front();
+                    self.mse_step(op);
                     return true;
                 }
+                _ => break,
             }
         }
         // The unit after a failed source: its events were delivered.

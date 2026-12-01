@@ -26,6 +26,8 @@ fn node_slots() -> impl Iterator<Item = Slot> {
         Slot::Style,
         Slot::Validity,
         Slot::MediaError,
+        Slot::TextTracks,
+        Slot::TextTrack,
         Slot::TokenList("rel"),
         Slot::TokenList("sizes"),
         Slot::TokenList("blocking"),

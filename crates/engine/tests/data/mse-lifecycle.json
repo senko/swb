@@ -1,0 +1,764 @@
+{
+  "cases": [
+    {
+      "name": "lifecycle-events",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst ev = [];\nconst ms = new MediaSource();\nconst v = document.createElement('video'); v.muted = true; document.body.append(v);\nrecord(ms, 'ms', ['sourceopen', 'sourceended', 'sourceclose'], ev);\nrecord(ms.sourceBuffers, 'sbl', ['addsourcebuffer', 'removesourcebuffer'], ev);\nrecord(v, 'v', ['loadstart', 'loadedmetadata', 'loadeddata', 'canplay', 'error', 'emptied', 'abort', 'suspend', 'durationchange', 'progress', 'stalled'], ev);\nconst url = URL.createObjectURL(ms);\nev.push('src=');\nv.src = url;\nev.push('after-src ms=' + ms.readyState + ' ns=' + v.networkState);\nawait sleep(300);\nev.push('settled ms=' + ms.readyState + ' ns=' + v.networkState + ' rs=' + v.readyState);\nconst sb = ms.addSourceBuffer(VT);\nev.push('added');\nawait sleep(100);\nev.push('append-init ' + await append(sb, await fetchBytes('v-init.mp4')));\nawait sleep(100);\nev.push('state ms=' + ms.readyState + ' ns=' + v.networkState + ' rs=' + v.readyState + ' d=' + v.duration);\nv.removeAttribute('src');\nev.push('removed-src ms=' + ms.readyState + ' sbs=' + ms.sourceBuffers.length);\nv.load();\nawait sleep(200);\nev.push('after-load ms=' + ms.readyState + ' sbs=' + ms.sourceBuffers.length + ' ns=' + v.networkState + ' rs=' + v.readyState);\nev.push('sb.updating=' + tryIt(() => sb.updating) + ' buffered=' + tryIt(() => sb.buffered.length));\nURL.revokeObjectURL(url);\nreturn ev;\n})()",
+          "value": [
+            "src=",
+            "after-src ms=closed ns=3",
+            "v.loadstart",
+            "ms.sourceopen",
+            "settled ms=open ns=2 rs=0",
+            "added",
+            "sbl.addsourcebuffer",
+            "append-init updatestart,update,updateend",
+            "v.durationchange",
+            "v.loadedmetadata",
+            "state ms=open ns=2 rs=1 d=Infinity",
+            "removed-src ms=open sbs=1",
+            "v.abort",
+            "sbl.removesourcebuffer",
+            "ms.sourceclose",
+            "v.emptied",
+            "after-load ms=closed sbs=0 ns=0 rs=0",
+            "sb.updating=false buffered=throws InvalidStateError"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "object-url-lifecycle",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst out = {};\n// 1. revoke before the element uses the URL.\n{\n  const ms = new MediaSource(); const v = document.createElement('video'); document.body.append(v);\n  const url = URL.createObjectURL(ms); URL.revokeObjectURL(url);\n  const ev = []; record(ms, 'ms', ['sourceopen', 'sourceclose'], ev); record(v, 'v', ['error', 'loadstart', 'emptied'], ev);\n  v.src = url; await sleep(400);\n  out.revokedBeforeSrc = {ev, ms: ms.readyState, err: v.error && [v.error.code, v.error.message.replace(/blob:[^ ]*/, 'URL')], ns: v.networkState, rs: v.readyState};\n}\n// 2. revoke right after setting src.\n{\n  const ms = new MediaSource(); const v = document.createElement('video'); document.body.append(v);\n  const url = URL.createObjectURL(ms);\n  const ev = []; record(ms, 'ms', ['sourceopen', 'sourceclose'], ev); record(v, 'v', ['error', 'loadstart', 'emptied'], ev);\n  v.src = url; URL.revokeObjectURL(url); await sleep(400);\n  out.revokedAfterSrc = {ev, ms: ms.readyState, err: v.error && v.error.code, ns: v.networkState};\n}\n// 3. one MediaSource, two elements.\n{\n  const ms = new MediaSource(); const v1 = document.createElement('video'); const v2 = document.createElement('video'); document.body.append(v1, v2);\n  const url = URL.createObjectURL(ms);\n  const ev = []; record(ms, 'ms', ['sourceopen', 'sourceclose'], ev); record(v1, 'v1', ['error'], ev); record(v2, 'v2', ['error'], ev);\n  v1.src = url; await sleep(300); v2.src = url; await sleep(400);\n  out.twoElements = {ev, ms: ms.readyState, err1: v1.error && v1.error.code, err2: v2.error && v2.error.code, ns1: v1.networkState, ns2: v2.networkState};\n}\n// 4. reuse after the element let go.\n{\n  const ms = new MediaSource(); const v1 = document.createElement('video'); const v2 = document.createElement('video'); document.body.append(v1, v2);\n  const url = URL.createObjectURL(ms);\n  const ev = []; record(ms, 'ms', ['sourceopen', 'sourceclose', 'sourceended'], ev);\n  v1.src = url; await sleep(300); v1.removeAttribute('src'); v1.load(); await sleep(200);\n  ev.push('detached ms=' + ms.readyState);\n  v2.src = url; await sleep(400);\n  out.reuse = {ev, ms: ms.readyState, err2: v2.error && v2.error.code, ns2: v2.networkState};\n}\n// 5. object URLs: a URL for a MediaSource is not a Blob URL.\n{\n  const ms = new MediaSource();\n  const url = URL.createObjectURL(ms);\n  out.fetchUrl = await fetch(url).then((r) => 'ok ' + r.status, (e) => errName(e));\n  URL.revokeObjectURL(url);\n}\nreturn out;\n})()",
+          "value": {
+            "revokedBeforeSrc": {
+              "ev": [
+                "v.loadstart",
+                "v.error"
+              ],
+              "ms": "closed",
+              "err": [
+                4,
+                "MEDIA_ELEMENT_ERROR: Format error"
+              ],
+              "ns": 3,
+              "rs": 0
+            },
+            "revokedAfterSrc": {
+              "ev": [
+                "v.loadstart",
+                "v.error"
+              ],
+              "ms": "closed",
+              "err": 4,
+              "ns": 3
+            },
+            "twoElements": {
+              "ev": [
+                "ms.sourceopen",
+                "v2.error"
+              ],
+              "ms": "open",
+              "err1": null,
+              "err2": 4,
+              "ns1": 2,
+              "ns2": 3
+            },
+            "reuse": {
+              "ev": [
+                "ms.sourceopen",
+                "ms.sourceclose",
+                "detached ms=closed"
+              ],
+              "ms": "closed",
+              "err2": 4,
+              "ns2": 3
+            },
+            "fetchUrl": "TypeError"
+          }
+        }
+      ]
+    },
+    {
+      "name": "sourceopen-timing",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst ev = [];\nconst ms = new MediaSource();\nconst v = document.createElement('video'); v.muted = true; document.body.append(v);\nrecord(v, 'v', ['loadstart', 'emptied', 'suspend', 'abort'], ev);\nms.addEventListener('sourceopen', () => ev.push('sourceopen ms=' + ms.readyState + ' ns=' + v.networkState + ' rs=' + v.readyState + ' d=' + v.duration + ' src=' + (v.currentSrc.startsWith('blob:') ? 'blob' : v.currentSrc)));\nv.src = URL.createObjectURL(ms);\nev.push('sync ms=' + ms.readyState + ' ns=' + v.networkState);\nawait Promise.resolve();\nev.push('microtask ms=' + ms.readyState);\nawait sleep(0);\nev.push('timeout0 ms=' + ms.readyState);\nawait sleep(300);\nev.push('settled');\n// The `src` property and `currentSrc`.\nreturn {ev, srcStart: v.src.slice(0, 5), currentSrcStart: v.currentSrc.slice(0, 5), srcIsCurrent: v.src === v.currentSrc};\n})()",
+          "value": {
+            "ev": [
+              "sync ms=closed ns=3",
+              "microtask ms=closed",
+              "timeout0 ms=closed",
+              "v.loadstart",
+              "sourceopen ms=open ns=2 rs=0 d=NaN src=blob",
+              "settled"
+            ],
+            "srcStart": "blob:",
+            "currentSrcStart": "blob:",
+            "srcIsCurrent": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "add-source-buffer-errors",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst {ms, v} = await open();\nconst out = {};\nconst t = (name, f) => { out[name] = tryIt(f); };\nt('unsupported', () => ms.addSourceBuffer('video/x-unknown'));\nt('empty', () => ms.addSourceBuffer(''));\nt('noCodecsMp4', () => ms.addSourceBuffer('video/mp4'));\nt('garbage', () => ms.addSourceBuffer('garbage'));\nt('undefined', () => ms.addSourceBuffer());\nt('null', () => ms.addSourceBuffer(null));\nt('hevc', () => ms.addSourceBuffer('video/mp4; codecs=\"hvc1.1.6.L93.B0\"'));\nt('webm', () => String(ms.addSourceBuffer('video/webm; codecs=\"vp8\"') instanceof SourceBuffer));\nout.afterWebm = ms.sourceBuffers.length;\nt('secondVideoWebm', () => ms.addSourceBuffer('video/webm; codecs=\"vp9\"') instanceof SourceBuffer);\nout.afterSecond = ms.sourceBuffers.length;\nt('audioInVideoMp4', () => ms.addSourceBuffer('video/mp4; codecs=\"mp4a.40.2\"') instanceof SourceBuffer);\nout.final = ms.sourceBuffers.length;\nreturn out;\n})()",
+          "value": {
+            "unsupported": "throws NotSupportedError",
+            "empty": "throws TypeError",
+            "noCodecsMp4": "throws NotSupportedError",
+            "garbage": "throws NotSupportedError",
+            "undefined": "throws TypeError",
+            "null": "throws NotSupportedError",
+            "hevc": "throws NotSupportedError",
+            "webm": "true",
+            "afterWebm": 1,
+            "secondVideoWebm": true,
+            "afterSecond": 2,
+            "audioInVideoMp4": true,
+            "final": 3
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst {ms, v} = await open();\nconst out = {};\nconst t = (name, f) => { out[name] = tryIt(f); };\nt('video', () => { ms.addSourceBuffer(VT); return ms.sourceBuffers.length; });\nt('secondVideo', () => { ms.addSourceBuffer(VT); return ms.sourceBuffers.length; });\nt('audio', () => { ms.addSourceBuffer(AT); return ms.sourceBuffers.length; });\nt('secondAudio', () => { ms.addSourceBuffer(AT); return ms.sourceBuffers.length; });\nt('muxed', () => { ms.addSourceBuffer(AVT); return ms.sourceBuffers.length; });\nt('many', () => { for (let i = 0; i < 30; i++) ms.addSourceBuffer(AT); return ms.sourceBuffers.length; });\nout.list = ms.sourceBuffers.length;\nreturn out;\n})()",
+          "value": {
+            "video": 1,
+            "secondVideo": 2,
+            "audio": 3,
+            "secondAudio": 4,
+            "muxed": 5,
+            "many": 35,
+            "list": 35
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// Types with parameters that hls.js builds; the buffer's own type is not exposed.\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer('video/mp4;codecs=avc1.640020');\nreturn {mode: sb.mode, updating: sb.updating, ts: sb.timestampOffset, ws: sb.appendWindowStart, we: sb.appendWindowEnd, b: ranges(sb.buffered), activeLen: ms.activeSourceBuffers.length, sbl: ms.sourceBuffers.length, same: ms.sourceBuffers[0] === sb, props: Object.keys(sb)};\n})()",
+          "value": {
+            "mode": "segments",
+            "updating": false,
+            "ts": 0,
+            "ws": 0,
+            "we": Infinity,
+            "b": [],
+            "activeLen": 0,
+            "sbl": 1,
+            "same": true,
+            "props": []
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// After endOfStream, and with the buffer count at the end of the stream.\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer(VT);\nms.endOfStream();\nreturn {state: ms.readyState, add: tryIt(() => ms.addSourceBuffer(AT)), n: ms.sourceBuffers.length};\n})()",
+          "value": {
+            "state": "ended",
+            "add": "throws InvalidStateError",
+            "n": 1
+          }
+        }
+      ]
+    },
+    {
+      "name": "remove-source-buffer",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer(VT);\nconst ev = []; record(ms.sourceBuffers, 'sbl', ['addsourcebuffer', 'removesourcebuffer'], ev); record(ms.activeSourceBuffers, 'act', ['addsourcebuffer', 'removesourcebuffer'], ev);\nawait append(sb, await fetchBytes('v-init.mp4'));\nconst out = {before: [ms.sourceBuffers.length, ms.activeSourceBuffers.length]};\nout.remove = tryIt(() => { ms.removeSourceBuffer(sb); return 'ok'; });\nawait sleep(50);\nout.after = [ms.sourceBuffers.length, ms.activeSourceBuffers.length];\nout.removeTwice = tryIt(() => ms.removeSourceBuffer(sb));\nout.updating = tryIt(() => sb.updating);\nout.buffered = tryIt(() => sb.buffered.length);\nout.append = tryIt(() => sb.appendBuffer(new Uint8Array(8)));\nout.abort = tryIt(() => sb.abort());\nout.mode = tryIt(() => sb.mode);\nout.timestampOffset = tryIt(() => sb.timestampOffset);\nout.setTimestampOffset = tryIt(() => { sb.timestampOffset = 1; return 'ok'; });\nout.remove2 = tryIt(() => sb.remove(0, 1));\nout.removeNull = tryIt(() => ms.removeSourceBuffer(null));\nout.removeForeign = tryIt(() => { const other = new MediaSource(); return ms.removeSourceBuffer(other); });\nawait sleep(200);\nout.ev = ev.slice();\nreturn out;\n})()",
+          "value": {
+            "before": [
+              1,
+              1
+            ],
+            "remove": "ok",
+            "after": [
+              0,
+              0
+            ],
+            "removeTwice": "throws NotFoundError",
+            "updating": false,
+            "buffered": "throws InvalidStateError",
+            "append": "throws InvalidStateError",
+            "abort": "throws InvalidStateError",
+            "mode": "segments",
+            "timestampOffset": 0,
+            "setTimestampOffset": "throws InvalidStateError",
+            "remove2": "throws InvalidStateError",
+            "removeNull": "throws TypeError",
+            "removeForeign": "throws TypeError",
+            "ev": [
+              "sbl.addsourcebuffer",
+              "act.addsourcebuffer",
+              "act.removesourcebuffer",
+              "sbl.removesourcebuffer"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// Remove a buffer while it is updating.\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer(VT);\nawait append(sb, await fetchBytes('v-init.mp4'));\nconst ev = []; record(sb, 'sb', ['updatestart', 'update', 'abort', 'error', 'updateend'], ev);\nsb.appendBuffer(await fetchBytes('v-0.m4s'));\nconst r = tryIt(() => { ms.removeSourceBuffer(sb); return 'ok'; });\nawait sleep(300);\nreturn {r, ev, updating: tryIt(() => sb.updating), n: ms.sourceBuffers.length};\n})()",
+          "value": {
+            "r": "ok",
+            "ev": [
+              "sb.updatestart",
+              "sb.abort",
+              "sb.updateend"
+            ],
+            "updating": false,
+            "n": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "append-events",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst ev = [];\nconst ms = new MediaSource();\nconst v = document.createElement('video'); v.muted = true; document.body.append(v);\nrecord(v, 'v', ['loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'durationchange', 'resize', 'waiting', 'seeking', 'seeked', 'error', 'playing'], ev);\nv.src = URL.createObjectURL(ms);\nawait waitEvent(ms, 'sourceopen');\nconst sb = ms.addSourceBuffer(VT);\nfor (const t of ['updatestart', 'update', 'updateend', 'error', 'abort']) sb.addEventListener(t, () => ev.push('sb.' + t + ' u=' + sb.updating + ' ms=' + ms.readyState));\nev.push('init');\nsb.appendBuffer(await fetchBytes('v-init.mp4'));\nev.push('call-returned u=' + sb.updating);\nawait waitEvent(sb, 'updateend'); await sleep(200);\nev.push('state rs=' + v.readyState + ' d=' + v.duration + ' w=' + v.videoWidth + 'x' + v.videoHeight + ' ns=' + v.networkState + ' b=' + JSON.stringify(ranges(sb.buffered)));\nev.push('seg0');\nsb.appendBuffer(await fetchBytes('v-0.m4s'));\nawait waitEvent(sb, 'updateend'); await sleep(300);\nev.push('state rs=' + v.readyState + ' d=' + v.duration + ' b=' + JSON.stringify(ranges(sb.buffered)) + ' vb=' + JSON.stringify(ranges(v.buffered)) + ' ct=' + v.currentTime);\nev.push('seg1');\nsb.appendBuffer(await fetchBytes('v-1.m4s'));\nawait waitEvent(sb, 'updateend'); await sleep(200);\nev.push('state rs=' + v.readyState + ' d=' + v.duration + ' b=' + JSON.stringify(ranges(sb.buffered)));\nreturn ev;\n})()",
+          "value": [
+            "init",
+            "call-returned u=true",
+            "sb.updatestart u=true ms=open",
+            "sb.update u=false ms=open",
+            "sb.updateend u=false ms=open",
+            "v.durationchange",
+            "v.resize",
+            "v.loadedmetadata",
+            "state rs=1 d=Infinity w=320x240 ns=2 b=[]",
+            "seg0",
+            "sb.updatestart u=true ms=open",
+            "sb.update u=false ms=open",
+            "sb.updateend u=false ms=open",
+            "v.loadeddata",
+            "v.canplay",
+            "v.canplaythrough",
+            "state rs=4 d=Infinity b=[[0.08,1.08]] vb=[[0.08,1.08]] ct=0",
+            "seg1",
+            "sb.updatestart u=true ms=open",
+            "sb.update u=false ms=open",
+            "sb.updateend u=false ms=open",
+            "state rs=4 d=Infinity b=[[0.08,2.08]]"
+          ]
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// The Promise and microtask timing of updateend; two buffers; the order of events across buffers.\nconst {ms, v} = await open();\nconst vsb = ms.addSourceBuffer(VT); const asb = ms.addSourceBuffer(AT);\nconst ev = [];\nfor (const [l, sb] of [['v', vsb], ['a', asb]]) for (const t of ['updatestart', 'update', 'updateend']) sb.addEventListener(t, () => ev.push(l + '.' + t));\nconst vi = await fetchBytes('v-init.mp4'), ai = await fetchBytes('a-init.mp4');\nvsb.appendBuffer(vi);\nconst err = tryIt(() => asb.appendBuffer(ai));\nev.push('second-append: ' + err);\nawait sleep(300);\nev.push('v.buffered=' + vsb.buffered.length + ' a.buffered=' + asb.buffered.length);\nreturn ev;\n})()",
+          "value": [
+            "second-append: undefined",
+            "v.updatestart",
+            "a.updatestart",
+            "v.update",
+            "v.updateend",
+            "a.update",
+            "a.updateend",
+            "v.buffered=0 a.buffered=0"
+          ]
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// An append of an empty buffer, a detached buffer and other argument types.\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer(VT);\nconst out = {};\nout.empty = await append(sb, new Uint8Array(0));\nout.emptyAB = await append(sb, new ArrayBuffer(0));\nout.arrayBuffer = await append(sb, (await fetchBytes('v-init.mp4')).buffer);\nconst init = await fetchBytes('v-init.mp4');\nout.dataView = await append(sb, new DataView(init.buffer, init.byteOffset, init.byteLength));\nout.str = tryIt(() => sb.appendBuffer('abc'));\nout.nul = tryIt(() => sb.appendBuffer(null));\nout.numbers = tryIt(() => sb.appendBuffer([1, 2, 3]));\nout.noArgs = tryIt(() => sb.appendBuffer());\nconst ab = init.slice().buffer; const ev = [];\nrecord(sb, 'sb', ['updatestart', 'update', 'updateend', 'error'], ev);\nsb.appendBuffer(ab);\nout.detachedAfterAppend = ab.byteLength;\nawait waitEvent(sb, 'updateend');\nout.ev = ev;\nconst sub = new Uint8Array(init.buffer, init.byteOffset + 0, 100);\nout.partialThenRest = [await append(sb, init.subarray(0, 100)), await append(sb, init.subarray(100))];\nout.b = ranges(sb.buffered);\nreturn out;\n})()",
+          "value": {
+            "empty": "updatestart,update,updateend",
+            "emptyAB": "updatestart,update,updateend",
+            "arrayBuffer": "updatestart,update,updateend",
+            "dataView": "updatestart,update,updateend",
+            "str": "throws TypeError",
+            "nul": "throws TypeError",
+            "numbers": "throws TypeError",
+            "noArgs": "throws TypeError",
+            "detachedAfterAppend": 742,
+            "ev": [
+              "sb.updatestart",
+              "sb.update",
+              "sb.updateend",
+              "sb.updatestart",
+              "sb.update",
+              "sb.updateend",
+              "sb.updatestart",
+              "sb.update",
+              "sb.updateend"
+            ],
+            "partialThenRest": [
+              "updatestart,update,updateend",
+              "updatestart,update,updateend"
+            ],
+            "b": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "append-busy-and-abort",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer(VT);\nawait append(sb, await fetchBytes('v-init.mp4'));\nconst seg = await fetchBytes('v-0.m4s');\nconst out = {}; const ev = [];\nrecord(sb, 'sb', ['updatestart', 'update', 'abort', 'error', 'updateend'], ev);\nsb.appendBuffer(seg);\nout.appendWhileUpdating = tryIt(() => sb.appendBuffer(seg));\nout.removeWhileUpdating = tryIt(() => sb.remove(0, 1));\nout.tsWhileUpdating = tryIt(() => { sb.timestampOffset = 1; });\nout.modeWhileUpdating = tryIt(() => { sb.mode = 'sequence'; });\nout.windowWhileUpdating = tryIt(() => { sb.appendWindowStart = 0.5; });\nout.changeTypeWhileUpdating = tryIt(() => sb.changeType(VT));\nout.bufferedWhileUpdating = tryIt(() => ranges(sb.buffered));\nout.endOfStreamWhileUpdating = tryIt(() => ms.endOfStream());\nout.durationWhileUpdating = tryIt(() => { ms.duration = 10; });\nout.abortWhileUpdating = tryIt(() => { sb.abort(); return 'ok u=' + sb.updating; });\nawait sleep(300);\nout.ev = ev;\nout.afterAbort = ranges(sb.buffered);\nout.abortIdle = tryIt(() => { sb.abort(); return 'ok'; });\nout.evAfterIdleAbort = ev.slice();\nreturn out;\n})()",
+          "value": {
+            "appendWhileUpdating": "throws InvalidStateError",
+            "removeWhileUpdating": "throws InvalidStateError",
+            "tsWhileUpdating": "throws InvalidStateError",
+            "modeWhileUpdating": "throws InvalidStateError",
+            "windowWhileUpdating": "throws InvalidStateError",
+            "changeTypeWhileUpdating": "throws InvalidStateError",
+            "bufferedWhileUpdating": [],
+            "endOfStreamWhileUpdating": "throws InvalidStateError",
+            "durationWhileUpdating": "throws InvalidStateError",
+            "abortWhileUpdating": "ok u=false",
+            "ev": [
+              "sb.updatestart",
+              "sb.abort",
+              "sb.updateend"
+            ],
+            "afterAbort": [],
+            "abortIdle": "ok",
+            "evAfterIdleAbort": [
+              "sb.updatestart",
+              "sb.abort",
+              "sb.updateend"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// abort() resets the parser: a media segment can follow only after the init segment again.\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer(VT);\nconst out = {};\nout.init = await append(sb, await fetchBytes('v-init.mp4'));\nout.seg0 = await append(sb, await fetchBytes('v-0.m4s'));\nsb.abort();\nout.seg1AfterAbort = await append(sb, await fetchBytes('v-1.m4s'));\nout.b1 = ranges(sb.buffered); out.err1 = v.error && v.error.code; out.ms1 = ms.readyState;\nreturn out;\n})()",
+          "value": {
+            "init": "updatestart,update,updateend",
+            "seg0": "updatestart,update,updateend",
+            "seg1AfterAbort": "updatestart,update,updateend",
+            "b1": [
+              [
+                0.08,
+                2.08
+              ]
+            ],
+            "err1": null,
+            "ms1": "open"
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// abort() in the middle of a media segment (the segment arrives in two appends).\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer(VT);\nconst out = {};\nawait append(sb, await fetchBytes('v-init.mp4'));\nconst seg = await fetchBytes('v-0.m4s');\nout.first = await append(sb, seg.subarray(0, 5000));\nout.tsInSegment = tryIt(() => { sb.timestampOffset = 1; return 'ok'; });\nout.modeInSegment = tryIt(() => { sb.mode = 'sequence'; return 'ok'; });\nsb.abort();\nout.tsAfterAbort = tryIt(() => { sb.timestampOffset = 1; return 'ok'; });\nout.b = ranges(sb.buffered);\nout.rest = await append(sb, seg.subarray(5000));\nout.b2 = ranges(sb.buffered); out.err = v.error && v.error.code;\nreturn out;\n})()",
+          "value": {
+            "first": "updatestart,update,updateend",
+            "tsInSegment": "throws InvalidStateError",
+            "modeInSegment": "throws InvalidStateError",
+            "tsAfterAbort": "ok",
+            "b": [
+              [
+                0.08,
+                0.12
+              ]
+            ],
+            "rest": "updatestart,error,updateend",
+            "b2": [
+              [
+                0.08,
+                0.12
+              ]
+            ],
+            "err": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "end-of-stream",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer(VT);\nawait feed(sb, ['v-init.mp4', 'v-0.m4s', 'v-1.m4s']);\nconst ev = [];\nrecord(ms, 'ms', ['sourceopen', 'sourceended', 'sourceclose'], ev);\nrecord(v, 'v', ['durationchange', 'ended', 'error', 'canplay', 'canplaythrough', 'progress'], ev);\nconst out = {before: {d: v.duration, ms: ms.readyState, b: ranges(sb.buffered)}};\nms.endOfStream();\nout.sync = {ms: ms.readyState, d: R(ms.duration)};\nawait sleep(200);\nout.after = {d: R(v.duration), ms: ms.readyState, b: ranges(v.buffered), sbb: ranges(sb.buffered), rs: v.readyState};\nout.twice = tryIt(() => { ms.endOfStream(); return 'ok ' + ms.readyState; });\nout.appendAfter = tryIt(() => { sb.appendBuffer(new Uint8Array(0)); return 'ok'; });\nawait sleep(100);\nout.ev = ev;\n// Appending after the end opens the source again.\nout.msAfterAppend = ms.readyState;\nconst seg2 = await append(sb, await fetchBytes('v-2.m4s'));\nout.seg2 = seg2; out.msAfterSeg2 = ms.readyState; out.dAfterSeg2 = R(ms.duration); out.evAfter = ev;\nms.endOfStream();\nout.finalD = R(v.duration); out.finalB = ranges(v.buffered);\nreturn out;\n})()",
+          "value": {
+            "before": {
+              "d": Infinity,
+              "ms": "open",
+              "b": [
+                [
+                  0.08,
+                  2.08
+                ]
+              ]
+            },
+            "sync": {
+              "ms": "ended",
+              "d": 2.08
+            },
+            "after": {
+              "d": 2.08,
+              "ms": "ended",
+              "b": [
+                [
+                  0.08,
+                  2.08
+                ]
+              ],
+              "sbb": [
+                [
+                  0.08,
+                  2.08
+                ]
+              ],
+              "rs": 4
+            },
+            "twice": "throws InvalidStateError",
+            "appendAfter": "ok",
+            "ev": [
+              "ms.sourceended",
+              "v.durationchange",
+              "ms.sourceopen"
+            ],
+            "msAfterAppend": "open",
+            "seg2": "updatestart,update,updateend",
+            "msAfterSeg2": "open",
+            "dAfterSeg2": 3.08,
+            "evAfter": [
+              "ms.sourceended",
+              "v.durationchange",
+              "ms.sourceopen"
+            ],
+            "finalD": 3.08,
+            "finalB": [
+              [
+                0.08,
+                3.08
+              ]
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst out = {};\nfor (const kind of ['network', 'decode', 'bogus', undefined, '']) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(VT);\n  await feed(sb, ['v-init.mp4', 'v-0.m4s']);\n  const ev = []; record(ms, 'ms', ['sourceended', 'sourceclose'], ev); record(v, 'v', ['error', 'emptied', 'abort', 'durationchange'], ev);\n  const r = tryIt(() => { ms.endOfStream(kind); return 'ok'; });\n  await sleep(300);\n  out[String(kind)] = {r, ms: ms.readyState, err: v.error ? [v.error.code, v.error.message] : null, ev, ns: v.networkState, rs: v.readyState, d: R(v.duration)};\n}\nreturn out;\n})()",
+          "value": {
+            "network": {
+              "r": "ok",
+              "ms": "ended",
+              "err": [
+                2,
+                "PipelineStatus::CHUNK_DEMUXER_ERROR_EOS_STATUS_NETWORK_ERROR"
+              ],
+              "ev": [
+                "ms.sourceended",
+                "v.error"
+              ],
+              "ns": 1,
+              "rs": 1,
+              "d": Infinity
+            },
+            "decode": {
+              "r": "ok",
+              "ms": "ended",
+              "err": [
+                3,
+                "PipelineStatus::CHUNK_DEMUXER_ERROR_EOS_STATUS_DECODE_ERROR"
+              ],
+              "ev": [
+                "ms.sourceended",
+                "v.error"
+              ],
+              "ns": 1,
+              "rs": 1,
+              "d": Infinity
+            },
+            "bogus": {
+              "r": "throws TypeError",
+              "ms": "open",
+              "err": null,
+              "ev": [],
+              "ns": 2,
+              "rs": 4,
+              "d": Infinity
+            },
+            "undefined": {
+              "r": "ok",
+              "ms": "ended",
+              "err": null,
+              "ev": [
+                "ms.sourceended",
+                "v.durationchange"
+              ],
+              "ns": 2,
+              "rs": 4,
+              "d": 1.08
+            },
+            "": {
+              "r": "throws TypeError",
+              "ms": "open",
+              "err": null,
+              "ev": [],
+              "ns": 2,
+              "rs": 4,
+              "d": Infinity
+            }
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// endOfStream with no data, with an init segment only, and with two buffers where one is empty.\nconst out = {};\n{\n  const {ms, v} = await open(); const sb = ms.addSourceBuffer(VT);\n  const ev = []; record(v, 'v', ['error', 'durationchange', 'loadedmetadata'], ev); record(ms, 'ms', ['sourceended'], ev);\n  out.empty = tryIt(() => { ms.endOfStream(); return 'ok'; }); await sleep(200);\n  out.emptyState = {ms: ms.readyState, d: ms.duration, err: v.error && v.error.code, ev, rs: v.readyState};\n}\n{\n  const {ms, v} = await open(); const sb = ms.addSourceBuffer(VT);\n  await append(sb, await fetchBytes('v-init.mp4'));\n  const ev = []; record(v, 'v', ['error', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay', 'ended'], ev);\n  out.initOnly = tryIt(() => { ms.endOfStream(); return 'ok'; }); await sleep(300);\n  out.initOnlyState = {ms: ms.readyState, d: ms.duration, err: v.error && v.error.code, ev, rs: v.readyState, b: ranges(sb.buffered)};\n}\n{\n  const {ms, v} = await open(); const vsb = ms.addSourceBuffer(VT); const asb = ms.addSourceBuffer(AT);\n  await feed(vsb, ['v-init.mp4', 'v-0.m4s', 'v-1.m4s']); await feed(asb, ['a-init.mp4', 'a-0.m4s']);\n  ms.endOfStream(); await sleep(200);\n  out.vLongerThanA = {d: R(ms.duration), vb: ranges(vsb.buffered), ab: ranges(asb.buffered), eb: ranges(v.buffered), rs: v.readyState};\n}\nreturn out;\n})()",
+          "value": {
+            "empty": "ok",
+            "emptyState": {
+              "ms": "closed",
+              "d": NaN,
+              "err": 4,
+              "ev": [
+                "ms.sourceended",
+                "v.durationchange",
+                "v.error"
+              ],
+              "rs": 0
+            },
+            "initOnly": "ok",
+            "initOnlyState": {
+              "ms": "ended",
+              "d": Infinity,
+              "err": null,
+              "ev": [
+                "v.durationchange",
+                "v.durationchange",
+                "v.loadedmetadata",
+                "v.loadeddata",
+                "v.canplay"
+              ],
+              "rs": 4,
+              "b": []
+            },
+            "vLongerThanA": {
+              "d": 2.08,
+              "vb": [
+                [
+                  0.08,
+                  2.08
+                ]
+              ],
+              "ab": [
+                [
+                  0,
+                  1.003
+                ]
+              ],
+              "eb": [
+                [
+                  0.08,
+                  2.08
+                ]
+              ],
+              "rs": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "duration",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer(VT);\nconst ev = []; record(v, 'v', ['durationchange', 'loadedmetadata'], ev);\nconst out = {open: {d: ms.duration, vd: v.duration}};\nawait append(sb, await fetchBytes('v-init.mp4'));\nawait sleep(100);\nout.afterInit = {d: ms.duration, vd: v.duration};\nawait append(sb, await fetchBytes('v-0.m4s'));\nout.afterSeg0 = {d: R(ms.duration), vd: R(v.duration), b: ranges(sb.buffered), ev: ev.slice()};\nawait append(sb, await fetchBytes('v-1.m4s'));\nout.afterSeg1 = {d: R(ms.duration), vd: R(v.duration)};\nout.set10 = tryIt(() => { ms.duration = 10; return R(ms.duration); });\nawait sleep(100);\nout.afterSet10 = {d: ms.duration, vd: v.duration, b: ranges(sb.buffered), vb: ranges(v.buffered)};\nout.setBelowBuffered = tryIt(() => { ms.duration = 1.5; return ms.duration; });\nout.setNaN = tryIt(() => { ms.duration = NaN; return ms.duration; });\nout.setNegative = tryIt(() => { ms.duration = -1; return ms.duration; });\nout.setInfinity = tryIt(() => { ms.duration = Infinity; return ms.duration; });\nawait sleep(100);\nout.afterInfinity = {d: ms.duration, vd: v.duration, b: ranges(v.buffered), rs: v.readyState, seekable: ranges(v.seekable)};\nout.setZero = tryIt(() => { ms.duration = 0; return ms.duration; });\nout.ev = ev;\nreturn out;\n})()",
+          "value": {
+            "open": {
+              "d": NaN,
+              "vd": NaN
+            },
+            "afterInit": {
+              "d": Infinity,
+              "vd": Infinity
+            },
+            "afterSeg0": {
+              "d": Infinity,
+              "vd": Infinity,
+              "b": [
+                [
+                  0.08,
+                  1.08
+                ]
+              ],
+              "ev": [
+                "v.durationchange",
+                "v.loadedmetadata"
+              ]
+            },
+            "afterSeg1": {
+              "d": Infinity,
+              "vd": Infinity
+            },
+            "set10": 10,
+            "afterSet10": {
+              "d": 10,
+              "vd": 10,
+              "b": [
+                [
+                  0.08,
+                  2.08
+                ]
+              ],
+              "vb": [
+                [
+                  0.08,
+                  2.08
+                ]
+              ]
+            },
+            "setBelowBuffered": "throws InvalidStateError",
+            "setNaN": "throws TypeError",
+            "setNegative": "throws TypeError",
+            "setInfinity": Infinity,
+            "afterInfinity": {
+              "d": Infinity,
+              "vd": Infinity,
+              "b": [
+                [
+                  0.08,
+                  2.08
+                ]
+              ],
+              "rs": 4,
+              "seekable": [
+                [
+                  0,
+                  2.08
+                ]
+              ]
+            },
+            "setZero": "throws InvalidStateError",
+            "ev": [
+              "v.durationchange",
+              "v.loadedmetadata",
+              "v.durationchange",
+              "v.durationchange"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// Shrinking the duration after the buffered range ends: remove first.\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer(VT);\nawait feed(sb, ['v-init.mp4', 'v-0.m4s', 'v-1.m4s', 'v-2.m4s']);\nconst out = {b: ranges(sb.buffered)};\nout.shrink = tryIt(() => { ms.duration = 2; return ms.duration; });\nout.remove = await removeRange(sb, 2, Infinity);\nout.b2 = ranges(sb.buffered);\nout.shrinkAfterRemove = tryIt(() => { ms.duration = 2; return ms.duration; });\nawait sleep(100);\nout.b3 = ranges(sb.buffered); out.vb = ranges(v.buffered); out.d = v.duration;\n// Grow beyond, append past duration extends it.\nout.appendBeyond = await append(sb, await fetchBytes('v-3.m4s'));\nout.afterBeyond = {d: R(ms.duration), b: ranges(sb.buffered)};\nreturn out;\n})()",
+          "value": {
+            "b": [
+              [
+                0.08,
+                3.08
+              ]
+            ],
+            "shrink": "throws InvalidStateError",
+            "remove": "updatestart,update,updateend",
+            "b2": [
+              [
+                0.08,
+                2
+              ]
+            ],
+            "shrinkAfterRemove": 2,
+            "b3": [
+              [
+                0.08,
+                2
+              ]
+            ],
+            "vb": [
+              [
+                0.08,
+                2
+              ]
+            ],
+            "d": 2,
+            "appendBeyond": "updatestart,update,updateend",
+            "afterBeyond": {
+              "d": 4.08,
+              "b": [
+                [
+                  0.08,
+                  2
+                ],
+                [
+                  3.08,
+                  4.08
+                ]
+              ]
+            }
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// The duration set before the first append, and the effect on seekable.\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer(VT);\nconst out = {};\nout.set = tryIt(() => { ms.duration = 30; return ms.duration; });\nawait feed(sb, ['v-init.mp4', 'v-0.m4s']);\nawait sleep(100);\nout.state = {d: ms.duration, vd: v.duration, vb: ranges(v.buffered), seekable: ranges(v.seekable), rs: v.readyState};\nout.liveSeekable = tryIt(() => { ms.setLiveSeekableRange(2, 8); return ranges(v.seekable); });\nout.liveBad = tryIt(() => ms.setLiveSeekableRange(8, 2));\nout.clear = tryIt(() => { ms.clearLiveSeekableRange(); return ranges(v.seekable); });\nreturn out;\n})()",
+          "value": {
+            "set": 30,
+            "state": {
+              "d": 30,
+              "vd": 30,
+              "vb": [
+                [
+                  0.08,
+                  1.08
+                ]
+              ],
+              "seekable": [
+                [
+                  0,
+                  30
+                ]
+              ],
+              "rs": 4
+            },
+            "liveSeekable": [
+              [
+                0,
+                30
+              ]
+            ],
+            "liveBad": "throws TypeError",
+            "clear": [
+              [
+                0,
+                30
+              ]
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

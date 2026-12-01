@@ -395,14 +395,23 @@ processing have no blocking call. A pipeline thread would add a channel,
 a second copy of the buffer state for the cheap reads, and an order between
 threads that the tests would have to pin down.
 
-**Work per task.** One append entry processes at most 100,000 frames; if
-the append has more, the entry queues a continuation entry and the next
-task goes on from there (`updating` stays true; `update` and `updateend`
-come after the last part). Each of Mux's segments (96 video frames, 188
-audio frames) finishes in one task; a hostile append of tiny frames cannot
-hold the page thread for seconds. In virtual time the continuations run
-before virtual time moves, so an append still completes at the page time
-of its call.
+**Work per task.** One append entry processes at most 100,000 frames and
+about 500,000 steps of work (section 8: each frame counts 32 steps, and
+the track buffers count each GOP, frame and range that a lookup, a cut, a
+recompute of the ranges or a sweep visits); it stops at the first frame
+boundary past either. If the append has more, the entry queues a
+continuation entry and the next task goes on from there (`updating` stays
+true; `update` and `updateend` come after the last part). So an append can
+take more tasks than its frame count says: a frame that overlaps old
+frames recomputes the ranges around them, and the steps of that count. Each
+of Mux's segments finishes in one task when appended in order (at most
+6,500 steps); a re-append of Mux's audio over the same times (each frame
+replaces one) takes up to 1.3 million steps, three tasks. A hostile append
+cannot hold the page thread for long: a task takes at most about 50 ms in a
+release build (the budget, about 6 ms, plus the worst case of one frame,
+about 40 ms). In virtual time the continuations run before virtual time
+moves, so an append still completes at the page time of its call (test
+`an_append_of_many_tasks_completes_at_the_time_of_its_call`: 22 tasks).
 
 **The bytes.** `appendBuffer` detaches the `ArrayBuffer` (Chromium does,
 measured) and the engine takes its bytes without a copy when the argument
@@ -726,7 +735,12 @@ item 9 measures the sync with the trace of M14.
 | Frames per `trun` | bounded by the box (each frame's fields must be in it) and at most 100,000 per `moof` | append error |
 | Frames per track buffer | 1,000,000; each frame charged as its size plus 64 bytes (section 3) | `QuotaExceededError` from `appendBuffer` when the next append cannot fit after eviction; an append error when one `moof` passes it |
 | Frames per append task | 100,000, then a continuation task (section 4) | not an error |
-| Ranges per track buffer | 4,096 (section 3) | append error |
+| Work per append task | 500,000 steps (each frame 32, and each GOP, frame or range that the track buffers visit 1): the task stops at the first frame boundary past it, then a continuation task (section 4). One frame costs at most a few steps per frame of its track buffer: about 4 million steps and 40 ms (release build) with 1,000,000 frames | not an error |
+| Work per append | 1,000,000,000 steps over all its tasks, about 10 s of work at the slowest measured rate (125 million steps a second: overlaps that each recompute a range of 200,000 one-frame GOPs; 290 to 540 million for the other hostile cases). Departure: Chromium has no measured limit. Real streams take at most 1/800 of it (Mux's audio re-appended over the same times: 1.3 million steps) | append error |
+| Ranges per track buffer | 4,096 (section 3): an insert that would add a range at or past the limit is refused. A `remove()` or an eviction may split ranges past it (each removal can add a range per hole that it makes, so the count is bounded by the frame count of the track buffer, 1,000,000); Chromium has no such limit and swb does not refuse a `remove()`. The work of a recompute after a removal is in the work limits above | append error (inserts only) |
+| Bytes of the frames of one append | the sizes of the samples of a `moof` must add up to at most the payload of its `mdat` (checked at the `mdat` header; runs whose samples overlap are allowed while their sizes fit); each frame is checked against the quota plus 64 bytes per frame of the append; one parser call copies at most 8 MiB of frames before the coded frame processing charges them | append error |
+| GOP span, frame duration | none: the lookups by time walk the shorter of two indexes (the GOPs by lowest time and by highest presentation time), and what they visit counts in the work limits, so a GOP with a huge span or a frame of `u32::MAX` ticks makes at most the append fail by the work per append | not limited |
+| `SourceBuffer`s per document | 4,096 in a source (32 per source, section above; the count is of the buffers that are not removed) | `QuotaExceededError` from `addSourceBuffer` |
 | `traf` per `moof`, `trun` per `traf` | at most the init segment's track count; at most 64 `trun` per `traf` | append error |
 | Bytes of one `moof` | 16 MiB (Mux's are about 2 KB); the held bytes count against the quota meanwhile | append error |
 | Box nesting | at most 16 levels inside `moov` and `moof`; at most 4 `stsd` entries read (the first one is used); the `esds` descriptors at most 4 levels deep | append error |
@@ -901,3 +915,208 @@ tracks list and the fullscreen button of the native controls.
 - Open for the steps: the exact audio quota constant (3a), the cost of the
   member reads (3a, 3c), the probe rows for edit lists and
   `base-data-offset` (3a).
+
+## Implementation notes (M15 step 3a)
+
+**Where the code is.** `swb_media::mse` (`crates/media/src/mse/`, every
+build): `boxes.rs` (headers, children, a field reader), `init.rs` (the
+initialization segment), `moof.rs` (the frame table), `parser.rs` (the
+streaming segment parser), `track.rs` (a track buffer), `buffer.rs`
+(`SourceBufferCore`: the segment parser loop, "initialization segment
+received", coded frame processing, removal, eviction, the quota,
+`buffered`), `mime.rs` (the type strings), `lease.rs` (the bytes on a
+budget), `ranges.rs`. The engine: `engine/src/media/source.rs` (the records,
+the commands, attaching and detaching, the tasks, what the element shows).
+The bindings: `web/src/media_source.rs` and `idl/media-source.idl`. The
+lease: `swb_net::MediaLease`.
+
+**Decisions and departures from the sections above.**
+
+- **The appended buffer is copied, not detached** (section 4 said Chromium
+  detaches it): the probe row `append-events` reads `byteLength` 742 after
+  the call, and the new row `append-a-view` shows that neither a view's
+  buffer nor a `DataView`'s is detached. A buffer larger than the largest
+  quota (150 MiB) is refused before the copy.
+- **The parser** gives out each frame when its bytes are there, in the
+  order of the frame table, and keeps only the bytes from the lowest offset
+  of a frame not given out; `moov` and `moof` are held whole (at most 16
+  MiB), the skipped boxes are skipped as their bytes come (a `free` box that
+  claims 4 GiB holds nothing). The frames of the media segment in which an
+  error comes are not buffered (measured: noise in the `mdat` of `v-1`
+  buffers none of its 11 good frames; the truncated `mdat` buffers its 10
+  complete frames and the next append fails): `Parsed::SegmentEnd` marks
+  the segments that completed.
+- **Edit lists apply** (new row `init-edit-list-and-mehd`: a `media_time`
+  of 0.08 s gives `[0, 1]` for `v-0`): the empty edits before the first
+  edit that shows media, minus its `media_time`, shift the frames
+  (`TrackConfig::edit_shift_us`). A `mehd` gives the duration (5 s, read in
+  `duration` after the metadata, as in Chromium).
+- **`base-data-offset`** fails the append with Chromium's message ("Failure
+  parsing MP4: TFHD base-data-offset not allowed by MSE. See ..."), for a
+  base of 0 and of the `moof`'s length alike.
+- **Times**: `timestampOffset`, the append window and `remove()` round to
+  the nearest microsecond with halves up: -0.0800005 s keeps the first GOP
+  of `v-0` in Chromium, -0.080001 s drops it (row `offset-just-below-zero`).
+- **Audio frames across `appendWindowStart` are trimmed** (row
+  `audio-window-and-overlap`: window 0.01 gives `[0.01, 1.003]`): the frame
+  keeps its bytes, its `pts` is the window start and `Frame::trim_us` says
+  how much the decoder drops (step 3b). An audio frame that starts inside
+  an older one keeps the older one (`[0, 1.013]`, as section 3 said).
+- **A muxed segment's tracks start their ranges together**: the range of
+  the first frame of each track in a media segment starts at the lowest
+  presentation time of the segment (`Frame::range_start`): Chromium's
+  `buffered` of `av-0` is `[0, 1.019]` though its video starts at 0.08.
+- **The gap that joins two ranges** is the largest frame duration of the
+  track: 40 ms frames join a gap of 0.04 s and not 0.041 s, 21.3 ms audio
+  frames 0.021 s and not 0.022 s, as in Chromium (rows
+  `audio-window-and-overlap`). Mux's 540p video (durations 3753, 3754, 850
+  and 6657 ticks at the end of each segment: the largest is 74 ms) joins
+  gaps up to 0.1 s and not 0.15 s in Chromium (row
+  `mux-merge-mixed-durations`); swb joins up to 74 ms. The rule behind
+  Chromium's numbers is not known (backlog); with Mux's segments as they
+  come the gap is 0.
+- **`avc1` in `audio/mp4`** is not supported (row
+  `video-codec-in-audio-type`); `mp4a` in `video/mp4` is.
+- **The order of the events**: the element's metadata (`durationchange`,
+  `resize`, `loadedmetadata`, `readyState` 1) comes in a task after the
+  `updateend` of the append that completed the initialization segments
+  (Chromium's `readyState` is 0 in the listeners of that `updateend`); a
+  failure of the element after an append error or `endOfStream(error)`
+  comes in a later task too (`video.error` is still null in the
+  `updateend` listeners; then `sourceended`, `error`, and at
+  `HAVE_NOTHING` the detach with `sourceclose`); a growth of the duration
+  fires `durationchange` after `updateend`. `endOfStream()` without frames
+  keeps the duration and fires `durationchange` anyway, and at
+  `HAVE_NOTHING` without an initialization segment the element fails with
+  code 4 (measured). The element's `duration` is the source's also before
+  the metadata (Chromium: 36 right after `ms.duration = 36`, row
+  `mux-append-order`). `progress` comes after an append that grew the
+  element's `buffered` (none after a video segment while the audio buffer
+  is empty), at most every 350 ms.
+- **`URL.createObjectURL`** takes `any` in swb's IDL and converts it: a
+  value that is neither a `Blob` nor a `MediaSource` throws Chromium's
+  "parameter 1 is not of type 'Blob'." (probe `web-fetch` `blob-urls`; a
+  union would name the union). The `on*` attributes of the new objects
+  (`onsourceopen`, `onupdateend`, `onaddsourcebuffer`, `onaddtrack`, ...)
+  are in the table of handler names with the class `Object`: no element
+  has them as content attributes.
+- **A load does not drop the events of Media Source Extensions**
+  (`MediaTask::Mse` is delivered whatever the element's epoch).
+- **Lifetime**: the document keeps a `MediaSource` wrapper while it has an
+  object URL or is attached, and a `SourceBuffer` wrapper while it belongs
+  to its source; a freed wrapper reports its id and the engine drops a
+  closed source or a removed buffer. At most 65,536 source records per
+  document (more stay closed) and 4,096 live `SourceBuffer` records.
+- **Times that do not fit** (`appendWindowStart` or the start of
+  `remove()` above about 9e12 s) are the end of time, not 0: every frame is
+  dropped, a `remove()` removes nothing.
+- **Frames as `Arc<FrameBytes>`** (not `Arc<[u8]>`): the bytes carry their
+  charge on the lease and give it back when the last clone drops. The
+  bytes of an append are taken from the lease at `appendBuffer` (the quota
+  check); each frame takes its size plus 64 bytes when it is copied out,
+  and the append's own reservation goes at its end. Two rules keep the
+  charge past the quota by at most 64 bytes per frame of the append: the
+  parser fails an append whose `moof` sizes add up to more than its `mdat`
+  payload (overlapping samples cannot multiply the copies), and the coded
+  frame processing fails the append when a frame would take the frames'
+  bytes past the quota plus 64 bytes for each frame of the append so far
+  (an `mdat` that claims more bytes than it has passes the first rule). The
+  parser also stops a call after 8 MiB of frames, so that the frames that
+  wait uncharged stay few.
+- **The held bytes of the parser are on the lease** too (an incomplete
+  `moof` of up to 16 MiB, or the kept bytes of an `mdat`): the lease grows
+  and shrinks with them after each parser run and gives them back at
+  `abort()`, a failed append and the drop of the buffer.
+- **The track buffer's lookups**: a GOP keeps its lowest time and its
+  highest presentation time, updated per frame (a cut recomputes them); a
+  count of GOP spans gives the bound of the backward walk, which falls when
+  the long GOP goes; the GOPs are indexed by lowest time and by highest
+  presentation time, and a lookup counts both walks in step until one ends
+  and then visits the GOPs of the shorter one, so that one GOP with a huge
+  span does not make every lookup linear. A longer frame duration sweeps
+  the ranges only when it reaches the smallest gap between two ranges (a
+  lower bound is kept). Measured (release build, 40,000 frames in one GOP;
+  20,000 key frames after a frame of a day): 546 and 668 ms before, 22 and
+  20 ms after.
+- **A work budget instead of more special cases** (sections 4 and 8): two
+  reviews found quadratic paths one at a time (a GOP of 59 minutes next to
+  dense key frames still took 29 s after a limit of 1 hour on the GOP
+  span; overlaps that each recompute a large range; cuts of one frame at a
+  time from a large GOP). The track buffers count their steps, and an
+  append task stops at a frame boundary past 500,000 steps, an append
+  fails past 1,000,000,000. The limit on the GOP span is gone. Measured
+  (release build): the worst case of one frame, a recompute over 1,000,000
+  one-frame GOPs, 4 million steps in 35 to 38 ms; the hostile cases at the
+  cap: 200,000 one-frame GOPs and 50,000 overlaps 8.0 s (125 million steps
+  a second), cuts of one frame from a GOP of 50,000 frames 1.9 s, a GOP of
+  half a day and 3 x 80,000 key frames 3.4 s, all with tasks of at most 15
+  ms; a GOP of 59 minutes and 3 x 20,000 key frames completes in 0.8
+  billion steps and 2.3 s. Real streams: Mux's renditions in order and
+  then another rendition over the same times at most 6,500 steps per
+  append, Mux's audio re-appended over the same times 1.3 million, the
+  test streams at most 42,000.
+- **Eviction in batches**: `prepare_append` chooses the fewest GOPs from
+  the start of the lead track that free what the quota needs (never the
+  GOP that ends after the playhead; in a muxed buffer the audio GOPs that
+  start before the end of those GOPs count, a lower bound), cuts them and
+  the audio frames before their end, and recomputes the ranges once per
+  track. When the page's budget still refuses the bytes, the next batch
+  frees the size of the append again; at most 4 batches. The cost is
+  linear in the evicted frames: 200,000 one-frame GOPs in 39 ms (before:
+  one recompute of the whole range per GOP).
+- **Eviction leads with the video track unless it has no GOP** (a muxed
+  buffer that got only audio segments): then the audio track leads.
+- **The quota in `SourceBufferInfo`**: an append larger than the buffer's
+  own quota is refused before the copy (the audio quota, not only 150
+  MiB).
+- **The quotas**: 150 MiB for a buffer whose type names a video codec
+  (Chromium's 50 appends of `quota-video-bytes` fit); 11,830,000 bytes for
+  an audio-only buffer: with the noise stream's 690-byte frames, the 64
+  bytes of overhead add 9 %, and any value from 11,812,663 to 11,847,999
+  gives Chromium's 334 appends (`the_quotas_give_chromiums_counts`).
+- **The cheap reads** (`currentTime`, `paused`, `buffered`) build no
+  `MediaInfo`; they process the DOM changes as `media_state` does
+  (without changes it is a check of the journal's generation). A first
+  version scanned the journal for changes that touch the element instead:
+  with a DOM change between two reads that cost 45 to 106 µs a read (the
+  journal grows), against 1.5 µs with the processing.
+- **Text tracks**: an empty `textTracks` made the hero of videojs.org fail
+  to render (`Cannot read properties of undefined (reading 'mode')`: the
+  player sets `track.track.mode` once `textTracks` exists). So step 3a has
+  `HTMLTrackElement.track` and the list holds the `TextTrack` of each
+  `track` child, with `kind`, `label`, `language`, `id` and a stored
+  `mode`; no loading, cues or events (step 4).
+
+**Probe rows** (new, three equal Chromium runs each): in `mse-buffers.json`
+`init-edit-list-and-mehd`, `base-data-offset`, `append-a-view`,
+`audio-window-and-overlap` (window start, inside, audio gaps 0.02 to 0.03 s,
+video gaps 0.04 to 0.08 s), `video-codec-in-audio-type`,
+`offset-just-below-zero`; in `mse-real.json` (local files)
+`mux-merge-mixed-durations` and `mux-append-order`.
+`crates/engine/tests/media_source.rs` runs every case of `mse-support`,
+`mse-lifecycle`, `mse-buffers`, `mse-quota` (local streams) and `mse-real`
+(local fixtures) against Chromium's data with the departures listed there:
+the types without a parser, workers and other absent members, 32 buffers,
+the evaluation's serialization time, the Mux gap, and what playback gives
+(`readyState` 4, `loadeddata`, `canplay`; step 3b). Two cases are skipped:
+`eviction-after-current-time` (nine 150 MiB buffers in one page pass the
+page's 512 MiB budget; the rule is tested in `swb_media::mse`) and
+`mux-storyboard-track` (step 4). Every case of `mse-playback.json` needs
+playback (step 3b).
+
+**Numbers** (release build, the development machine): a read of
+`currentTime` or `paused` 0.15 µs, `buffered` with 3 ranges 0.6 µs; with a
+DOM change between two reads 2.1 to 3.3 µs (the change itself 0.6 µs). On
+`fixtures/js/videojs-player` (JavaScript on, media build, 10 s) hls.js
+attaches the source, appends both init segments and the first segments,
+and the element waits at `readyState` 1 with `duration` 35.95, 960 x 540
+and `buffered` `[0, 3.962]` (hls.js's offset puts the first frame at 0):
+playback is step 3b.
+
+**For step 3b.** `SourceBufferCore::store()` is the
+`Arc<Mutex<TrackStore>>` of section 6; `TrackBuffer` keeps GOPs in a map by
+their lowest presentation time (`frames()` iterates them; a GOP starts with
+its random access point), `Frame::config` names the decoder configuration
+(`TrackBuffer::config`), `Frame::trim_us` the audio to drop. The element's
+`readyState` above 1 and the events of the first data are not set
+anywhere yet.
