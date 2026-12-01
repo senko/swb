@@ -36,6 +36,9 @@ pub(crate) const SWB_MATRIX_OTHER: c_int = 4;
 pub(crate) const SWB_RANGE_LIMITED: c_int = 1;
 pub(crate) const SWB_RANGE_FULL: c_int = 2;
 
+pub(crate) const SWB_CODEC_H264: c_int = 1;
+pub(crate) const SWB_CODEC_AAC: c_int = 2;
+
 pub(crate) type ReadFn = unsafe extern "C" fn(*mut c_void, *mut u8, c_int) -> c_int;
 pub(crate) type SeekFn = unsafe extern "C" fn(*mut c_void, i64) -> i64;
 pub(crate) type LogFn = unsafe extern "C" fn(c_int, *const c_char);
@@ -231,6 +234,28 @@ unsafe extern "C" {
     pub(crate) fn swb_decoder_receive(dec: *mut Opaque, out: *mut *mut Opaque) -> c_int;
     pub(crate) fn swb_decoder_flush(dec: *mut Opaque);
     pub(crate) fn swb_decoder_close(dec: *mut Opaque);
+
+    pub(crate) fn swb_decoder_open_config(
+        codec: c_int,
+        config: *const u8,
+        config_len: c_int,
+        timescale: c_int,
+        threads: c_int,
+        max_pixels: i64,
+        out: *mut *mut Opaque,
+        err: *mut c_char,
+        err_len: usize,
+    ) -> c_int;
+    pub(crate) fn swb_packet_new(
+        data: *const u8,
+        size: c_int,
+        pts: i64,
+        dts: i64,
+        duration: i64,
+        key: c_int,
+        timescale: c_int,
+        out: *mut *mut Opaque,
+    ) -> c_int;
 
     pub(crate) fn swb_frame_video_info(f: *const Opaque, out: *mut VideoFrameInfo) -> c_int;
     pub(crate) fn swb_frame_audio_info(f: *const Opaque, out: *mut AudioFrameInfo) -> c_int;

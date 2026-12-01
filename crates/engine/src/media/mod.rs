@@ -156,7 +156,9 @@ pub(crate) enum Phase {
     Waiting,
     /// The `src` attribute failed.
     Failed,
-    /// A `MediaSource` is attached (M15 step 3a, `source.rs`).
+    /// A `MediaSource` is attached (M15 step 3a, `source.rs`); after its
+    /// metadata the element's fetch is the pipeline of its packet feed
+    /// (step 3b1).
     Source,
 }
 
@@ -325,6 +327,11 @@ pub(crate) struct Element {
     pub(crate) mse_progress_at: Option<i64>,
     /// The element's `buffered` at that `progress` (seconds).
     pub(crate) mse_buffered_seen: Vec<(f64, f64)>,
+    /// A `progress` after an append waits for the data at the position
+    /// (M15 step 3b1): Chromium fires it after `canplay` and
+    /// `canplaythrough` when the append brought the data that playback
+    /// waited for (row `mux-append-order`).
+    pub(crate) mse_progress_held: bool,
 }
 
 impl Element {
@@ -379,6 +386,7 @@ impl Element {
             mse_metadata_queued: false,
             mse_progress_at: None,
             mse_buffered_seen: Vec::new(),
+            mse_progress_held: false,
         }
     }
 
@@ -474,9 +482,17 @@ impl Element {
                         && self.damage.is_none())
                     || (self.meta.is_some() && !self.suspend_sent && !fetch.net_idle())
             }
-            Phase::Empty | Phase::Deferred | Phase::Waiting | Phase::Failed | Phase::Source => {
-                false
-            }
+            // A `MediaSource`'s pipeline: its decoding is pending work, its
+            // waits for the page's appends are not (ADR 0048 section 6).
+            Phase::Source => self.fetch.as_ref().is_some_and(|fetch| {
+                !fetch.is_suspended()
+                    && (self.loop_pending
+                        || self.autoplay_pending
+                        || fetch.has_notes()
+                        || fetch.pending()
+                        || self.mse_progress_held)
+            }),
+            Phase::Empty | Phase::Deferred | Phase::Waiting | Phase::Failed => false,
         }
     }
 
@@ -779,6 +795,19 @@ impl Media {
     /// Whether virtual time must wait for a media element.
     pub(crate) fn pending(&self) -> bool {
         self.elements.values().any(Element::pending) || self.mse_pending()
+    }
+
+    /// Whether the pipeline of a `MediaSource` has pending work (it decodes
+    /// what an append brought), or a marker of Media Source Extensions
+    /// waits. In virtual time the page takes no network completion
+    /// meanwhile: the events of the data (`loadeddata`, `canplay`, the end
+    /// of a seek) then come before the page's next fetch completes, on every
+    /// run, as in Chromium when its fetches take longer than the decode.
+    pub(crate) fn source_pending(&self) -> bool {
+        self.elements
+            .values()
+            .any(|e| e.phase == Phase::Source && e.pending())
+            || self.mse_pending()
     }
 
     /// The page time (ms) of the next media due time: a frame or

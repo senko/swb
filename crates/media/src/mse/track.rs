@@ -74,6 +74,12 @@ pub struct Frame {
     /// window cut off (`pts` and `duration` are those of the rest): the
     /// decoder drops the samples of that time (step 3b).
     pub trim_us: i64,
+    /// The number of the frame in its track buffer, set when it enters it
+    /// (`add`): strictly increasing, starting at 1. The frames of a GOP are
+    /// in increasing order of it: a frame joins only at the end of its GOP,
+    /// and a cut removes frames from the end (`split_off`), so the packet
+    /// feed finds its place in a GOP by this number, not by an index.
+    pub seq: u64,
 }
 
 impl Frame {
@@ -150,6 +156,38 @@ impl Gop {
     }
 }
 
+/// The most GOPs that [`TrackBuffer::gop_after`] visits.
+const AFTER_WALK: usize = 64;
+
+/// What follows a GOP for the packet feed ([`TrackBuffer::gop_after`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(feature = "ffmpeg"),
+    allow(dead_code, reason = "the packet feed of the pipeline reads it")
+)]
+pub(crate) enum NextGop {
+    /// The GOP that follows.
+    Gop(GopKey),
+    /// A GOP that starts after a gap.
+    Gap,
+    /// No GOP after it.
+    None,
+}
+
+/// Frames of one GOP that the packet feed took ([`TrackBuffer::snapshot`]).
+#[derive(Clone, Debug)]
+#[cfg_attr(
+    not(feature = "ffmpeg"),
+    allow(dead_code, reason = "the packet feed of the pipeline reads it")
+)]
+pub(crate) struct GopSnapshot {
+    pub(crate) key: GopKey,
+    /// The frames, in decode order.
+    pub(crate) frames: Vec<Frame>,
+    /// The end of the GOP's frames when it was taken.
+    pub(crate) max_end: i64,
+}
+
 /// A decoder configuration and the number of frames that use it.
 #[derive(Debug)]
 struct ConfigEntry {
@@ -166,6 +204,8 @@ pub struct TrackBuffer {
     /// The GOPs by their highest presentation time.
     by_max: BTreeSet<(i64, GopKey)>,
     next_seq: u64,
+    /// The number of the next frame that enters the buffer ([`Frame::seq`]).
+    next_frame_seq: u64,
     /// The GOP spans and how many GOPs have each: the largest is the bound
     /// of the backward search by presentation time.
     spans: BTreeMap<i64, usize>,
@@ -194,6 +234,7 @@ impl TrackBuffer {
             gops: BTreeMap::new(),
             by_max: BTreeSet::new(),
             next_seq: 0,
+            next_frame_seq: 1,
             spans: BTreeMap::new(),
             max_duration: 0,
             ranges: Vec::new(),
@@ -452,6 +493,8 @@ impl TrackBuffer {
             return Err(ParseError::MediaBeforeInit);
         };
         frame.config = config;
+        frame.seq = self.next_frame_seq;
+        self.next_frame_seq += 1;
         let interval = (frame.range_start.min(frame.pts), frame.end());
         let (mut gop, seq) = if frame.key {
             let seq = self.next_seq;
@@ -639,6 +682,102 @@ impl TrackBuffer {
     /// time (tests, and the packet feed of step 3b).
     pub fn frames(&self) -> impl Iterator<Item = &Frame> {
         self.gops.values().flat_map(|g| g.frames.iter())
+    }
+
+    /// The largest frame duration so far: the gap that joins two buffered
+    /// ranges, and the gap that the packet feed crosses.
+    pub fn max_duration(&self) -> i64 {
+        self.max_duration
+    }
+
+    // ----- The lookups of the packet feed (ADR 0048 section 6) -----
+    //
+    // Each is one or two lookups in the map of GOPs (O(log n)) and visits at
+    // most `AFTER_WALK` GOPs, so they need no work counter; a snapshot clones
+    // at most `limit` frames.
+
+    #[cfg_attr(
+        not(feature = "ffmpeg"),
+        allow(dead_code, reason = "the packet feed of the pipeline calls it")
+    )]
+    /// The GOP that a feed starts at for the media time `t` (a start or a
+    /// seek): the GOP with the greatest lowest time at or before `t` when
+    /// its frames reach past `t`; else the first GOP after `t` when it
+    /// starts within `ahead` of `t`. `None`: `t` is not buffered.
+    pub(crate) fn gop_at(&self, t: i64, ahead: i64) -> Option<GopKey> {
+        if let Some((key, gop)) = self.gops.range(..(t.saturating_add(1), 0)).next_back()
+            && t < gop.max_end
+        {
+            return Some(*key);
+        }
+        self.gops
+            .range((t, 0)..)
+            .next()
+            .filter(|(key, _)| key.0 <= t.saturating_add(ahead))
+            .map(|(key, _)| *key)
+    }
+
+    /// The GOP that follows a GOP whose lowest time was `prev_min` and whose
+    /// frames end at `end` (the GOP rule of the feed): of the GOPs after
+    /// `prev_min` in the map, the first whose random access point is at or
+    /// after `end` less half the largest frame duration (the last frame of a
+    /// segment may end a little after the next segment's first frame: Mux's
+    /// 540p by 14 µs). The GOPs that start inside the GOP before (an append
+    /// over it) are passed over; the walk visits at most [`AFTER_WALK`] GOPs
+    /// (a hostile page's dense key frames: the feed then waits as before a
+    /// gap). The GOP follows when it starts within the largest frame
+    /// duration of `end` (the gap that `buffered` joins; its lowest time
+    /// counts, which is the start of its media segment in a muxed buffer);
+    /// a later one is after a gap.
+    #[cfg_attr(
+        not(feature = "ffmpeg"),
+        allow(dead_code, reason = "the packet feed of the pipeline calls it")
+    )]
+    pub(crate) fn gop_after(&self, prev_min: i64, end: i64) -> NextGop {
+        let from = end.saturating_sub(self.max_duration / 2);
+        let reach = end.saturating_add(self.max_duration);
+        let after = self.gops.range((prev_min.saturating_add(1), 0)..);
+        for (visited, (key, gop)) in after.enumerate() {
+            if visited >= AFTER_WALK {
+                return NextGop::Gap;
+            }
+            if gop.frames.first().is_none_or(|f| f.pts < from) {
+                continue;
+            }
+            return if key.0 <= reach {
+                NextGop::Gop(*key)
+            } else {
+                NextGop::Gap
+            };
+        }
+        NextGop::None
+    }
+
+    /// A copy of at most `limit` frames of the GOP `key` with a `seq` above
+    /// `after_seq` (0: from the start): clones of the frames (their bytes
+    /// are shared). The frames of a GOP are in increasing `seq` order, so
+    /// the first is found by a binary search: O(log n) and at most `limit`
+    /// clones. The copy has no frames when the GOP has no newer frame;
+    /// `None` when the GOP is gone.
+    #[cfg_attr(
+        not(feature = "ffmpeg"),
+        allow(dead_code, reason = "the packet feed of the pipeline calls it")
+    )]
+    pub(crate) fn snapshot(
+        &self,
+        key: GopKey,
+        after_seq: u64,
+        limit: usize,
+    ) -> Option<GopSnapshot> {
+        let gop = self.gops.get(&key)?;
+        let from = gop.frames.partition_point(|f| f.seq <= after_seq);
+        let rest = gop.frames.get(from..).unwrap_or_default();
+        let frames: Vec<Frame> = rest.iter().take(limit.max(1)).cloned().collect();
+        Some(GopSnapshot {
+            key,
+            frames,
+            max_end: gop.max_end,
+        })
     }
 
     /// Removes every frame (`remove(0, Infinity)` keeps the configuration).

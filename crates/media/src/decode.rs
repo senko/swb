@@ -4,6 +4,13 @@
 //! into 48 kHz stereo `f32` samples. Each part is `Send`, so the pipeline
 //! can run them on different threads; `MediaFile` runs them in order on
 //! one.
+//!
+//! Media Source Extensions (ADR 0048 section 6): the decoders of a media
+//! source come from the configuration bytes of its init segments
+//! (`VideoDecoder::from_config`, `AudioDecoder::from_config`), its packets
+//! from the coded frames of its track buffers (`Packet::from_frame`), in
+//! microseconds; [`Input`] is what the pipeline's demux thread reads: a
+//! demuxer or the packet feed (`feed.rs`).
 
 use std::io;
 
@@ -15,7 +22,7 @@ use crate::info::{
     conversion, natural_size,
 };
 use crate::ring::{frames_to_us, us_to_frames};
-use crate::{ByteSource, MediaError, OUTPUT_CHANNELS, OUTPUT_RATE, limits};
+use crate::{ByteSource, MediaError, OUTPUT_CHANNELS, OUTPUT_RATE, limits, mse};
 
 /// The result of a decoder's `receive` (it mirrors `ff::Received`).
 #[derive(Debug)]
@@ -60,9 +67,9 @@ impl Packet {
 }
 
 /// A `ByteSource` as FFmpeg's input.
-struct Input(Box<dyn ByteSource>);
+struct SourceInput(Box<dyn ByteSource>);
 
-impl ff::Input for Input {
+impl ff::Input for SourceInput {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         self.0.read(buf)
     }
@@ -173,6 +180,18 @@ fn check_limits(info: &MediaInfo) -> Result<(), MediaError> {
     Ok(())
 }
 
+/// What the demux thread of a pipeline reads its packets from (ADR 0048
+/// section 6): a demuxer over a byte source (a media file), or the packet
+/// feed over the track buffers of a media source. The decoders, the queues
+/// and the clock after it are the same; the seeks and the end of the data
+/// differ.
+pub(crate) enum Input {
+    /// A demuxer over a byte source.
+    Demux(Demux),
+    /// The packet feed of a media source.
+    Feed(crate::feed::Feed),
+}
+
 /// The demuxer of a media file: reads the packets of the selected tracks
 /// from a byte source. It can move to the pipeline's demux thread.
 pub struct Demux {
@@ -196,7 +215,7 @@ impl Demux {
         };
         // Not `map_error`: the message of `NotMedia` has no error code.
         let mut demuxer =
-            ff::Demuxer::open(Box::new(Input(source)), &demux_limits).map_err(|e| {
+            ff::Demuxer::open(Box::new(SourceInput(source)), &demux_limits).map_err(|e| {
                 if e.source_failed {
                     MediaError::Source(e.message)
                 } else {
@@ -291,19 +310,7 @@ impl Demux {
             return Ok(None);
         };
         let (w, h) = track.coded_size;
-        let pixels = u64::from(w) * u64::from(h);
-        let threads = if pixels < limits::ONE_THREAD_BELOW_PIXELS {
-            1
-        } else {
-            let most = if pixels > limits::FEW_THREADS_ABOVE_PIXELS {
-                limits::FEW_DECODE_THREADS
-            } else {
-                limits::MAX_DECODE_THREADS
-            };
-            std::thread::available_parallelism()
-                .map_or(1, |n| u32::try_from(n.get()).unwrap_or(1))
-                .min(most)
-        };
+        let threads = decode_threads(w, h);
         let decoder = self
             .demuxer
             .decoder(track.stream, threads, limits::MAX_PIXELS)
@@ -314,6 +321,7 @@ impl Demux {
             scaler,
             stream: track.stream,
             colors: track.colors,
+            untagged_bt709: false,
         }))
     }
 
@@ -339,6 +347,223 @@ impl Demux {
             start_us: None,
             tail_done: false,
         }))
+    }
+}
+
+/// The decode threads of a video of `w` x `h` coded pixels (ADR 0047
+/// section 6): one below 1280 x 720, else up to 8 (2 above 4K).
+fn decode_threads(w: u32, h: u32) -> u32 {
+    let pixels = u64::from(w) * u64::from(h);
+    if pixels < limits::ONE_THREAD_BELOW_PIXELS {
+        return 1;
+    }
+    let most = if pixels > limits::FEW_THREADS_ABOVE_PIXELS {
+        limits::FEW_DECODE_THREADS
+    } else {
+        limits::MAX_DECODE_THREADS
+    };
+    std::thread::available_parallelism()
+        .map_or(1, |n| u32::try_from(n.get()).unwrap_or(1))
+        .min(most)
+}
+
+// ----- Media Source Extensions (ADR 0048 section 6) -----
+
+/// The time scale of the packets and decoders of Media Source Extensions:
+/// the track buffers hold microseconds (ADR 0048 section 3), and a
+/// conversion back to the track's ticks could be off by one tick.
+const MSE_TIMESCALE: u32 = 1_000_000;
+
+/// The stream index of the video track of a media source.
+pub(crate) const MSE_VIDEO_STREAM: usize = 0;
+/// The stream index of the audio track of a media source.
+pub(crate) const MSE_AUDIO_STREAM: usize = 1;
+
+/// The color tags of a `colr` box (ISO/IEC 23091-2 code points): the
+/// stream's tags of ADR 0047 section 9; without the box, the frames' tags.
+fn colour_tags(colour: Option<&mse::ColourBox>) -> ColorTags {
+    let Some(c) = colour else {
+        return ColorTags {
+            matrix: MatrixTag::Unspecified,
+            range: RangeTag::Unspecified,
+        };
+    };
+    let matrix = match c.matrix {
+        0 => MatrixTag::Rgb,
+        1 => MatrixTag::Bt709,
+        2 | 3 => MatrixTag::Unspecified,
+        5 | 6 => MatrixTag::Bt601,
+        _ => MatrixTag::Other,
+    };
+    ColorTags {
+        matrix,
+        range: if c.full_range {
+            RangeTag::Full
+        } else {
+            RangeTag::Limited
+        },
+    }
+}
+
+/// The metadata of a media source's tracks (the configurations of the
+/// track buffers): what a demuxer would report.
+pub(crate) fn mse_info(
+    video: Option<&mse::TrackConfig>,
+    audio: Option<&mse::TrackConfig>,
+    duration_us: Option<i64>,
+) -> Result<MediaInfo, MediaError> {
+    let video = match video.map(|t| (t, &t.detail)) {
+        Some((
+            t,
+            mse::EntryDetail::Video {
+                width,
+                height,
+                colour,
+                ..
+            },
+        )) => Some(VideoTrack {
+            stream: MSE_VIDEO_STREAM,
+            codec: Codec::H264,
+            profile: String::new(),
+            coded_size: (*width, *height),
+            natural_size: t.natural_size().unwrap_or((*width, *height)),
+            colors: colour_tags(colour.as_ref()),
+            pixel_format: String::new(),
+            frame_rate: None,
+            start_us: Some(0),
+            duration_us,
+        }),
+        _ => None,
+    };
+    let audio = match audio.map(|t| &t.detail) {
+        Some(mse::EntryDetail::Audio {
+            channels,
+            sample_rate,
+            ..
+        }) => Some(AudioTrack {
+            stream: MSE_AUDIO_STREAM,
+            codec: Codec::Aac,
+            profile: String::new(),
+            sample_rate: *sample_rate,
+            channels: u32::from(*channels),
+            start_us: Some(0),
+            duration_us,
+        }),
+        _ => None,
+    };
+    if video.is_none() && audio.is_none() {
+        return Err(MediaError::Unsupported(
+            "the media source has no track".to_owned(),
+        ));
+    }
+    let info = MediaInfo {
+        container: "mse".to_owned(),
+        duration_us,
+        start_us: Some(0),
+        seekable: true,
+        stream_count: usize::from(video.is_some()) + usize::from(audio.is_some()),
+        video,
+        audio,
+    };
+    // The sample entry's size was checked at the append; the audio entry's
+    // rate and channels are the decoder's business (an AudioSpecificConfig
+    // may say otherwise), so only the video is checked here.
+    if let Some(v) = &info.video {
+        let (w, h) = v.coded_size;
+        if !size_allowed(w, h) {
+            return Err(MediaError::Unsupported(format!(
+                "the video is {w} x {h} pixels, over the limit"
+            )));
+        }
+    }
+    Ok(info)
+}
+
+impl Packet {
+    /// A packet of a coded frame of a track buffer (microseconds). A frame
+    /// whose start the append window cut (`trim_us`) keeps its whole bytes:
+    /// the packet starts at the frame's original time and the decoder drops
+    /// the trimmed samples ([`AudioDecoder::trim_to`]).
+    pub(crate) fn from_frame(frame: &mse::Frame) -> Result<Packet, MediaError> {
+        let start = frame.pts.saturating_sub(frame.trim_us);
+        let dts = frame.dts.saturating_sub(frame.trim_us);
+        let timing = ff::PacketTiming {
+            pts: Some(start),
+            dts: Some(dts),
+            duration: frame.duration.saturating_add(frame.trim_us).max(0),
+            key: frame.key,
+            timescale: MSE_TIMESCALE,
+        };
+        let data: &[u8] = &frame.bytes;
+        ff::Packet::from_bytes(data, timing)
+            .map(Packet)
+            .map_err(|e| MediaError::Decode(e.to_string()))
+    }
+}
+
+impl VideoDecoder {
+    /// A decoder of a media source's video track from its configuration
+    /// (the `avcC` payload), with the threads of ADR 0047 section 6 for its
+    /// coded size, and the color tags of its `colr` box.
+    pub(crate) fn from_config(track: &mse::TrackConfig) -> Result<VideoDecoder, MediaError> {
+        let mse::EntryDetail::Video {
+            width,
+            height,
+            colour,
+            ..
+        } = &track.detail
+        else {
+            return Err(MediaError::Unsupported(
+                "not a video configuration".to_owned(),
+            ));
+        };
+        let decoder = ff::Decoder::from_config(
+            ff::CodecId::H264,
+            &track.config,
+            MSE_TIMESCALE,
+            decode_threads(*width, *height),
+            limits::MAX_PIXELS,
+        )
+        .map_err(|e| MediaError::Unsupported(format!("video decoder: {e}")))?;
+        let scaler = ff::Scaler::new().map_err(|e| MediaError::Decode(e.to_string()))?;
+        Ok(VideoDecoder {
+            decoder,
+            scaler,
+            stream: MSE_VIDEO_STREAM,
+            colors: colour_tags(colour.as_ref()),
+            untagged_bt709: true,
+        })
+    }
+}
+
+impl AudioDecoder {
+    /// A decoder of a media source's audio track from its configuration
+    /// (the `AudioSpecificConfig`), with output at 48 kHz stereo.
+    pub(crate) fn from_config(track: &mse::TrackConfig) -> Result<AudioDecoder, MediaError> {
+        if !matches!(track.detail, mse::EntryDetail::Audio { .. }) {
+            return Err(MediaError::Unsupported(
+                "not an audio configuration".to_owned(),
+            ));
+        }
+        let decoder = ff::Decoder::from_config(
+            ff::CodecId::Aac,
+            &track.config,
+            MSE_TIMESCALE,
+            1,
+            limits::MAX_PIXELS,
+        )
+        .map_err(|e| MediaError::Unsupported(format!("audio decoder: {e}")))?;
+        let resampler = ff::Resampler::new(OUTPUT_RATE, OUTPUT_CHANNELS)
+            .map_err(|e| MediaError::Decode(e.to_string()))?;
+        Ok(AudioDecoder {
+            decoder,
+            resampler,
+            stream: MSE_AUDIO_STREAM,
+            anchor_us: None,
+            position: 0,
+            start_us: None,
+            tail_done: false,
+        })
     }
 }
 
@@ -390,6 +615,11 @@ pub struct VideoDecoder {
     scaler: ff::Scaler,
     stream: usize,
     colors: ColorTags,
+    /// A stream and frames without a matrix tag convert with BT.709 at
+    /// every size (a media source; Chromium, measured in
+    /// `frames-at-paused-times`: the untagged 320 x 240 test stream shows
+    /// BT.709 colors in a `MediaSource`, BT.601 as a file).
+    untagged_bt709: bool,
 }
 
 impl VideoDecoder {
@@ -451,7 +681,12 @@ impl VideoDecoder {
 
     /// The color conversion of a frame of this track (ADR 0047 section 9).
     pub fn conversion(&self, frame: &RawVideoFrame) -> Conversion {
-        conversion(self.colors, frame.colors, frame.height)
+        let lines = if self.untagged_bt709 {
+            frame.height.max(crate::UNTAGGED_BT709_LINES)
+        } else {
+            frame.height
+        };
+        conversion(self.colors, frame.colors, lines)
     }
 
     /// Converts a frame to RGBA into `image`, which must have the frame's
@@ -549,6 +784,15 @@ impl AudioDecoder {
         self.start_us = Some(target_us);
     }
 
+    /// Drops the samples before `at_us`: the start of an audio frame that the
+    /// append window of a media source cut (`Frame::trim_us`, ADR 0048
+    /// section 3). A later start that a seek set stays.
+    pub(crate) fn trim_to(&mut self, at_us: i64) {
+        if self.start_us.is_none_or(|s| s < at_us) {
+            self.start_us = Some(at_us);
+        }
+    }
+
     /// The next chunk of samples.
     pub fn receive(&mut self) -> Result<Receive<AudioChunk>, MediaError> {
         loop {
@@ -631,5 +875,159 @@ impl AudioDecoder {
             pts_us: anchor.saturating_add(frames_to_us(first + skip)),
             samples,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::MemorySource;
+    use crate::mse::{AppendStep, ByteLease, NoLease, SourceBufferCore, TrackKind, TypeKinds};
+
+    fn mse_file(name: &str) -> Vec<u8> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/media/mse")
+            .join(name);
+        std::fs::read(path).expect("the test streams are in fixtures/media/mse")
+    }
+
+    /// The coded frames of `stream`'s init segment and segments 0 to 3, as
+    /// the track buffers hold them, in decode order.
+    fn track_frames(stream: &str, kind: TrackKind) -> (Arc<mse::TrackConfig>, Vec<mse::Frame>) {
+        let kinds = TypeKinds {
+            video: stream.contains('v'),
+            audio: stream.contains('a'),
+        };
+        let mut core = SourceBufferCore::new(kinds, Arc::new(NoLease) as Arc<dyn ByteLease>);
+        let mut names = vec![format!("{stream}-init.mp4")];
+        names.extend((0..4).map(|i| format!("{stream}-{i}.m4s")));
+        for name in names {
+            let bytes = mse_file(&name);
+            core.prepare_append(bytes.len(), 0).expect("fits");
+            core.begin_append(bytes);
+            while core.run(100_000) == AppendStep::More {}
+        }
+        let store = core.store().lock().expect("lock");
+        let track = match kind {
+            TrackKind::Video => store.video.as_ref(),
+            TrackKind::Audio => store.audio.as_ref(),
+        }
+        .expect("the track");
+        let id = track.current_config().expect("a configuration");
+        let config = Arc::clone(track.config(id).expect("the configuration"));
+        (config, track.frames().cloned().collect())
+    }
+
+    /// The init segment and the segments as one file, for the demuxer.
+    fn demux_of(stream: &str) -> Demux {
+        let mut bytes = mse_file(&format!("{stream}-init.mp4"));
+        for i in 0..4 {
+            bytes.extend(mse_file(&format!("{stream}-{i}.m4s")));
+        }
+        Demux::open(Box::new(MemorySource::new(bytes))).expect("opens")
+    }
+
+    /// Takes the frames that `decoder` has: each one's time and its pixels.
+    fn take_frames(decoder: &mut VideoDecoder, out: &mut Vec<(Option<i64>, Vec<u8>)>) {
+        while let Receive::Ready(raw) = decoder.receive().expect("decodes") {
+            let (w, h) = raw.size();
+            let mut image = Pixmap::new(w, h).expect("an image");
+            decoder.convert(&raw, &mut image).expect("converts");
+            out.push((raw.pts_us(), image.data().to_vec()));
+        }
+    }
+
+    /// Decodes `packets` to the end with `decoder`, with the conversion of
+    /// the demuxer path (BT.601 for the untagged test streams).
+    fn decode_video(decoder: &mut VideoDecoder, packets: &[Packet]) -> Vec<(Option<i64>, Vec<u8>)> {
+        decoder.untagged_bt709 = false;
+        let mut out = Vec::new();
+        for (i, p) in packets.iter().enumerate() {
+            while !decoder
+                .send(p)
+                .unwrap_or_else(|e| panic!("packet {i} of {}: {e}", packets.len()))
+            {
+                take_frames(decoder, &mut out);
+            }
+            take_frames(decoder, &mut out);
+        }
+        decoder.finish().expect("drains");
+        take_frames(decoder, &mut out);
+        out
+    }
+
+    /// The chunks of samples of `packets`.
+    fn decode_audio(decoder: &mut AudioDecoder, packets: &[Packet]) -> Vec<AudioChunk> {
+        let mut out = Vec::new();
+        for (i, p) in packets.iter().enumerate() {
+            let sent = decoder
+                .send(p)
+                .unwrap_or_else(|e| panic!("packet {i} of {}: {e}", packets.len()));
+            assert!(sent);
+            while let Receive::Ready(chunk) = decoder.receive().expect("decodes") {
+                out.push(chunk);
+            }
+        }
+        out
+    }
+
+    /// The decoders that the packet feed makes from the configuration bytes
+    /// of the init segments (`swb_decoder_open_config`, ADR 0048 section 6),
+    /// with packets made from the coded frames of the track buffers
+    /// (`swb_packet_new`), give the frames (times and pixels) and the
+    /// samples of the demuxer path for the test streams.
+    #[test]
+    fn decoders_from_configuration_give_the_frames_of_the_demuxer() {
+        for stream in ["v", "vb", "av"] {
+            let (config, frames) = track_frames(stream, TrackKind::Video);
+            let packets: Vec<Packet> = frames
+                .iter()
+                .map(|f| Packet::from_frame(f).expect("a packet"))
+                .collect();
+            let fed = decode_video(
+                &mut VideoDecoder::from_config(&config).expect("opens"),
+                &packets,
+            );
+            let mut demux = demux_of(stream);
+            demux.select(true, false).expect("selects");
+            let mut decoder = demux.video_decoder().expect("opens").expect("video");
+            let mut demuxed = Vec::new();
+            // The packets of the video stream (the demuxer of a fragmented
+            // file gives an audio packet of `av` although it discards the
+            // stream; the pipeline routes by stream, as here).
+            while let Some(p) = demux.read().expect("reads") {
+                if p.stream() == decoder.stream() {
+                    demuxed.push(p);
+                }
+            }
+            let reference = decode_video(&mut decoder, &demuxed);
+            assert_eq!(fed.len(), 100, "{stream}");
+            assert!(fed == reference, "{stream}: the frames differ");
+        }
+        for stream in ["a", "av"] {
+            let (config, frames) = track_frames(stream, TrackKind::Audio);
+            let packets: Vec<Packet> = frames
+                .iter()
+                .map(|f| Packet::from_frame(f).expect("a packet"))
+                .collect();
+            let fed = decode_audio(
+                &mut AudioDecoder::from_config(&config).expect("opens"),
+                &packets,
+            );
+            let mut demux = demux_of(stream);
+            demux.select(false, true).expect("selects");
+            let mut decoder = demux.audio_decoder().expect("opens").expect("audio");
+            let mut demuxed = Vec::new();
+            while let Some(p) = demux.read().expect("reads") {
+                if p.stream() == decoder.stream() {
+                    demuxed.push(p);
+                }
+            }
+            let reference = decode_audio(&mut decoder, &demuxed);
+            assert!(!fed.is_empty(), "{stream}");
+            assert!(fed == reference, "{stream}: the samples differ");
+        }
     }
 }

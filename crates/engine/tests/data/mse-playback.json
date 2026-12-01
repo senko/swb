@@ -1,0 +1,1870 @@
+{
+ "cases": [
+  {
+   "name": "states-while-data-arrives",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nconst EVN = ['loadstart', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'playing', 'waiting', 'seeking', 'seeked', 'stalled', 'suspend', 'emptied', 'ended', 'pause', 'play', 'resize', 'error', 'abort'];\nconst q = (x) => Math.round(x * 4) / 4;\nconst fl = (x) => Math.floor(x * 10 + 1e-6) / 10;\nfunction watch(m, ev, names = EVN, t0 = performance.now()) {\n  for (const n of names) m.addEventListener(n, () => ev.push(n + ' rs=' + m.readyState + ' ct=' + fl(m.currentTime) + (n === 'resize' ? ' ' + m.videoWidth + 'x' + m.videoHeight : '')));\n}\n\nconst {ms, v} = await open();\nconst ev = [];\nwatch(v, ev);\nconst sb = ms.addSourceBuffer(VT);\nconst snaps = [];\nconst mark = (l) => snaps.push([l, v.readyState, v.networkState, q(v.currentTime), JSON.stringify(ranges(v.buffered)), v.paused]);\nmark('open');\nawait append(sb, await fetchBytes('v-init.mp4')); await sleep(100); mark('init');\nev.push('-- seg0');\nawait append(sb, await fetchBytes('v-0.m4s')); await sleep(100); mark('seg0');\nev.push('-- play');\nv.play();\nawait sleep(400); mark('t+0.4');\nev.push('-- seg1');\nawait append(sb, await fetchBytes('v-1.m4s')); await sleep(400); mark('seg1+0.4');\nev.push('-- seg2');\nawait append(sb, await fetchBytes('v-2.m4s')); await sleep(400); mark('seg2+0.4');\nev.push('-- seg3 + end');\nawait append(sb, await fetchBytes('v-3.m4s'));\nms.endOfStream();\nawait sleep(300); mark('end');\nconst ended = await waitEvent(v, 'ended', 6000);\nmark('after-ended:' + ended);\nreturn {ev, snaps, final: {ct: q(v.currentTime), ended: v.ended, paused: v.paused, d: R(v.duration)}};\n})()",
+     "value": {
+      "ev": [
+       "durationchange rs=1 ct=0",
+       "resize rs=1 ct=0 320x240",
+       "loadedmetadata rs=1 ct=0",
+       "-- seg0",
+       "loadeddata rs=4 ct=0",
+       "canplay rs=4 ct=0",
+       "canplaythrough rs=4 ct=0",
+       "-- play",
+       "play rs=4 ct=0",
+       "playing rs=4 ct=0",
+       "-- seg1",
+       "-- seg2",
+       "-- seg3 + end",
+       "durationchange rs=4 ct=1.2",
+       "pause rs=4 ct=4",
+       "ended rs=4 ct=4"
+      ],
+      "snaps": [
+       [
+        "open",
+        0,
+        2,
+        0,
+        "[]",
+        true
+       ],
+       [
+        "init",
+        1,
+        2,
+        0,
+        "[]",
+        true
+       ],
+       [
+        "seg0",
+        4,
+        2,
+        0,
+        "[[0.08,1.08]]",
+        true
+       ],
+       [
+        "t+0.4",
+        4,
+        2,
+        0.5,
+        "[[0.08,1.08]]",
+        false
+       ],
+       [
+        "seg1+0.4",
+        4,
+        2,
+        0.75,
+        "[[0.08,2.08]]",
+        false
+       ],
+       [
+        "seg2+0.4",
+        4,
+        2,
+        1.25,
+        "[[0.08,3.08]]",
+        false
+       ],
+       [
+        "end",
+        4,
+        2,
+        1.5,
+        "[[0.08,4.08]]",
+        false
+       ],
+       [
+        "after-ended:ended",
+        4,
+        2,
+        4,
+        "[[0.08,4.08]]",
+        true
+       ]
+      ],
+      "final": {
+       "ct": 4,
+       "ended": true,
+       "paused": true,
+       "d": 4.08
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "play-to-end-muxed",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nconst EVN = ['loadstart', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'playing', 'waiting', 'seeking', 'seeked', 'stalled', 'suspend', 'emptied', 'ended', 'pause', 'play', 'resize', 'error', 'abort'];\nconst q = (x) => Math.round(x * 4) / 4;\nconst fl = (x) => Math.floor(x * 10 + 1e-6) / 10;\nfunction watch(m, ev, names = EVN, t0 = performance.now()) {\n  for (const n of names) m.addEventListener(n, () => ev.push(n + ' rs=' + m.readyState + ' ct=' + fl(m.currentTime) + (n === 'resize' ? ' ' + m.videoWidth + 'x' + m.videoHeight : '')));\n}\n\nconst {ms, v} = await open();\nconst ev = [];\nwatch(v, ev);\nconst sb = ms.addSourceBuffer(AVT);\nawait feed(sb, ['av-init.mp4', 'av-0.m4s', 'av-1.m4s', 'av-2.m4s', 'av-3.m4s']);\nms.endOfStream();\nawait sleep(100);\nconst before = {d: R(v.duration), b: ranges(v.buffered), rs: v.readyState};\nv.play();\nconst r = await waitEvent(v, 'ended', 8000);\nawait sleep(200);\nreturn {before, r, ev, ct: R(v.currentTime), ended: v.ended, paused: v.paused, rs: v.readyState, played: ranges(v.played), ms: ms.readyState, state: v.networkState};\n})()",
+     "value": {
+      "before": {
+       "d": 4.08,
+       "b": [
+        [
+         0,
+         4.08
+        ]
+       ],
+       "rs": 4
+      },
+      "r": "ended",
+      "ev": [
+       "durationchange rs=1 ct=0",
+       "resize rs=1 ct=0 320x240",
+       "loadedmetadata rs=1 ct=0",
+       "durationchange rs=1 ct=0",
+       "loadeddata rs=4 ct=0",
+       "canplay rs=4 ct=0",
+       "canplaythrough rs=4 ct=0",
+       "play rs=4 ct=0",
+       "playing rs=4 ct=0",
+       "pause rs=4 ct=4",
+       "ended rs=4 ct=4"
+      ],
+      "ct": 4.08,
+      "ended": true,
+      "paused": true,
+      "rs": 4,
+      "played": [
+       [
+        0,
+        4.08
+       ]
+      ],
+      "ms": "ended",
+      "state": 2
+     }
+    }
+   ]
+  },
+  {
+   "name": "play-over-gap",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nconst EVN = ['loadstart', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'playing', 'waiting', 'seeking', 'seeked', 'stalled', 'suspend', 'emptied', 'ended', 'pause', 'play', 'resize', 'error', 'abort'];\nconst q = (x) => Math.round(x * 4) / 4;\nconst fl = (x) => Math.floor(x * 10 + 1e-6) / 10;\nfunction watch(m, ev, names = EVN, t0 = performance.now()) {\n  for (const n of names) m.addEventListener(n, () => ev.push(n + ' rs=' + m.readyState + ' ct=' + fl(m.currentTime) + (n === 'resize' ? ' ' + m.videoWidth + 'x' + m.videoHeight : '')));\n}\n\nconst {ms, v} = await open();\nconst ev = [];\nwatch(v, ev, ['waiting', 'playing', 'stalled', 'ended', 'seeking', 'seeked', 'error', 'canplay']);\nconst sb = ms.addSourceBuffer(VT);\nawait feed(sb, ['v-init.mp4', 'v-0.m4s', 'v-1.m4s', 'v-gap-2.m4s', 'v-gap-3.m4s']);\nms.endOfStream();\nawait sleep(100);\nconst out = {b: ranges(v.buffered), d: R(v.duration)};\nv.play();\nconst series = [];\nfor (let i = 0; i < 24; i++) { await sleep(250); series.push([q(v.currentTime), v.readyState, v.paused ? 'P' : 'R']); }\nout.series = series;\nout.ev = ev;\nout.final = {ct: q(v.currentTime), ended: v.ended, rs: v.readyState};\nreturn out;\n})()",
+     "value": {
+      "b": [
+       [
+        0.08,
+        2.08
+       ],
+       [
+        2.56,
+        4.56
+       ]
+      ],
+      "d": 4.56,
+      "series": [
+       [
+        0.25,
+        4,
+        "R"
+       ],
+       [
+        0.5,
+        4,
+        "R"
+       ],
+       [
+        0.75,
+        4,
+        "R"
+       ],
+       [
+        1,
+        4,
+        "R"
+       ],
+       [
+        1.25,
+        4,
+        "R"
+       ],
+       [
+        1.5,
+        4,
+        "R"
+       ],
+       [
+        1.75,
+        4,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ],
+       [
+        2,
+        2,
+        "R"
+       ]
+      ],
+      "ev": [
+       "canplay rs=4 ct=0",
+       "playing rs=4 ct=0",
+       "waiting rs=2 ct=1.9"
+      ],
+      "final": {
+       "ct": 2,
+       "ended": false,
+       "rs": 2
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "gap-tolerance",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nconst EVN = ['loadstart', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'playing', 'waiting', 'seeking', 'seeked', 'stalled', 'suspend', 'emptied', 'ended', 'pause', 'play', 'resize', 'error', 'abort'];\nconst q = (x) => Math.round(x * 4) / 4;\nconst fl = (x) => Math.floor(x * 10 + 1e-6) / 10;\nfunction watch(m, ev, names = EVN, t0 = performance.now()) {\n  for (const n of names) m.addEventListener(n, () => ev.push(n + ' rs=' + m.readyState + ' ct=' + fl(m.currentTime) + (n === 'resize' ? ' ' + m.videoWidth + 'x' + m.videoHeight : '')));\n}\n\n// How large a gap does playback cross? Segment 1 is appended with a shifted start.\nconst out = {};\nfor (const delta of [0, 0.005, 0.02, 0.04, 0.05, 0.06, 0.07, 0.08, 0.1, 0.5]) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(VT);\n  await feed(sb, ['v-init.mp4', 'v-0.m4s']);\n  sb.timestampOffset = delta;\n  await append(sb, await fetchBytes('v-1.m4s'));\n  const b = ranges(v.buffered);\n  v.currentTime = 0.9;\n  v.play();\n  await sleep(1700);\n  out['d' + delta] = {b, ct: q(v.currentTime), rs: v.readyState, paused: v.paused};\n  v.remove();\n}\nreturn out;\n})()",
+     "value": {
+      "d0": {
+       "b": [
+        [
+         0.08,
+         2.08
+        ]
+       ],
+       "ct": 2,
+       "rs": 2,
+       "paused": false
+      },
+      "d0.005": {
+       "b": [
+        [
+         0.08,
+         2.085
+        ]
+       ],
+       "ct": 2,
+       "rs": 2,
+       "paused": false
+      },
+      "d0.02": {
+       "b": [
+        [
+         0.08,
+         2.1
+        ]
+       ],
+       "ct": 2,
+       "rs": 2,
+       "paused": false
+      },
+      "d0.04": {
+       "b": [
+        [
+         0.08,
+         2.12
+        ]
+       ],
+       "ct": 2,
+       "rs": 2,
+       "paused": false
+      },
+      "d0.05": {
+       "b": [
+        [
+         0.08,
+         1.08
+        ],
+        [
+         1.13,
+         2.13
+        ]
+       ],
+       "ct": 1,
+       "rs": 2,
+       "paused": false
+      },
+      "d0.06": {
+       "b": [
+        [
+         0.08,
+         1.08
+        ],
+        [
+         1.14,
+         2.14
+        ]
+       ],
+       "ct": 1,
+       "rs": 2,
+       "paused": false
+      },
+      "d0.07": {
+       "b": [
+        [
+         0.08,
+         1.08
+        ],
+        [
+         1.15,
+         2.15
+        ]
+       ],
+       "ct": 1,
+       "rs": 2,
+       "paused": false
+      },
+      "d0.08": {
+       "b": [
+        [
+         0.08,
+         1.08
+        ],
+        [
+         1.16,
+         2.16
+        ]
+       ],
+       "ct": 1,
+       "rs": 2,
+       "paused": false
+      },
+      "d0.1": {
+       "b": [
+        [
+         0.08,
+         1.08
+        ],
+        [
+         1.18,
+         2.18
+        ]
+       ],
+       "ct": 1,
+       "rs": 2,
+       "paused": false
+      },
+      "d0.5": {
+       "b": [
+        [
+         0.08,
+         1.08
+        ],
+        [
+         1.58,
+         2.58
+        ]
+       ],
+       "ct": 1,
+       "rs": 2,
+       "paused": false
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "ready-state-near-buffer-end",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nconst EVN = ['loadstart', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'playing', 'waiting', 'seeking', 'seeked', 'stalled', 'suspend', 'emptied', 'ended', 'pause', 'play', 'resize', 'error', 'abort'];\nconst q = (x) => Math.round(x * 4) / 4;\nconst fl = (x) => Math.floor(x * 10 + 1e-6) / 10;\nfunction watch(m, ev, names = EVN, t0 = performance.now()) {\n  for (const n of names) m.addEventListener(n, () => ev.push(n + ' rs=' + m.readyState + ' ct=' + fl(m.currentTime) + (n === 'resize' ? ' ' + m.videoWidth + 'x' + m.videoHeight : '')));\n}\n\nconst {ms, v} = await open();\nconst sb = ms.addSourceBuffer(VT);\nawait feed(sb, ['v-init.mp4', 'v-0.m4s', 'v-1.m4s']);\nconst out = {b: ranges(v.buffered)};\nfor (const t of [0, 0.08, 0.5, 1.0, 1.5, 1.9, 2.0, 2.01, 2.02, 2.03, 2.04, 2.05, 2.079, 2.08, 2.5, 5]) {\n  v.currentTime = t;\n  await sleep(150);\n  out['t' + t] = [v.readyState, v.seeking, R(v.currentTime)];\n}\nreturn out;\n})()",
+     "value": {
+      "b": [
+       [
+        0.08,
+        2.08
+       ]
+      ],
+      "t0": [
+       4,
+       false,
+       0
+      ],
+      "t0.08": [
+       4,
+       false,
+       0.08
+      ],
+      "t0.5": [
+       4,
+       false,
+       0.5
+      ],
+      "t1": [
+       4,
+       false,
+       1
+      ],
+      "t1.5": [
+       4,
+       false,
+       1.5
+      ],
+      "t1.9": [
+       4,
+       false,
+       1.9
+      ],
+      "t2": [
+       4,
+       false,
+       2
+      ],
+      "t2.01": [
+       1,
+       true,
+       2.01
+      ],
+      "t2.02": [
+       1,
+       true,
+       2.02
+      ],
+      "t2.03": [
+       1,
+       true,
+       2.03
+      ],
+      "t2.04": [
+       1,
+       true,
+       2.04
+      ],
+      "t2.05": [
+       1,
+       true,
+       2.05
+      ],
+      "t2.079": [
+       1,
+       true,
+       2.079
+      ],
+      "t2.08": [
+       1,
+       true,
+       2.08
+      ],
+      "t2.5": [
+       1,
+       true,
+       2.08
+      ],
+      "t5": [
+       1,
+       true,
+       2.08
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "seek-unbuffered-then-append",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nconst EVN = ['loadstart', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'playing', 'waiting', 'seeking', 'seeked', 'stalled', 'suspend', 'emptied', 'ended', 'pause', 'play', 'resize', 'error', 'abort'];\nconst q = (x) => Math.round(x * 4) / 4;\nconst fl = (x) => Math.floor(x * 10 + 1e-6) / 10;\nfunction watch(m, ev, names = EVN, t0 = performance.now()) {\n  for (const n of names) m.addEventListener(n, () => ev.push(n + ' rs=' + m.readyState + ' ct=' + fl(m.currentTime) + (n === 'resize' ? ' ' + m.videoWidth + 'x' + m.videoHeight : '')));\n}\n\nconst all = {};\nfor (const withDuration of [false, true]) {\nconst {ms, v} = await open();\nconst ev = [];\nwatch(v, ev, ['seeking', 'seeked', 'waiting', 'playing', 'canplay', 'canplaythrough', 'loadeddata', 'timeupdate', 'stalled']);\nconst sb = ms.addSourceBuffer(VT);\nawait feed(sb, ['v-init.mp4', 'v-0.m4s', 'v-1.m4s']);\nif (withDuration) ms.duration = 4.08;\nconst out = {};\nev.push('-- seek 2.5 (not buffered)');\nv.currentTime = 2.5;\nout.sync = {ct: v.currentTime, seeking: v.seeking, rs: v.readyState};\nawait sleep(300);\nout.waiting = {ct: R(v.currentTime), seeking: v.seeking, rs: v.readyState};\nev.push('-- append seg 3 (3.08-4.08, still not at 2.5)');\nawait append(sb, await fetchBytes('v-3.m4s')); await sleep(300);\nout.afterSeg3 = {ct: R(v.currentTime), seeking: v.seeking, rs: v.readyState, b: ranges(v.buffered)};\nev.push('-- append seg 2');\nawait append(sb, await fetchBytes('v-2.m4s')); await sleep(300);\nout.afterSeg2 = {ct: R(v.currentTime), seeking: v.seeking, rs: v.readyState, b: ranges(v.buffered)};\nev.push('-- seek back to 1.0 while playing');\nv.play(); await sleep(200);\nv.currentTime = 1.0; await sleep(300);\nout.backward = {ct: q(v.currentTime), seeking: v.seeking, rs: v.readyState};\nout.ev = ev.filter((e) => !e.startsWith('timeupdate'));\nout.timeupdates = ev.filter((e) => e.startsWith('timeupdate')).length > 0;\nall[withDuration ? 'durationSet' : 'durationInfinity'] = out;\nv.remove();\n}\nreturn all;\n})()",
+     "value": {
+      "durationInfinity": {
+       "sync": {
+        "ct": 2.08,
+        "seeking": true,
+        "rs": 1
+       },
+       "waiting": {
+        "ct": 2.08,
+        "seeking": true,
+        "rs": 1
+       },
+       "afterSeg3": {
+        "ct": 2.08,
+        "seeking": true,
+        "rs": 1,
+        "b": [
+         [
+          0.08,
+          2.08
+         ],
+         [
+          3.08,
+          4.08
+         ]
+        ]
+       },
+       "afterSeg2": {
+        "ct": 2.08,
+        "seeking": false,
+        "rs": 4,
+        "b": [
+         [
+          0.08,
+          4.08
+         ]
+        ]
+       },
+       "backward": {
+        "ct": 1.25,
+        "seeking": false,
+        "rs": 4
+       },
+       "ev": [
+        "loadeddata rs=4 ct=0",
+        "canplay rs=4 ct=0",
+        "canplaythrough rs=4 ct=0",
+        "-- seek 2.5 (not buffered)",
+        "seeking rs=1 ct=2",
+        "-- append seg 3 (3.08-4.08, still not at 2.5)",
+        "-- append seg 2",
+        "seeked rs=4 ct=2",
+        "canplay rs=4 ct=2",
+        "canplaythrough rs=4 ct=2",
+        "-- seek back to 1.0 while playing",
+        "playing rs=4 ct=2",
+        "seeking rs=1 ct=1",
+        "waiting rs=1 ct=1",
+        "seeked rs=4 ct=1",
+        "canplay rs=4 ct=1",
+        "playing rs=4 ct=1",
+        "canplaythrough rs=4 ct=1"
+       ],
+       "timeupdates": true
+      },
+      "durationSet": {
+       "sync": {
+        "ct": 2.5,
+        "seeking": true,
+        "rs": 1
+       },
+       "waiting": {
+        "ct": 2.5,
+        "seeking": true,
+        "rs": 1
+       },
+       "afterSeg3": {
+        "ct": 2.5,
+        "seeking": true,
+        "rs": 1,
+        "b": [
+         [
+          0.08,
+          2.08
+         ],
+         [
+          3.08,
+          4.08
+         ]
+        ]
+       },
+       "afterSeg2": {
+        "ct": 2.5,
+        "seeking": false,
+        "rs": 4,
+        "b": [
+         [
+          0.08,
+          4.08
+         ]
+        ]
+       },
+       "backward": {
+        "ct": 1.25,
+        "seeking": false,
+        "rs": 4
+       },
+       "ev": [
+        "loadeddata rs=4 ct=0",
+        "canplay rs=4 ct=0",
+        "canplaythrough rs=4 ct=0",
+        "-- seek 2.5 (not buffered)",
+        "seeking rs=1 ct=2.5",
+        "-- append seg 3 (3.08-4.08, still not at 2.5)",
+        "-- append seg 2",
+        "seeked rs=4 ct=2.5",
+        "canplay rs=4 ct=2.5",
+        "canplaythrough rs=4 ct=2.5",
+        "-- seek back to 1.0 while playing",
+        "playing rs=4 ct=2.5",
+        "seeking rs=1 ct=1",
+        "waiting rs=1 ct=1",
+        "seeked rs=4 ct=1",
+        "canplay rs=4 ct=1",
+        "playing rs=4 ct=1",
+        "canplaythrough rs=4 ct=1"
+       ],
+       "timeupdates": true
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "stall-and-resume",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nconst EVN = ['loadstart', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'playing', 'waiting', 'seeking', 'seeked', 'stalled', 'suspend', 'emptied', 'ended', 'pause', 'play', 'resize', 'error', 'abort'];\nconst q = (x) => Math.round(x * 4) / 4;\nconst fl = (x) => Math.floor(x * 10 + 1e-6) / 10;\nfunction watch(m, ev, names = EVN, t0 = performance.now()) {\n  for (const n of names) m.addEventListener(n, () => ev.push(n + ' rs=' + m.readyState + ' ct=' + fl(m.currentTime) + (n === 'resize' ? ' ' + m.videoWidth + 'x' + m.videoHeight : '')));\n}\n\nconst {ms, v} = await open();\nconst ev = [];\nwatch(v, ev, ['waiting', 'playing', 'stalled', 'canplay', 'canplaythrough', 'ended', 'pause']);\nconst sb = ms.addSourceBuffer(VT);\nawait feed(sb, ['v-init.mp4', 'v-0.m4s']);\nv.play();\nconst series = [];\nfor (let i = 0; i < 12; i++) { await sleep(250); series.push([q(v.currentTime), v.readyState]); }\nconst out = {stalledAt: series, evBefore: ev.slice(), paused: v.paused};\nev.push('-- append seg1');\nawait append(sb, await fetchBytes('v-1.m4s'));\nconst series2 = [];\nfor (let i = 0; i < 8; i++) { await sleep(250); series2.push([q(v.currentTime), v.readyState]); }\nout.resumed = series2;\nout.ev = ev;\nreturn out;\n})()",
+     "value": {
+      "stalledAt": [
+       [
+        0.25,
+        4
+       ],
+       [
+        0.5,
+        4
+       ],
+       [
+        0.75,
+        4
+       ],
+       [
+        1,
+        2
+       ],
+       [
+        1,
+        2
+       ],
+       [
+        1,
+        2
+       ],
+       [
+        1,
+        2
+       ],
+       [
+        1,
+        2
+       ],
+       [
+        1,
+        2
+       ],
+       [
+        1,
+        2
+       ],
+       [
+        1,
+        2
+       ],
+       [
+        1,
+        2
+       ]
+      ],
+      "evBefore": [
+       "waiting rs=1 ct=0",
+       "canplay rs=4 ct=0",
+       "playing rs=4 ct=0",
+       "canplaythrough rs=4 ct=0",
+       "waiting rs=2 ct=0.9"
+      ],
+      "paused": false,
+      "resumed": [
+       [
+        1.25,
+        4
+       ],
+       [
+        1.5,
+        4
+       ],
+       [
+        1.75,
+        4
+       ],
+       [
+        2,
+        4
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        2,
+        2
+       ]
+      ],
+      "ev": [
+       "waiting rs=1 ct=0",
+       "canplay rs=4 ct=0",
+       "playing rs=4 ct=0",
+       "canplaythrough rs=4 ct=0",
+       "waiting rs=2 ct=0.9",
+       "-- append seg1",
+       "canplay rs=4 ct=0.9",
+       "playing rs=4 ct=0.9",
+       "canplaythrough rs=4 ct=0.9",
+       "waiting rs=2 ct=1.9"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "resize-on-new-init",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nconst EVN = ['loadstart', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'playing', 'waiting', 'seeking', 'seeked', 'stalled', 'suspend', 'emptied', 'ended', 'pause', 'play', 'resize', 'error', 'abort'];\nconst q = (x) => Math.round(x * 4) / 4;\nconst fl = (x) => Math.floor(x * 10 + 1e-6) / 10;\nfunction watch(m, ev, names = EVN, t0 = performance.now()) {\n  for (const n of names) m.addEventListener(n, () => ev.push(n + ' rs=' + m.readyState + ' ct=' + fl(m.currentTime) + (n === 'resize' ? ' ' + m.videoWidth + 'x' + m.videoHeight : '')));\n}\n\nconst {ms, v} = await open();\nconst ev = [];\nwatch(v, ev, ['resize', 'loadedmetadata', 'waiting', 'playing', 'stalled', 'seeking', 'seeked', 'error', 'durationchange', 'emptied']);\nconst sb = ms.addSourceBuffer(VT);\nawait feed(sb, ['v-init.mp4', 'v-0.m4s']);\nv.play();\nawait sleep(300);\nev.push('-- switch: init + segment of the second rendition, ct=' + fl(v.currentTime));\nconst out = {before: [v.videoWidth, v.videoHeight]};\nout.appends = [await append(sb, await fetchBytes('vb-init.mp4')), await append(sb, await fetchBytes('vb-1.m4s'))];\nout.afterAppend = [v.videoWidth, v.videoHeight, fl(v.currentTime)];\nconst series = [];\nfor (let i = 0; i < 10; i++) { await sleep(150); series.push([q(v.currentTime), v.videoWidth + 'x' + v.videoHeight, v.readyState]); }\nout.series = series;\nout.ev = ev;\nout.b = ranges(v.buffered);\nout.err = v.error && v.error.code;\nreturn out;\n})()",
+     "value": {
+      "before": [
+       320,
+       240
+      ],
+      "appends": [
+       "updatestart,update,updateend",
+       "updatestart,update,updateend"
+      ],
+      "afterAppend": [
+       320,
+       240,
+       0.3
+      ],
+      "series": [
+       [
+        0.5,
+        "320x240",
+        4
+       ],
+       [
+        0.5,
+        "320x240",
+        4
+       ],
+       [
+        0.75,
+        "320x240",
+        4
+       ],
+       [
+        1,
+        "320x240",
+        4
+       ],
+       [
+        1,
+        "320x240",
+        4
+       ],
+       [
+        1.25,
+        "480x360",
+        4
+       ],
+       [
+        1.25,
+        "480x360",
+        4
+       ],
+       [
+        1.5,
+        "480x360",
+        4
+       ],
+       [
+        1.75,
+        "480x360",
+        4
+       ],
+       [
+        1.75,
+        "480x360",
+        4
+       ]
+      ],
+      "ev": [
+       "durationchange rs=1 ct=0",
+       "resize rs=1 ct=0 320x240",
+       "loadedmetadata rs=1 ct=0",
+       "waiting rs=1 ct=0",
+       "playing rs=4 ct=0",
+       "-- switch: init + segment of the second rendition, ct=0.2",
+       "resize rs=4 ct=1 480x360"
+      ],
+      "b": [
+       [
+        0.08,
+        2.08
+       ]
+      ],
+      "err": null
+     }
+    }
+   ]
+  },
+  {
+   "name": "resize-with-change-type",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nconst EVN = ['loadstart', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'playing', 'waiting', 'seeking', 'seeked', 'stalled', 'suspend', 'emptied', 'ended', 'pause', 'play', 'resize', 'error', 'abort'];\nconst q = (x) => Math.round(x * 4) / 4;\nconst fl = (x) => Math.floor(x * 10 + 1e-6) / 10;\nfunction watch(m, ev, names = EVN, t0 = performance.now()) {\n  for (const n of names) m.addEventListener(n, () => ev.push(n + ' rs=' + m.readyState + ' ct=' + fl(m.currentTime) + (n === 'resize' ? ' ' + m.videoWidth + 'x' + m.videoHeight : '')));\n}\n\nconst {ms, v} = await open();\nconst ev = [];\nwatch(v, ev, ['resize', 'loadedmetadata', 'waiting', 'playing', 'stalled', 'seeking', 'seeked', 'error']);\nconst sb = ms.addSourceBuffer(VT);\nawait feed(sb, ['v-init.mp4', 'v-0.m4s', 'v-1.m4s']);\nv.play();\nawait sleep(300);\nsb.changeType('video/mp4; codecs=\"avc1.64001e\"');\nconst out = {};\nout.appends = [await append(sb, await fetchBytes('vb-init.mp4')), await append(sb, await fetchBytes('vb-2.m4s'))];\nconst series = [];\nfor (let i = 0; i < 14; i++) { await sleep(250); series.push([q(v.currentTime), v.videoWidth + 'x' + v.videoHeight, v.readyState]); }\nout.series = series;\nout.ev = ev;\nout.b = ranges(v.buffered);\nreturn out;\n})()",
+     "value": {
+      "appends": [
+       "updatestart,update,updateend",
+       "updatestart,update,updateend"
+      ],
+      "series": [
+       [
+        0.5,
+        "320x240",
+        4
+       ],
+       [
+        0.75,
+        "320x240",
+        4
+       ],
+       [
+        1,
+        "320x240",
+        4
+       ],
+       [
+        1.25,
+        "320x240",
+        4
+       ],
+       [
+        1.5,
+        "320x240",
+        4
+       ],
+       [
+        1.75,
+        "320x240",
+        4
+       ],
+       [
+        2,
+        "320x240",
+        4
+       ],
+       [
+        2.25,
+        "480x360",
+        4
+       ],
+       [
+        2.5,
+        "480x360",
+        4
+       ],
+       [
+        2.75,
+        "480x360",
+        4
+       ],
+       [
+        3,
+        "480x360",
+        2
+       ],
+       [
+        3,
+        "480x360",
+        2
+       ],
+       [
+        3,
+        "480x360",
+        2
+       ],
+       [
+        3,
+        "480x360",
+        2
+       ]
+      ],
+      "ev": [
+       "resize rs=1 ct=0 320x240",
+       "loadedmetadata rs=1 ct=0",
+       "playing rs=4 ct=0",
+       "resize rs=4 ct=2 480x360",
+       "waiting rs=2 ct=2.9"
+      ],
+      "b": [
+       [
+        0.08,
+        3.08
+       ]
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "audio-only-source",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nconst EVN = ['loadstart', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'playing', 'waiting', 'seeking', 'seeked', 'stalled', 'suspend', 'emptied', 'ended', 'pause', 'play', 'resize', 'error', 'abort'];\nconst q = (x) => Math.round(x * 4) / 4;\nconst fl = (x) => Math.floor(x * 10 + 1e-6) / 10;\nfunction watch(m, ev, names = EVN, t0 = performance.now()) {\n  for (const n of names) m.addEventListener(n, () => ev.push(n + ' rs=' + m.readyState + ' ct=' + fl(m.currentTime) + (n === 'resize' ? ' ' + m.videoWidth + 'x' + m.videoHeight : '')));\n}\n\nconst ms = new MediaSource();\nconst au = document.createElement('audio'); au.muted = true; document.body.append(au);\nconst ev = [];\nwatch(au, ev, ['loadedmetadata', 'loadeddata', 'canplay', 'canplaythrough', 'playing', 'waiting', 'ended', 'error', 'durationchange']);\nau.src = URL.createObjectURL(ms);\nawait waitEvent(ms, 'sourceopen');\nconst sb = ms.addSourceBuffer(AT);\nawait feed(sb, ['a-init.mp4', 'a-0.m4s', 'a-1.m4s']);\nms.endOfStream();\nawait sleep(100);\nau.play();\nconst r = await waitEvent(au, 'ended', 4000);\nreturn {r, ev, ct: R(au.currentTime), d: R(au.duration), b: ranges(au.buffered), ms: ms.readyState};\n})()",
+     "value": {
+      "r": "ended",
+      "ev": [
+       "durationchange rs=1 ct=0",
+       "loadedmetadata rs=1 ct=0",
+       "loadeddata rs=4 ct=0",
+       "canplay rs=4 ct=0",
+       "canplaythrough rs=4 ct=0",
+       "durationchange rs=4 ct=0",
+       "playing rs=4 ct=0",
+       "ended rs=4 ct=2"
+      ],
+      "ct": 2.005,
+      "d": 2.005,
+      "b": [
+       [
+        0,
+        2.005
+       ]
+      ],
+      "ms": "ended"
+     }
+    }
+   ]
+  },
+  {
+   "name": "frames-at-paused-times",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\nconst times = [0.5, 1.5, 2.5, 3.5];\nconst out = [];\nfor (let i = 0; i < 4; i++) {\n  const v = document.getElementById('p' + i);\n  const ms = new MediaSource();\n  v.src = URL.createObjectURL(ms);\n  await waitEvent(ms, 'sourceopen');\n  const sb = ms.addSourceBuffer(VT);\n  await feed(sb, ['v-init.mp4', 'v-0.m4s', 'v-1.m4s', 'v-2.m4s', 'v-3.m4s']);\n  ms.endOfStream();\n  const shown = new Promise((res) => { const t = setTimeout(res, 1500); v.requestVideoFrameCallback(() => { clearTimeout(t); res(); }); });\n  v.currentTime = times[i];\n  await waitEvent(v, 'seeked');\n  await shown;\n  await sleep(300);\n  out.push([R(v.currentTime), v.readyState, v.paused, ranges(v.buffered)]);\n}\nreturn out;\n})()",
+     "value": [
+      [
+       0.5,
+       4,
+       true,
+       [
+        [
+         0.08,
+         4.08
+        ]
+       ]
+      ],
+      [
+       1.5,
+       4,
+       true,
+       [
+        [
+         0.08,
+         4.08
+        ]
+       ]
+      ],
+      [
+       2.5,
+       4,
+       true,
+       [
+        [
+         0.08,
+         4.08
+        ]
+       ]
+      ],
+      [
+       3.5,
+       4,
+       true,
+       [
+        [
+         0.08,
+         4.08
+        ]
+       ]
+      ]
+     ]
+    },
+    {
+     "kind": "pixels",
+     "label": "#p0[1]",
+     "pixels": [
+      [
+       255,
+       117,
+       0
+      ],
+      [
+       0,
+       53,
+       3
+      ],
+      [
+       0,
+       12,
+       252
+      ],
+      [
+       0,
+       231,
+       253
+      ],
+      [
+       255,
+       24,
+       0
+      ],
+      [
+       0,
+       14,
+       253
+      ],
+      [
+       255,
+       241,
+       2
+      ],
+      [
+       255,
+       39,
+       253
+      ]
+     ],
+     "points": [
+      [
+       10,
+       10
+      ],
+      [
+       60,
+       20
+      ],
+      [
+       160,
+       100
+      ],
+      [
+       300,
+       180
+      ],
+      [
+       20,
+       190
+      ],
+      [
+       200,
+       60
+      ],
+      [
+       120,
+       150
+      ],
+      [
+       250,
+       120
+      ]
+     ],
+     "area": [
+      0.0,
+      0.0,
+      320.0,
+      240.0
+     ]
+    },
+    {
+     "kind": "pixels",
+     "label": "#p1[1]",
+     "pixels": [
+      [
+       255,
+       134,
+       3
+      ],
+      [
+       0,
+       53,
+       1
+      ],
+      [
+       0,
+       14,
+       253
+      ],
+      [
+       255,
+       74,
+       0
+      ],
+      [
+       255,
+       24,
+       0
+      ],
+      [
+       0,
+       14,
+       253
+      ],
+      [
+       255,
+       241,
+       2
+      ],
+      [
+       255,
+       39,
+       253
+      ]
+     ],
+     "points": [
+      [
+       10,
+       10
+      ],
+      [
+       60,
+       20
+      ],
+      [
+       160,
+       100
+      ],
+      [
+       300,
+       180
+      ],
+      [
+       20,
+       190
+      ],
+      [
+       200,
+       60
+      ],
+      [
+       120,
+       150
+      ],
+      [
+       250,
+       120
+      ]
+     ],
+     "area": [
+      320.0,
+      0.0,
+      320.0,
+      240.0
+     ]
+    },
+    {
+     "kind": "pixels",
+     "label": "#p2[1]",
+     "pixels": [
+      [
+       255,
+       134,
+       3
+      ],
+      [
+       0,
+       53,
+       1
+      ],
+      [
+       2,
+       13,
+       253
+      ],
+      [
+       0,
+       230,
+       255
+      ],
+      [
+       255,
+       25,
+       0
+      ],
+      [
+       0,
+       14,
+       253
+      ],
+      [
+       248,
+       229,
+       1
+      ],
+      [
+       255,
+       48,
+       255
+      ]
+     ],
+     "points": [
+      [
+       10,
+       10
+      ],
+      [
+       60,
+       20
+      ],
+      [
+       160,
+       100
+      ],
+      [
+       300,
+       180
+      ],
+      [
+       20,
+       190
+      ],
+      [
+       200,
+       60
+      ],
+      [
+       120,
+       150
+      ],
+      [
+       250,
+       120
+      ]
+     ],
+     "area": [
+      0.0,
+      200.0,
+      320.0,
+      240.0
+     ]
+    },
+    {
+     "kind": "pixels",
+     "label": "#p3[1]",
+     "pixels": [
+      [
+       255,
+       134,
+       0
+      ],
+      [
+       0,
+       54,
+       2
+      ],
+      [
+       0,
+       14,
+       253
+      ],
+      [
+       0,
+       230,
+       255
+      ],
+      [
+       255,
+       24,
+       0
+      ],
+      [
+       0,
+       14,
+       253
+      ],
+      [
+       128,
+       128,
+       128
+      ],
+      [
+       255,
+       39,
+       253
+      ]
+     ],
+     "points": [
+      [
+       10,
+       10
+      ],
+      [
+       60,
+       20
+      ],
+      [
+       160,
+       100
+      ],
+      [
+       300,
+       180
+      ],
+      [
+       20,
+       190
+      ],
+      [
+       200,
+       60
+      ],
+      [
+       120,
+       150
+      ],
+      [
+       250,
+       120
+      ]
+     ],
+     "area": [
+      320.0,
+      200.0,
+      320.0,
+      240.0
+     ]
+    }
+   ]
+  },
+  {
+   "name": "start-gap-threshold",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\n// M15 step 2: the largest gap between 0 and the first buffered frame that\n// playback from 0 crosses (data shifted by timestampOffset).\nconst fl = (x) => Math.floor(x * 100 + 1e-6) / 100;\nconst out = {};\nfor (const off of [0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 1]) {\n  const {ms, v} = await open({id: 'v' + off});\n  const sb = ms.addSourceBuffer(VT);\n  await feed(sb, ['v-init.mp4']);\n  sb.timestampOffset = off;\n  await feed(sb, ['v-0.m4s', 'v-1.m4s']);\n  await sleep(100);\n  const before = [v.readyState, R(v.currentTime)];\n  const p = v.play().then(() => 'ok', (e) => errName(e));\n  await sleep(600);\n  const play = await Promise.race([p, sleep(10).then(() => 'pending')]);\n  out['off' + off] = {b: ranges(v.buffered), before, play, after: [v.readyState, fl(v.currentTime), v.paused]};\n  v.pause(); v.remove();\n}\nreturn out;\n})()",
+     "value": {
+      "off0": {
+       "b": [
+        [
+         0.08,
+         2.08
+        ]
+       ],
+       "before": [
+        4,
+        0
+       ],
+       "play": "ok",
+       "after": [
+        4,
+        0.6,
+        false
+       ]
+      },
+      "off0.05": {
+       "b": [
+        [
+         0.13,
+         2.13
+        ]
+       ],
+       "before": [
+        4,
+        0
+       ],
+       "play": "ok",
+       "after": [
+        4,
+        0.6,
+        false
+       ]
+      },
+      "off0.1": {
+       "b": [
+        [
+         0.18,
+         2.18
+        ]
+       ],
+       "before": [
+        4,
+        0
+       ],
+       "play": "ok",
+       "after": [
+        4,
+        0.6,
+        false
+       ]
+      },
+      "off0.15": {
+       "b": [
+        [
+         0.23,
+         2.23
+        ]
+       ],
+       "before": [
+        4,
+        0
+       ],
+       "play": "ok",
+       "after": [
+        4,
+        0.6,
+        false
+       ]
+      },
+      "off0.2": {
+       "b": [
+        [
+         0.28,
+         2.28
+        ]
+       ],
+       "before": [
+        4,
+        0
+       ],
+       "play": "ok",
+       "after": [
+        4,
+        0.6,
+        false
+       ]
+      },
+      "off0.3": {
+       "b": [
+        [
+         0.38,
+         2.38
+        ]
+       ],
+       "before": [
+        4,
+        0
+       ],
+       "play": "ok",
+       "after": [
+        4,
+        0.6,
+        false
+       ]
+      },
+      "off0.5": {
+       "b": [
+        [
+         0.58,
+         2.58
+        ]
+       ],
+       "before": [
+        4,
+        0
+       ],
+       "play": "ok",
+       "after": [
+        4,
+        0.6,
+        false
+       ]
+      },
+      "off0.6": {
+       "b": [
+        [
+         0.68,
+         2.68
+        ]
+       ],
+       "before": [
+        4,
+        0
+       ],
+       "play": "ok",
+       "after": [
+        4,
+        0.6,
+        false
+       ]
+      },
+      "off0.7": {
+       "b": [
+        [
+         0.78,
+         2.78
+        ]
+       ],
+       "before": [
+        4,
+        0
+       ],
+       "play": "ok",
+       "after": [
+        4,
+        0.59,
+        false
+       ]
+      },
+      "off0.8": {
+       "b": [
+        [
+         0.88,
+         2.88
+        ]
+       ],
+       "before": [
+        4,
+        0
+       ],
+       "play": "ok",
+       "after": [
+        4,
+        0.6,
+        false
+       ]
+      },
+      "off0.85": {
+       "b": [
+        [
+         0.93,
+         2.93
+        ]
+       ],
+       "before": [
+        4,
+        0
+       ],
+       "play": "ok",
+       "after": [
+        4,
+        0.6,
+        false
+       ]
+      },
+      "off0.9": {
+       "b": [
+        [
+         0.98,
+         2.98
+        ]
+       ],
+       "before": [
+        4,
+        0
+       ],
+       "play": "ok",
+       "after": [
+        4,
+        0.6,
+        false
+       ]
+      },
+      "off0.95": {
+       "b": [
+        [
+         1.03,
+         3.03
+        ]
+       ],
+       "before": [
+        1,
+        0
+       ],
+       "play": "pending",
+       "after": [
+        1,
+        0,
+        false
+       ]
+      },
+      "off1": {
+       "b": [
+        [
+         1.08,
+         3.08
+        ]
+       ],
+       "before": [
+        1,
+        0
+       ],
+       "play": "pending",
+       "after": [
+        1,
+        0,
+        false
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "seek-before-range",
+   "viewport": [
+    640,
+    400
+   ],
+   "results": [
+    {
+     "kind": "js",
+     "label": "(async () => {\n// M15 step 3b1: seeks to a position before a buffered range.\nconst q = (x) => Math.round(x * 4) / 4;\nconst out = {};\nconst names = ['seeking', 'seeked', 'waiting', 'playing', 'canplay', 'canplaythrough'];\n{\n  const {ms, v} = await open({id: 'va'});\n  const ev = [];\n  for (const n of names) v.addEventListener(n, () => ev.push(n + ' rs=' + v.readyState));\n  const sb = ms.addSourceBuffer(VT);\n  await feed(sb, ['v-init.mp4', 'v-0.m4s', 'v-1.m4s']);\n  await v.play();\n  await sleep(500);\n  v.pause();\n  ev.push('-- seek 0');\n  v.currentTime = 0;\n  await sleep(300);\n  out.zero = {ct: R(v.currentTime), rs: v.readyState, seeking: v.seeking, ev};\n  v.play();\n  await sleep(500);\n  out.zeroPlay = [q(v.currentTime), v.readyState, v.paused];\n  v.pause(); v.remove();\n}\nfor (const target of [5, 5.5, 5.8, 5.88]) {\n  const {ms, v} = await open({id: 'vb' + target});\n  const ev = [];\n  for (const n of names) v.addEventListener(n, () => ev.push(n + ' rs=' + v.readyState));\n  const sb = ms.addSourceBuffer(VT);\n  await feed(sb, ['v-init.mp4']);\n  sb.timestampOffset = 5.82;\n  await feed(sb, ['v-0.m4s', 'v-1.m4s']);\n  await sleep(100);\n  v.currentTime = target;\n  await sleep(300);\n  const after = [R(v.currentTime), v.readyState, v.seeking];\n  const p = v.play().then(() => 'ok', (e) => errName(e));\n  await sleep(600);\n  const play = await Promise.race([p, sleep(10).then(() => 'pending')]);\n  out['t' + target] = {b: ranges(v.buffered), after, play, then: [q(v.currentTime), v.readyState, v.seeking, v.paused], ev};\n  v.pause(); v.remove();\n}\nreturn out;\n})()",
+     "value": {
+      "zero": {
+       "ct": 0,
+       "rs": 4,
+       "seeking": false,
+       "ev": [
+        "canplay rs=4",
+        "canplaythrough rs=4",
+        "playing rs=4",
+        "-- seek 0",
+        "seeking rs=1",
+        "seeked rs=4",
+        "canplay rs=4",
+        "canplaythrough rs=4",
+        "playing rs=4"
+       ]
+      },
+      "zeroPlay": [
+       0.5,
+       4,
+       false
+      ],
+      "t5": {
+       "b": [
+        [
+         5.9,
+         7.9
+        ]
+       ],
+       "after": [
+        5,
+        1,
+        true
+       ],
+       "play": "pending",
+       "then": [
+        5,
+        1,
+        true,
+        false
+       ],
+       "ev": [
+        "seeking rs=1",
+        "waiting rs=1"
+       ]
+      },
+      "t5.5": {
+       "b": [
+        [
+         5.9,
+         7.9
+        ]
+       ],
+       "after": [
+        5.5,
+        1,
+        true
+       ],
+       "play": "pending",
+       "then": [
+        5.5,
+        1,
+        true,
+        false
+       ],
+       "ev": [
+        "seeking rs=1",
+        "waiting rs=1"
+       ]
+      },
+      "t5.8": {
+       "b": [
+        [
+         5.9,
+         7.9
+        ]
+       ],
+       "after": [
+        5.8,
+        1,
+        true
+       ],
+       "play": "pending",
+       "then": [
+        5.75,
+        1,
+        true,
+        false
+       ],
+       "ev": [
+        "seeking rs=1",
+        "waiting rs=1"
+       ]
+      },
+      "t5.88": {
+       "b": [
+        [
+         5.9,
+         7.9
+        ]
+       ],
+       "after": [
+        5.88,
+        4,
+        false
+       ],
+       "play": "ok",
+       "then": [
+        6.5,
+        4,
+        false,
+        false
+       ],
+       "ev": [
+        "seeking rs=1",
+        "seeked rs=4",
+        "canplay rs=4",
+        "canplaythrough rs=4",
+        "playing rs=4"
+       ]
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

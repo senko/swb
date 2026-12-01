@@ -54,6 +54,10 @@ pub(super) struct HeldCompletions {
     ranges: Vec<(RequestId, RequestId)>,
     /// The completions that arrived for those requests.
     waiting: VecDeque<Completion>,
+    /// Completions that arrived in virtual time while the pipeline of a
+    /// `MediaSource` decoded an append (M15 step 3b1,
+    /// `Page::media_source_holds_network`), in order.
+    for_media: VecDeque<Completion>,
 }
 
 impl HeldCompletions {
@@ -118,7 +122,36 @@ impl Page {
             self.held.waiting.push_back(completion);
             return false;
         }
+        if !self.held.for_media.is_empty() || self.media_source_holds_network() {
+            self.held.for_media.push_back(completion);
+            return false;
+        }
         self.handle_completion(completion)
+    }
+
+    /// Handles the completions that waited for the pipeline of a
+    /// `MediaSource`, in order, once it has settled. Returns true if one
+    /// changed something.
+    pub(super) fn release_media_held(&mut self) -> bool {
+        let mut changed = false;
+        while !self.media_source_holds_network()
+            && let Some(completion) = self.held.for_media.pop_front()
+        {
+            if self.held.contains(completion.id) {
+                self.held.waiting.push_back(completion);
+                continue;
+            }
+            changed |= self.handle_completion(completion);
+        }
+        changed
+    }
+
+    /// True if a completion waits for the pipeline of a `MediaSource`
+    /// ([`Self::release_media_held`]). It has left the loader, so
+    /// `is_loading` does not count it: idleness and the load wait for it
+    /// (the next pump releases it once the pipeline has settled).
+    pub(super) fn has_media_held(&self) -> bool {
+        !self.held.for_media.is_empty()
     }
 
     /// True if requests of input dispatches wait for a rendering update:

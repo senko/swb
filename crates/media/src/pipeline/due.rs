@@ -39,27 +39,43 @@ impl Pipeline {
     }
 
     /// The media time up to which the decoded data reaches (the audio when
-    /// it plays and is not in a gap, else the video).
+    /// it plays and is not in a gap, else the video). With the packet feed a
+    /// video that waits for data ends it too, at the start of the last
+    /// decoded frame (Chromium's `waiting` comes when the last frame shows:
+    /// at 0.96 s with frames to 1.04 s decoded, rows `stall-and-resume` and
+    /// `play-over-gap`), as the audio's end does (ADR 0048 section 6, "The
+    /// end of the data and gaps").
     pub(super) fn covered(&self, st: &State) -> i64 {
-        if st.audio_on && !self.audio_gap {
-            if st.audio_drained == Some(st.epoch) {
-                return i64::MAX;
-            }
-            if st.demux_epoch != st.epoch {
-                return self.position;
-            }
-            return st.audio_end_us.unwrap_or(self.position);
-        }
-        if st.video_on
+        let video = if st.video_on
             && st.video_drained != Some(st.epoch)
             && !st.frames.iter().any(|f| f.epoch == st.epoch)
         {
-            return self
-                .current
-                .as_ref()
-                .map_or(self.position, |c| c.pts_us.saturating_add(c.duration_us));
+            let starved = st.video_starved();
+            self.current.as_ref().map_or(self.position, |c| {
+                if starved {
+                    c.pts_us
+                } else {
+                    c.pts_us.saturating_add(c.duration_us)
+                }
+            })
+        } else {
+            i64::MAX
+        };
+        if st.audio_on && !self.audio_gap {
+            let audio = if st.audio_drained == Some(st.epoch) {
+                i64::MAX
+            } else if st.demux_epoch != st.epoch {
+                self.position
+            } else {
+                st.audio_end_us.unwrap_or(self.position)
+            };
+            return if st.video_starved() {
+                audio.min(video)
+            } else {
+                audio
+            };
         }
-        i64::MAX
+        video
     }
 
     /// Whether the mixer has taken every decoded sample and the audio has
@@ -113,10 +129,25 @@ impl Pipeline {
             frame.map(|f| f.pts_us),
             self.next_timeupdate,
             Some(self.end_time(st)),
+            self.feed_stop(st),
         ]
         .into_iter()
         .flatten()
         .min()
+    }
+
+    /// Where the clock of a packet feed that waits for the page stops: just
+    /// past the end of the decoded data ([`Pipeline::covered`]; the underrun
+    /// comes when the media time passes it), a due time, so that the
+    /// underrun comes there and not at the next frame or `timeupdate` point
+    /// (in virtual time a page task at that point would see the clock past
+    /// the data). `None` while the feed has data or the decoders work.
+    pub(super) fn feed_stop(&self, st: &State) -> Option<i64> {
+        if !st.feed || !(st.video_starved() || st.stalled_on_feed()) {
+            return None;
+        }
+        let covered = self.covered(st);
+        (covered < i64::MAX).then(|| covered.saturating_add(1))
     }
 
     /// The clock time of the next due item (a frame, a `timeupdate` point,
@@ -247,7 +278,7 @@ impl Pipeline {
             && self.seeking.is_none()
             && !self.underrun
             && st.events.is_empty();
-        let enough = live && (st.stalled_on_owner() || drained(&st));
+        let enough = live && (st.stalled_on_owner() || st.stalled_on_feed() || drained(&st));
         if live && !enough {
             st.wants_notify = true;
             let watch = self.note_needs(&mut st, true);
@@ -275,7 +306,9 @@ impl Pipeline {
     /// Returns the time of the first check when the watchdog must start to
     /// watch the pipeline.
     pub(super) fn note_needs(&self, st: &mut State, needs: bool) -> Option<Instant> {
-        let needs = needs || (self.underrun && self.playing);
+        // A feed that waits for the page waits for appends, not for a stuck
+        // thread (ADR 0048 section 6, "The watchdog").
+        let needs = (needs || (self.underrun && self.playing)) && !st.stalled_on_feed();
         if needs && !st.watch.needs_data {
             // The limit counts from here (also after a long pause).
             st.watch.since = Instant::now();
@@ -312,9 +345,15 @@ impl Pipeline {
                     !ready_for(st, t)
                 }
             })
+        } else if st.feed && self.playing && !self.ended && self.underrun {
+            // An append brought data after an underrun: the feed decodes it,
+            // and playback resumes at the page time of the append (in
+            // virtual time; a feed that waits for the page has no pending
+            // work, below).
+            !self.can_resume(st, self.position)
         } else {
             false
         };
-        needs && !st.stalled_on_owner()
+        needs && !st.stalled_on_owner() && !st.stalled_on_feed()
     }
 }

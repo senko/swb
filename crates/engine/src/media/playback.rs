@@ -313,6 +313,14 @@ impl Media {
     /// <https://html.spec.whatwg.org/multipage/media.html#seeking>
     pub(super) fn do_seek(&mut self, node: NodeId, seconds: f64) {
         let now_ms = self.now_ms();
+        // A `MediaSource` of duration +Infinity: a seek past the buffered
+        // end goes to it (measured: 2.5 becomes 2.08, row
+        // `seek-unbuffered-then-append`).
+        let buffered_end = self
+            .elements
+            .get(&node)
+            .and_then(|e| e.source)
+            .map(|id| self.mse_element_buffered(id).last().map_or(0.0, |r| r.1));
         let Some(element) = self.elements.get_mut(&node) else {
             return;
         };
@@ -321,11 +329,16 @@ impl Media {
         };
         // (A file can have a duration that is not positive; `clamp` panics
         // for a maximum below the minimum.)
-        let target = if seconds.is_nan() {
+        let mut target = if seconds.is_nan() {
             0.0
         } else {
             seconds.max(0.0).min(meta.duration.max(0.0))
         };
+        if meta.duration.is_infinite()
+            && let Some(end) = buffered_end
+        {
+            target = target.min(end);
+        }
         let position = element.position(now_ms);
         element.commit_played(position);
         element.emulation = None;
@@ -404,6 +417,18 @@ impl Media {
             self.notify_playing(node);
         }
         self.queue(node, "canplaythrough");
+        self.release_progress(node);
+    }
+
+    /// The `progress` of an append that brought the data at the position
+    /// comes after the events of that data (`source.rs`,
+    /// `Element::mse_progress_held`).
+    pub(super) fn release_progress(&mut self, node: NodeId) {
+        if let Some(element) = self.elements.get_mut(&node)
+            && std::mem::take(&mut element.mse_progress_held)
+        {
+            self.queue(node, "progress");
+        }
     }
 
     // ----- Notes of the pipeline while it plays -----
@@ -431,7 +456,9 @@ impl Media {
         self.queue(node, "waiting");
     }
 
-    /// Playback goes on after an underrun: `canplay`, `playing`.
+    /// Playback goes on after an underrun: `canplay`, `playing`; for a
+    /// `MediaSource` also `canplaythrough` and the `progress` of the append
+    /// (measured, `stall-and-resume`).
     pub(super) fn note_resumed(&mut self, node: NodeId) {
         let Some(element) = self.elements.get_mut(&node) else {
             return;
@@ -441,9 +468,14 @@ impl Media {
         }
         element.ready_state = HAVE_ENOUGH_DATA;
         let playing = !element.paused;
+        let source = element.source.is_some();
         self.queue(node, "canplay");
         if playing {
             self.notify_playing(node);
+        }
+        if source {
+            self.queue(node, "canplaythrough");
+            self.release_progress(node);
         }
     }
 
@@ -533,6 +565,7 @@ impl Media {
             self.autoplay_start(node, false);
             self.notify_playing(node);
             self.queue(node, "canplaythrough");
+            self.release_progress(node);
             return;
         }
         let playing = !self.elements.get(&node).is_none_or(|e| e.paused);
@@ -541,6 +574,7 @@ impl Media {
             self.notify_playing(node);
         }
         self.queue(node, "canplaythrough");
+        self.release_progress(node);
         if autoplay && let Some(element) = self.elements.get_mut(&node) {
             // The start is the next unit: the three events above are
             // dispatched while the element is paused (Chromium).

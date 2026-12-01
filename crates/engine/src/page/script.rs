@@ -861,6 +861,12 @@ impl Page {
         changed |= self.deliver_element_events();
         changed |= self.deliver_frame_element_events();
         changed |= self.pump_media();
+        // The media steps may have ended the hold of the completions that
+        // waited for a `MediaSource`'s pipeline: they go now, not at the next
+        // completion (which may never come).
+        if !self.lent {
+            changed |= self.release_media_held();
+        }
         changed |= self.run_frame_refreshes();
         changed |= self.check_frame_loads();
         // The removal of a frame may leave nothing that delays the load.
@@ -1010,6 +1016,7 @@ impl Page {
             || !self.traversals.is_empty()
             || self.frames_busy()
             || self.has_held_requests()
+            || self.has_media_held()
             || self.media_pending()
         {
             return false;

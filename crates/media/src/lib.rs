@@ -34,6 +34,8 @@ mod net_source;
 #[cfg(feature = "ffmpeg")]
 mod decode;
 #[cfg(feature = "ffmpeg")]
+mod feed;
+#[cfg(feature = "ffmpeg")]
 mod file;
 #[cfg(feature = "ffmpeg")]
 pub mod pipeline;
@@ -56,6 +58,8 @@ pub use net_source::NetSource;
 
 #[cfg(feature = "ffmpeg")]
 pub use decode::{AudioChunk, AudioDecoder, Demux, Packet, RawVideoFrame, Receive, VideoDecoder};
+#[cfg(feature = "ffmpeg")]
+pub use feed::{FeedSource, START_GAP_US};
 #[cfg(feature = "ffmpeg")]
 pub use file::{Decoded, MediaFile, VideoFrame};
 

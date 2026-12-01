@@ -7762,7 +7762,39 @@ Steps:
      configuration per track (the C functions, the feed, seeks, gaps,
      `readyState`, `endOfStream`, the reopening, the watchdog rule), 3b2
      configuration changes and overlaps (a new decoder, `resize`,
-     `changeType`, the rendition switch of diagnosis 3.9).
+     `changeType`, the rendition switch of diagnosis 3.9; an init segment
+     appended again after another one, A then B then A, must not stop the
+     track: today `set_config` compares only with the current
+     configuration and gives A a new id).
+
+     3b1 done (2026-12-01): playback with one decoder configuration per
+     track (ADR 0048 "Implementation notes (M15 step 3b1)").
+     - The pipeline of ADR 0047 has a second input, the packet feed over
+       the track buffers (`swb_media::feed`), on the demux thread. Two new
+       C functions make a decoder from the configuration bytes of the init
+       segment and a packet from a frame's bytes.
+     - The feed follows the GOP rule: it finishes the GOP it started
+       whatever an append or removal does, and continues a GOP that grows
+       in later appends. It waits at the end of the data and before a gap.
+       A waiting feed is not pending work in virtual time, and the
+       no-progress limit does not fail it.
+     - The element: `readyState` 1, 2 and 4 and the events in Chromium's
+       order, seeks inside and outside the buffered ranges, `endOfStream()`
+       (drain, `ended`, codes 2, 3 and 4), the reopening of an ended
+       source.
+     - 3 new Chromium measurements: untagged H.264 in a `MediaSource`
+       converts with BT.709 (as a file: BT.601); the 1 s start rule
+       applies at position 0 only, elsewhere a seek waits unless data
+       starts within one frame duration; seeks to 2.01 to 2.04 s near the
+       end of the data wait.
+     - Every case of `mse-playback.json` except the two resize cases
+       (step 3b2) equals Chromium's rows, with 3 listed departures. The
+       `readyState` 4 rows of the other MSE probe files compare as they
+       are.
+     - On the videojs.org fixture the hero plays after a click on play
+       (the first frame was decoded during the load) and stops with
+       `waiting` at 3.88 s, where the 720p rendition brings a new decoder
+       configuration (step 3b2). The feed costs about 0.5 µs per frame.
    - 3c (`implementer`): hls.js on the page: cross-origin
      `XMLHttpRequest` with `arraybuffer` bodies up to 20 MB and `abort()`,
      the first frame, playback of the whole stream, the quality menu, the
@@ -7894,6 +7926,27 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   commands and tasks; the parser copies each frame's bytes twice (into
   `ParsedFrame::data`, then into `FrameBytes`). Look at the second copy if
   the packet feed of step 3b shows it in profiles.
+- M15 step 3b1: a change of `activeSourceBuffers` after playback starts
+  (an active buffer removed, or a new buffer that becomes active) does not
+  restart the feed; the feed waits on the removed buffer. Restart it with
+  the new active set.
+- M15 step 3b1: `requestVideoFrameCallback` is missing (also for files).
+  The probe case `frames-at-paused-times` needs it; the engine test
+  `frames_at_paused_times` checks the same frames without it.
+- M15 step 3b1: untagged H.264 converts with BT.709 in a `MediaSource`
+  and with BT.601 as a file (Chromium, measured at 320 x 240). Measure
+  other sizes, and VP9 when Media Source Extensions get more codecs.
+- M15 step 3b1: at the end of the data FFmpeg holds two frames of the test
+  stream back where Chromium holds one (a seek to 2.0 s waits in swb and
+  ends in Chromium). Measure Chromium's rule with a stream without
+  B-frames.
+- M15 step 3b1: in virtual time the page's network completions wait while
+  a `MediaSource` pipeline decodes, so a page that appends and fetches at
+  the same time sees its fetches later (virtual time only). If a test
+  needs the other order, make the hold an option of the clock.
+- M15 step 3b1: an idle `MediaSource` pipeline gives its place to a
+  pipeline that waits for one; a file pipeline keeps the 15 s rule. One
+  rule for both?
 - M15 step 2: FFmpeg's mov demuxer shifts presentation times by the
   largest negative composition offset when there is no edit list (8.5 to
   16.7 ms on Mux's segments). M14's playback of an MP4 file with negative

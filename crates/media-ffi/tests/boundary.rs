@@ -7,8 +7,8 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 
 use swb_media_ffi::ffmpeg::{
-    Decoder, Demuxer, DemuxerLimits, Frame, Input, Received, Resampler, Scaler, Sent, StreamKind,
-    YuvMatrix,
+    CodecId, Decoder, Demuxer, DemuxerLimits, Frame, Input, MAX_CONFIG_BYTES, MAX_PACKET_BYTES,
+    Packet, PacketTiming, Received, Resampler, Scaler, Sent, StreamKind, YuvMatrix,
 };
 
 struct FileInput(File, u64);
@@ -281,4 +281,137 @@ fn frames_and_packets_outlive_their_owners() {
     let (size, opaque) = handle.join().expect("the thread runs");
     assert!(size > 0);
     assert!(opaque);
+}
+
+/// The payload of the first `name` box in `bytes` (a scan for its type,
+/// enough for the test streams).
+fn box_payload(bytes: &[u8], name: [u8; 4]) -> &[u8] {
+    let at = bytes
+        .windows(4)
+        .position(|w| w == name)
+        .expect("the box is there");
+    let size = u32::from_be_bytes(bytes[at - 4..at].try_into().expect("4 bytes")) as usize;
+    &bytes[at + 4..at - 4 + size]
+}
+
+fn mse_file(name: &str) -> Vec<u8> {
+    let path = format!(
+        "{}/../../fixtures/media/mse/{name}",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read(path).expect("the test streams are in fixtures/media/mse")
+}
+
+fn timing(pts: i64) -> PacketTiming {
+    PacketTiming {
+        pts: Some(pts),
+        dts: Some(pts),
+        duration: 40_000,
+        key: true,
+        timescale: 1_000_000,
+    }
+}
+
+/// The decoders and packets of Media Source Extensions (ADR 0048 section
+/// 6) check their arguments on both sides of the boundary: the size of the
+/// configuration, the time scale, the thread count, empty and huge packets.
+#[test]
+fn decoders_from_configuration_check_their_arguments() {
+    let init = mse_file("v-init.mp4");
+    let avcc = box_payload(&init, *b"avcC");
+    assert!(Decoder::from_config(CodecId::H264, avcc, 90_000, 1, 0).is_ok());
+    assert!(Decoder::from_config(CodecId::H264, avcc, 0, 1, 0).is_err());
+    assert!(Decoder::from_config(CodecId::H264, avcc, u32::MAX, 1, 0).is_err());
+    assert!(Decoder::from_config(CodecId::H264, avcc, 90_000, 65, 0).is_err());
+    assert!(Decoder::from_config(CodecId::H264, &[], 90_000, 1, 0).is_err());
+    let huge = vec![1u8; MAX_CONFIG_BYTES + 1];
+    assert!(Decoder::from_config(CodecId::H264, &huge, 90_000, 1, 0).is_err());
+    // AAC-LC, 48 kHz, stereo.
+    assert!(Decoder::from_config(CodecId::Aac, &[0x11, 0x90], 48_000, 1, 0).is_ok());
+
+    assert!(Packet::from_bytes(&[], timing(0)).is_err());
+    assert!(Packet::from_bytes(&vec![0u8; MAX_PACKET_BYTES + 1], timing(0)).is_err());
+    let zero_scale = PacketTiming {
+        timescale: 0,
+        ..timing(0)
+    };
+    assert!(Packet::from_bytes(&[0, 0, 0, 1, 9], zero_scale).is_err());
+    let negative = PacketTiming {
+        duration: -1,
+        ..timing(0)
+    };
+    assert!(Packet::from_bytes(&[0, 0, 0, 1, 9], negative).is_err());
+    let unknown = PacketTiming {
+        pts: None,
+        dts: None,
+        duration: 0,
+        key: false,
+        timescale: 1,
+    };
+    let p = Packet::from_bytes(&[1, 2, 3], unknown).expect("a packet");
+    assert_eq!(
+        (
+            p.info().pts_us,
+            p.info().duration_us,
+            p.info().size,
+            p.info().key
+        ),
+        (None, None, 3, false)
+    );
+    let p = Packet::from_bytes(&vec![7u8; MAX_PACKET_BYTES], timing(1_500_000)).expect("a packet");
+    assert_eq!(
+        (p.info().pts_us, p.info().size),
+        (Some(1_500_000), MAX_PACKET_BYTES)
+    );
+    let ticks = PacketTiming {
+        timescale: 90_000,
+        ..timing(7_200)
+    };
+    let p = Packet::from_bytes(&[1], ticks).expect("a packet");
+    assert_eq!(p.info().pts_us, Some(80_000));
+}
+
+/// Hostile configuration bytes and packets: the open fails, or the decoder
+/// gives errors or no frames; nothing crashes (`just media-asan` runs this
+/// with the sanitizers on the C side).
+#[test]
+fn hostile_configurations_and_packets_fail_cleanly() {
+    let mut seed = 0x2545_f491_u32;
+    let mut noise = |n: usize| -> Vec<u8> {
+        (0..n)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                (seed >> 24) as u8
+            })
+            .collect()
+    };
+    let init = mse_file("v-init.mp4");
+    let avcc = box_payload(&init, *b"avcC").to_vec();
+    let mut configs: Vec<(CodecId, Vec<u8>)> = vec![
+        (CodecId::H264, vec![1]),
+        (CodecId::H264, vec![0xff; 64]),
+        (CodecId::H264, noise(300)),
+        (CodecId::H264, avcc[..avcc.len() / 2].to_vec()),
+        (CodecId::Aac, vec![0xff]),
+        (CodecId::Aac, vec![0xff; 40]),
+        (CodecId::Aac, noise(9)),
+    ];
+    // The real configuration, with packets of noise.
+    configs.push((CodecId::H264, avcc));
+    configs.push((CodecId::Aac, vec![0x11, 0x90]));
+    for (codec, config) in configs {
+        let Ok(mut dec) = Decoder::from_config(codec, &config, 1_000_000, 2, 1 << 20) else {
+            continue;
+        };
+        for i in 0..20 {
+            let data = noise(1 + i * 97);
+            let packet = Packet::from_bytes(&data, timing(i as i64 * 40_000)).expect("a packet");
+            let _ = dec.send(Some(&packet));
+            while let Ok(Received::Frame(_)) = dec.receive() {}
+        }
+        let _ = dec.send(None);
+        while let Ok(Received::Frame(_)) = dec.receive() {}
+    }
 }

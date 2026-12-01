@@ -78,7 +78,7 @@ impl Media {
                 // Extensions: a task of its own, after the events before it.
                 Some(&Entry::Mse(op)) => {
                     self.events.pop_front();
-                    self.mse_step(op);
+                    self.mse_step(cx, op);
                     return true;
                 }
                 _ => break,
@@ -93,10 +93,14 @@ impl Media {
                 }
             }
         }
+        // The elements with a fetch: of a resource, or of a `MediaSource`
+        // (its packet feed).
         let nodes: Vec<NodeId> = self
             .elements
             .iter()
-            .filter(|(_, e)| e.phase == Phase::Fetching)
+            .filter(|(_, e)| {
+                e.phase == Phase::Fetching || (e.phase == Phase::Source && e.fetch.is_some())
+            })
             .map(|(&node, _)| node)
             .collect();
         for node in nodes {
@@ -115,6 +119,7 @@ impl Media {
     fn step_element(&mut self, cx: &Cx<'_>, node: NodeId, strict: bool) -> bool {
         self.touched.insert(node);
         let now_us = self.now_us;
+        let others_wait = self.ctx.others_wait();
         if self.step_loop(node) || self.step_autoplay(cx, node) || self.step_emulation(node) {
             return true;
         }
@@ -139,9 +144,34 @@ impl Media {
         let Some(fetch) = element.fetch.as_mut() else {
             return false;
         };
+        // A `progress` that waited for the data at the position: the
+        // pipeline settled without it (the append did not bring it).
+        if element.mse_progress_held && !fetch.pending() {
+            element.mse_progress_held = false;
+            self.queue(node, "progress");
+            return true;
+        }
+        // The idle pipeline of a `MediaSource` (paused with its data, its
+        // decoders done) gives its place to a pipeline that waits for one
+        // (pages that make many players: the probe rows of M15 make up to
+        // 17); `play()` or a seek opens it again at its position.
+        if element.phase == Phase::Source
+            && others_wait
+            && element.ready_state == HAVE_ENOUGH_DATA
+            && element.paused
+            && !element.seeking
+            && element.emulation.is_none()
+            && fetch.can_suspend()
+            && !fetch.pending()
+        {
+            fetch.suspend(now_us);
+            element.idle_since = None;
+            return true;
+        }
         // The network went idle (the cache holds what the read-ahead asks
-        // for): `suspend`.
-        if element.meta.is_some()
+        // for): `suspend`. A `MediaSource` has no network.
+        if element.phase == Phase::Fetching
+            && element.meta.is_some()
             && !element.suspend_sent
             && element.network_state == NETWORK_LOADING
             && fetch.net_idle()
@@ -216,6 +246,9 @@ impl Media {
         match note {
             Note::Metadata(meta) => self.metadata(node, meta),
             Note::FirstData => self.first_data(cx, node),
+            Note::Failed(failure) if self.mse_of(node).is_some() => {
+                self.mse_pipeline_failed(node, &failure);
+            }
             Note::Failed(failure) => self.load_failed(cx, node, &failure),
             Note::SeekDone(position) => self.note_seek_done(cx, node, position),
             Note::TimeUpdate => self.note_time_update(node),

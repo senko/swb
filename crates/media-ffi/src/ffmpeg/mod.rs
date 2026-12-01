@@ -638,6 +638,76 @@ impl Drop for Packet {
     }
 }
 
+/// The codec of a decoder that is made from its configuration bytes
+/// ([`Decoder::from_config`]; Media Source Extensions, ADR 0048 section 6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodecId {
+    /// H.264; the configuration is the payload of the `avcC` box.
+    H264,
+    /// AAC; the configuration is the `AudioSpecificConfig` of the `esds`
+    /// box.
+    Aac,
+}
+
+/// The most bytes of a codec configuration ([`Decoder::from_config`]).
+pub const MAX_CONFIG_BYTES: usize = 64 << 10;
+/// The most bytes of a packet made from bytes ([`Packet::from_bytes`]).
+pub const MAX_PACKET_BYTES: usize = 16 << 20;
+/// The most threads of a decoder made from its configuration.
+pub const MAX_DECODE_THREADS: u32 = 64;
+
+/// The times and flags of a packet made from bytes ([`Packet::from_bytes`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PacketTiming {
+    /// The presentation time in 1/`timescale` seconds, when known.
+    pub pts: Option<i64>,
+    /// The decode time in 1/`timescale` seconds, when known.
+    pub dts: Option<i64>,
+    /// The duration in 1/`timescale` seconds (0: unknown; never below 0).
+    pub duration: i64,
+    /// Whether the packet is a random access point.
+    pub key: bool,
+    /// The ticks per second of the times (above 0).
+    pub timescale: u32,
+}
+
+impl Packet {
+    /// A packet of stream 0 with a copy of `data` (1 to
+    /// [`MAX_PACKET_BYTES`] bytes: an empty packet would drain a decoder)
+    /// and the times and flags of `timing`.
+    pub fn from_bytes(data: &[u8], timing: PacketTiming) -> Result<Packet, Error> {
+        ensure_init();
+        if data.is_empty() || data.len() > MAX_PACKET_BYTES {
+            return Err(Error::local(format!(
+                "a packet of {} bytes is outside 1 to {MAX_PACKET_BYTES}",
+                data.len()
+            )));
+        }
+        let size = c_int::try_from(data.len()).map_err(|_| Error::local("packet size"))?;
+        let timescale =
+            c_int::try_from(timing.timescale).map_err(|_| Error::local("packet time scale"))?;
+        let mut out = ptr::null_mut();
+        // SAFETY: `data` has `size` readable bytes, which the C side copies
+        // before it returns; `out` is a valid out pointer.
+        let r = unsafe {
+            sys::swb_packet_new(
+                data.as_ptr(),
+                size,
+                timing.pts.unwrap_or(sys::SWB_NO_TS),
+                timing.dts.unwrap_or(sys::SWB_NO_TS),
+                timing.duration,
+                c_int::from(timing.key),
+                timescale,
+                &raw mut out,
+            )
+        };
+        match NonNull::new(out) {
+            Some(raw) if r == sys::SWB_OK => Ok(Packet::new(raw)),
+            _ => Err(Error::new(r, "packet")),
+        }
+    }
+}
+
 /// The result of `Decoder::send`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sent {
@@ -669,6 +739,68 @@ pub struct Decoder {
 unsafe impl Send for Decoder {}
 
 impl Decoder {
+    /// A decoder for `codec` from its configuration bytes (1 to
+    /// [`MAX_CONFIG_BYTES`], copied), without a demuxer: packets and frames
+    /// have times in 1/`timescale` seconds; `threads` frame and slice threads
+    /// (0 is FFmpeg's choice; at most [`MAX_DECODE_THREADS`]) and at most
+    /// `max_pixels` pixels per frame, as [`Demuxer::decoder`].
+    pub fn from_config(
+        codec: CodecId,
+        config: &[u8],
+        timescale: u32,
+        threads: u32,
+        max_pixels: u64,
+    ) -> Result<Decoder, Error> {
+        ensure_init();
+        if config.is_empty() || config.len() > MAX_CONFIG_BYTES {
+            return Err(Error::local(format!(
+                "a codec configuration of {} bytes is outside 1 to {MAX_CONFIG_BYTES}",
+                config.len()
+            )));
+        }
+        let len = c_int::try_from(config.len()).map_err(|_| Error::local("configuration size"))?;
+        let timescale =
+            c_int::try_from(timescale).map_err(|_| Error::local("decoder time scale"))?;
+        let threads = c_int::try_from(threads).map_err(|_| Error::local("decoder threads"))?;
+        let max_pixels = i64::try_from(max_pixels).unwrap_or(i64::MAX);
+        let codec = match codec {
+            CodecId::H264 => sys::SWB_CODEC_H264,
+            CodecId::Aac => sys::SWB_CODEC_AAC,
+        };
+        let mut out = ptr::null_mut();
+        let mut err = [0 as c_char; 256];
+        // SAFETY: `config` has `len` readable bytes, which the C side copies
+        // before it returns; `err` has `err.len()` writable bytes; `out` is a
+        // valid out pointer.
+        let r = unsafe {
+            sys::swb_decoder_open_config(
+                codec,
+                config.as_ptr(),
+                len,
+                timescale,
+                threads,
+                max_pixels,
+                &raw mut out,
+                err.as_mut_ptr(),
+                err.len(),
+            )
+        };
+        match NonNull::new(out) {
+            Some(raw) if r == sys::SWB_OK => Ok(Decoder { raw }),
+            _ => {
+                let message = c_string(&err);
+                Err(Error::new(
+                    r,
+                    if message.is_empty() {
+                        "decoder: bad arguments".to_owned()
+                    } else {
+                        message
+                    },
+                ))
+            }
+        }
+    }
+
     /// Sends a packet; `None` starts the drain at the end of the stream.
     pub fn send(&mut self, packet: Option<&Packet>) -> Result<Sent, Error> {
         let p = packet.map_or(ptr::null(), |p| p.raw.as_ptr().cast_const());

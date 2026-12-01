@@ -7,6 +7,15 @@
 //! `due.rs` (due times and pending work) and `update.rs` (the update step)
 //! hold parts of `impl Pipeline`.
 //!
+//! **Two inputs** (ADR 0048 section 6): a byte source that a demuxer reads
+//! ([`Pipeline::open`]), or the track buffers of a `MediaSource`, which the
+//! packet feed reads on the demux thread ([`Pipeline::open_feed`]). The
+//! feed waits for the page at the end of the buffered data and before a
+//! gap: such a wait is not pending work and not watched by the no-progress
+//! limit (`State::stalled_on_feed`), and the clock stops where the decoded
+//! data ends (an underrun). `endOfStream()` ([`Pipeline::set_feed_ended`])
+//! makes the end of the data the end: the decoders drain.
+//!
 //! The element (in the engine) owns a [`Pipeline`] and drives it from the
 //! page thread: it passes the time of its clock to [`Pipeline::update`],
 //! which advances the media clock, makes the frame at the media time
@@ -59,8 +68,11 @@ pub use crate::Notify;
 pub use opener::SourceOpener;
 pub use slots::{FRAME_BUDGET_BYTES, MAX_DETACHED_THREADS, MAX_OPEN_PIPELINES, PipelineSlots};
 
+use self::opener::InputSpec;
 use self::shared::{MAX_PACKET_BYTES, STALL_LIMIT, SeekCmd, Settings, Shared, State, ThreadEvent};
 use crate::clock::{ClockSource, MediaClock};
+use crate::feed::FeedSource;
+use crate::mse::FeedWaker;
 use crate::origin::Timeline;
 use crate::ring::SampleRing;
 use crate::{MediaError, MediaInfo};
@@ -306,12 +318,88 @@ pub struct Pipeline {
     capture: Option<Vec<f32>>,
     /// Reports made outside `update` (by `pause`, `suspend`).
     reports: Vec<Report>,
+    /// The waker of the packet feed (the track buffers' signals hold it
+    /// weakly: it goes with the pipeline).
+    feed_waker: Option<FeedWaker>,
 }
 
 impl Pipeline {
     /// Starts a pipeline over the bytes that `opener` gives. Its threads
     /// start when it gets a place among the open pipelines.
     pub fn open(opener: SourceOpener, options: PipelineOptions) -> Pipeline {
+        Pipeline::open_input(InputSpec::Bytes(opener), options, None)
+    }
+
+    /// Starts a pipeline over the track buffers of a media source (the
+    /// packet feed, ADR 0048 section 6) whose duration is `duration_us`
+    /// (`None`: +Infinity; [`Pipeline::set_duration`] changes it). The
+    /// metadata (from the tracks' configurations) comes as for a file; the
+    /// feed wakes at each change of the track buffers, and its waits for the
+    /// page are not pending work ([`Pipeline::has_pending_work`]) and not
+    /// watched by the no-progress limit.
+    pub fn open_feed(
+        source: FeedSource,
+        duration_us: Option<i64>,
+        options: PipelineOptions,
+    ) -> Pipeline {
+        let mut p = Pipeline::open_input(InputSpec::Feed(source), options, duration_us);
+        let weak = Arc::downgrade(&p.shared);
+        let waker: FeedWaker = Arc::new(move || {
+            if let Some(shared) = weak.upgrade() {
+                let mut st = shared.lock();
+                st.feed_changes = st.feed_changes.wrapping_add(1);
+                drop(st);
+                shared.demux_cv.notify_all();
+            }
+        });
+        let subscribed = match &*p
+            .shared
+            .input
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
+            InputSpec::Feed(source) => source.subscribe(&waker),
+            InputSpec::Bytes(_) => Ok(()),
+        };
+        if let Err(e) = subscribed {
+            // A feed that is not woken would wait forever: the pipeline fails.
+            p.shared.lock().events.push_back(ThreadEvent::Failed(e));
+        }
+        p.feed_waker = Some(waker);
+        p
+    }
+
+    /// `endOfStream()` was called (`true`) or the source opened again: at
+    /// the end of a track's data its decoder drains, and playback reaches
+    /// the duration and ends (a pipeline of the packet feed).
+    pub fn set_feed_ended(&mut self, ended: bool) {
+        let mut st = self.shared.lock();
+        if st.feed_ended != ended {
+            st.feed_ended = ended;
+            st.feed_changes = st.feed_changes.wrapping_add(1);
+            st.wants_notify = true;
+        }
+        drop(st);
+        self.shared.demux_cv.notify_all();
+    }
+
+    /// The duration of a media source changed (`None`: +Infinity): playback
+    /// ends there.
+    pub fn set_duration(&mut self, duration_us: Option<i64>) {
+        if let Some(m) = &mut self.metadata {
+            m.timeline.duration_us = duration_us;
+            m.info.duration_us = duration_us;
+        }
+        self.shared.lock().feed_duration = duration_us;
+    }
+
+    /// A pipeline over `input`; `feed_duration`: the duration of a media
+    /// source.
+    fn open_input(
+        input: InputSpec,
+        options: PipelineOptions,
+        feed_duration: Option<i64>,
+    ) -> Pipeline {
         let PipelineOptions {
             video,
             audio,
@@ -330,8 +418,9 @@ impl Pipeline {
             stall_limit,
             painted,
         };
-        let shared = Arc::new(Shared::new(opener, slots, notify, &settings));
+        let shared = Arc::new(Shared::new(input, slots, notify, &settings));
         let mut p = Pipeline {
+            feed_waker: None,
             shared,
             phase: Phase::Running,
             clock: MediaClock::new(clock, 0),
@@ -357,6 +446,7 @@ impl Pipeline {
             let mut st = p.shared.lock();
             st.wants_notify = true;
             st.external = output == AudioOutput::External;
+            st.feed_duration = feed_duration;
         }
         p.start_run();
         p

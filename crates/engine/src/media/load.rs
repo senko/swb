@@ -98,6 +98,7 @@ impl Media {
         element.mse_metadata_queued = false;
         element.mse_progress_at = None;
         element.mse_buffered_seen = Vec::new();
+        element.mse_progress_held = false;
         element.ready_state = HAVE_NOTHING;
         element.meta = None;
         element.error = None;

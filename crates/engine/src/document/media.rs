@@ -533,6 +533,13 @@ impl DocumentState {
         self.media.pending()
     }
 
+    /// Whether the pipeline of a `MediaSource` decodes what an append
+    /// brought (or has notes or events that wait): the page's network
+    /// completions wait for it in virtual time (M15 step 3b1).
+    pub(crate) fn media_source_pending(&self) -> bool {
+        self.media.source_pending()
+    }
+
     /// The number of media elements with an open pipeline.
     pub(crate) fn media_open_fetches(&self) -> usize {
         self.media.open_fetches()

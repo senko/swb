@@ -1,0 +1,632 @@
+//! The packet feed (ADR 0048 section 6): the input of a pipeline whose
+//! element has a `MediaSource`. On the demux thread it reads the coded
+//! frames of the active buffers' track buffers in decode order, one track
+//! for video and one for audio, and gives them out as packets, interleaved
+//! by decode time.
+//!
+//! **The position and the GOP rule.** Each track is read from a position. A
+//! start or a seek looks up the GOP at the target (the random access point
+//! at or before it; the frames before the target are decoded and dropped
+//! downstream). The feed copies the frames of the GOP it starts (clones of
+//! the frames: their bytes are shared and stay charged to the page's budget)
+//! under the track store's lock and finishes that GOP from its copy,
+//! whatever an append or a removal does to the track buffer meanwhile; then
+//! it looks up the GOP that follows the end of that GOP in the current track
+//! buffer ([`TrackBuffer::gop_after`]). So an append over the data ahead
+//! (hls.js's rendition switch, diagnosis 3.9) changes the picture only at a
+//! GOP boundary.
+//!
+//! **The end of the data and gaps.** At the end of what is buffered, and
+//! before a gap of more than the track's largest frame duration, the feed
+//! waits ([`TrackRead::Wait`]); it never skips a gap. After
+//! `endOfStream()`, the end of a track's data is the end of the track
+//! ([`TrackRead::End`]): the decoder drains. New data after that (the
+//! source opened again) goes on from the end of the last GOP
+//! ([`TrackRead::Reopened`]: the decoder is flushed first).
+//!
+//! **One configuration per track** (M15 step 3b1): the decoders are made
+//! from the track's configuration at the open; a frame of another
+//! configuration stops the feed of its track with a warning (no wrong
+//! decode). Step 3b2 switches decoders there.
+//!
+//! **Cost under the lock.** A lookup is one or two searches in the map of
+//! GOPs (O(log n)); a copy takes at most [`SNAPSHOT_FRAMES`] frames (a
+//! larger GOP is copied in parts, each part from the live GOP, found by a
+//! binary search on the sequence number).
+
+use std::collections::VecDeque;
+use std::sync::{Arc, MutexGuard, PoisonError};
+
+use crate::MediaError;
+use crate::decode::Packet;
+use crate::mse::{
+    FeedHandle, Frame, GopKey, GopSnapshot, NextGop, TrackBuffer, TrackConfig, TrackKind,
+    TrackStore,
+};
+
+/// The most frames of a GOP that one copy takes: a GOP of a hostile page
+/// (one key frame and a million others) is copied in parts. Real GOPs have
+/// at most a few hundred frames (Mux: 96).
+pub(crate) const SNAPSHOT_FRAMES: usize = 4096;
+
+/// At the start (`currentTime` 0) a first range that starts within this of
+/// 0 counts as covering it (ADR 0048 section 7; row `start-gap-threshold`:
+/// data from 0.98 s plays from 0, from 1.03 s it does not).
+pub const START_GAP_US: i64 = 1_000_000;
+
+/// The track buffers that a feed reads: the first buffer in `sourceBuffers`
+/// order with a video track and the first with an audio track (the
+/// `activeSourceBuffers`).
+#[derive(Clone, Debug, Default)]
+pub struct FeedSource {
+    /// The buffer of the video track.
+    pub video: Option<FeedHandle>,
+    /// The buffer of the audio track.
+    pub audio: Option<FeedHandle>,
+}
+
+/// A decoder configuration of a track buffer and its id there.
+pub(crate) type CurrentConfig = (u32, Arc<TrackConfig>);
+
+impl FeedSource {
+    /// The current decoder configuration of each track (video, audio), as
+    /// the last initialization segments gave them.
+    pub(crate) fn configs(&self) -> (Option<CurrentConfig>, Option<CurrentConfig>) {
+        let current = |handle: &Option<FeedHandle>, kind| {
+            let handle = handle.as_ref()?;
+            let store = lock(handle);
+            let track = track_of(&store, kind)?;
+            let id = track.current_config()?;
+            Some((id, Arc::clone(track.config(id)?)))
+        };
+        (
+            current(&self.video, TrackKind::Video),
+            current(&self.audio, TrackKind::Audio),
+        )
+    }
+
+    /// Wakes `waker` at each change of the frames of the tracks. Fails when
+    /// a track's signal has too many live feeds (the pipeline then fails
+    /// to open: `MEDIA_ERR_DECODE`).
+    pub(crate) fn subscribe(&self, waker: &crate::mse::FeedWaker) -> Result<(), MediaError> {
+        for handle in [&self.video, &self.audio].into_iter().flatten() {
+            handle
+                .signal
+                .subscribe(waker)
+                .map_err(|e| MediaError::Decode(e.to_string()))?;
+        }
+        Ok(())
+    }
+}
+
+fn lock(handle: &FeedHandle) -> MutexGuard<'_, TrackStore> {
+    handle.store.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn track_of(store: &TrackStore, kind: TrackKind) -> Option<&TrackBuffer> {
+    match kind {
+        TrackKind::Video => store.video.as_ref(),
+        TrackKind::Audio => store.audio.as_ref(),
+    }
+}
+
+/// Where a track's feed is.
+#[derive(Debug)]
+enum Pos {
+    /// Looks for the GOP at `target` (a start or a seek).
+    Find { target: i64 },
+    /// Gives out the copied frames of the GOP `key`; `last_seq` is the
+    /// `seq` of the last frame copied (the live GOP goes on after it).
+    Gop {
+        key: GopKey,
+        frames: VecDeque<Frame>,
+        last_seq: u64,
+        max_end: i64,
+    },
+    /// Looks for the GOP after the GOP whose lowest time was `prev_min` and
+    /// whose frames ended at `end`.
+    After { prev_min: i64, end: i64 },
+    /// The decoder got the end of the data there (after `endOfStream()`).
+    Drained { prev_min: i64, end: i64 },
+    /// A frame of another configuration came: nothing until a seek.
+    Stopped,
+}
+
+/// What a track gives next.
+#[derive(Debug)]
+pub(crate) enum TrackRead {
+    /// A frame with this decode time.
+    Frame(i64),
+    /// Nothing now: the data ends, or a gap follows; an append (or a seek)
+    /// changes that.
+    Wait,
+    /// The end of the track: its decoder drains (once).
+    End,
+    /// The drained track has data again: its decoder is flushed, then the
+    /// frames follow.
+    Reopened,
+}
+
+/// What [`TrackFeed::fill`] found.
+enum Step {
+    Frame(Frame),
+    Wait,
+    End,
+}
+
+/// The position after a copy of a GOP; `None` (the GOP went) looks for the
+/// GOP after `after` (the lowest time of the GOP before, and its end).
+fn snapshot_pos(snap: Option<GopSnapshot>, last_seq: u64, after: (i64, i64)) -> Pos {
+    match snap {
+        Some(s) => Pos::Gop {
+            key: s.key,
+            last_seq: s.frames.last().map_or(last_seq, |f| f.seq),
+            frames: s.frames.into(),
+            max_end: s.max_end,
+        },
+        None => Pos::After {
+            prev_min: after.0,
+            end: after.1,
+        },
+    }
+}
+
+/// The feed of one track.
+struct TrackFeed {
+    kind: TrackKind,
+    handle: FeedHandle,
+    pos: Pos,
+    /// The configuration of the track's decoder.
+    config: u32,
+    /// A frame that was taken and not given out yet.
+    next: Option<Frame>,
+    /// The end was given out ([`TrackRead::End`]).
+    end_sent: bool,
+}
+
+impl TrackFeed {
+    /// The next thing the track gives, without taking a frame. A track
+    /// whose decoder got the end gives [`TrackRead::Reopened`] before its
+    /// next frame.
+    fn peek(&mut self, ended: bool) -> TrackRead {
+        if self.next.is_none() {
+            match self.fill(ended) {
+                Step::Frame(frame) => self.next = Some(frame),
+                Step::Wait => return TrackRead::Wait,
+                Step::End => {
+                    if self.end_sent {
+                        return TrackRead::Wait;
+                    }
+                    self.end_sent = true;
+                    return TrackRead::End;
+                }
+            }
+        }
+        if std::mem::take(&mut self.end_sent) {
+            return TrackRead::Reopened;
+        }
+        self.next
+            .as_ref()
+            .map_or(TrackRead::Wait, |f| TrackRead::Frame(f.dts))
+    }
+
+    /// Finds the next frame to give out. Each turn of the loop takes the
+    /// track store's lock once, for one lookup and at most one copy.
+    fn fill(&mut self, ended: bool) -> Step {
+        loop {
+            let store = lock(&self.handle);
+            let Some(track) = track_of(&store, self.kind) else {
+                return if ended { Step::End } else { Step::Wait };
+            };
+            let next = match &mut self.pos {
+                Pos::Find { target } => {
+                    let target = *target;
+                    let ahead = if target <= 0 {
+                        START_GAP_US
+                    } else {
+                        track.max_duration()
+                    };
+                    match track.gop_at(target, ahead) {
+                        // (A GOP in the map has frames; without a copy the
+                        // feed waits rather than look the GOP up again.)
+                        Some(key) => match track.snapshot(key, 0, SNAPSHOT_FRAMES) {
+                            Some(snap) => Some(snapshot_pos(Some(snap), 0, (i64::MIN, target))),
+                            None => return Step::Wait,
+                        },
+                        // Data after the target (a gap first): wait for the
+                        // gap to fill, even after `endOfStream()`.
+                        None if ended && track.highest_end().is_none_or(|e| e <= target) => {
+                            return Step::End;
+                        }
+                        None => return Step::Wait,
+                    }
+                }
+                Pos::Gop {
+                    key,
+                    frames,
+                    last_seq,
+                    max_end,
+                } => match frames.pop_front() {
+                    Some(frame) if frame.config != self.config => {
+                        log::warn!(
+                            "media source: a {:?} frame at {} us has another decoder configuration; \
+                             its track stops (configuration changes come in M15 step 3b2)",
+                            self.kind,
+                            frame.pts
+                        );
+                        Some(Pos::Stopped)
+                    }
+                    // An empty frame has nothing to decode (and an empty
+                    // packet would drain the decoder). The loop is bounded
+                    // by the frames of the track (at most the track's frame
+                    // limit): each turn takes one frame from the copy.
+                    Some(frame) if frame.bytes.is_empty() => None,
+                    Some(frame) => return Step::Frame(frame),
+                    // The copy is used up: look at the live GOP again for
+                    // frames after the last one (one binary search and at
+                    // most SNAPSHOT_FRAMES clones).
+                    None => match track.snapshot(*key, *last_seq, SNAPSHOT_FRAMES) {
+                        // The GOP went (a removal).
+                        None => Some(Pos::After {
+                            prev_min: key.0,
+                            end: *max_end,
+                        }),
+                        Some(snap) if !snap.frames.is_empty() => {
+                            *max_end = snap.max_end;
+                            *last_seq = snap.frames.last().map_or(*last_seq, |f| f.seq);
+                            *frames = snap.frames.into();
+                            None
+                        }
+                        // No new frame: leave the GOP only when a later GOP
+                        // exists or the source ended; else wait (the waker
+                        // fires at the next append).
+                        Some(snap) => {
+                            *max_end = snap.max_end;
+                            match track.gop_after(key.0, snap.max_end) {
+                                NextGop::Gop(_) | NextGop::Gap => Some(Pos::After {
+                                    prev_min: key.0,
+                                    end: snap.max_end,
+                                }),
+                                NextGop::None if ended => Some(Pos::After {
+                                    prev_min: key.0,
+                                    end: snap.max_end,
+                                }),
+                                NextGop::None => return Step::Wait,
+                            }
+                        }
+                    },
+                },
+                Pos::After { prev_min, end } => match track.gop_after(*prev_min, *end) {
+                    NextGop::Gop(key) => match track.snapshot(key, 0, SNAPSHOT_FRAMES) {
+                        Some(snap) => Some(snapshot_pos(Some(snap), 0, (*prev_min, *end))),
+                        None => return Step::Wait,
+                    },
+                    NextGop::None if ended => Some(Pos::Drained {
+                        prev_min: *prev_min,
+                        end: *end,
+                    }),
+                    NextGop::Gap | NextGop::None => return Step::Wait,
+                },
+                Pos::Drained { prev_min, end } => {
+                    if ended || !matches!(track.gop_after(*prev_min, *end), NextGop::Gop(_)) {
+                        return Step::End;
+                    }
+                    // The source opened again and data follows.
+                    Some(Pos::After {
+                        prev_min: *prev_min,
+                        end: *end,
+                    })
+                }
+                Pos::Stopped => return Step::Wait,
+            };
+            drop(store);
+            if let Some(pos) = next {
+                self.pos = pos;
+            }
+        }
+    }
+
+    /// Takes the frame that [`Self::peek`] showed.
+    fn advance(&mut self) -> Option<Frame> {
+        self.next.take()
+    }
+
+    /// Goes to `target` (a seek): the GOP there is looked up again.
+    fn seek(&mut self, target: i64) {
+        self.pos = Pos::Find { target };
+        self.next = None;
+        self.end_sent = false;
+    }
+}
+
+/// What [`Feed::read`] gives.
+pub(crate) enum FeedRead {
+    /// A packet of the track `kind`; `trim_to`: the decoder drops the
+    /// samples before this time (a frame that the append window cut).
+    Packet {
+        kind: TrackKind,
+        packet: Packet,
+        trim_to: Option<i64>,
+    },
+    /// The end of the track `kind`: its decoder drains.
+    End(TrackKind),
+    /// The drained track `kind` has data again: its decoder is flushed.
+    Reopened(TrackKind),
+    /// Nothing now.
+    Wait,
+}
+
+/// The packet feed of a pipeline over a media source's track buffers.
+pub(crate) struct Feed {
+    video: Option<TrackFeed>,
+    audio: Option<TrackFeed>,
+    /// Whether the video track waits (for the pipeline's underrun rule).
+    video_waits: bool,
+}
+
+impl Feed {
+    /// A feed of the tracks of `source` whose decoders have the
+    /// configurations `video` and `audio` (ids in their track buffers),
+    /// from the media time `start`.
+    pub(crate) fn new(
+        source: &FeedSource,
+        video: Option<u32>,
+        audio: Option<u32>,
+        start: i64,
+    ) -> Feed {
+        let track = |handle: &Option<FeedHandle>, config: Option<u32>, kind| {
+            Some(TrackFeed {
+                kind,
+                handle: handle.clone()?,
+                pos: Pos::Find { target: start },
+                config: config?,
+                next: None,
+                end_sent: false,
+            })
+        };
+        Feed {
+            video: track(&source.video, video, TrackKind::Video),
+            audio: track(&source.audio, audio, TrackKind::Audio),
+            video_waits: false,
+        }
+    }
+
+    /// Whether the video track waited at the last read (its data ends or a
+    /// gap follows, or it stopped).
+    pub(crate) fn video_waits(&self) -> bool {
+        self.video_waits
+    }
+
+    /// The next packet in decode order of the tracks that have one (`ended`:
+    /// `endOfStream()` was called, so the end of a track's data is its end).
+    /// A track that waits does not hold the other back.
+    pub(crate) fn read(&mut self, ended: bool) -> Result<FeedRead, MediaError> {
+        // An end or a reopen is given out at once (a peek gives it once).
+        let video = self.video.as_mut().map(|t| t.peek(ended));
+        self.video_waits = matches!(video, Some(TrackRead::Wait));
+        match video {
+            Some(TrackRead::End) => return Ok(FeedRead::End(TrackKind::Video)),
+            Some(TrackRead::Reopened) => return Ok(FeedRead::Reopened(TrackKind::Video)),
+            _ => {}
+        }
+        let audio = self.audio.as_mut().map(|t| t.peek(ended));
+        match audio {
+            Some(TrackRead::End) => return Ok(FeedRead::End(TrackKind::Audio)),
+            Some(TrackRead::Reopened) => return Ok(FeedRead::Reopened(TrackKind::Audio)),
+            _ => {}
+        }
+        let dts = |read: &Option<TrackRead>| match read {
+            Some(TrackRead::Frame(dts)) => Some(*dts),
+            _ => None,
+        };
+        let kind = match (dts(&video), dts(&audio)) {
+            (Some(v), Some(a)) if a < v => TrackKind::Audio,
+            (Some(_), _) => TrackKind::Video,
+            (None, Some(_)) => TrackKind::Audio,
+            (None, None) => return Ok(FeedRead::Wait),
+        };
+        let track = match kind {
+            TrackKind::Video => self.video.as_mut(),
+            TrackKind::Audio => self.audio.as_mut(),
+        };
+        let Some(frame) = track.and_then(TrackFeed::advance) else {
+            return Ok(FeedRead::Wait);
+        };
+        let trim_to = (frame.trim_us > 0).then_some(frame.pts);
+        Ok(FeedRead::Packet {
+            kind,
+            packet: Packet::from_frame(&frame)?,
+            trim_to,
+        })
+    }
+
+    /// Goes to `target` in each track (a seek).
+    pub(crate) fn seek(&mut self, target: i64) {
+        for track in [self.video.as_mut(), self.audio.as_mut()]
+            .into_iter()
+            .flatten()
+        {
+            track.seek(target);
+        }
+        self.video_waits = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mse::{AppendStep, ByteLease, NoLease, SourceBufferCore, TypeKinds};
+
+    fn muxed() -> SourceBufferCore {
+        let kinds = TypeKinds {
+            video: true,
+            audio: true,
+        };
+        let mut core = SourceBufferCore::new(kinds, Arc::new(NoLease) as Arc<dyn ByteLease>);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media/mse");
+        let mut names = vec!["av-init.mp4".to_owned()];
+        names.extend((0..4).map(|i| format!("av-{i}.m4s")));
+        for name in names {
+            let bytes = std::fs::read(dir.join(name)).expect("the test streams");
+            core.prepare_append(bytes.len(), 0).expect("fits");
+            core.begin_append(bytes);
+            while core.run(100_000) == AppendStep::More {}
+        }
+        core
+    }
+
+    /// The feed gives the frames of both tracks of a muxed buffer in
+    /// decode-time order, each once, and then waits (the source did not
+    /// end); after `endOfStream()` the end of each track. Prints the cost of
+    /// a frame (the lookups, the copies, the packet with its bytes).
+    #[test]
+    fn the_feed_interleaves_by_decode_time() {
+        let core = muxed();
+        let source = FeedSource {
+            video: Some(core.feed_handle()),
+            audio: Some(core.feed_handle()),
+        };
+        let (Some((video, _)), Some((audio, _))) = source.configs() else {
+            panic!("the configurations");
+        };
+        let mut feed = Feed::new(&source, Some(video), Some(audio), 0);
+        let started = std::time::Instant::now();
+        let mut got = Vec::new();
+        while let FeedRead::Packet { kind, packet, .. } = feed.read(false).expect("reads") {
+            got.push((kind, packet.pts_us(), packet.size()));
+        }
+        let per_frame = started.elapsed() / u32::try_from(got.len()).unwrap_or(1);
+        eprintln!("the feed: {per_frame:?} per frame ({} frames)", got.len());
+        let videos = got.iter().filter(|g| g.0 == TrackKind::Video).count();
+        assert_eq!((videos, got.len() - videos), (100, 189));
+        assert!(feed.video_waits());
+        assert!(matches!(
+            feed.read(true),
+            Ok(FeedRead::End(TrackKind::Video))
+        ));
+        assert!(matches!(
+            feed.read(true),
+            Ok(FeedRead::End(TrackKind::Audio))
+        ));
+        assert!(matches!(feed.read(true), Ok(FeedRead::Wait)));
+        // A seek starts again at the GOP of the target: the video's key
+        // frame at 2.08 s (its range starts with its segment, at 2.0 s)
+        // comes first in decode order.
+        feed.seek(2_500_000);
+        let Ok(FeedRead::Packet { kind, packet, .. }) = feed.read(false) else {
+            panic!("a packet");
+        };
+        assert_eq!((kind, packet.pts_us()), (TrackKind::Video, Some(2_080_000)));
+    }
+
+    use crate::mse::tests::build::{self, Sample, Traf};
+
+    /// A video buffer with the init segment of the built streams.
+    fn built() -> SourceBufferCore {
+        let mut c = SourceBufferCore::new(
+            TypeKinds {
+                video: true,
+                audio: false,
+            },
+            Arc::new(NoLease) as Arc<dyn ByteLease>,
+        );
+        append_bytes(&mut c, &build::init_video(90_000, 320, 240));
+        c
+    }
+
+    fn append_bytes(core: &mut SourceBufferCore, bytes: &[u8]) {
+        core.prepare_append(bytes.len(), 0).expect("fits");
+        core.begin_append(bytes.to_vec());
+        while core.run(100_000) == AppendStep::More {}
+    }
+
+    /// `n` frames of 40 ms from the frame `first`; the first of the whole
+    /// stream is the key frame.
+    fn frames(first: u64, n: u64) -> Vec<u8> {
+        let samples = (first..first + n)
+            .map(|i| Sample {
+                duration: 3600,
+                key: i == 0,
+                cts: 0,
+                size: 8,
+            })
+            .collect();
+        build::segment(&[Traf {
+            track: 1,
+            tfdt: first * 3600,
+            samples,
+        }])
+    }
+
+    /// Reads packets until the feed waits; the presentation times.
+    fn read_all(feed: &mut Feed) -> Vec<i64> {
+        let mut got = Vec::new();
+        while let Ok(FeedRead::Packet { packet, .. }) = feed.read(false) {
+            got.push(packet.pts_us().expect("a time"));
+        }
+        got
+    }
+
+    fn video_feed(core: &SourceBufferCore) -> Feed {
+        let source = FeedSource {
+            video: Some(core.feed_handle()),
+            audio: None,
+        };
+        let (Some((video, _)), _) = source.configs() else {
+            panic!("the configuration");
+        };
+        Feed::new(&source, Some(video), None, 0)
+    }
+
+    /// A GOP that grows after the feed copied it (a task that ended in the
+    /// middle of the GOP, or a second `moof` of the same GOP) is fed
+    /// whole: the feed looks at the live GOP again after the frame it gave
+    /// out last (review of step 3b1, finding 1).
+    #[test]
+    fn the_feed_follows_a_gop_that_grows() {
+        // A task of ten frames, the feed reads, the rest of the append runs.
+        let mut c = built();
+        let bytes = frames(0, 25);
+        c.prepare_append(bytes.len(), 0).expect("fits");
+        c.begin_append(bytes);
+        assert_eq!(c.run(10), AppendStep::More);
+        let mut feed = video_feed(&c);
+        let mut got = read_all(&mut feed);
+        assert_eq!(got.len(), 10);
+        while c.run(10) == AppendStep::More {}
+        got.extend(read_all(&mut feed));
+        let expected: Vec<i64> = (0..25).map(|i| i * 40_000).collect();
+        assert_eq!(got, expected);
+        // Two appends (two `moof`s) of one GOP.
+        let mut c = built();
+        append_bytes(&mut c, &frames(0, 5));
+        let mut feed = video_feed(&c);
+        let mut got = read_all(&mut feed);
+        assert_eq!(got.len(), 5);
+        append_bytes(&mut c, &frames(5, 4));
+        got.extend(read_all(&mut feed));
+        let expected: Vec<i64> = (0..9).map(|i| i * 40_000).collect();
+        assert_eq!(got, expected);
+    }
+
+    /// A GOP of more than `SNAPSHOT_FRAMES` frames is copied in parts; a
+    /// removal that cuts the GOP between two parts neither repeats nor
+    /// skips a frame (the parts are found by `seq`, not by index).
+    #[test]
+    fn a_cut_between_the_parts_of_a_large_gop() {
+        let mut c = built();
+        append_bytes(&mut c, &frames(0, 5_000));
+        let mut feed = video_feed(&c);
+        // The first read copies the first part.
+        let Ok(FeedRead::Packet { packet, .. }) = feed.read(false) else {
+            panic!("a packet");
+        };
+        let mut got = vec![packet.pts_us().expect("a time")];
+        // The frames from 4500 on go (a cut of the GOP's end).
+        c.remove(4_500 * 40_000, 5_000 * 40_000, None);
+        got.extend(read_all(&mut feed));
+        let expected: Vec<i64> = (0..4_500).map(|i| i * 40_000).collect();
+        assert_eq!(got.len(), expected.len());
+        assert_eq!(got, expected);
+    }
+}

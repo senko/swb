@@ -59,7 +59,13 @@ impl Page {
         // `about:blank`) commit as if they arrived first.
         let mut changed = self.run_frame_navigations();
         // While a script runtime holds the state, the completions wait in
-        // the loader.
+        // the loader. In virtual time they also wait while the pipeline of a
+        // `MediaSource` decodes an append (M15 step 3b1): its events come
+        // before the page's next fetch completes, whatever the speed of the
+        // threads (`accept_completion` keeps them in order).
+        if !self.lent {
+            changed |= self.release_media_held();
+        }
         while !self.lent
             && let Some(completion) = self.loader.try_recv()
         {
@@ -79,7 +85,7 @@ impl Page {
     /// waited for the same resources; requests that scripts start later do
     /// not count).
     pub fn is_fully_loaded(&mut self) -> bool {
-        if self.state == LoadState::LoadingDocument {
+        if self.state == LoadState::LoadingDocument || self.has_media_held() {
             return false;
         }
         if let Some(script) = &self.script {

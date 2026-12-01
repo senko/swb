@@ -23,10 +23,11 @@ mod mime;
 mod moof;
 mod parser;
 mod ranges;
+mod signal;
 mod track;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use buffer::{
     AppendMode, AppendStep, InitReceived, QuotaExceeded, SourceBufferCore, TrackStore, TypeKinds,
@@ -37,7 +38,10 @@ pub use lease::{ByteLease, FrameBytes, NoLease};
 pub use mime::{ParsedType, is_type_supported, parse_type};
 pub use parser::{Parsed, ParsedFrame, SegmentParser};
 pub use ranges::{intersect, union_ranges};
+pub use signal::{FeedHandle, FeedSignal, FeedWaker, TooManyFeeds};
 pub use track::{Frame, TrackBuffer};
+#[cfg(feature = "ffmpeg")]
+pub(crate) use track::{GopKey, GopSnapshot, NextGop};
 
 /// The kind of a track.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

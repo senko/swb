@@ -43,7 +43,7 @@ use std::time::{Duration, Instant};
 
 use tiny_skia::Pixmap;
 
-use super::opener::SourceOpener;
+use super::opener::InputSpec;
 use super::pool::FramePool;
 use super::slots::{PipelineSlots, RunPlace};
 use crate::decode::Packet;
@@ -331,6 +331,10 @@ pub(crate) enum DemuxWait {
     /// Nothing: everything is read (a seek or the end of the run wakes
     /// it).
     Idle,
+    /// The packet feed has no frame to give (the end of the buffered data
+    /// or a gap): a change of the track buffers, a command or (with
+    /// `audio_pending`) room in the ring wakes it.
+    Feed { audio_pending: bool },
 }
 
 /// What the video thread waits for.
@@ -432,6 +436,22 @@ pub(crate) struct State {
     /// budget (M14 feature 10a): the pipeline waits as for a place, without
     /// pending work.
     pub(crate) frame_wait: bool,
+    // ----- The packet feed of a media source (ADR 0048 section 6) -----
+    /// The pipeline reads the packet feed (not a byte source).
+    pub(crate) feed: bool,
+    /// The changes of the track buffers so far (the feed's waker counts
+    /// them, under this lock), and the count that the waiting feed saw
+    /// before it looked into the track buffers (`feed_seen` is meaningful
+    /// only while `demux_wait` is `Feed`).
+    pub(crate) feed_changes: u64,
+    pub(crate) feed_seen: u64,
+    /// `endOfStream()` was called: the end of the data is the end.
+    pub(crate) feed_ended: bool,
+    /// The duration of the media source at the open (the metadata's).
+    pub(crate) feed_duration: Option<i64>,
+    /// The feed's video track waits for data (the end of its data, a gap,
+    /// or a stop).
+    pub(crate) feed_video_waits: bool,
 }
 
 /// Counters for tests and measurements.
@@ -492,7 +512,8 @@ pub(crate) struct Shared {
     pub(crate) video_cv: Arc<Condvar>,
     pub(crate) pool: FramePool,
     pub(crate) notify: Notify,
-    pub(crate) opener: Mutex<SourceOpener>,
+    /// Where the packets come from (a byte source, or the packet feed).
+    pub(crate) input: Mutex<InputSpec>,
     pub(crate) cancel: Option<Arc<dyn Fn() + Send + Sync>>,
     pub(crate) slots: PipelineSlots,
     /// The tracks that the owner wants (video, audio).
@@ -514,12 +535,14 @@ pub(crate) struct Settings {
 
 impl Shared {
     pub(crate) fn new(
-        opener: SourceOpener,
+        input: impl Into<InputSpec>,
         slots: PipelineSlots,
         notify: Notify,
         settings: &Settings,
     ) -> Shared {
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        let input = input.into();
+        let feed = matches!(input, InputSpec::Feed(_));
         let demux_cv = Arc::new(Condvar::new());
         let video_cv = Arc::new(Condvar::new());
         Shared {
@@ -564,12 +587,18 @@ impl Shared {
                     lost: None,
                 },
                 frame_wait: false,
+                feed,
+                feed_changes: 0,
+                feed_seen: 0,
+                feed_ended: false,
+                feed_duration: None,
+                feed_video_waits: false,
             }),
             demux_cv,
             video_cv,
             pool: FramePool::default(),
-            cancel: opener.canceller(),
-            opener: Mutex::new(opener),
+            cancel: input.canceller(),
+            input: Mutex::new(input),
             notify,
             slots,
             tracks: settings.tracks,
@@ -631,7 +660,7 @@ impl Shared {
         wakeups: &AtomicU64,
         timeout: Option<Duration>,
     ) -> MutexGuard<'a, State> {
-        if guard.wants_notify && guard.stalled_on_owner() {
+        if guard.wants_notify && (guard.stalled_on_owner() || guard.stalled_on_feed()) {
             guard.wants_notify = false;
             drop(guard);
             (self.notify)();
@@ -706,7 +735,7 @@ impl Shared {
         let run = st.run;
         let parked = st.demux_wait.is_some_and(|(r, _)| r == run)
             && (!st.video_on || st.video_wait.is_some_and(|(r, _)| r == run));
-        if parked && st.stalled_on_owner() {
+        if parked && (st.stalled_on_owner() || st.stalled_on_feed()) {
             st.watch.lost = None;
             self.progress.mark();
             return Some(now + self.stall_limit);
@@ -806,6 +835,9 @@ impl State {
                     | DemuxWait::Packets {
                         audio_pending: true
                     }
+                    | DemuxWait::Feed {
+                        audio_pending: true
+                    }
             )
         {
             return None;
@@ -851,7 +883,43 @@ impl State {
             DemuxWait::Packets { audio_pending } => {
                 self.packets_full() && (!audio_pending || self.ring_full())
             }
+            // The page, not the owner, lets it go on (`stalled_on_feed`).
+            DemuxWait::Feed { .. } => false,
         }
+    }
+
+    /// Whether the packet feed waits for the page (an append, a removal,
+    /// `endOfStream()`) and nothing else can go on (ADR 0048 section 6): the
+    /// demux thread waits in the feed and no change of the track buffers
+    /// came since it looked, its audio waits for nothing that is there, and
+    /// the video thread waits for packets or room. Such a pipeline has no
+    /// pending work (virtual time moves, as for a stalled network) and is
+    /// not watched by the no-progress limit; unlike [`State::stalled_on_owner`]
+    /// the clock still stops where the decoded data ends (an underrun).
+    pub(crate) fn stalled_on_feed(&self) -> bool {
+        let Some((run, DemuxWait::Feed { audio_pending })) = self.demux_wait else {
+            return false;
+        };
+        run == self.run
+            && self.seek.is_none()
+            && self.feed_changes == self.feed_seen
+            && (!audio_pending || self.ring_full())
+            && self.video_blocked()
+    }
+
+    /// Whether the video of a packet feed has run out of data: the feed's
+    /// video track waits for the page, the video thread has decoded every
+    /// packet it got, and no frame of the epoch is queued.
+    pub(crate) fn video_starved(&self) -> bool {
+        self.feed
+            && self.video_on
+            && self.feed_video_waits
+            && self.video_drained != Some(self.epoch)
+            && self.packets.is_empty()
+            && self
+                .video_wait
+                .is_some_and(|(run, w)| run == self.run && w == VideoWait::Packets)
+            && !self.frames.iter().any(|f| f.epoch == self.epoch)
     }
 
     /// Whether the video thread of the current run waits, and what it waits
@@ -926,6 +994,7 @@ impl State {
 
 #[cfg(test)]
 mod tests {
+    use super::super::opener::SourceOpener;
     use super::*;
 
     fn shared(stall_limit: Duration) -> Shared {

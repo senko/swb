@@ -74,6 +74,15 @@ impl SeekFilter {
         let Some(target) = self.target else {
             return (None, Some(frame));
         };
+        // A frame at the target is the frame of the seek: no later frame
+        // needs to come first (the decoder may hold the next frames back at
+        // the end of a media source's data: a seek to the start of the
+        // second-to-last frame ends, measured in `ready-state-near-buffer-end`).
+        if frame.pts_us() == Some(target) {
+            self.target = None;
+            self.held = None;
+            return (None, Some(frame));
+        }
         if frame.pts_us().is_none_or(|pts| pts <= target) {
             self.held = Some(frame);
             return (None, None);

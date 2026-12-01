@@ -8,6 +8,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::feed::FeedSource;
 use crate::{ByteSource, FileSource, MemorySource};
 
 type OpenFn = Box<dyn FnMut() -> io::Result<Box<dyn ByteSource>> + Send>;
@@ -79,5 +80,32 @@ impl SourceOpener {
 
     pub(crate) fn canceller(&self) -> Option<CancelFn> {
         self.cancel.clone()
+    }
+}
+
+/// Where a pipeline's packets come from (ADR 0048 section 6): the bytes of a
+/// media resource (a demuxer reads them), or the track buffers of a media
+/// source (the packet feed).
+pub(crate) enum InputSpec {
+    /// A byte source, opened again after each suspend.
+    Bytes(SourceOpener),
+    /// The active buffers of a `MediaSource`.
+    Feed(FeedSource),
+}
+
+impl From<SourceOpener> for InputSpec {
+    fn from(opener: SourceOpener) -> InputSpec {
+        InputSpec::Bytes(opener)
+    }
+}
+
+impl InputSpec {
+    /// The cancel function of a byte source (a feed has none: its waits
+    /// end with the pipeline's commands).
+    pub(crate) fn canceller(&self) -> Option<CancelFn> {
+        match self {
+            InputSpec::Bytes(opener) => opener.canceller(),
+            InputSpec::Feed(_) => None,
+        }
     }
 }

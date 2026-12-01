@@ -1120,3 +1120,155 @@ its random access point), `Frame::config` names the decoder configuration
 (`TrackBuffer::config`), `Frame::trim_us` the audio to drop. The element's
 `readyState` above 1 and the events of the first data are not set
 anywhere yet.
+
+## Implementation notes (M15 step 3b1)
+
+Playback from the track buffers with one decoder configuration per track.
+
+**Where the code is.** `swb-media-ffi`: `swb_decoder_open_config` and
+`swb_packet_new` (`csrc/ffmpeg.c`), `Decoder::from_config` and
+`Packet::from_bytes` (`src/ffmpeg/mod.rs`). `swb_media`: `feed.rs` (the
+packet feed: `Feed`, `FeedSource`, the GOP rule), `decode.rs` (`Input`:
+`Demux` or `Feed`; the decoders from configuration bytes; `Packet::from_frame`;
+the metadata of a source), `mse/signal.rs` (`FeedSignal`, `FeedHandle`),
+`mse/track.rs` (`gop_at`, `gop_after`, `snapshot`), `pipeline/`
+(`Pipeline::open_feed`, `set_feed_ended`, `set_duration`;
+`State::stalled_on_feed`, `State::video_starved`, `Pipeline::feed_stop`). The
+engine: `media/source.rs` (`mse_start_feed`, the duration and the end of the
+stream for the pipeline, the failure), `backend.rs` (`Fetch::start_feed`),
+`step.rs` and `playback.rs` (the notes of a source's pipeline),
+`page/completions.rs` (the hold of the network completions).
+
+**Decisions and departures from section 6.**
+
+- **Times in microseconds.** The packets and the decoders of a source use the
+  time base 1/1,000,000 (the time scale argument of both C functions), not the
+  track's time scale: the track buffers hold microseconds, and a conversion
+  back to ticks could be off by a tick. The frames and samples equal the
+  demuxer path's (unit test `decoders_from_configuration_give_the_frames_of_the_demuxer`:
+  `v`, `vb`, `av` video pixels and times with one color conversion, `a` and
+  `av` samples). `swb_packet_new` refuses an empty packet (it would drain the
+  decoder): the feed skips empty frames.
+- **The wait.** The feed waits on its pipeline's condition variable (not on
+  one of the track store: a condition variable has one mutex). The track
+  buffers' `FeedSignal` calls the feed's waker after each append task, removal
+  and eviction; the waker raises a change count under the pipeline's lock and
+  notifies. The feed reads the count before it looks into the track buffers
+  and waits only while it is the same, so no change is lost; the predicate also
+  has the run (stop, suspend, close), a seek, `endOfStream()` and room in the
+  ring. Lock order: the track store's mutex is never held while a waker runs,
+  and the feed never holds the pipeline's lock while it takes the store's.
+- **Interleaving.** The feed gives the frames of the two tracks in decode-time
+  order; a track that waits does not hold the other back. A video that has run
+  out of data (`State::video_starved`) ends the decoded data as the audio's end
+  does, so the clock stops there too.
+- **Where playback stops.** At the end of the data (and before a gap) the
+  clock stops when the last decoded frame shows, not at its end: Chromium's
+  `waiting` came at 0.96 s with frames to 1.04 s decoded (rows
+  `stall-and-resume`, `play-over-gap`, `gap-tolerance`). FFmpeg's H.264 decoder
+  holds the test stream's last two frames back without a drain (B-frames). The
+  stop is a due time of the pipeline (1 µs past the last frame's start), so a
+  page timer at a later time sees the underrun in virtual time.
+- **The GOP rule** as section 6 says, with three bounds: the GOP after a GOP is
+  the first, of at most 64 GOPs after it in the map, whose random access point
+  is at or after the GOP's end less half the largest frame duration (Mux's 540p
+  segments end 14 µs after the next one starts); it follows when its lowest
+  time (in a muxed buffer the start of its segment) is within the largest
+  frame duration of the end, else the feed waits as before a gap; a copy takes
+  at most 4,096 frames (a larger GOP is copied in parts from the live GOP). A
+  lookup is O(log n) plus at most 64 GOPs under the store's lock.
+- **The place in a GOP is a frame number, not an index** (review fix). Each
+  frame gets `Frame::seq` when it enters its track buffer (strictly
+  increasing per buffer, from 1). The frames of a GOP are in increasing `seq`
+  order: a frame joins only at the end of its GOP, and a cut removes frames
+  from the end (`split_off`). `snapshot(key, after_seq, limit)` finds the first
+  newer frame by binary search and clones at most `limit` frames. When the
+  copy is used up, the feed looks at the live GOP again after the `seq` of the
+  last frame it gave out, also after the first copy. A GOP that grows (a
+  second `moof`, an append task that ended in the middle of the GOP) is fed
+  whole; a cut between two parts of a GOP of more than 4,096 frames repeats and
+  skips no frame. With no newer frame, the feed goes to the next GOP only when
+  a later GOP exists or the source ended; otherwise it waits for the next
+  append. A GOP that is gone goes to the lookup of the next GOP. One
+  exception: a GOP whose key changes between two parts (a later append lowers
+  its start time, so `put_gop` gives it another key) is lost to the feed, and
+  the feed goes on with the next GOP: a hostile page gets a bad picture (no
+  panic, no hang).
+- **Held network completions count as work** (review fix):
+  `Page::is_idle` and `is_fully_loaded` are false while a completion waits in
+  `held.for_media` (`has_media_held`); the next pump releases it when the
+  source's pipeline has settled. (No engine test: the case is a race between
+  the decode thread and the page loop.)
+- **The signal's cap is an error** (review fix): `FeedSignal::subscribe`
+  drops the wakers of closed pipelines first; if 16 live ones remain it
+  fails (`TooManyFeeds`) and `Pipeline::open_feed` queues a `Decode`
+  failure (`MEDIA_ERR_DECODE`).
+- **Seeks and the start.** A seek (and the start) looks up the GOP at or
+  before the target that reaches past it, else the first GOP within the
+  largest frame duration after it; at position 0 within 1 s (the start rule).
+  New row `seek-before-range`: a seek to 0 with data from 0.08 s ends; with
+  data from 5.9 s seeks to 5, 5.5 and 5.8 s wait (`seeking`, `readyState` 1,
+  `play()` pending with `waiting`), 5.88 s ends and plays. So the 1 s rule is
+  the start's only; elsewhere a gap of one frame duration. A frame at the
+  target ends the seek without a later frame (`SeekFilter`; also for files,
+  where it changes only when the seek ends). Extended row
+  `ready-state-near-buffer-end`: Chromium ends the seek at 2.0 s and waits from
+  2.01 to 2.08 s; swb waits at 2.0 s too, as its decoder holds the frame at 2.0
+  s back (a departure in the test).
+- **Colors.** The `colr` box gives the stream's tags, else the frame's; an
+  untagged stream converts with BT.709 at every size in a source: Chromium
+  shows the untagged 320 x 240 test stream with BT.709 colors in a
+  `MediaSource` (row `frames-at-paused-times`, within 3 levels) and with BT.601
+  as a file (ADR 0047 section 9). This measurement replaces the untagged rule
+  of section 6 for sources.
+- **`readyState` and the events** come from the pipeline's notes, as for files
+  (`loadeddata`, `canplay`, `canplaythrough` at the first data; `waiting` and
+  `readyState` 2 at an underrun; the end of a seek). A source's resume after an
+  underrun fires `canplay`, `playing`, `canplaythrough` (measured). The
+  `progress` of an append that brings the data that playback waits for comes
+  after those events (`mux-append-order`); it is held until they come or the
+  pipeline settles without them.
+- **Virtual time.** While a source's pipeline decodes an append (pending work,
+  notes, a held `progress`), the page keeps the network completions that
+  arrive and delivers them in order afterwards (`HeldCompletions::for_media`).
+  Without it the order of `loadeddata` and the page's next fetch depended on
+  the speed of the threads. Chromium's order depends on its timing: in
+  `play-to-end-muxed` its first-data events came after the last append and
+  `endOfStream()` (a departure in the test); in the other rows before the next
+  append, as in swb.
+- **Failures.** A failure of the element (an append error, `endOfStream` with
+  an error) closes the pipeline and keeps `readyState` and the position
+  (Chromium: `readyState` 1 after `endOfStream("decode")` right after an
+  append). A pipeline that cannot open (a configuration that FFmpeg refuses)
+  fails the element with code 3.
+- **Places.** An idle source pipeline (paused, `readyState` 4, nothing to
+  decode) suspends at once when another pipeline waits for a place: the probe
+  rows make up to 17 players per page. A suspended source pipeline keeps the
+  track buffers and opens again at `play()` or a seek.
+- **One configuration per track** (step 3b1): the decoders come from each
+  track's current configuration at the open; a frame of another configuration
+  stops the feed of its track with a `warn!` until a seek. Step 3b2 replaces
+  this.
+- **`activeSourceBuffers`** are read when the pipeline starts (with the
+  metadata). A removal of an active buffer does not restart the feed: it waits
+  on the removed buffer (backlog); the bytes of its copy stay charged until it
+  has fed them.
+
+**Limits** (section 8, new rows): a GOP copy of at most 4,096 frames and one
+copy per track, charged to the page's budget until it goes
+(`the_feeds_copy_stays_charged_until_it_goes`, `the_feed_lookups_are_bounded`);
+the walk of at most 64 GOPs; a configuration of 1 to 64 KiB, a packet of 1
+byte to 16 MiB, a time scale above 0, at most 64 threads, in C and in Rust
+(`decoders_from_configuration_check_their_arguments`,
+`hostile_configurations_and_packets_fail_cleanly`).
+
+**Tests.** `swb-media-ffi/tests/boundary.rs` (the arguments, hostile
+configurations and packets); `swb_media` unit tests (the decoders against the
+demuxer, the lookups); `swb-media/tests/feed.rs` (the feed's frames and samples
+against the demuxer path, waits and appends in virtual and real time, a gap,
+the GOP rule with an append over the started GOP, a close while waiting, a
+removal under the feed, seeks near the end, a reopen after the drain, the copy's
+charge); `engine/tests/media_source.rs` (every case of `mse-playback.json` but
+the two of step 3b2, with the departures listed there, `frames_at_paused_times`
+without `requestVideoFrameCallback`; the other files' rows of `readyState` 4,
+`loadeddata`, `canplay`, `canplaythrough` now compare as they are).

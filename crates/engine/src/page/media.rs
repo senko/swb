@@ -121,6 +121,16 @@ impl Page {
         delivered
     }
 
+    /// True if, in virtual time, the network completions wait for the
+    /// pipeline of a `MediaSource` (`Media::source_pending`).
+    pub(super) fn media_source_holds_network(&self) -> bool {
+        self.clock.is_virtual()
+            && self.media_frames().into_iter().any(|frame| {
+                self.doc_of(frame)
+                    .is_some_and(DocumentState::media_source_pending)
+            })
+    }
+
     /// True if virtual time must wait for a media element: it opens a
     /// resource, or has data to settle (the loops that wait for the page's
     /// activity wait for it, as for a request in flight).

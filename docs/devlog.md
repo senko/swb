@@ -4,6 +4,32 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-01: M15 step 3b1, playback from the track buffers
+
+- An element with a `MediaSource` plays. The pipeline of ADR 0047 has a
+  second input, the packet feed over the track buffers; two new C
+  functions make a decoder from an init segment's configuration bytes and
+  a packet from a frame's bytes. One decoder configuration per track:
+  configuration changes are step 3b2.
+- Every case of `mse-playback.json` except the two resize cases equals
+  Chromium's rows, with 3 listed departures.
+- 3 new measurements: untagged H.264 in a `MediaSource` converts with
+  BT.709 (BT.601 as a file); the 1 s start rule applies only at position
+  0; seeks to 2.01 to 2.04 s near the end of the data wait.
+- In virtual time the page's network completions now wait while a source's
+  pipeline decodes an append. Without that, the order of `loadeddata` and
+  the page's next fetch depended on thread speed.
+- On the videojs.org fixture the hero plays after a click on play and
+  stops with `waiting` at 3.88 s, where hls.js switches to the 720p
+  rendition (a new decoder configuration).
+- The review found that the feed lost the rest of a GOP that grew after
+  the feed copied it (a GOP over two appends, or an append that continues
+  in a second task): 15 of 25 frames in the test. The feed now continues a
+  GOP from the last frame it gave out, by a sequence number per frame,
+  which also keeps a GOP of more than 4,096 frames whole when a removal
+  cuts its front between two copies.
+- Next: step 3b2, configuration changes (the rendition switch).
+
 ## 2026-12-01: M15 step 3a, Media Source Extensions without playback
 
 - `MediaSource`, `SourceBuffer` and `SourceBufferList` exist, with swb's

@@ -145,6 +145,19 @@ impl MediaContext {
             .clone()
     }
 
+    /// Whether a pipeline waits for a place among the open pipelines.
+    #[cfg_attr(not(feature = "media"), allow(clippy::unused_self))]
+    pub(crate) fn others_wait(&self) -> bool {
+        #[cfg(feature = "media")]
+        {
+            self.slots().waiting_count() > 0
+        }
+        #[cfg(not(feature = "media"))]
+        {
+            false
+        }
+    }
+
     /// The places that a new pipeline uses.
     #[cfg(feature = "media")]
     fn slots(&self) -> swb_media::pipeline::PipelineSlots {
@@ -268,6 +281,16 @@ impl std::ops::AddAssign for MediaCounters {
 /// The message of a failed request or a bad URL (Chromium's).
 pub(crate) const FORMAT_ERROR: &str = "MEDIA_ELEMENT_ERROR: Format error";
 
+/// A `MediaSource`'s duration in seconds as the pipeline's (`None` for
+/// +Infinity or NaN).
+#[cfg(feature = "media")]
+fn duration_us(seconds: f64) -> Option<i64> {
+    seconds
+        .is_finite()
+        .then(|| swb_media::mse::seconds_to_us(seconds))
+        .flatten()
+}
+
 #[cfg(feature = "media")]
 pub(crate) use real::Fetch;
 #[cfg(not(feature = "media"))]
@@ -338,6 +361,27 @@ mod stub {
                 }),
             }
         }
+
+        /// No pipeline for a `MediaSource` either (no buffer can be added
+        /// without the feature).
+        pub(crate) fn start_feed(
+            _ctx: &MediaContext,
+            _loader: &Loader,
+            _tracks: (
+                Option<swb_media::mse::FeedHandle>,
+                Option<swb_media::mse::FeedHandle>,
+            ),
+            _video: bool,
+            _duration: f64,
+        ) -> Option<Fetch> {
+            None
+        }
+
+        /// No pipeline.
+        pub(crate) fn set_feed_ended(&mut self, _ended: bool) {}
+
+        /// No pipeline.
+        pub(crate) fn set_duration(&mut self, _duration: f64) {}
 
         /// Lets the fetch look at its pipeline (`now_us`, the page clock).
         pub(crate) fn poll(&mut self, _now_us: i64) {}
@@ -510,13 +554,15 @@ mod real {
 
     use std::collections::VecDeque;
 
+    use swb_media::mse::FeedHandle;
     use swb_media::output::{Phase, Source, lead_frames};
     use swb_media::pipeline::{AudioOutput, Pipeline, PipelineOptions, Report, SourceOpener};
-    use swb_media::{ClockSource, MediaError};
+    use swb_media::{ClockSource, FeedSource, MediaError};
     use swb_net::{MediaHandle, MediaOptions, ReadAhead};
 
     use super::{
         FORMAT_ERROR, Failure, Loader, MediaContext, MediaCounters, Meta, Note, Preload, Request,
+        duration_us,
     };
 
     /// The metadata waits until the byte source has read this much (or all
@@ -524,10 +570,11 @@ mod real {
     /// event, so the events do not depend on how fast the threads are.
     const SETTLE_BYTES: usize = 1 << 20;
 
-    /// A pipeline and the byte source under it.
+    /// A pipeline and the byte source under it (none for the packet feed
+    /// of a `MediaSource`).
     pub(crate) struct Fetch {
         pipeline: Pipeline,
-        handle: MediaHandle,
+        handle: Option<MediaHandle>,
         video: bool,
         /// Reports that `poll` took and the element has not read.
         notes: VecDeque<Note>,
@@ -597,7 +644,7 @@ mod real {
             let pipeline = Pipeline::open(SourceOpener::net(handle.clone()), options);
             Fetch {
                 pipeline,
-                handle,
+                handle: Some(handle),
                 video,
                 notes: VecDeque::new(),
                 metadata_seen: false,
@@ -610,6 +657,59 @@ mod real {
                 audio: None,
                 retry_output: false,
             }
+        }
+
+        /// Opens the pipeline of a `MediaSource` (ADR 0048 section 6): the
+        /// packet feed over the track buffers of the active buffers
+        /// (`video` and `audio`), whose duration is `duration` seconds. The
+        /// element has its metadata already (from the initialization
+        /// segments): the pipeline's is not a note.
+        #[allow(
+            clippy::unnecessary_wraps,
+            reason = "the interface without the feature has no pipeline"
+        )]
+        pub(crate) fn start_feed(
+            ctx: &MediaContext,
+            loader: &Loader,
+            tracks: (Option<FeedHandle>, Option<FeedHandle>),
+            video: bool,
+            duration: f64,
+        ) -> Option<Fetch> {
+            let mut options = PipelineOptions::new(loader.waker());
+            options.video = video;
+            options.slots = ctx.slots();
+            options.painted = true;
+            let source = FeedSource {
+                video: tracks.0,
+                audio: tracks.1,
+            };
+            let pipeline = Pipeline::open_feed(source, duration_us(duration), options);
+            Some(Fetch {
+                pipeline,
+                handle: None,
+                video,
+                notes: VecDeque::new(),
+                metadata_seen: true,
+                first_data: false,
+                first_data_held: false,
+                late: None,
+                suspended: false,
+                ctx: ctx.clone(),
+                waker: loader.waker(),
+                audio: None,
+                retry_output: false,
+            })
+        }
+
+        /// `endOfStream()` was called, or the source opened again (the
+        /// packet feed drains at the end of the data, or not).
+        pub(crate) fn set_feed_ended(&mut self, ended: bool) {
+            self.pipeline.set_feed_ended(ended);
+        }
+
+        /// The duration of the `MediaSource` changed (seconds).
+        pub(crate) fn set_duration(&mut self, duration: f64) {
+            self.pipeline.set_duration(duration_us(duration));
         }
 
         // ----- The audio clock (ADR 0047 section 7) -----
@@ -717,11 +817,15 @@ mod real {
             let clock_now = self.clock_now(now_us);
             for report in self.pipeline.update(clock_now) {
                 match report {
+                    // A media source's element has its metadata from the
+                    // initialization segments.
+                    Report::Metadata(_) if self.handle.is_none() => {}
                     Report::Metadata(m) => {
                         self.metadata_seen = true;
                         let timeline = m.timeline;
-                        self.handle
-                            .set_duration(timeline.duration_us.map(|d| d as f64 / 1e6));
+                        if let Some(handle) = &self.handle {
+                            handle.set_duration(timeline.duration_us.map(|d| d as f64 / 1e6));
+                        }
                         self.notes.push_back(Note::Metadata(Meta {
                             duration: timeline
                                 .duration_us
@@ -771,7 +875,7 @@ mod real {
         /// The failure that `error` is, in the element's terms (ADR 0047
         /// section 10: Chromium's messages).
         fn failure(&self, error: &MediaError) -> Failure {
-            let bytes_arrived = self.handle.error().is_none();
+            let bytes_arrived = self.handle.as_ref().is_none_or(|h| h.error().is_none());
             let (code, message) = if bytes_arrived {
                 match error {
                     MediaError::NotMedia(_) => (
@@ -831,13 +935,17 @@ mod real {
             if !matches!(self.notes.front(), Some(Note::Metadata(_))) {
                 return false;
             }
-            let stats = self.handle.stats();
+            let Some(handle) = &self.handle else {
+                return false;
+            };
+            let stats = handle.stats();
             !(stats.idle || stats.cached_bytes >= SETTLE_BYTES)
         }
 
-        /// Whether the byte source stopped fetching.
+        /// Whether the byte source stopped fetching (a media source has
+        /// none: true).
         pub(crate) fn net_idle(&self) -> bool {
-            self.handle.stats().idle
+            self.handle.as_ref().is_none_or(|h| h.stats().idle)
         }
 
         /// Whether the pipeline has not decoded what the owner needs next
@@ -869,7 +977,10 @@ mod real {
         /// buffered to its duration), else the ranges that the demuxer read,
         /// clamped to the duration.
         pub(crate) fn buffered(&self, duration: f64) -> Vec<(f64, f64)> {
-            let stats = self.handle.stats();
+            let Some(handle) = &self.handle else {
+                return Vec::new();
+            };
+            let stats = handle.stats();
             if stats.idle
                 && stats
                     .size
@@ -907,7 +1018,9 @@ mod real {
 
         /// Tells the byte source what to read ahead.
         pub(crate) fn set_preload(&mut self, preload: Preload) {
-            self.handle.set_read_ahead(read_ahead(preload));
+            if let Some(handle) = &self.handle {
+                handle.set_read_ahead(read_ahead(preload));
+            }
         }
 
         /// Starts the media clock at clock time `now_us`; a suspended

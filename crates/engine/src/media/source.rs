@@ -24,8 +24,19 @@
 //! **Events** go to the objects as media element tasks
 //! ([`swb_web::MediaTask::Mse`]); a load of the element does not drop them.
 //!
-//! Not in step 3a: playback from the track buffers (`readyState` above 1,
-//! `loadeddata`, `canplay`, seeks): step 3b.
+//! **Playback** (M15 step 3b1, ADR 0048 section 6): with the metadata the
+//! element gets a pipeline over the track buffers of its active buffers
+//! (the packet feed of `swb_media`; `Fetch::start_feed`) and plays as for a
+//! file: the pipeline's notes give `loadeddata`, `canplay`,
+//! `canplaythrough`, the underruns (`waiting`, `readyState` 2) at the end
+//! of the data and before gaps, the end of seeks and the end after
+//! `endOfStream()` (`step.rs`, `playback.rs`). The `progress` of an append
+//! that brings the data that playback waits for comes after those events
+//! (`Element::mse_progress_held`). In virtual time the page's network
+//! completions wait while the pipeline decodes an append
+//! (`Media::source_pending`), so the events of the data come before the
+//! page's next fetch completes on every run. A failure of the element stops
+//! the pipeline; an idle pipeline gives its place to one that waits.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -40,7 +51,10 @@ use swb_web::{
 };
 
 use super::select::Cx;
-use super::{Entry, HAVE_METADATA, HAVE_NOTHING, Media, NETWORK_IDLE, NETWORK_NO_SOURCE, Phase};
+use super::{
+    Entry, HAVE_ENOUGH_DATA, HAVE_METADATA, HAVE_NOTHING, Media, NETWORK_IDLE, NETWORK_NO_SOURCE,
+    Phase,
+};
 
 /// The most `SourceBuffer` objects of one `MediaSource` (ADR 0048 section
 /// 8: swb's choice; Chromium took 35 in the probe).
@@ -379,6 +393,7 @@ impl Media {
         {
             s.state = SourceState::Open;
             self.mse_event(source, MseTarget::Source(source), "sourceopen");
+            self.mse_feed_ended(source, false);
         }
     }
 
@@ -415,6 +430,9 @@ impl Media {
     pub(super) fn mse_detach(&mut self, node: NodeId, id: MseId) {
         if let Some(element) = self.elements.get_mut(&node) {
             element.source = None;
+            // The pipeline of the packet feed closes.
+            element.fetch = None;
+            element.mse_progress_held = false;
         }
         let Some(source) = self.sources.sources.get_mut(&id) else {
             return;
@@ -655,6 +673,7 @@ impl Media {
         source.duration = seconds;
         if let Some(node) = source.element {
             self.queue(node, "durationchange");
+            self.mse_duration_changed(node, seconds);
         }
     }
 
@@ -670,6 +689,7 @@ impl Media {
         source.state = SourceState::Ended;
         let node = source.element;
         self.mse_event(id, MseTarget::Source(id), "sourceended");
+        self.mse_feed_ended(id, true);
         let ready = node
             .and_then(|n| self.elements.get(&n))
             .map_or(HAVE_NOTHING, |e| e.ready_state);
@@ -738,9 +758,18 @@ impl Media {
     /// element keeps it, idle.
     fn mse_fail(&mut self, node: NodeId, id: MseId, code: u16, message: &str) {
         let error = self.new_error(code, message);
+        let now_ms = self.now_ms();
         let Some(element) = self.elements.get_mut(&node) else {
             return;
         };
+        // Playback stops where it is: the pipeline closes, and `readyState`
+        // stays (Chromium: 1 after `endOfStream("decode")` right after an
+        // append, row `end-of-stream`).
+        if element.fetch.is_some() {
+            element.frozen = Some(element.position(now_ms));
+            element.fetch = None;
+            element.mse_progress_held = false;
+        }
         element.error = Some(error);
         if code == 4 {
             element.network_state = NETWORK_NO_SOURCE;
@@ -993,7 +1022,7 @@ impl Media {
     // ----- The tasks -----
 
     /// Runs a marker of the queue.
-    pub(super) fn mse_step(&mut self, op: MseOp) {
+    pub(super) fn mse_step(&mut self, cx: &Cx<'_>, op: MseOp) {
         match op {
             MseOp::Append { buffer, serial } => self.run_append(buffer, serial),
             MseOp::Remove {
@@ -1002,8 +1031,103 @@ impl Media {
                 start,
                 end,
             } => self.run_remove(buffer, serial, start, end),
-            MseOp::Metadata { source } => self.mse_metadata(source),
+            MseOp::Metadata { source } => self.mse_metadata(cx, source),
             MseOp::Fail { source } => self.run_failure(source),
+        }
+    }
+
+    /// The `MediaSource` attached to `node`, if any.
+    pub(super) fn mse_of(&self, node: NodeId) -> Option<MseId> {
+        self.elements.get(&node).and_then(|e| e.source)
+    }
+
+    /// The pipeline of `node`'s `MediaSource` failed before it decoded
+    /// anything (a decoder that its configuration does not open): the
+    /// element fails with the failure's code (ADR 0048 section 6).
+    pub(super) fn mse_pipeline_failed(&mut self, node: NodeId, failure: &super::backend::Failure) {
+        let Some(id) = self.mse_of(node) else {
+            return;
+        };
+        if let Some(element) = self.elements.get_mut(&node) {
+            element.fetch = None;
+        }
+        log::warn!("a media source's pipeline failed: {}", failure.message);
+        let code = if failure.code == 4 { 3 } else { failure.code };
+        self.mse_fail(node, id, code, &failure.message);
+    }
+
+    /// The packet feed of `node`'s `MediaSource` starts (M15 step 3b1, ADR
+    /// 0048 section 6): a pipeline over the track buffers of the active
+    /// buffers (the first with a video track and the first with an audio
+    /// track, in `sourceBuffers` order), with the element's volume and
+    /// painted state. The element's metadata comes from the initialization
+    /// segments (`mse_metadata`).
+    fn mse_start_feed(&mut self, cx: &Cx<'_>, node: NodeId, source: MseId) {
+        let Some(record) = self.sources.sources.get(&source) else {
+            return;
+        };
+        let (mut video, mut audio) = (None, None);
+        for b in record
+            .active
+            .iter()
+            .filter_map(|b| self.sources.buffers.get(b))
+        {
+            if b.track_kinds.0 && video.is_none() {
+                video = Some(b.core.feed_handle());
+            }
+            if b.track_kinds.1 && audio.is_none() {
+                audio = Some(b.core.feed_handle());
+            }
+        }
+        let duration = record.duration;
+        let ended = record.state == SourceState::Ended;
+        let Some(element) = self.elements.get_mut(&node) else {
+            return;
+        };
+        let Some(mut fetch) = super::Fetch::start_feed(
+            &self.ctx,
+            cx.loader,
+            (video, audio),
+            element.video,
+            duration,
+        ) else {
+            return;
+        };
+        fetch.set_gain(if element.muted {
+            0.0
+        } else {
+            element.volume as f32
+        });
+        if !element.painted {
+            fetch.set_painted(false);
+        }
+        if ended {
+            fetch.set_feed_ended(true);
+        }
+        element.fetch = Some(fetch);
+    }
+
+    /// The source's duration changed: the element's timeline and its
+    /// pipeline follow.
+    fn mse_duration_changed(&mut self, node: NodeId, seconds: f64) {
+        if let Some(element) = self.elements.get_mut(&node) {
+            if let Some(meta) = &mut element.meta {
+                meta.duration = seconds;
+            }
+            if let Some(fetch) = &mut element.fetch {
+                fetch.set_duration(seconds);
+            }
+        }
+    }
+
+    /// `endOfStream()` (or a reopen): the pipeline drains at the end of the
+    /// data, or not.
+    fn mse_feed_ended(&mut self, source: MseId, ended: bool) {
+        let Some(node) = self.element_of(source) else {
+            return;
+        };
+        if let Some(fetch) = self.elements.get_mut(&node).and_then(|e| e.fetch.as_mut()) {
+            fetch.set_feed_ended(ended);
         }
     }
 
@@ -1156,7 +1280,14 @@ impl Media {
         {
             element.mse_progress_at = Some(now);
             element.mse_buffered_seen = buffered;
-            self.queue(node, "progress");
+            // While playback waits for data, the append may bring it: its
+            // `progress` comes after `canplay` and `canplaythrough` (or when
+            // the pipeline settles without the data).
+            if element.ready_state < HAVE_ENOUGH_DATA && element.fetch.is_some() {
+                element.mse_progress_held = true;
+            } else {
+                self.queue(node, "progress");
+            }
         }
     }
 
@@ -1188,7 +1319,7 @@ impl Media {
     /// initialization segment's, or +Infinity, when the page set none),
     /// `readyState` 1, the natural size; `durationchange`, `resize` (a video
     /// with a size) and `loadedmetadata`.
-    fn mse_metadata(&mut self, source: MseId) {
+    fn mse_metadata(&mut self, cx: &Cx<'_>, source: MseId) {
         let Some(record) = self.sources.sources.get(&source) else {
             return;
         };
@@ -1197,6 +1328,7 @@ impl Media {
         };
         let mut init_duration = None;
         let mut size = None;
+        let mut has_audio = false;
         for b in record
             .buffers
             .iter()
@@ -1204,6 +1336,7 @@ impl Media {
         {
             if let Some(init) = b.core.init() {
                 init_duration = init_duration.or(init.duration_us);
+                has_audio |= init.track(TrackKind::Audio).is_some();
                 if size.is_none() {
                     size = init
                         .track(TrackKind::Video)
@@ -1227,12 +1360,34 @@ impl Media {
         element.ready_state = HAVE_METADATA;
         let size = size.filter(|_| element.video);
         element.mse_size = size;
+        let duration = self
+            .sources
+            .sources
+            .get(&source)
+            .map_or(f64::NAN, |s| s.duration);
+        let Some(element) = self.elements.get_mut(&node) else {
+            return;
+        };
+        // The element's timeline (the playback API reads it): from 0, the
+        // source's duration, seekable.
+        element.meta = Some(super::backend::Meta {
+            duration,
+            start: 0.0,
+            size,
+            seekable: true,
+            has_audio,
+        });
+        let start = element.default_start.take().filter(|&t| t > 0.0);
         self.touched.insert(node);
         self.queue(node, "durationchange");
         if size.is_some() {
             self.queue(node, "resize");
         }
         self.queue(node, "loadedmetadata");
+        self.mse_start_feed(cx, node, source);
+        if let Some(start) = start {
+            self.do_seek(node, start);
+        }
     }
 
     // ----- What the element shows -----

@@ -1,13 +1,13 @@
-//! M15 step 3a (ADR 0048): Media Source Extensions through scripts. With
-//! the feature `media`, the cases of `tools/probes/mse-support.json`,
-//! `mse-lifecycle.json`, `mse-buffers.json` and `mse-quota.json` run in the
-//! engine in virtual time and every row is compared with Chromium 148's
-//! (`tests/data/mse-*.json`: `swbtools probe --json`, three equal runs).
-//! Times have the tolerance of `common/media_probe.rs`. The values that
-//! need playback from the track buffers (step 3b: `readyState` above 1,
-//! `loadeddata`, `canplay`, a playing clock) are the departures of
-//! [`departures`], each with what swb answers until then. Without the
-//! feature, the API exists and supports nothing.
+//! M15 steps 3a and 3b1 (ADR 0048): Media Source Extensions through
+//! scripts. With the feature `media`, the cases of
+//! `tools/probes/mse-support.json`, `mse-lifecycle.json`,
+//! `mse-buffers.json`, `mse-quota.json`, `mse-real.json` and
+//! `mse-playback.json` run in the engine in virtual time and every row is
+//! compared with Chromium 148's (`tests/data/mse-*.json`: `swbtools probe
+//! --json`, three equal runs). Times have the tolerance of
+//! `common/media_probe.rs`. The departures are in [`departures`] and
+//! [`playback_departures`], each with its reason. Without the feature, the
+//! API exists and supports nothing.
 
 // Test helpers outside `#[test]` functions unwrap too.
 #![allow(clippy::unwrap_used)]
@@ -184,7 +184,7 @@ fn text_tracks_is_an_empty_list() {
 mod with_media {
     use serde_json::{Value, json};
 
-    use super::common::media_probe::{answers, run_case_expecting};
+    use super::common::media_probe::{answers, load_case, run_case_expecting};
     use super::common::on_page_thread;
     use super::common::probe_rows::load_cases;
     use super::{evaluate, page};
@@ -233,7 +233,9 @@ mod with_media {
                         "resize rs=1",
                         "loadedmetadata rs=1",
                         "updatestart,update,updateend",
-                        "progress rs=1"
+                        // After `loadeddata`, `canplay` and `canplaythrough`
+                        // (M15 step 3b1; row `mux-append-order`).
+                        "progress rs=4"
                     ],
                     "b": [[0.08, 1.08]],
                     "vb": [[0.08, 1.08]],
@@ -388,8 +390,7 @@ mod with_media {
 
     /// What swb answers where it departs from Chromium's row: (case, row,
     /// JSON pointer into the row's value, swb's value), each with its
-    /// reason. The `readyState` of 4 that playback gives (step 3b) is 1
-    /// here everywhere ([`without_playback`]).
+    /// reason.
     fn departures() -> Vec<(&'static str, usize, String, Value)> {
         let mut table: Vec<(&'static str, usize, String, Value)> = Vec::new();
         let mut add = |case: &'static str, row: usize, pointer: &str, value: Value| {
@@ -454,14 +455,6 @@ mod with_media {
         );
         add("add-source-buffer-errors", 1, "/list", json!(32));
         add("change-type", 0, "/webm", json!("throws NotSupportedError"));
-        // Step 3b: the first data gives `loadeddata`, `canplay` and
-        // `canplaythrough` with `readyState` 4.
-        add(
-            "end-of-stream",
-            2,
-            "/initOnlyState/ev",
-            json!(["v.durationchange", "v.durationchange", "v.loadedmetadata"]),
-        );
         // The evaluation of swb's page is serialized when the page's loop
         // sees the promise settled, after the tasks that the last lines
         // queued (the growth of the duration by `v-2.m4s`, and the last
@@ -492,38 +485,56 @@ mod with_media {
             "/0.1",
             json!([[0.043, 4.005], [4.105, 8.109]]),
         );
+        table.extend(playback_departures());
         table
     }
 
-    /// Chromium's value without what playback gives (step 3b): `readyState`
-    /// 4 (`rs`, `vrs`, `rs=4`) is 1, and the events of the first data
-    /// (`loadeddata`, `canplay`, `canplaythrough`) do not come.
-    fn without_playback(value: &mut Value, key: &str) {
-        match value {
-            Value::Number(n) if (key == "rs" || key == "vrs") && n.as_f64() == Some(4.0) => {
-                *value = json!(1);
-            }
-            Value::String(s) => {
-                *s = s.replace("rs=4", "rs=1");
-            }
-            Value::Array(items) => {
-                items.retain(|v| {
-                    !matches!(
-                        v.as_str(),
-                        Some("v.loadeddata" | "v.canplay" | "v.canplaythrough")
-                    )
-                });
-                for item in items {
-                    without_playback(item, key);
-                }
-            }
-            Value::Object(map) => {
-                for (k, v) in map.iter_mut() {
-                    without_playback(v, k);
-                }
-            }
-            _ => {}
-        }
+    /// The departures of playback (M15 step 3b1), as [`departures`].
+    fn playback_departures() -> Vec<(&'static str, usize, String, Value)> {
+        let mut table: Vec<(&'static str, usize, String, Value)> = Vec::new();
+        let mut add = |case: &'static str, row: usize, pointer: &str, value: Value| {
+            table.push((case, row, pointer.to_owned(), value));
+        };
+        // In virtual time the pipeline decodes an
+        // append before the page's next fetch completes (`Page`'s hold of
+        // the completions): the events of the first data follow the first
+        // media segment. Chromium's came after the last append and
+        // `endOfStream()` here (its muxed preroll took longer than the local
+        // fetches; in the other rows they come before the next append).
+        add(
+            "play-to-end-muxed",
+            0,
+            "/ev",
+            json!([
+                "durationchange rs=1 ct=0",
+                "resize rs=1 ct=0 320x240",
+                "loadedmetadata rs=1 ct=0",
+                "loadeddata rs=4 ct=0",
+                "canplay rs=4 ct=0",
+                "canplaythrough rs=4 ct=0",
+                "durationchange rs=4 ct=0",
+                "play rs=4 ct=0",
+                "playing rs=4 ct=0",
+                "pause rs=4 ct=4",
+                "ended rs=4 ct=4"
+            ]),
+        );
+        // A seek to the start of the second-to-last frame of the data
+        // (2.0 s, data to 2.08 s): FFmpeg's H.264 decoder holds the last two
+        // frames of the test stream back without a drain (B-frames), so the
+        // frame at 2.0 s is not decoded and the seek waits; Chromium shows
+        // it (from 2.01 s on Chromium waits too).
+        add("ready-state-near-buffer-end", 0, "/t2", json!([1, true, 2]));
+        // `currentTime` 0.6 s after `play()` (floored to 0.01): Chromium's
+        // real-time clock gave 0.59 in one of 14 rows; swb's virtual time
+        // gives 0.6 in each.
+        add(
+            "start-gap-threshold",
+            0,
+            "/off0.7/after",
+            json!([4, 0.6, false]),
+        );
+        table
     }
 
     /// Runs every case of `probe` against `answers` with the departures.
@@ -540,7 +551,6 @@ mod with_media {
                 }
                 let expect = |index: usize, want: &Value| {
                     let mut want = want.clone();
-                    without_playback(&mut want, "");
                     for (c, row, pointer, value) in &table {
                         if *c == name && *row == index {
                             let slot = want
@@ -626,6 +636,76 @@ mod with_media {
             &["mux-storyboard-track"],
         );
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// Playback from the track buffers (M15 step 3b1).
+    #[test]
+    fn mse_playback_matches_chromium() {
+        let failures = run(
+            "tools/probes/mse-playback.json",
+            include_str!("data/mse-playback.json"),
+            // A new initialization segment of another frame size while
+            // playing: one configuration per track in step 3b1 (step 3b2).
+            // The pixels at paused times: the case waits for
+            // `requestVideoFrameCallback`, which swb does not have (backlog);
+            // `frames_at_paused_times` below compares the pixels.
+            &[
+                "resize-on-new-init",
+                "resize-with-change-type",
+                "frames-at-paused-times",
+            ],
+        );
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// The case `frames-at-paused-times` without
+    /// `requestVideoFrameCallback` (swb has none; the case's timer of 1.5 s
+    /// stands in): four videos fed from the track buffers and seeked to 0.5,
+    /// 1.5, 2.5 and 3.5 s show Chromium's pixels at the probe's points,
+    /// within the 3 levels of ADR 0047 section 9.
+    #[test]
+    fn frames_at_paused_times() {
+        let probe = "tools/probes/mse-playback.json";
+        let cases = load_cases(probe, answers(include_str!("data/mse-playback.json")));
+        let (case, answer) = cases
+            .into_iter()
+            .find(|(c, _)| c["name"] == "frames-at-paused-times")
+            .unwrap();
+        on_page_thread(move || {
+            let (mut page, _site) = load_case(probe, case);
+            let js = case["measure"][0]["js"].as_str().unwrap().replace(
+                "v.requestVideoFrameCallback(() => { clearTimeout(t); res(); });",
+                "",
+            );
+            assert!(!js.contains("requestVideoFrameCallback"));
+            let got = evaluate(&mut page, &js);
+            assert_eq!(got, answer["results"][0]["value"]);
+            let shot = page.screenshot(false).unwrap();
+            let mut failures = Vec::new();
+            for row in answer["results"].as_array().unwrap().iter().skip(1) {
+                let area = &row["area"];
+                let (ax, ay) = (area[0].as_f64().unwrap(), area[1].as_f64().unwrap());
+                let points = row["points"].as_array().unwrap();
+                let pixels = row["pixels"].as_array().unwrap();
+                for (point, want) in points.iter().zip(pixels) {
+                    let x = (ax + point[0].as_f64().unwrap()) as u32;
+                    let y = (ay + point[1].as_f64().unwrap()) as u32;
+                    let p = shot.pixel(x, y).unwrap().demultiply();
+                    let got = [p.red(), p.green(), p.blue()];
+                    let close = got
+                        .iter()
+                        .zip(want.as_array().unwrap())
+                        .all(|(g, w)| (i64::from(*g) - w.as_i64().unwrap()).abs() <= 3);
+                    if !close {
+                        failures.push(format!(
+                            "{} at {point}: {got:?}, Chromium {want}",
+                            row["label"]
+                        ));
+                    }
+                }
+            }
+            assert!(failures.is_empty(), "{}", failures.join("\n"));
+        });
     }
 
     #[test]
@@ -740,7 +820,11 @@ mod with_media {
                     ),
                 );
                 assert_eq!(got, json!("done"), "{js}");
-                assert_eq!(page.media_budget_used(), base, "{js}");
+                // The packet feed may still hold its copy of the GOP that it
+                // started (ADR 0048 section 6): its bytes stay charged until
+                // it has fed them or its pipeline closed (both on its own
+                // thread, so the test waits a little).
+                wait_for_budget(&page, base, js);
             }
             // The drop of the document: frames stay in a buffer, then the
             // page navigates.
@@ -759,7 +843,21 @@ mod with_media {
             assert!(page.media_budget_used() > base);
             page.navigate(super::Url::parse(&super::MediaSite::page_url("case-1")).unwrap());
             assert!(page.wait_until_loaded(super::Duration::from_secs(20)));
-            assert_eq!(page.media_budget_used(), base);
+            wait_for_budget(&page, base, "navigation");
         });
+    }
+
+    /// Waits until the page's media budget is at `base` again (at most 10
+    /// s of real time).
+    fn wait_for_budget(page: &super::Page, base: usize, what: &str) {
+        let started = std::time::Instant::now();
+        while page.media_budget_used() != base {
+            assert!(
+                started.elapsed() < super::Duration::from_secs(10),
+                "{what}: {} bytes stay charged",
+                page.media_budget_used() - base
+            );
+            std::thread::sleep(super::Duration::from_millis(5));
+        }
     }
 }

@@ -14,7 +14,7 @@ use std::sync::Arc;
 use super::lease::test_lease::Counting;
 use super::*;
 
-pub(super) mod build;
+pub(crate) mod build;
 mod work;
 
 use build::{Sample, Traf};
@@ -1320,5 +1320,84 @@ fn removals_may_pass_the_range_limit() {
     assert_eq!(
         append(&mut c, &far),
         AppendStep::Error(ParseError::Limit("ranges of a track buffer"))
+    );
+}
+
+/// The lookups of the packet feed (ADR 0048 section 6, M15 step 3b1) are
+/// bounded: a GOP of 5,000 frames is copied in two parts of at most 4,096;
+/// the walk for the GOP after a GOP visits at most 64 GOPs (more that start
+/// inside it make the feed wait, as before a gap); the GOP at a time is
+/// found at or before it, or within `ahead` after it.
+#[test]
+fn the_feed_lookups_are_bounded() {
+    use super::track::NextGop;
+    let mut c = core(VIDEO);
+    append(&mut c, &build::init_video(90_000, 320, 240));
+    let samples: Vec<Sample> = (0..5_000)
+        .map(|i| Sample {
+            duration: 3600,
+            key: i == 0,
+            cts: 0,
+            size: 8,
+        })
+        .collect();
+    let seg = build::segment(&[Traf {
+        track: 1,
+        tfdt: 0,
+        samples,
+    }]);
+    assert_eq!(append(&mut c, &seg), AppendStep::Done);
+    {
+        let store = c.store().lock().unwrap();
+        let track = store.video.as_ref().unwrap();
+        let key = track.gop_at(1_000_000, 0).expect("the GOP at 1 s");
+        let first = track.snapshot(key, 0, 4096).unwrap();
+        assert_eq!(first.frames.len(), 4096);
+        let last = first.frames.last().map_or(0, |f| f.seq);
+        let rest = track.snapshot(key, last, 4096).unwrap();
+        assert_eq!(rest.frames.len(), 904);
+        let last = rest.frames.last().map_or(0, |f| f.seq);
+        assert!(track.snapshot(key, last, 4096).unwrap().frames.is_empty());
+        assert_eq!(first.max_end, 200_000_000);
+        assert_eq!(track.gop_after(key.0, first.max_end), NextGop::None);
+        // Past the end of the data, and before it within `ahead`.
+        assert_eq!(track.gop_at(200_000_000, 1_000_000), None);
+    }
+    // 100 GOPs of one frame from 0 to 4 s: none at or after 10 s.
+    let mut c = core(VIDEO);
+    append(&mut c, &build::init_video(90_000, 320, 240));
+    let samples: Vec<Sample> = (0..100)
+        .map(|_| Sample {
+            duration: 3600,
+            key: true,
+            cts: 0,
+            size: 8,
+        })
+        .collect();
+    let seg = build::segment(&[Traf {
+        track: 1,
+        tfdt: 0,
+        samples,
+    }]);
+    assert_eq!(append(&mut c, &seg), AppendStep::Done);
+    let store = c.store().lock().unwrap();
+    let track = store.video.as_ref().unwrap();
+    // The walk stops at 64 GOPs: the feed waits.
+    assert_eq!(track.gop_after(-1, 10_000_000), NextGop::Gap);
+    // From the 50th GOP, fewer than 64 are left: no GOP after.
+    assert_eq!(track.gop_after(2_000_000, 10_000_000), NextGop::None);
+    // The GOP after the one at 1 s is at 1.04 s; one at 2 s with a gap.
+    let at_one = track.gop_at(1_000_000, 0).unwrap();
+    assert_eq!(at_one.0, 1_000_000);
+    assert!(matches!(track.gop_after(at_one.0, 1_040_000), NextGop::Gop(k) if k.0 == 1_040_000));
+    // A target in a gap of less than `ahead` before the next GOP.
+    drop(store);
+    c.remove(1_000_000, 1_040_000, None);
+    let store = c.store().lock().unwrap();
+    let track = store.video.as_ref().unwrap();
+    assert_eq!(track.gop_at(1_010_000, 0), None);
+    assert_eq!(
+        track.gop_at(1_010_000, 40_000).map(|k| k.0),
+        Some(1_040_000)
     );
 }

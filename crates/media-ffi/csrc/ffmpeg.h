@@ -177,6 +177,37 @@ int swb_decoder_receive(SwbDecoder *dec, SwbFrame **out);
 void swb_decoder_flush(SwbDecoder *dec);
 void swb_decoder_close(SwbDecoder *dec);
 
+/* Decoders and packets without a demuxer, for Media Source Extensions (ADR
+ * 0048 section 6): swb's own byte stream parser gives the codec
+ * configuration and the coded frames. */
+
+/* The codecs of swb_decoder_open_config. */
+enum { SWB_CODEC_H264 = 1, SWB_CODEC_AAC = 2 };
+/* The most bytes of a codec configuration (ADR 0048 section 8). */
+#define SWB_MAX_CONFIG_BYTES (64 * 1024)
+/* The most bytes of a packet that swb_packet_new makes (the packet bound
+ * of the pipeline, ADR 0047 section 6). */
+#define SWB_MAX_PACKET_BYTES (16 * 1024 * 1024)
+/* The most threads of a decoder. */
+#define SWB_MAX_DECODE_THREADS 64
+
+/* A decoder for `codec` (SWB_CODEC_*) from its configuration bytes: the
+ * payload of the `avcC` box for H.264, the AudioSpecificConfig of the
+ * `esds` box for AAC (1 to SWB_MAX_CONFIG_BYTES bytes, copied). Packets and
+ * frames have times in 1/`timescale` seconds (`timescale` > 0); `threads`
+ * (0 to SWB_MAX_DECODE_THREADS; 0 is FFmpeg's choice) and `max_pixels`
+ * (>= 0; 0 is no limit) as for swb_decoder_open. On failure `err` holds a
+ * message. */
+int swb_decoder_open_config(int codec, const uint8_t *config, int config_len, int timescale,
+                            int threads, int64_t max_pixels, SwbDecoder **out, char *err,
+                            size_t err_len);
+/* A packet of stream 0 with a copy of `size` bytes of `data` (1 to
+ * SWB_MAX_PACKET_BYTES: an empty packet would drain a decoder). `pts` and
+ * `dts` are in 1/`timescale` seconds (`timescale` > 0) or SWB_NO_TS;
+ * `duration` >= 0 (0: unknown); `key` 0 or 1. */
+int swb_packet_new(const uint8_t *data, int size, int64_t pts, int64_t dts, int64_t duration,
+                   int key, int timescale, SwbPacket **out);
+
 int swb_frame_video_info(const SwbFrame *f, SwbVideoFrameInfo *out);
 int swb_frame_audio_info(const SwbFrame *f, SwbAudioFrameInfo *out);
 void swb_frame_free(SwbFrame *f);

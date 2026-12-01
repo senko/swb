@@ -161,6 +161,15 @@ impl VideoWorker {
 
     fn flush(&mut self, epoch: u64, target_us: i64) {
         self.decoder.flush();
+        if self.drained {
+            // A packet feed that drained goes on in the same epoch (the
+            // source opened again, ADR 0048 section 6): the drain that this
+            // thread reported is over.
+            let mut st = self.shared.lock();
+            if st.run == self.run && st.video_drained == Some(epoch) {
+                st.video_drained = None;
+            }
+        }
         self.epoch = epoch;
         self.filter.start(target_us);
         self.awaiting_target = true;

@@ -17,6 +17,7 @@ use super::init::{EntryDetail, InitSegment};
 use super::lease::{ByteLease, FrameBytes};
 use super::parser::{Parsed, ParsedFrame, SegmentParser};
 use super::ranges::intersect;
+use super::signal::{FeedHandle, FeedSignal};
 use super::track::{Frame, GopKey, TrackBuffer};
 use super::{ParseError, TrackKind, limits};
 
@@ -219,6 +220,8 @@ pub struct SourceBufferCore {
     video: TrackState,
     audio: TrackState,
     store: Arc<Mutex<TrackStore>>,
+    /// Wakes the packet feeds when the frames change (ADR 0048 section 6).
+    signal: Arc<FeedSignal>,
     /// The bytes of the current append and how far they were parsed.
     input: Vec<u8>,
     input_pos: usize,
@@ -268,6 +271,7 @@ impl SourceBufferCore {
             video: TrackState::default(),
             audio: TrackState::default(),
             store: Arc::new(Mutex::new(TrackStore::default())),
+            signal: Arc::new(FeedSignal::default()),
             input: Vec::new(),
             input_pos: 0,
             input_charge: 0,
@@ -286,6 +290,15 @@ impl SourceBufferCore {
     /// The track buffers (step 3b's feed shares them).
     pub fn store(&self) -> &Arc<Mutex<TrackStore>> {
         &self.store
+    }
+
+    /// The track buffers and the signal that wakes a packet feed when their
+    /// frames change (an append task, a removal, an eviction).
+    pub fn feed_handle(&self) -> FeedHandle {
+        FeedHandle {
+            store: Arc::clone(&self.store),
+            signal: Arc::clone(&self.signal),
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, TrackStore> {
@@ -421,6 +434,7 @@ impl SourceBufferCore {
             if !self.evict(&need, current_time) {
                 return Err(QuotaExceeded);
             }
+            self.signal.notify();
         }
         if self.take_append_bytes(len) {
             return Ok(());
@@ -531,8 +545,16 @@ impl SourceBufferCore {
     /// current append, at most `max_frames` frames and about
     /// [`limits::TASK_WORK`] steps of the track buffers: the call stops at
     /// the first frame boundary past either (`More`). An append whose steps
-    /// pass [`limits::APPEND_WORK`] fails.
+    /// pass [`limits::APPEND_WORK`] fails. The packet feeds are woken at the
+    /// end of the call (once per task, not per frame).
     pub fn run(&mut self, max_frames: usize) -> AppendStep {
+        let step = self.run_task(max_frames);
+        self.signal.notify();
+        step
+    }
+
+    /// [`Self::run`] without the wake-up.
+    fn run_task(&mut self, max_frames: usize) -> AppendStep {
         let mut frames = 0;
         let mut steps = 0usize;
         loop {
@@ -840,6 +862,7 @@ impl SourceBufferCore {
                     bytes: FrameBytes::new(frame.data, &lease),
                     range_start,
                     trim_us: trim,
+                    seq: 0,
                 };
                 buffer.add(new, if frame.key { None } else { open })?
             };
@@ -866,15 +889,18 @@ impl SourceBufferCore {
     /// `end` (or to `duration`, `None` for +Infinity, when there is none)
     /// go, with the frames that depend on them.
     pub fn remove(&mut self, start: i64, end: i64, duration: Option<i64>) {
-        let mut store = self.lock();
-        for buffer in store.tracks_mut() {
-            let remove_end = buffer.rap_at_or_after(end).or(duration).unwrap_or(i64::MAX);
-            if start <= 0 && remove_end == i64::MAX {
-                buffer.clear();
-            } else {
-                buffer.remove_pts(start, remove_end);
+        {
+            let mut store = self.lock();
+            for buffer in store.tracks_mut() {
+                let remove_end = buffer.rap_at_or_after(end).or(duration).unwrap_or(i64::MAX);
+                if start <= 0 && remove_end == i64::MAX {
+                    buffer.clear();
+                } else {
+                    buffer.remove_pts(start, remove_end);
+                }
             }
         }
+        self.signal.notify();
     }
 
     /// `buffered` of the buffer (MSE `SourceBuffer.buffered`): the

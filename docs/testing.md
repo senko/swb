@@ -2050,7 +2050,7 @@ than once makes one call per query.
 | `mse-support.json` | 6 | `MediaSource.isTypeSupported` for 132 type strings (Mux's codec strings, H.264 profiles, AAC variants, HEVC, AV1, VP9 in MP4 and WebM, Opus, case, white space, quoting, garbage), the API surface (`ManagedMediaSource`, `canConstructInDedicatedWorker`, `MediaSourceHandle`), the initial state and errors of a closed source, a `MediaSource` made in a dedicated worker and attached through its handle (`srcObject`) |
 | `mse-lifecycle.json` | 9 | `sourceopen`, `sourceclose`, the object URL (revoked early, two elements, reuse), `addSourceBuffer` errors and limits, `removeSourceBuffer`, the events of an append in order with `updating`, `appendBuffer` with other argument types, a busy buffer, `abort()`, `endOfStream()` with and without an error, `duration` and `setLiveSeekableRange` |
 | `mse-buffers.json` | 20 | `buffered` of the buffer and of the element after appends in order, out of order, with a gap, with overlaps, with audio and video apart and muxed; a non-zero start; `timestampOffset`; `mode`; append windows; `remove`; the errors of corrupt, truncated, wrong-type and out-of-order segments; `changeType`; (step 3a) an edit list and `mehd` and `base-data-offset` (the page changes the test streams with a small box editor), `appendBuffer` of a view, audio frames across `appendWindowStart` and inside another frame, the gaps that join ranges, `avc1` in `audio/mp4`, offsets that put the first frame just below 0 |
-| `mse-playback.json` | 11 | the element's `readyState`, `networkState` and events while data arrives, playback to the end, over a gap and the size of a gap that it crosses, `readyState` near the end of the buffer, a seek into an unbuffered range then an append, a stall and its end, a frame size change (`resize`, `videoWidth`) with and without `changeType`, audio only, and the pixels of the frame at four paused times |
+| `mse-playback.json` | 13 | the element's `readyState`, `networkState` and events while data arrives, playback to the end, over a gap and the size of a gap that it crosses, `readyState` near the end of the buffer (step 3b1: targets 2.01 to 2.04 s), a seek into an unbuffered range then an append, a stall and its end, a frame size change (`resize`, `videoWidth`) with and without `changeType`, audio only, the pixels of the frame at four paused times; (step 2) the gap at the start that playback crosses; (step 3b1) a seek to a position before a buffered range |
 | `mse-quota.json` | 5 | (local: `out/media-local/mse-noise-*`) the bytes that a buffer takes before `QuotaExceededError`, what an append evicts after `currentTime` moved, a quota after `remove` |
 | `mse-real.json` | 4 | (local: `fixtures/js/videojs/files`, `fixtures/js/videojs-player`) Mux's real segments in a `MediaSource`; the real `storyboard.vtt` as a `<track>`; (step 3a) the gap that joins ranges with Mux's mixed frame durations (540p segment 1 shifted), the events of Mux's appends in order |
 | `workers-modules.json` | 5 | module workers (static and dynamic `import`, top-level `await`, errors), the kinds of worker URL (relative, `data:`, `blob:`, other origin, revoked) |
@@ -2083,14 +2083,31 @@ videojs fixtures, else skipped) in swb and compares the rows with Chromium's
 answers in `crates/engine/tests/data/mse-*.json` (Chromium 148, three equal
 runs). The departures are listed in the test (types without a parser, the
 absent worker members, the Mux gap, the evaluation's serialization time) and
-so are the values that need playback (`readyState` 4, `loadeddata`,
-`canplay`: step 3b). After a change of a case, run `swbtools probe --json` on
+so were, until step 3b1, the values that need playback (`readyState` 4,
+`loadeddata`, `canplay`). After a change of a case, run `swbtools probe --json` on
 its file three times, check that the runs are equal, and replace the data
 file. Two tests run in the default build (`isTypeSupported` false, an empty
 `textTracks`). The unit tests of `swb_media::mse` compare the reader's frame
 tables with `crates/media/tests/data/mse-frames.txt` (decode and
 presentation times in µs, sizes, key flags of every test segment, from
 `mp4info.py --packets`).
+
+**Tests of playback from the track buffers (M15 step 3b1).** In the media
+build `mse_playback_matches_chromium` runs the cases of `mse-playback.json`
+the same way, except the two resize cases (step 3b2) and
+`frames-at-paused-times`, which needs `requestVideoFrameCallback`:
+`frames_at_paused_times` checks the same frames without it (pixels within
+3 levels). The rows of `readyState` 4, `loadeddata`, `canplay` and
+`canplaythrough` of the other files now compare as they are. The feed's
+own tests are in `crates/media/tests/feed.rs`: frames and samples equal to
+the demuxer path, waits at the end of the data and before gaps, the GOP
+rule (also a GOP that grows in later appends, and a removal between two
+parts of a large GOP), reopening, a close while the feed waits, a stall of
+30 s in virtual and in real time, and the charge of the feed's copy on the
+media budget. `decode::tests::decoders_from_configuration_give_the_frames_of_the_demuxer`
+compares the decoders made from configuration bytes with the demuxer path,
+and `crates/media-ffi/tests/boundary.rs` checks the arguments of the two C
+functions (also under `just media-asan`).
 
 ### Media builds (M14 feature 3, ADR 0047)
 

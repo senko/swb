@@ -291,15 +291,17 @@ impl Pipeline {
 
     /// Whether playback can go on after an underrun at `m`: the audio has
     /// `RESUME_AHEAD_US` decoded (or ended, or fills the ring); without
-    /// audio, or in an audio gap, a frame is queued.
-    fn can_resume(&self, st: &State, m: i64) -> bool {
+    /// audio, or in an audio gap, a frame is queued. With the packet feed, a
+    /// video that waits for data holds the audio back too.
+    pub(super) fn can_resume(&self, st: &State, m: i64) -> bool {
         if st.audio_on && !self.audio_gap {
-            return st.audio_drained == Some(st.epoch)
-                || (st.demux_epoch == st.epoch
-                    && (st.ring_full()
-                        || st
-                            .audio_end_us
-                            .is_some_and(|e| e >= m.saturating_add(RESUME_AHEAD_US))));
+            return !st.video_starved()
+                && (st.audio_drained == Some(st.epoch)
+                    || (st.demux_epoch == st.epoch
+                        && (st.ring_full()
+                            || st
+                                .audio_end_us
+                                .is_some_and(|e| e >= m.saturating_add(RESUME_AHEAD_US)))));
         }
         !st.video_on
             || st.video_drained == Some(st.epoch)

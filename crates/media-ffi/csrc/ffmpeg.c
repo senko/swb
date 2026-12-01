@@ -545,6 +545,96 @@ void swb_decoder_close(SwbDecoder *dec) {
     av_free(dec);
 }
 
+/* ---- Decoders and packets without a demuxer (ADR 0048 section 6) ---- */
+
+int swb_decoder_open_config(int codec, const uint8_t *config, int config_len, int timescale,
+                            int threads, int64_t max_pixels, SwbDecoder **out, char *err,
+                            size_t err_len) {
+    if (!out)
+        return AVERROR(EINVAL);
+    *out = NULL;
+    if (!config || config_len <= 0 || config_len > SWB_MAX_CONFIG_BYTES || timescale <= 0 ||
+        threads < 0 || threads > SWB_MAX_DECODE_THREADS || max_pixels < 0)
+        return AVERROR(EINVAL);
+    enum AVCodecID id;
+    switch (codec) {
+    case SWB_CODEC_H264: id = AV_CODEC_ID_H264; break;
+    case SWB_CODEC_AAC: id = AV_CODEC_ID_AAC; break;
+    default: return AVERROR(EINVAL);
+    }
+    const AVCodec *c = avcodec_find_decoder(id);
+    if (!c) {
+        set_error(err, err_len, AVERROR_DECODER_NOT_FOUND, "decoder");
+        return AVERROR_DECODER_NOT_FOUND;
+    }
+    SwbDecoder *dec = av_mallocz(sizeof *dec);
+    if (!dec)
+        return AVERROR(ENOMEM);
+    dec->ctx = avcodec_alloc_context3(c);
+    if (!dec->ctx) {
+        av_free(dec);
+        return AVERROR(ENOMEM);
+    }
+    /* FFmpeg reads extradata with padding after it (zeroed). */
+    int r = 0;
+    dec->ctx->extradata = av_mallocz((size_t)config_len + AV_INPUT_BUFFER_PADDING_SIZE);
+    if (!dec->ctx->extradata) {
+        r = AVERROR(ENOMEM);
+    } else {
+        memcpy(dec->ctx->extradata, config, (size_t)config_len);
+        dec->ctx->extradata_size = config_len;
+        dec->time_base = (AVRational){1, timescale};
+        dec->ctx->pkt_timebase = dec->time_base;
+        dec->ctx->thread_count = threads;
+        dec->ctx->thread_type = FF_THREAD_FRAME | FF_THREAD_SLICE;
+        if (max_pixels > 0)
+            dec->ctx->max_pixels = max_pixels;
+        r = avcodec_open2(dec->ctx, c, NULL);
+    }
+    if (r < 0) {
+        set_error(err, err_len, r, "decoder");
+        swb_decoder_close(dec);
+        return r;
+    }
+    *out = dec;
+    return SWB_OK;
+}
+
+int swb_packet_new(const uint8_t *data, int size, int64_t pts, int64_t dts, int64_t duration,
+                   int key, int timescale, SwbPacket **out) {
+    if (!out)
+        return AVERROR(EINVAL);
+    *out = NULL;
+    if (!data || size <= 0 || size > SWB_MAX_PACKET_BYTES || timescale <= 0 || duration < 0 ||
+        (key != 0 && key != 1))
+        return AVERROR(EINVAL);
+    AVPacket *pkt = av_packet_alloc();
+    if (!pkt)
+        return AVERROR(ENOMEM);
+    /* av_new_packet zeroes the padding after the data. */
+    int r = av_new_packet(pkt, size);
+    if (r < 0) {
+        av_packet_free(&pkt);
+        return r;
+    }
+    memcpy(pkt->data, data, (size_t)size);
+    pkt->pts = pts == SWB_NO_TS ? AV_NOPTS_VALUE : pts;
+    pkt->dts = dts == SWB_NO_TS ? AV_NOPTS_VALUE : dts;
+    pkt->duration = duration;
+    pkt->stream_index = 0;
+    if (key)
+        pkt->flags |= AV_PKT_FLAG_KEY;
+    SwbPacket *p = av_mallocz(sizeof *p);
+    if (!p) {
+        av_packet_free(&pkt);
+        return AVERROR(ENOMEM);
+    }
+    p->pkt = pkt;
+    p->time_base = (AVRational){1, timescale};
+    *out = p;
+    return SWB_OK;
+}
+
 /* ---- Frames ---- */
 
 static const AVPixFmtDescriptor *video_desc(const AVFrame *fr) {
