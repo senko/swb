@@ -1488,6 +1488,49 @@ impl FocusOptions {
     }
 }
 
+/// The dictionary `TrackEventInit`.
+#[derive(Clone, Debug)]
+pub struct TrackEventInit {
+    /// `bubbles`.
+    pub bubbles: bool,
+    /// `cancelable`.
+    pub cancelable: bool,
+    /// `composed`.
+    pub composed: bool,
+    /// `track`.
+    pub track: Option<swb_js::Gc<swb_js::Object>>,
+}
+
+impl TrackEventInit {
+    /// Converts a JavaScript value (Web IDL §3.2.17).
+    pub fn from_js(rt: &mut swb_js::Runtime, _realm: u32, value: swb_js::Value) -> b::Result<TrackEventInit> {
+        let object = b::convert::dictionary_object(value, "TrackEventInit")?;
+        let v = b::convert::member(rt, object, "bubbles")?;
+        let bubbles = if v.is_undefined() { false } else { b::convert::boolean(rt, v).map_err(|e| e.member("bubbles", "EventInit"))? };
+        let v = b::convert::member(rt, object, "cancelable")?;
+        let cancelable = if v.is_undefined() { false } else { b::convert::boolean(rt, v).map_err(|e| e.member("cancelable", "EventInit"))? };
+        let v = b::convert::member(rt, object, "composed")?;
+        let composed = if v.is_undefined() { false } else { b::convert::boolean(rt, v).map_err(|e| e.member("composed", "EventInit"))? };
+        let v = b::convert::member(rt, object, "track")?;
+        let track = if v.is_undefined() { None } else { (if v.is_nullish() { Ok(None) } else { b::convert::object(v).map(Some) }).map_err(|e| e.member("track", "TrackEventInit"))? };
+        Ok(TrackEventInit { bubbles, cancelable, composed, track })
+    }
+
+    /// Converts to a JavaScript object (Web IDL §3.2.17).
+    pub fn to_js<H: b::Host>(&self, rt: &mut swb_js::Runtime, realm: u32) -> swb_js::VmResult<swb_js::Value> {
+        let object = rt.new_plain_object(realm)?;
+        let value = swb_js::VmResult::Ok(swb_js::Value::Bool(self.bubbles))?;
+        b::to_js::dictionary_member(rt, object, "bubbles", value)?;
+        let value = swb_js::VmResult::Ok(swb_js::Value::Bool(self.cancelable))?;
+        b::to_js::dictionary_member(rt, object, "cancelable", value)?;
+        let value = swb_js::VmResult::Ok(swb_js::Value::Bool(self.composed))?;
+        b::to_js::dictionary_member(rt, object, "composed", value)?;
+        let value = (match self.track { Some(x0) => swb_js::VmResult::Ok(swb_js::Value::Object(x0)), None => swb_js::VmResult::Ok(swb_js::Value::Null) })?;
+        b::to_js::dictionary_member(rt, object, "track", value)?;
+        Ok(object.into())
+    }
+}
+
 /// The dictionary `AssignedNodesOptions`.
 #[derive(Clone, Debug)]
 pub struct AssignedNodesOptions {

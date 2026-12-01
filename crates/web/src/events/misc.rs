@@ -21,7 +21,7 @@ use crate::generated as g;
 use crate::generated::types::{
     AnimationEventInit, DeviceMotionEventInit, DeviceOrientationEventInit, FormDataEventInit,
     HashChangeEventInit, MessageEventInit, PopStateEventInit, ProgressEventInit, StorageEventInit,
-    SubmitEventInit, ToggleEventInit, TransitionEventInit,
+    SubmitEventInit, ToggleEventInit, TrackEventInit, TransitionEventInit,
 };
 use crate::state::WebState;
 
@@ -95,6 +95,10 @@ pub(crate) enum Other {
         new_state: String,
         source: Option<Gc<Object>>,
     },
+    /// `TrackEvent` (`text_tracks.rs`): the track that the event is about.
+    Track {
+        track: Option<Gc<Object>>,
+    },
 }
 
 /// The state of a trusted `ProgressEvent`.
@@ -138,6 +142,9 @@ impl Other {
             | Other::Toggle {
                 source: Some(object),
                 ..
+            }
+            | Other::Track {
+                track: Some(object),
             } => tracer.object(*object),
             Other::FormData { form_data } => tracer.object(*form_data),
             Other::PopState { state, .. } => tracer.value(*state),
@@ -600,6 +607,20 @@ impl g::toggle_event::ToggleEventImpl for WebState {
         };
         let current = this_data(cx, this)?.current_target;
         Ok(Some(super::retarget_object(cx.rt, source, current)?))
+    }
+}
+
+impl g::track_event::TrackEventImpl for WebState {
+    fn constructor(cx: &mut Cx<'_>, kind: String, init: TrackEventInit) -> b::Result<Gc<Object>> {
+        let flags = (init.bubbles, init.cancelable, init.composed);
+        make(cx, kind, flags, Other::Track { track: init.track })
+    }
+
+    fn track(cx: &mut Cx<'_>, this: Platform) -> b::Result<Option<Gc<Object>>> {
+        match other(cx, this)? {
+            Other::Track { track } => Ok(*track),
+            _ => Ok(None),
+        }
     }
 }
 

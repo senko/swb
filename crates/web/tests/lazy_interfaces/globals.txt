@@ -345,6 +345,10 @@ HTMLObjectElement:dwc
 HTMLMediaElement:dwc
 TextTrackList:dwc
 TextTrack:dwc
+TextTrackCueList:dwc
+TextTrackCue:dwc
+VTTCue:dwc
+TrackEvent:dwc
 HTMLVideoElement:dwc
 MediaError:dwc
 TimeRanges:dwc

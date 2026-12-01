@@ -478,6 +478,10 @@ pub enum MediaTask {
     /// `SourceBuffer`, `addsourcebuffer` at a list. A load of the element
     /// does not drop it.
     Mse(MseTarget, &'static str),
+    /// The `track` children of the media element changed: its list of text
+    /// tracks is brought up to date (`text_tracks.rs`). A load of the
+    /// element does not drop it.
+    SyncTracks,
 }
 
 // ----- Media Source Extensions (M15 step 3a, ADR 0048) -----

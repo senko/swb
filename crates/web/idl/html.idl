@@ -664,14 +664,19 @@ interface HTMLMediaElement : HTMLElement {
   attribute boolean muted;
   [CEReactions, Reflect="muted"] attribute boolean defaultMuted;
   [SameObject] readonly attribute TextTrackList textTracks;
+  TextTrack addTextTrack(TextTrackKind kind, optional DOMString label = "", optional DOMString language = "");
   readonly attribute MediaError? error;
 };
 
-// M15 step 3a (ADR 0048 section 7): `textTracks`, so that hls.js finds
-// `textTracks` with `onchange`: the `TextTrack` of each `track` child of the
-// element, and `HTMLTrackElement.track` with its `mode` as a value (the
-// player of videojs.org sets `track.mode` as soon as `textTracks` exists).
-// Step 4 adds the cues, the loading, the events and `addTextTrack`.
+// M15 steps 3a and 4a (ADR 0048 sections 7 and 9): the text tracks of a
+// media element, as Chromium has them (diagnosis 9.7): the members of the
+// specification (https://html.spec.whatwg.org/multipage/media.html#timed-text-tracks
+// and https://w3c.github.io/webvtt/#api) without `inBandMetadataTrackDispatchType`,
+// `VTTRegion` and the members `lineAlign`, `positionAlign` and `region` of
+// `VTTCue`, which this Chromium build lacks. `TextTrackList` has no `item()`.
+// `line` and `position` are `(double or DOMString)`, `vertical` and `align`
+// are DOMString (the setters ignore other values; `align` accepts
+// "middle" as Chromium does): written by hand in `text_tracks.rs`.
 [Exposed=Window]
 interface TextTrackList : EventTarget {
   readonly attribute unsigned long length;
@@ -696,7 +701,59 @@ interface TextTrack : EventTarget {
 
   attribute TextTrackMode mode;
 
+  readonly attribute TextTrackCueList? cues;
+  readonly attribute TextTrackCueList? activeCues;
+
+  undefined addCue(TextTrackCue cue);
+  undefined removeCue(TextTrackCue cue);
+
   attribute EventHandler oncuechange;
+};
+
+[Exposed=Window]
+interface TextTrackCueList {
+  readonly attribute unsigned long length;
+  getter TextTrackCue (unsigned long index);
+  TextTrackCue? getCueById(DOMString id);
+};
+
+[Exposed=Window]
+interface TextTrackCue : EventTarget {
+  readonly attribute TextTrack? track;
+
+  attribute DOMString id;
+  attribute double startTime;
+  attribute double endTime;
+  attribute boolean pauseOnExit;
+
+  attribute EventHandler onenter;
+  attribute EventHandler onexit;
+};
+
+[Exposed=Window]
+interface VTTCue : TextTrackCue {
+  constructor(double startTime, double endTime, DOMString text);
+  attribute DOMString vertical;
+  attribute boolean snapToLines;
+  attribute any line;
+  attribute any position;
+  attribute double size;
+  attribute DOMString align;
+  attribute DOMString text;
+  DocumentFragment getCueAsHTML();
+};
+
+// https://html.spec.whatwg.org/multipage/media.html#the-trackevent-interface
+// `track` is `object?` here (the union with `VideoTrack` and `AudioTrack` is
+// not needed: swb has no such tracks).
+[Exposed=Window]
+interface TrackEvent : Event {
+  constructor(DOMString type, optional TrackEventInit eventInitDict = {});
+  readonly attribute object? track;
+};
+
+dictionary TrackEventInit : EventInit {
+  object? track = null;
 };
 
 [Exposed=Window]
@@ -736,12 +793,17 @@ interface HTMLAudioElement : HTMLMediaElement {
 [Exposed=Window]
 interface HTMLTrackElement : HTMLElement {
   [HTMLConstructor] constructor();
+  const unsigned short NONE = 0;
+  const unsigned short LOADING = 1;
+  const unsigned short LOADED = 2;
+  const unsigned short ERROR = 3;
   [CEReactions, Reflect, SwbKeywords="subtitles captions descriptions chapters metadata", SwbMissing="subtitles", SwbInvalid="metadata"] attribute DOMString kind;
   [CEReactions, ReflectURL] attribute USVString src;
   [CEReactions, Reflect] attribute DOMString srclang;
   [CEReactions, Reflect] attribute DOMString label;
   [CEReactions, Reflect] attribute boolean default;
 
+  readonly attribute unsigned short readyState;
   [SameObject] readonly attribute TextTrack track;
 };
 

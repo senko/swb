@@ -798,6 +798,12 @@ impl ScriptRuntime {
                 set_listener_checkpoints(rt, false);
                 result
             }),
+            Task::TextTrack(task) => self.task("a text track", |rt| {
+                set_listener_checkpoints(rt, true);
+                let result = crate::text_tracks::run_task(rt, task).map_err(task_error);
+                set_listener_checkpoints(rt, false);
+                result
+            }),
             Task::XhrTimeout(id) => self.task("an XMLHttpRequest timeout", |rt| {
                 set_listener_checkpoints(rt, true);
                 let result = crate::xhr::timeout_fired(rt, id).map_err(task_error);

@@ -176,4 +176,8 @@ pub(super) const NAMES: &[Name] = &[
     h!(Object, "removesourcebuffer"),
     h!(Object, "addtrack"),
     h!(Object, "removetrack"),
+    // `TextTrackCue.onenter` and `onexit` (M15 step 4a); `oncuechange` of
+    // `TextTrack` is the global handler.
+    h!(Object, "enter"),
+    h!(Object, "exit"),
 ];

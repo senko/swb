@@ -65,6 +65,7 @@ fn deliver(rt: &mut Runtime, delivery: MediaDelivery) -> VmResult<()> {
         MediaTask::ResolvePlay(upto) => settle_plays(rt, owner, upto, None),
         MediaTask::RejectPlay(upto, why) => settle_plays(rt, owner, upto, Some(why)),
         MediaTask::Mse(object, kind) => crate::media_source::deliver(rt, object, kind),
+        MediaTask::SyncTracks => crate::text_tracks::sync_task(rt, owner),
     }
 }
 
@@ -451,20 +452,20 @@ impl g::html_media_element::HTMLMediaElementImpl for WebState {
     }
 
     /// `textTracks`: the `TextTrackList` of the element, the same object on
-    /// every read (M15 step 3a, ADR 0048 section 7; step 4 adds the rest).
+    /// every read (`text_tracks.rs`).
     fn text_tracks(cx: &mut Cx<'_>, this: NodeId) -> b::Result<Gc<Object>> {
-        if let Some(list) = side_object(cx.rt, this, Slot::TextTracks)? {
-            return Ok(list);
-        }
-        let realm = cx.realm();
-        let list = crate::media_source::new_track_object(
-            cx.rt,
-            realm,
-            g::TEXT_TRACK_LIST,
-            crate::media_source::TrackData::List(this),
-        )?;
-        set_side_object(cx.rt, this, Slot::TextTracks, list)?;
-        Ok(list)
+        crate::text_tracks::text_tracks(cx, this)
+    }
+
+    /// `addTextTrack(kind, label, language)`.
+    fn add_text_track(
+        cx: &mut Cx<'_>,
+        this: NodeId,
+        kind: crate::generated::types::TextTrackKind,
+        label: String,
+        language: String,
+    ) -> b::Result<Gc<Object>> {
+        crate::text_tracks::add_text_track(cx, this, kind, label, language)
     }
 
     fn error(cx: &mut Cx<'_>, this: NodeId) -> b::Result<Option<Gc<Object>>> {

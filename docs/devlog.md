@@ -4,6 +4,29 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-01: M15 step 4a, WebVTT and text track objects
+
+- The WebVTT parser, the text track objects, `addTextTrack` and the
+  loading of `track` elements match Chromium on the nine cases of
+  `vtt-tracks.json` that do not need the media clock; two rows differ in
+  the serializer of a processing instruction (backlog).
+- The records live in the bindings, not in the engine as ADR 0048 planned:
+  the cue objects, Blob URLs, events and the fetch are all there. Step 4b
+  passes the cue times to the engine for the media clock.
+- The file limit is 4 MiB, not 16 MiB: the parse of 4 MiB takes 18 to
+  26 ms in release, 16 MiB would pass the 50 ms of one task. Measure
+  parser costs with `--release`: the `dev` profile builds the workspace's
+  crates at `opt-level = 1`.
+- On videojs.org the storyboard track loads (36 cues). Video.js then sets
+  the thumbnail's transform, which made 45 groups of the `videojs` test's
+  "Media" departure equal Chromium; the review traced the change to that
+  one field.
+- The review found a `track` that moved to another media element lost
+  when a script read the new list first, and the cue text cap bypassed
+  by line ends; both are fixed, with tests against Chromium's answers.
+- Next: step 4b, cue times on the media clock and the timeline
+  thumbnails on hover.
+
 ## 2026-12-01: M15 step 3c, hls.js on the videojs.org page
 
 - The player log of the hero in Chromium (three runs each of `idle`,

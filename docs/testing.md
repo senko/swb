@@ -2092,6 +2092,31 @@ tables with `crates/media/tests/data/mse-frames.txt` (decode and
 presentation times in µs, sizes, key flags of every test segment, from
 `mp4info.py --packets`).
 
+**Tests of WebVTT and text tracks (M15 step 4a).**
+`crates/engine/tests/vtt_tracks.rs` (no media build: the cases use no decoder) runs the
+cases `parser-structure`, `parser-timings`, `parser-settings`, `parser-text`,
+`parser-cue-html`, `parser-many-cues`, `track-loading`, `track-attributes-and-order` and
+`add-text-track-and-vttcue` of `vtt-tracks.json` in swb and compares every row with
+`crates/engine/tests/data/vtt-tracks.json` (Chromium 148, three equal runs, kept in
+`out/m15-f4a/`). The page's `$OTHER`, `$ORIGIN` and `$FOLDER` become `other.test`,
+`main.test` and `case-N` (`common/media_probe.rs`, `site_of`), so the CORS cases of
+`track-loading` run against the simulated server's second origin. The four cases of cue
+times on the media clock (`active-cues-paused`, `cuechange-after-seek`,
+`cuechange-during-playback`, `cue-modes-and-events`) are step 4b and are not run. The
+departures are listed in the test (the serialization of the processing instruction that
+a cue's timestamp makes). The same file has the tests that the probe has no case for: a
+`default` track in the markup that loads without a script, a `track` that moves to another
+media element (Chromium's answers from a probe of the review, kept in
+`out/m15-f4a/move-probe*.json`), the limits (256 tracks, 100,000 cues, the file size), and
+the identity of cue and track objects across garbage collections with a hostile cue text
+and track churn. The unit tests of the parser are in `crates/web/src/webvtt/tests.rs` (the
+cases of the probe by name, the limits, a file of only `-->` lines, a huge timestamp, a
+file without line ends, nesting 10,000 levels deep, and the cost of the largest file:
+`cargo test --release -p swb-web --lib webvtt -- --nocapture` prints it; the `dev`
+profile builds the workspace's crates at `opt-level = 1` and takes about 1.5 times as
+long). After a change of the probe file: run it three times, check that the runs are
+equal, and replace the data file.
+
 **Tests of playback from the track buffers (M15 steps 3b1 and 3b2).** In
 the media build `mse_playback_matches_chromium` runs the cases of
 `mse-playback.json` the same way, except `frames-at-paused-times`, which

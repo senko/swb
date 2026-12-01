@@ -52,8 +52,8 @@ pub(crate) struct TargetData {
     /// The record of a `MediaSource`, `SourceBuffer` or `SourceBufferList`
     /// (`media_source.rs`).
     pub(crate) mse: Option<Box<crate::media_source::MseData>>,
-    /// The element of a `TextTrackList` or `TextTrack` (`media_source.rs`).
-    pub(crate) text_track: Option<Box<crate::media_source::TrackData>>,
+    /// What a text track object is (`text_tracks.rs`).
+    pub(crate) text_track: Option<Box<crate::text_tracks::TrackData>>,
 }
 
 impl GenericData for TargetData {
@@ -80,6 +80,9 @@ impl GenericData for TargetData {
         }
         if let Some(mse) = &self.mse {
             mse.trace(tracer);
+        }
+        if let Some(track) = &self.text_track {
+            track.trace(tracer);
         }
     }
 

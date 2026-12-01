@@ -210,6 +210,9 @@ pub(crate) fn complete(
     if let Some(xhr) = state_mut(rt)?.doc.fetches.xhrs.remove(&id) {
         return crate::xhr::completed(rt, xhr, id, result);
     }
+    if let Some(track) = state_mut(rt)?.doc.text_tracks.take_fetch(id) {
+        return crate::text_tracks::fetch_completed(rt, track, result);
+    }
     let Some(pending) = state_mut(rt)?.doc.fetches.pending.remove(&id) else {
         // Aborted before.
         return Ok(());

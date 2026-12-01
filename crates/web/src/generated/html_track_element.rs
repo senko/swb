@@ -9,6 +9,9 @@ use crate::bindings as b;
 
 /// The hand-written behaviour of `HTMLTrackElement`.
 pub trait HTMLTrackElementImpl: b::Host {
+    /// `readonly attribute unsigned short readyState`.
+    fn ready_state(cx: &mut b::Cx<'_>, this: b::NodeId) -> b::Result<u16>;
+
     /// `readonly attribute TextTrack track`.
     fn track(cx: &mut b::Cx<'_>, this: b::NodeId) -> b::Result<swb_js::Gc<swb_js::Object>>;
 
@@ -104,6 +107,14 @@ fn set_default<H: HTMLTrackElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js:
     })
 }
 
+fn get_ready_state<H: HTMLTrackElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Getter("HTMLTrackElement", "readyState"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_node(rt, call, super::HTML_TRACK_ELEMENT)?;
+        let result = <H as HTMLTrackElementImpl>::ready_state(&mut b::Cx::new(rt, call, super::HTML_TRACK_ELEMENT), this)?;
+        Ok(swb_js::VmResult::Ok(swb_js::Value::number(f64::from(result)))?)
+    })
+}
+
 fn get_track<H: HTMLTrackElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
     b::glue::run(rt, call, b::Context::Getter("HTMLTrackElement", "track"), super::DOM_EXCEPTION, |rt| {
         let this = b::glue::this_node(rt, call, super::HTML_TRACK_ELEMENT)?;
@@ -132,7 +143,16 @@ pub fn define<H: HTMLTrackElementImpl>(rt: &mut swb_js::Runtime, realm: u32) -> 
     rt.define_accessor(realm, target, "srclang", (Some(get_srclang::<H> as swb_js::NativeFn), Some(set_srclang::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "label", (Some(get_label::<H> as swb_js::NativeFn), Some(set_label::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "default", (Some(get_default::<H> as swb_js::NativeFn), Some(set_default::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
+    rt.define_accessor(realm, target, "readyState", (Some(get_ready_state::<H> as swb_js::NativeFn), None), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "track", (Some(get_track::<H> as swb_js::NativeFn), None), swb_js::Attributes::MEMBER)?;
+    rt.define_value(interface.object, "NONE", swb_js::Value::Int(0), swb_js::Attributes::CONSTANT)?;
+    rt.define_value(interface.prototype, "NONE", swb_js::Value::Int(0), swb_js::Attributes::CONSTANT)?;
+    rt.define_value(interface.object, "LOADING", swb_js::Value::Int(1), swb_js::Attributes::CONSTANT)?;
+    rt.define_value(interface.prototype, "LOADING", swb_js::Value::Int(1), swb_js::Attributes::CONSTANT)?;
+    rt.define_value(interface.object, "LOADED", swb_js::Value::Int(2), swb_js::Attributes::CONSTANT)?;
+    rt.define_value(interface.prototype, "LOADED", swb_js::Value::Int(2), swb_js::Attributes::CONSTANT)?;
+    rt.define_value(interface.object, "ERROR", swb_js::Value::Int(3), swb_js::Attributes::CONSTANT)?;
+    rt.define_value(interface.prototype, "ERROR", swb_js::Value::Int(3), swb_js::Attributes::CONSTANT)?;
     rt.end_interface(interface)?;
     Ok(interface)
 }

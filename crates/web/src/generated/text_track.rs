@@ -27,6 +27,18 @@ pub trait TextTrackImpl: b::Host {
     /// The setter of `attribute TextTrackMode mode`.
     fn set_mode(cx: &mut b::Cx<'_>, this: b::Platform, value: super::types::TextTrackMode) -> b::Result<()>;
 
+    /// `readonly attribute TextTrackCueList? cues`.
+    fn cues(cx: &mut b::Cx<'_>, this: b::Platform) -> b::Result<Option<swb_js::Gc<swb_js::Object>>>;
+
+    /// `readonly attribute TextTrackCueList? activeCues`.
+    fn active_cues(cx: &mut b::Cx<'_>, this: b::Platform) -> b::Result<Option<swb_js::Gc<swb_js::Object>>>;
+
+    /// `undefined addCue(TextTrackCue cue)`.
+    fn add_cue(cx: &mut b::Cx<'_>, this: b::Platform, cue: b::Platform) -> b::Result<()>;
+
+    /// `undefined removeCue(TextTrackCue cue)`.
+    fn remove_cue(cx: &mut b::Cx<'_>, this: b::Platform, cue: b::Platform) -> b::Result<()>;
+
 }
 
 fn get_kind<H: TextTrackImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
@@ -83,6 +95,22 @@ fn set_mode<H: TextTrackImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCal
     })
 }
 
+fn get_cues<H: TextTrackImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Getter("TextTrack", "cues"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::TEXT_TRACK)?;
+        let result = <H as TextTrackImpl>::cues(&mut b::Cx::new(rt, call, super::TEXT_TRACK), this)?;
+        Ok((match result { Some(x0) => swb_js::VmResult::Ok(swb_js::Value::Object(x0)), None => swb_js::VmResult::Ok(swb_js::Value::Null) })?)
+    })
+}
+
+fn get_active_cues<H: TextTrackImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Getter("TextTrack", "activeCues"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::TEXT_TRACK)?;
+        let result = <H as TextTrackImpl>::active_cues(&mut b::Cx::new(rt, call, super::TEXT_TRACK), this)?;
+        Ok((match result { Some(x0) => swb_js::VmResult::Ok(swb_js::Value::Object(x0)), None => swb_js::VmResult::Ok(swb_js::Value::Null) })?)
+    })
+}
+
 fn get_oncuechange<H: TextTrackImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
     b::glue::run(rt, call, b::Context::Getter("TextTrack", "oncuechange"), super::DOM_EXCEPTION, |rt| {
         let this = b::glue::this_platform(rt, call, super::TEXT_TRACK)?;
@@ -99,6 +127,28 @@ fn set_oncuechange<H: TextTrackImpl>(rt: &mut swb_js::Runtime, call: &swb_js::Na
     })
 }
 
+fn op_add_cue<H: TextTrackImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("TextTrack", "addCue"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::TEXT_TRACK)?;
+        b::glue::require_arguments(call, 1)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::platform(rt, v, super::TEXT_TRACK_CUE, "TextTrackCue").map_err(|e| e.argument(0))?;
+        <H as TextTrackImpl>::add_cue(&mut b::Cx::new(rt, call, super::TEXT_TRACK), this, a0)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_remove_cue<H: TextTrackImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("TextTrack", "removeCue"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::TEXT_TRACK)?;
+        b::glue::require_arguments(call, 1)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::platform(rt, v, super::TEXT_TRACK_CUE, "TextTrackCue").map_err(|e| e.argument(0))?;
+        <H as TextTrackImpl>::remove_cue(&mut b::Cx::new(rt, call, super::TEXT_TRACK), this, a0)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
 /// Creates the interface object and the prototype of `TextTrack` in `realm`
 /// with their members (the parent's interface must exist).
 pub fn define<H: TextTrackImpl>(rt: &mut swb_js::Runtime, realm: u32) -> swb_js::VmResult<swb_js::Interface> {
@@ -110,7 +160,11 @@ pub fn define<H: TextTrackImpl>(rt: &mut swb_js::Runtime, realm: u32) -> swb_js:
     rt.define_accessor(realm, target, "language", (Some(get_language::<H> as swb_js::NativeFn), None), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "id", (Some(get_id::<H> as swb_js::NativeFn), None), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "mode", (Some(get_mode::<H> as swb_js::NativeFn), Some(set_mode::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
+    rt.define_accessor(realm, target, "cues", (Some(get_cues::<H> as swb_js::NativeFn), None), swb_js::Attributes::MEMBER)?;
+    rt.define_accessor(realm, target, "activeCues", (Some(get_active_cues::<H> as swb_js::NativeFn), None), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "oncuechange", (Some(get_oncuechange::<H> as swb_js::NativeFn), Some(set_oncuechange::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "addCue", 1, op_add_cue::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "removeCue", 1, op_remove_cue::<H>, swb_js::Attributes::MEMBER)?;
     rt.end_interface(interface)?;
     Ok(interface)
 }

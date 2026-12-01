@@ -1,0 +1,319 @@
+//! M15 step 4a (ADR 0048 section 9): WebVTT and text tracks through
+//! scripts. The cases of `tools/probes/vtt-tracks.json` that do not need the
+//! media clock run in the engine in virtual time and every row is compared
+//! with Chromium 148's (`tests/data/vtt-tracks.json`: `swbtools probe
+//! --json`, three equal runs). The four cases of cue times on the media clock
+//! (`active-cues-paused`, `cuechange-after-seek`, `cuechange-during-playback`,
+//! `cue-modes-and-events`) are step 4b: they are skipped here by name. The
+//! departures are in [`departures`], each with its reason. No media build is
+//! needed: the cases use no decoder.
+
+// Test helpers outside `#[test]` functions unwrap too.
+#![allow(clippy::unwrap_used)]
+
+mod common;
+
+use std::fmt::Write as _;
+use std::sync::Arc;
+use std::time::Duration;
+
+use common::media_probe::{answers, evaluate_strict as evaluate, run_case_expecting};
+use common::media_site::MediaSite;
+use common::probe_rows::load_cases;
+use common::{new_page, on_page_thread};
+use serde_json::{Value, json};
+use swb_engine::{ClockMode, Page, PageClock, Size, Url};
+use swb_net::Fetcher;
+
+const PROBE: &str = "tools/probes/vtt-tracks.json";
+
+/// What swb answers where it departs from Chromium's row: (case, row,
+/// JSON pointer into the row's value, swb's value), each with its reason.
+fn departures() -> Vec<(&'static str, usize, String, Value)> {
+    // The serialization of a processing instruction: swb's `innerHTML`
+    // writes `<?target data>` as the HTML specification says; Chromium
+    // writes `<?target data?>`. The timestamp node of a cue is a
+    // processing instruction with the data `00:00:01.000`; the DOM is the
+    // same, only the serializer differs (backlog: the serializer of every
+    // processing instruction).
+    vec![
+        (
+            "parser-cue-html",
+            0,
+            "/timestamp-tag/0/1".to_owned(),
+            json!("one <?timestamp 00:00:01.000>two <?timestamp 00:00:02.000>three"),
+        ),
+        (
+            "add-text-track-and-vttcue",
+            0,
+            "/cueHtml".to_owned(),
+            json!("a <b>b</b> &amp; <span class=\"x\">c</span> <?timestamp 00:00:00.500>d"),
+        ),
+    ]
+}
+
+/// Runs the cases named `only`.
+fn run(only: &[&str]) -> Vec<String> {
+    let cases = load_cases(PROBE, answers(include_str!("data/vtt-tracks.json")));
+    let only: Vec<String> = only.iter().map(|s| (*s).to_owned()).collect();
+    on_page_thread(move || {
+        let table = departures();
+        let mut failures = Vec::new();
+        let mut ran = 0;
+        for (case, answer) in cases {
+            let name = case["name"].as_str().unwrap().to_owned();
+            // The cases of cue times on the media clock are step 4b: they
+            // are not in `only`.
+            if !only.contains(&name) {
+                continue;
+            }
+            ran += 1;
+            let expect = |index: usize, want: &Value| {
+                let mut want = want.clone();
+                for (c, row, pointer, value) in &table {
+                    if *c == name && *row == index {
+                        let slot = want
+                            .pointer_mut(pointer)
+                            .unwrap_or_else(|| panic!("{name} #{row}: no {pointer}"));
+                        *slot = value.clone();
+                    }
+                }
+                want
+            };
+            for (path, text) in run_case_expecting(PROBE, case, answer, &expect) {
+                failures.push(format!("{name} {path}: {text}"));
+            }
+        }
+        assert_eq!(
+            ran,
+            only.len(),
+            "a case of the list is not in the probe file"
+        );
+        failures
+    })
+}
+
+#[test]
+fn the_parser_matches_chromium() {
+    let failures = run(&[
+        "parser-structure",
+        "parser-timings",
+        "parser-settings",
+        "parser-text",
+        "parser-cue-html",
+        "parser-many-cues",
+    ]);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn track_loading_matches_chromium() {
+    let failures = run(&["track-loading", "track-attributes-and-order"]);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn add_text_track_and_vttcue_match_chromium() {
+    let failures = run(&["add-text-track-and-vttcue"]);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+// ----- Tests of this step that the probe has no case for -----
+
+const OK_VTT: &str = "WEBVTT\n\n00:00.000 --> 00:01.000\nhello\n\n00:01.000 --> 00:02.000\nworld\n";
+
+/// A page of `html` that serves `files`, loaded in virtual time with
+/// JavaScript on.
+fn page(html: &str, files: Vec<(&str, Vec<u8>)>) -> Page {
+    let mut site = MediaSite::new("case-1", html);
+    for (name, bytes) in files {
+        site.add_bytes(name, bytes);
+    }
+    let mut page = new_page(
+        Arc::new(site) as Arc<dyn Fetcher>,
+        2,
+        Size::new(800.0, 600.0),
+    );
+    page.set_javascript(true);
+    page.set_clock(PageClock::new(ClockMode::Virtual, None));
+    page.navigate(Url::parse(&MediaSite::page_url("case-1")).unwrap());
+    assert!(page.wait_until_loaded(Duration::from_secs(30)));
+    page
+}
+
+/// A `track` in the markup, with `default`, loads although no script reads
+/// its `TextTrack` (the engine tells the runtime about the new child).
+#[test]
+fn a_default_track_in_the_markup_loads_without_a_script() {
+    on_page_thread(|| {
+        let html =
+            "<!DOCTYPE html><body><video id=v><track kind=metadata default src=ok.vtt></video>";
+        let mut page = page(html, vec![("ok.vtt", OK_VTT.as_bytes().to_vec())]);
+        page.run_event_loop(Duration::from_millis(100), Duration::from_secs(30));
+        let got = evaluate(
+            &mut page,
+            "(() => { const t = document.querySelector('track'); const v = document.getElementById('v');
+              return [t.readyState, t.track.mode, t.track.cues.length, v.textTracks.length, t.track === v.textTracks[0]]; })()",
+        );
+        assert_eq!(got, json!([2, "hidden", 2, 1, true]));
+    });
+}
+
+/// A `track` element that moves to another media element: it leaves the
+/// first list (`removetrack`) before it joins the second (`addtrack`), its
+/// load completes, and its mode's `change` goes to the new list, whichever
+/// list a script reads first. Chromium 148's answers (a probe of the review
+/// of step 4a, kept in `out/m15-f4a/move-probe.json`).
+#[test]
+fn a_track_that_moves_to_another_media_element() {
+    const START: &str = "const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); const log = [];
+      const a = document.getElementById('a'), b = document.getElementById('b'), t = document.getElementById('t');
+      const tr = t.track;
+      b.textTracks.addEventListener('change', () => log.push('b-change'));
+      a.textTracks.addEventListener('change', () => log.push('a-change'));
+      a.textTracks.addEventListener('removetrack', () => log.push('a-remove'));
+      b.textTracks.addEventListener('addtrack', () => log.push('b-add'));
+      tr.mode = 'hidden'; b.append(t);";
+    const MIDDLE: &str =
+        "await sleep(600); const mid = [t.readyState, tr.cues && tr.cues.length, log.slice()];";
+    const END: &str =
+        "await sleep(300); return [l, mid, log, t.readyState, tr.cues && tr.cues.length, tr.mode];";
+    let cases = [
+        (
+            "const l = [a.textTracks.length, b.textTracks.length];",
+            "tr.mode = 'showing';",
+            json!([
+                [0, 1],
+                [2, 2, ["a-change", "a-remove", "b-add"]],
+                ["a-change", "a-remove", "b-add", "b-change"],
+                2,
+                2,
+                "showing"
+            ]),
+        ),
+        (
+            "const l = [b.textTracks.length, a.textTracks.length];",
+            "tr.mode = 'disabled'; tr.mode = 'showing';",
+            json!([
+                [1, 0],
+                [2, 2, ["a-change", "a-remove", "b-add"]],
+                ["a-change", "a-remove", "b-add", "b-change", "b-change"],
+                2,
+                2,
+                "showing"
+            ]),
+        ),
+        (
+            "const l = [b.textTracks.length];",
+            "tr.mode = 'showing';",
+            json!([
+                [1],
+                [2, 2, ["a-change", "a-remove", "b-add"]],
+                ["a-change", "a-remove", "b-add", "b-change"],
+                2,
+                2,
+                "showing"
+            ]),
+        ),
+    ];
+    on_page_thread(move || {
+        let html = "<!DOCTYPE html><body><video id=a><track id=t kind=metadata src=ok.vtt></video><video id=b></video>";
+        for (read, set, want) in cases {
+            let mut page = page(html, vec![("ok.vtt", OK_VTT.as_bytes().to_vec())]);
+            let got = evaluate(
+                &mut page,
+                &format!("(async () => {{ {START} {read} {MIDDLE} {set} {END} }})()"),
+            );
+            assert_eq!(got, want, "{read} {set}");
+        }
+    });
+}
+
+/// The limits of ADR 0048 section 9: 256 tracks, 100,000 cues, a file of at
+/// most 4 MiB (the parser's own limits are unit tests in `webvtt.rs`).
+#[test]
+fn the_limits_of_text_tracks() {
+    on_page_thread(|| {
+        let big = format!("WEBVTT\n\n{}", "x".repeat(4 << 20));
+        let ok_big = format!(
+            "WEBVTT\n\n00:00.000 --> 00:01.000\n{}\n",
+            "x".repeat((4 << 20) - 100)
+        );
+        let html = "<!DOCTYPE html><body><video id=v></video>";
+        let mut page = page(
+            html,
+            vec![
+                ("big.vtt", big.into_bytes()),
+                ("okbig.vtt", ok_big.into_bytes()),
+            ],
+        );
+        let got = evaluate(
+            &mut page,
+            "(async () => {
+              const v = document.getElementById('v');
+              let n = 0, err = null;
+              try { for (; n < 300; n++) v.addTextTrack('metadata'); } catch (e) { err = e.name; }
+              const w = document.createElement('video');
+              const t = w.addTextTrack('metadata');
+              let cues = 0, cueErr = null;
+              try { for (; cues < 100001; cues++) t.addCue(new VTTCue(cues, cues + 1, 'x')); } catch (e) { cueErr = e.name; }
+              const load = (src) => new Promise((res) => {
+                const x = document.createElement('video'); const k = document.createElement('track');
+                k.src = src; x.append(k); k.track.mode = 'hidden';
+                k.addEventListener('load', () => res(['load', k.track.cues.length]));
+                k.addEventListener('error', () => res(['error', k.readyState]));
+              });
+              return {tracks: [n, err, v.textTracks.length], cues: [cues, cueErr, t.cues.length],
+                      big: await load('big.vtt'), okbig: await load('okbig.vtt')};
+            })()",
+        );
+        assert_eq!(
+            got,
+            json!({
+                "tracks": [256, "QuotaExceededError", 256],
+                "cues": [100_000, "QuotaExceededError", 100_000],
+                "big": ["error", 3],
+                "okbig": ["load", 1]
+            })
+        );
+    });
+}
+
+/// Cue and track objects keep their identity and their links across
+/// garbage collections (the records are in `Rc` cells that the wrappers and
+/// the document trace), and hostile cue text and track churn do not break.
+#[test]
+fn objects_survive_collection_and_hostile_input() {
+    on_page_thread(|| {
+        let mut text = String::from("WEBVTT\n\n");
+        for i in 0..3000 {
+            let (s, e) = (i % 60, i % 60);
+            let _ = write!(text, "{i}\n00:{s:02}.000 --> 00:{e:02}.500\ncue {i}\n\n");
+        }
+        let html =
+            "<!DOCTYPE html><body><video id=v><track id=t kind=metadata src=many.vtt></video>";
+        let mut page = page(html, vec![("many.vtt", text.into_bytes())]);
+        evaluate(
+            &mut page,
+            "(() => { document.getElementById('t').track.mode = 'hidden'; return 1; })()",
+        );
+        page.run_event_loop(Duration::from_millis(100), Duration::from_secs(30));
+        let got = evaluate(
+            &mut page,
+            "(() => {
+              const t = document.getElementById('t');
+              const track = t.track;
+              const keep = [track.cues[0], track.cues[1500], track.cues[2999]];
+              for (let round = 0; round < 6; round++) { const junk = []; for (let i = 0; i < 200000; i++) junk.push({i, s: 'x' + i}); }
+              const again = [track.cues[0], track.cues[1500], track.cues[2999]];
+              const deep = new VTTCue(0, 1, '<b>'.repeat(60000) + 'x').getCueAsHTML();
+              let churn = 0;
+              const v = document.getElementById('v');
+              for (let i = 0; i < 1000; i++) { const k = document.createElement('track'); v.append(k); k.track; k.remove(); churn++; }
+              return [track.cues.length, keep.every((c, i) => c === again[i]), keep.every((c) => c.track === track),
+                      t.track === track, v.textTracks[0] === track, deep.childNodes.length, churn, v.textTracks.length];
+            })()",
+        );
+        assert_eq!(got, json!([3000, true, true, true, true, 1, 1000, 1]));
+    });
+}

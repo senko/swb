@@ -632,8 +632,7 @@ mod with_media {
         let failures = run(
             "tools/probes/mse-real.json",
             include_str!("data/mse-real.json"),
-            // The storyboard track: text tracks are step 4.
-            &["mux-storyboard-track"],
+            &[],
         );
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }

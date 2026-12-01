@@ -656,7 +656,7 @@ impl Media {
             // budget of `MAX_DELIVERY` and the round trip for tasks that a
             // load dropped (a flood of loads queues many). A load does not
             // drop the events of Media Source Extensions.
-            if !matches!(task, MediaTask::Mse(..))
+            if !matches!(task, MediaTask::Mse(..) | MediaTask::SyncTracks)
                 && self.elements.get(&owner).is_some_and(|e| e.epoch != epoch)
             {
                 continue;
@@ -675,7 +675,7 @@ impl Media {
     /// false if a load of its element dropped it since it was handed over.
     /// A settling of promises counts as delivered.
     pub(crate) fn task_begin(&mut self, owner: NodeId, epoch: u32, task: MediaTask) -> bool {
-        if matches!(task, MediaTask::Mse(..)) {
+        if matches!(task, MediaTask::Mse(..) | MediaTask::SyncTracks) {
             return true;
         }
         let Some(element) = self.elements.get_mut(&owner) else {
@@ -688,6 +688,12 @@ impl Media {
             element.play_delivered = element.play_delivered.max(upto);
         }
         true
+    }
+
+    /// The `track` children of the media element `node` changed: queues the
+    /// task that brings its list of text tracks up to date (M15 step 4a).
+    pub(crate) fn sync_tracks(&mut self, node: NodeId) {
+        self.push_task(node, node, MediaTask::SyncTracks);
     }
 
     /// Queues the event `name` at `node`, a media element.

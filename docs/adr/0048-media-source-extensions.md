@@ -1560,3 +1560,102 @@ ms (100 MiB live, about 400,000 objects; a collection costs 21 ms for
 with a test that is not kept), at the page's garbage of 21 MB a second; a pause of
 20 ms in a frame period of 17 ms delays a 24 fps frame past its time. Fixing it needs an incremental
 or generational collector, or less garbage per frame: backlog.
+
+## Implementation notes (M15 step 4a)
+
+The WebVTT parser, the text track objects and the loading of `track`
+elements (section 9), compared with Chromium on `vtt-tracks.json` (nine of
+its thirteen cases; the four of cue times on the media clock are step 4b).
+
+**Where the code is.** `crates/web/src/webvtt.rs` (the parser, no DOM),
+`crates/web/src/text_tracks.rs` (the objects, `sync`, the loading, the
+tasks), the IDL in `crates/web/idl/html.idl` (`TextTrackList`, `TextTrack`,
+`TextTrackCueList`, `TextTrackCue`, `VTTCue`, `TrackEvent`,
+`HTMLTrackElement.readyState` and its constants,
+`HTMLMediaElement.addTextTrack`), `TrackEvent` in `events/misc.rs`,
+`MediaTask::SyncTracks` (`engine/src/media/`, `document/changes.rs`),
+`Destination::Track` in `swb-net`, and the tests in
+`crates/engine/tests/vtt_tracks.rs` and `crates/web/src/webvtt/tests.rs`.
+
+**Departures from section 9, each with its reason.**
+
+- *The records are in the bindings, not in the engine.* A `TextTrack`
+  record is an `Rc` cell in the document's state (`TextTracks`) that its
+  wrapper holds too; a `VTTCue` record is an `Rc` cell that the wrapper and
+  the track's list hold, so `addCue` moves a cue between tracks without a
+  copy, and the cues of a loaded file get a wrapper when a script first reads
+  them. The Blob URLs (a `<track src=blob:>` is how the probe feeds the
+  parser), the cue objects, the events and the fetch (`fetch::start_request`
+  with `start_api_fetch`: the budgets, the host limits, the CORS check) are
+  all in the bindings; with the records in the engine every read of a cue
+  would be a call through `EngineHost`. The parser is in `swb-web` too
+  (`webvtt.rs`, not `swb-engine`'s `media/webvtt.rs`): `getCueAsHTML()` builds
+  DOM nodes there. Step 4b gives the engine what it needs, the cue times of
+  the `hidden` and `showing` tracks, by a call from `text_tracks.rs`
+  (`EngineHost`), and reads the active set back; `activeCues` is an empty
+  list until then and `list_cues` is the place that reads it.
+- *The file limit is 4 MiB, not 16 MiB.* In a release build (`cargo test
+  --release -p swb-web --lib webvtt -- --nocapture`) the parse of 4 MiB
+  takes 18 ms (typical cues, 46,385 of them) and 21 ms (the smallest cues:
+  100,000 kept, the rest dropped); 13 hostile shapes of 4 MiB (huge
+  timestamps, lines of `-->`, CR alone, NUL alone, BOMs, a 4 MiB line,
+  `NOTE` blocks) take 2 to 26 ms. 16 MiB would take about 75 ms. (The
+  `dev` profile, whose workspace crates build at `opt-level = 1`, took 89
+  ms for 16 MiB, 57 to 64 ms for 8 MiB and 27 to 34 ms for 4 MiB.) One task
+  must stay under 50 ms, and the cues' records, made in the same task, take
+  a few ms more. The storyboard has 36 cues in 3 KB; a feature film's
+  subtitles are 100 to 200 KB. A larger file is an `error` at the `track`
+  element.
+- *Named references in cue text.* Chromium decodes every HTML named
+  reference; `webvtt.rs` has the six of WebVTT, the Latin-1 set of HTML 4 and
+  a few typographic ones (backlog: the full table).
+- *`<track>` is not loaded again* when `src` or `kind` changes after the
+  load started, and a `track` element that moves to another document keeps
+  its record in the first document (backlog). A `track` with a `data:` URL
+  gives `error` (Chromium: `load`): the path of `fetch::start_request`
+  that `fetch()` uses too fails on `data:` URLs (backlog).
+
+**How the tracks behave** (all measured, `docs/player-diagnosis.md` 9.7):
+the list is the `track` children in tree order, then the added tracks;
+`sync` makes it match the DOM when a script reads the list, a track's
+`track`, `readyState` or `mode`, and when the engine says that a `track`
+child changed. A `track` element that moves to another media element
+leaves the first list (`removetrack`) before it joins the second
+(`addtrack`), also when a script reads the second list first (measured; the
+review found that the track was lost in this case). A new track queues `addtrack`; one task later the first track
+with `default`, if no track of the element is enabled, becomes `hidden`
+(`metadata`) or `showing` and queues `change` and the load. Each change of a
+mode queues one `change` (Chromium does not join two changes in one task, as
+the specification does). The load runs in a task of its own, so `readyState`
+is 0 right after the setter; the fetch has mode `same-origin` without a
+`crossorigin` attribute on the media element (a request to another origin
+fails, also with `Access-Control-Allow-Origin`), else `cors` with
+credentials for `use-credentials`. `load` or `error` is a task at the
+`track` element when the fetch ends. `cues` and `activeCues` are `null`
+while the mode is `disabled`.
+
+**Costs on the page thread.** The parse of one file is one task: at most
+26 ms in a release build (4 MiB). `sync` visits the `track` children (at most 257) once per
+change of the DOM's child lists. `getCueAsHTML()` makes at most 64 levels
+of elements and 64 KiB of text. A track keeps at most 100,000 cues and a
+media element at most 256 tracks (`QuotaExceededError`).
+
+**The hero** (media build, JavaScript on, the replay of
+`fixtures/js/videojs-player`, scenario `idle`): the storyboard track has
+`readyState` 2, mode `hidden`, `kind` `metadata`, 36 cues, the last
+`34.858 --> 35.954`, and no active cue. The records of the player log that
+concern text tracks (the `track-ev` and `cue` entries: `seen`, `addtrack`,
+the list's `change`, three `load` events of the `track` elements that the
+page creates, the two `new VTTCue` calls of hls.js's feature test) are equal
+to Chromium's three runs of step 3c, 11 of 11. The page reads the text track
+members 1.3 to 1.6 times as often as in Chromium (`cues.length` 309 against
+195, `textTracks` 39 against 29), and `videoWidth` and `videoHeight`
+nearly twice as often (30 against 16), while its reads of `currentTime`
+(1,275 against 1,291) and `paused` are equal. The cause is not found
+(backlog); the events of the element and of the track are the same. `cuechange`
+and the active cues are step 4b.
+
+**What differs from Chromium** (`vtt_tracks.rs` lists the rows): the
+serialization of the processing instruction that a timestamp makes
+(`<?timestamp 00:00:01.000>` in swb, with `?>` in Chromium; swb's
+serializer follows the HTML specification; backlog).

@@ -7859,6 +7859,31 @@ Steps:
      `TextTrackList`, `TextTrackCueList`, `TextTrackCue`, `VTTCue` and
      `HTMLTrackElement`, `<track>` loading (CORS), `addTextTrack`; the
      cases of `vtt-tracks.json` without the cue timing.
+
+     4a done (2026-12-01; ADR 0048 "Implementation notes (M15 step 4a)"):
+     - The WebVTT parser (`crates/web/src/webvtt.rs`) with Chromium's
+       departures and the limits: a file of 4 MiB (not 16 MiB: the parse
+       of 4 MiB takes 18 to 26 ms in release, 16 MiB would take about
+       75 ms), 100,000 cues per track, 64 KiB of text per cue, 256 tracks
+       per element.
+     - `TextTrackList`, `TextTrack`, `TextTrackCueList`, `TextTrackCue`,
+       `VTTCue`, `TrackEvent`, `HTMLTrackElement.readyState`,
+       `addTextTrack`, and the loading of `track` elements (`default`,
+       `crossorigin`, `load` and `error`, `addtrack`, `removetrack`,
+       `change`) in `crates/web/src/text_tracks.rs`. The records are in
+       the bindings, not in the engine (ADR notes: the cue objects, Blob
+       URLs, events and the fetch are there).
+     - The nine cases of `vtt-tracks.json` without the media clock equal
+       Chromium's rows (`crates/engine/tests/vtt_tracks.rs`), except the
+       serialization of a cue timestamp's processing instruction (2 rows).
+     - The hero: the storyboard track loads (`readyState` 2, `hidden`, 36
+       cues); the player log's track events and `VTTCue` calls equal
+       Chromium's. With the track loaded, Video.js sets the thumbnail's
+       transform as in Chromium, so 45 groups of the `videojs` test's
+       "Media" departure now equal Chromium (removed from the list).
+     - The review found a `track` that moved to another media element
+       lost (no load, `change` at the old list) and the 64 KiB cue text
+       cap bypassed by line ends; both are fixed, with tests.
    - 4b (`implementer`): `activeCues`, `cuechange`, `enter` and `exit`,
      `pauseOnExit`, with cue boundaries as due times of the media clock;
      the storyboard thumbnails of the hero (item 3).
@@ -8049,6 +8074,33 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   stall showed) is not a checked test (timing-dependent, 60 s). The feed
   unit test covers the rule; three runs of `swb_run.py run quality --real`
   are the manual check.
+- M15 step 4a: the hero reads text track members 1.3 to 1.6 times as
+  often as in Chromium (`cues.length` 309 against 195, `textTracks` 39
+  against 29) and `videoWidth`/`videoHeight` nearly twice as often (30
+  against 16), while its reads of `currentTime` and `paused` are equal.
+  Find the handler that runs more often (the events of the element and of
+  the track are the same).
+- M15 step 4a: named character references in cue text: `webvtt.rs` has
+  the six of WebVTT, the Latin-1 set and a few typographic names;
+  Chromium decodes every HTML named reference.
+- M15 step 4a: `innerHTML` of a processing instruction: Chromium writes
+  `<?target data?>`, swb `<?target data>` (the HTML specification). Two
+  rows of `vtt-tracks.json` differ.
+- M15 step 4a: a `track` element whose `src` or `kind` changes after its
+  load started is not loaded again, and one that moves to another
+  document keeps its record in the first (Chromium: not measured).
+- M15 step 4a: the record of a `track` element whose `.track` a script
+  read stays for the life of the document (300,000 in a loop: 0.3 s); a
+  weak map by node would free it. `HTMLMediaElement.load()` does not reset
+  the text tracks (Chromium: not measured).
+- M15 step 4a: a change of a cue's `startTime` does not reorder the cue
+  list, and a load that ends replaces the cues that `addCue` added before
+  (Chromium: not measured). `addCue` and `removeCue` are linear in the
+  cue count (100,000 cues added and removed in a loop: 1.3 s).
+- M15 step 4a review: `fetch('data:...')` fails in swb, and so does a
+  `<track src="data:text/vtt,...">` (`error`; Chromium: `load`), which
+  uses the same path. Answer `data:` URLs in `fetch::start_request` as
+  `blob:` URLs are.
 - M15 step 2: FFmpeg's mov demuxer shifts presentation times by the
   largest negative composition offset when there is no edit list (8.5 to
   16.7 ms on Mux's segments). M14's playback of an MP4 file with negative

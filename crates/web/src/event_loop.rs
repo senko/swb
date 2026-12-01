@@ -131,6 +131,9 @@ pub(crate) enum Task {
     /// Fire `close` at a dialog (HTML "close the dialog", the user
     /// interaction task source; `html/dialog.rs`).
     DialogClose(swb_dom::NodeId),
+    /// A task of the text tracks (`text_tracks.rs`): `addtrack`, `change`,
+    /// `load` of a `track` element, the start of its fetch.
+    TextTrack(crate::text_tracks::TrackTask),
 }
 
 /// A due time in page time (milliseconds), ordered as a number.

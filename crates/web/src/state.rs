@@ -83,8 +83,6 @@ pub(crate) enum Slot {
     StyleSheets,
     /// `textTracks` of a media element (`TextTrackList`).
     TextTracks,
-    /// `track` of a `track` element (`TextTrack`).
-    TextTrack,
 }
 
 /// The parsed tokens of token lists by element and attribute name.
@@ -401,6 +399,8 @@ pub(crate) struct DocState {
     /// The wrappers of the Media Source Extensions objects of the document
     /// (`media_source.rs`).
     pub(crate) mse: crate::media_source::MseObjects,
+    /// The text tracks of the document's media elements (`text_tracks.rs`).
+    pub(crate) text_tracks: crate::text_tracks::TextTracks,
     /// The window's `CustomElementRegistry` (`custom_elements/`).
     pub(crate) custom: crate::custom_elements::Registry,
     /// The elements that scripts set as `popoverTargetElement`, by invoker
@@ -538,6 +538,7 @@ impl DocState {
         self.cssom.trace(tracer);
         self.animations.trace(tracer);
         self.mse.trace(tracer);
+        self.text_tracks.trace(tracer);
         self.adopted.trace(tracer);
         self.messages.trace(tracer);
         for reader in self.readers.values() {

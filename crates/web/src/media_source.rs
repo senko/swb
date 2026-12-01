@@ -1,12 +1,7 @@
 //! Media Source Extensions for scripts (M15 step 3a, ADR 0048 sections 1
 //! and 4; <https://w3c.github.io/media-source/>): `MediaSource`,
 //! `SourceBuffer`, `SourceBufferList`, `URL.createObjectURL(mediaSource)`,
-//! and the first part of the text tracks (section 7): the `TextTrackList`
-//! of `HTMLMediaElement.textTracks` with the `TextTrack` of each `track`
-//! child, and `HTMLTrackElement.track` with `kind`, `label`, `language`,
-//! `id` and `mode` (a value only; step 4 adds the rest). The player of
-//! videojs.org sets `track.mode` as soon as `textTracks` exists: without
-//! `track` its hero did not render.
+//! (the text tracks are in `text_tracks.rs`).
 //!
 //! **State.** The records live in the engine (`engine/src/media/source.rs`);
 //! a wrapper is an event target whose data holds the record's id
@@ -34,16 +29,14 @@ use std::rc::Rc;
 
 use swb_js::{Gc, HostData, Object, Runtime, Tracer, VmResult};
 
-use crate::bindings::{self as b, Cx, Exception, NodeId, Platform};
+use crate::bindings::{self as b, Cx, Exception, Platform};
 use crate::events::{Extra, TargetData};
 use crate::generated as g;
-use crate::generated::types::{
-    AppendMode, EndOfStreamError, ReadyState, TextTrackKind, TextTrackMode,
-};
+use crate::generated::types::{AppendMode, EndOfStreamError, ReadyState};
 use crate::host::{
     EndOfStreamKind, MseError, MseId, MseTarget, SourceBufferCommand, SourceCommand, SourceState,
 };
-use crate::state::{Slot, WebState, engine_mut, set_side_object, side_object, state_mut};
+use crate::state::{WebState, engine_mut, state_mut};
 
 /// The ids of the wrappers that the collector freed.
 type DeadIds = Rc<RefCell<Vec<MseId>>>;
@@ -591,187 +584,5 @@ impl g::source_buffer_list::SourceBufferListImpl for WebState {
             .get(&id)
             .map(|e| e.0)
             .ok_or_else(|| Exception::type_error("the SourceBuffer is gone"))
-    }
-}
-
-// ----- Text tracks (the part of step 3a) -----
-
-/// The data of a `TextTrackList` or a `TextTrack` (M15 step 3a, ADR 0048
-/// section 7): the list of a media element holds the `TextTrack` of each
-/// `track` child; a `TextTrack` keeps its `mode` as a value. Step 4 moves
-/// the tracks into the engine (cues, loading, events).
-#[derive(Debug)]
-pub(crate) enum TrackData {
-    /// `textTracks` of the media element.
-    List(NodeId),
-    /// `track` of the `track` element, and its `mode`.
-    Track {
-        element: NodeId,
-        mode: TextTrackMode,
-    },
-}
-
-/// A new event target of `class` with `data`.
-pub(crate) fn new_track_object(
-    rt: &mut Runtime,
-    realm: u32,
-    class: swb_js::ClassId,
-    data: TrackData,
-) -> VmResult<Gc<Object>> {
-    let mut target = TargetData::default();
-    target.text_track = Some(Box::new(data));
-    let handle = rt.alloc_host_data(target)?;
-    rt.new_host_object(realm, class, handle)
-}
-
-/// The `TextTrack` of the `track` element `element`: the same object on
-/// every read.
-fn track_of(rt: &mut Runtime, realm: u32, element: NodeId) -> VmResult<Gc<Object>> {
-    if let Some(track) = side_object(rt, element, Slot::TextTrack)? {
-        return Ok(track);
-    }
-    let track = new_track_object(
-        rt,
-        realm,
-        g::TEXT_TRACK,
-        TrackData::Track {
-            element,
-            mode: TextTrackMode::Disabled,
-        },
-    )?;
-    set_side_object(rt, element, Slot::TextTrack, track)?;
-    Ok(track)
-}
-
-/// The `track` children of the media element `media`, in tree order.
-fn track_children(rt: &Runtime, media: NodeId) -> VmResult<Vec<NodeId>> {
-    let dom = crate::state::dom(rt)?;
-    Ok(std::iter::successors(dom.first_element_child(media), |&c| {
-        dom.next_sibling_element(c)
-    })
-    .filter(|&c| dom.is_html_element(c, &swb_dom::local_name!("track")))
-    .collect())
-}
-
-fn track_data(rt: &Runtime, this: Platform) -> b::Result<&TrackData> {
-    b::glue::generic_data::<TargetData>(rt, this)?
-        .text_track
-        .as_deref()
-        .ok_or_else(|| Exception::type_error("Illegal invocation"))
-}
-
-/// The media element of the list `this`.
-fn list_media(rt: &Runtime, this: Platform) -> b::Result<NodeId> {
-    match track_data(rt, this)? {
-        TrackData::List(media) => Ok(*media),
-        TrackData::Track { .. } => Err(Exception::type_error("Illegal invocation")),
-    }
-}
-
-/// The `track` element of the `TextTrack` `this`.
-fn track_element(rt: &Runtime, this: Platform) -> b::Result<NodeId> {
-    match track_data(rt, this)? {
-        TrackData::Track { element, .. } => Ok(*element),
-        TrackData::List(_) => Err(Exception::type_error("Illegal invocation")),
-    }
-}
-
-/// An attribute of the `track` element of `this`, or "".
-fn track_attribute(rt: &Runtime, this: Platform, name: &str) -> b::Result<String> {
-    let element = track_element(rt, this)?;
-    Ok(crate::state::dom(rt)?
-        .element(element)
-        .and_then(|e| e.attr(name))
-        .unwrap_or_default()
-        .to_owned())
-}
-
-impl g::text_track_list::TextTrackListImpl for WebState {
-    fn length(cx: &mut Cx<'_>, this: Platform) -> b::Result<u32> {
-        let media = list_media(cx.rt, this)?;
-        Ok(u32::try_from(track_children(cx.rt, media)?.len()).unwrap_or(u32::MAX))
-    }
-
-    fn get_track_by_id(
-        cx: &mut Cx<'_>,
-        this: Platform,
-        id: String,
-    ) -> b::Result<Option<Gc<Object>>> {
-        let media = list_media(cx.rt, this)?;
-        let found = {
-            let dom = crate::state::dom(cx.rt)?;
-            track_children(cx.rt, media)?.into_iter().find(|&t| {
-                dom.element(t)
-                    .and_then(|e| e.attr("id"))
-                    .is_some_and(|v| v == id)
-            })
-        };
-        let realm = cx.realm();
-        Ok(found.map(|t| track_of(cx.rt, realm, t)).transpose()?)
-    }
-
-    fn index_count(cx: &mut Cx<'_>, this: Platform) -> b::Result<u32> {
-        Self::length(cx, this)
-    }
-
-    fn indexed_getter(cx: &mut Cx<'_>, this: Platform, index: u32) -> b::Result<Gc<Object>> {
-        let media = list_media(cx.rt, this)?;
-        let element = usize::try_from(index)
-            .ok()
-            .and_then(|i| track_children(cx.rt, media).ok()?.get(i).copied())
-            .ok_or_else(|| Exception::type_error("index out of range"))?;
-        let realm = cx.realm();
-        Ok(track_of(cx.rt, realm, element)?)
-    }
-}
-
-impl g::text_track::TextTrackImpl for WebState {
-    /// The `kind` attribute of the element: missing `subtitles`, an
-    /// unknown value `metadata` (HTML).
-    fn kind(cx: &mut Cx<'_>, this: Platform) -> b::Result<TextTrackKind> {
-        let kind = track_attribute(cx.rt, this, "kind")?.to_ascii_lowercase();
-        Ok(match kind.as_str() {
-            "" | "subtitles" => TextTrackKind::Subtitles,
-            "captions" => TextTrackKind::Captions,
-            "descriptions" => TextTrackKind::Descriptions,
-            "chapters" => TextTrackKind::Chapters,
-            _ => TextTrackKind::Metadata,
-        })
-    }
-
-    fn label(cx: &mut Cx<'_>, this: Platform) -> b::Result<String> {
-        track_attribute(cx.rt, this, "label")
-    }
-
-    fn language(cx: &mut Cx<'_>, this: Platform) -> b::Result<String> {
-        track_attribute(cx.rt, this, "srclang")
-    }
-
-    fn id(cx: &mut Cx<'_>, this: Platform) -> b::Result<String> {
-        track_attribute(cx.rt, this, "id")
-    }
-
-    fn mode(cx: &mut Cx<'_>, this: Platform) -> b::Result<TextTrackMode> {
-        match track_data(cx.rt, this)? {
-            TrackData::Track { mode, .. } => Ok(*mode),
-            TrackData::List(_) => Err(Exception::type_error("Illegal invocation")),
-        }
-    }
-
-    /// `mode = value`: stored (step 4 loads the track and fires the events).
-    fn set_mode(cx: &mut Cx<'_>, this: Platform, value: TextTrackMode) -> b::Result<()> {
-        let data = b::glue::generic_data_mut::<TargetData>(cx.rt, this)?;
-        if let Some(TrackData::Track { mode, .. }) = data.text_track.as_deref_mut() {
-            *mode = value;
-        }
-        Ok(())
-    }
-}
-
-impl g::html_track_element::HTMLTrackElementImpl for WebState {
-    /// `track`: the element's `TextTrack`, the same object on every read.
-    fn track(cx: &mut Cx<'_>, this: NodeId) -> b::Result<Gc<Object>> {
-        let realm = cx.realm();
-        Ok(track_of(cx.rt, realm, this)?)
     }
 }

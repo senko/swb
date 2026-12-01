@@ -236,6 +236,8 @@ pub enum Destination {
     Video,
     /// A resource of an `audio` element (M14).
     Audio,
+    /// The text track file of a `track` element (M15 step 4a).
+    Track,
     /// Anything else.
     Other,
 }
@@ -252,6 +254,7 @@ impl Destination {
             Destination::Script => "script",
             Destination::Video => "video",
             Destination::Audio => "audio",
+            Destination::Track => "track",
             Destination::Other => "other",
         }
     }

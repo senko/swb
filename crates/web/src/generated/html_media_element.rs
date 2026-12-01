@@ -87,6 +87,9 @@ pub trait HTMLMediaElementImpl: b::Host {
     /// `undefined pause()`.
     fn pause(cx: &mut b::Cx<'_>, this: b::NodeId) -> b::Result<()>;
 
+    /// `TextTrack addTextTrack(TextTrackKind kind, optional DOMString label, optional DOMString language)`.
+    fn add_text_track(cx: &mut b::Cx<'_>, this: b::NodeId, kind: super::types::TextTrackKind, label: String, language: String) -> b::Result<swb_js::Gc<swb_js::Object>>;
+
 }
 
 fn get_src<H: HTMLMediaElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
@@ -436,6 +439,21 @@ fn op_pause<H: HTMLMediaElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::Na
     })
 }
 
+fn op_add_text_track<H: HTMLMediaElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("HTMLMediaElement", "addTextTrack"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_node(rt, call, super::HTML_MEDIA_ELEMENT)?;
+        b::glue::require_arguments(call, 1)?;
+        let v = rt.arg(call, 0);
+        let a0 = super::types::TextTrackKind::from_js(rt, v).map_err(|e| e.argument(0))?;
+        let v = rt.arg(call, 1);
+        let a1 = if v.is_undefined() { String::new() } else { b::convert::dom_string(rt, v).map_err(|e| e.argument(1))? };
+        let v = rt.arg(call, 2);
+        let a2 = if v.is_undefined() { String::new() } else { b::convert::dom_string(rt, v).map_err(|e| e.argument(2))? };
+        let result = <H as HTMLMediaElementImpl>::add_text_track(&mut b::Cx::new(rt, call, super::HTML_MEDIA_ELEMENT), this, a0, a1, a2)?;
+        Ok(swb_js::VmResult::Ok(swb_js::Value::Object(result))?)
+    })
+}
+
 /// Creates the interface object and the prototype of `HTMLMediaElement` in `realm`
 /// with their members (the parent's interface must exist).
 pub fn define<H: HTMLMediaElementImpl>(rt: &mut swb_js::Runtime, realm: u32) -> swb_js::VmResult<swb_js::Interface> {
@@ -484,6 +502,7 @@ pub fn define<H: HTMLMediaElementImpl>(rt: &mut swb_js::Runtime, realm: u32) -> 
     rt.define_value(interface.prototype, "HAVE_FUTURE_DATA", swb_js::Value::Int(3), swb_js::Attributes::CONSTANT)?;
     rt.define_value(interface.object, "HAVE_ENOUGH_DATA", swb_js::Value::Int(4), swb_js::Attributes::CONSTANT)?;
     rt.define_value(interface.prototype, "HAVE_ENOUGH_DATA", swb_js::Value::Int(4), swb_js::Attributes::CONSTANT)?;
+    rt.define_method(realm, target, "addTextTrack", 1, op_add_text_track::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "canPlayType", 1, op_can_play_type::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "load", 0, op_load::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "pause", 0, op_pause::<H>, swb_js::Attributes::MEMBER)?;

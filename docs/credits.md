@@ -353,6 +353,13 @@ Format: source, license (for code), what it influenced.
   The Chromium error messages that ADR 0048 quotes (for example
   `CHUNK_DEMUXER_ERROR_APPEND_FAILED: ...`) are copied from the output of
   the probe files (`MediaError.message` in Chromium), not from its source.
+- W3C WebVTT (https://w3c.github.io/webvtt/: file parsing, cue text
+  parsing, the cue settings) and WHATWG HTML (timed text tracks, the
+  `track` element, `TextTrack`, `TextTrackCue`; the named character
+  references of §13.5 for the Latin-1 names and the typographic ones that
+  `webvtt.rs` decodes, written out by hand from the list) — the WebVTT
+  parser and the text track objects of M15 step 4a (`crates/web/src/webvtt.rs`,
+  `text_tracks.rs`, the IDL in `crates/web/idl/html.idl`)
 - GNU Lesser General Public License 2.1 (FSF), FFmpeg's `LICENSE.md`
   and its "License and Legal Considerations" checklist
   (https://ffmpeg.org/legal.html; from earlier reading, the page was not

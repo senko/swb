@@ -158,6 +158,9 @@ struct MediaBatch {
     preload: Vec<NodeId>,
     /// The elements that got a `source` child.
     sources: Vec<NodeId>,
+    /// The elements whose `track` children changed (M15 step 4a): the
+    /// script runtime brings their lists of text tracks up to date.
+    tracks: Vec<NodeId>,
     /// The elements that were inserted, in tree order of the walk.
     inserted: Vec<NodeId>,
     /// Children removed from media elements, in the order of the journal:
@@ -342,6 +345,34 @@ impl DocumentState {
         self.invalidate_style();
     }
 
+    /// Notes a change of the children of the media element `parent`: the
+    /// pointer of the resource selection moves with the removals, in the
+    /// order of the journal; a `source` that was inserted selects a resource;
+    /// a `track` that was inserted or removed changes the text tracks (M15
+    /// step 4a).
+    fn note_media_children(
+        &self,
+        media: &mut MediaBatch,
+        parent: NodeId,
+        added: &[NodeId],
+        removed: &[NodeId],
+        prev_sibling: Option<NodeId>,
+    ) {
+        if !removed.is_empty() {
+            media
+                .removals
+                .push((parent, removed.to_vec(), prev_sibling));
+        }
+        let is_track = |&n: &NodeId| self.dom.is_html_element(n, &local_name!("track"));
+        let is_source = |&n: &NodeId| self.dom.is_html_element(n, &local_name!("source"));
+        if added.iter().chain(removed).any(is_track) && !media.tracks.contains(&parent) {
+            media.tracks.push(parent);
+        }
+        if added.iter().any(is_source) {
+            media.sources.push(parent);
+        }
+    }
+
     /// Applies the entries of a complete journal.
     fn apply_journal(&mut self, journal: &Journal) {
         let mut batch = Batch::default();
@@ -379,21 +410,13 @@ impl DocumentState {
                         self.dom.element(parent).and_then(Kind::of),
                         Some(Kind::Video | Kind::Audio)
                     ) {
-                        // The pointer of the resource selection moves with
-                        // the removals, in the order of the journal.
-                        if !removed.is_empty() {
-                            batch
-                                .media
-                                .removals
-                                .push((parent, removed.to_vec(), prev_sibling));
-                        }
-                        // A `source` that was inserted into a media element.
-                        if added
-                            .iter()
-                            .any(|&n| self.dom.is_html_element(n, &local_name!("source")))
-                        {
-                            batch.media.sources.push(parent);
-                        }
+                        self.note_media_children(
+                            &mut batch.media,
+                            parent,
+                            added,
+                            removed,
+                            prev_sibling,
+                        );
                     }
                     self.children_changed(parent, &mut batch);
                 }
@@ -682,6 +705,9 @@ impl DocumentState {
         }
         for node in batch.preload {
             self.media_preload_changed(node);
+        }
+        for node in batch.tracks {
+            self.media.sync_tracks(node);
         }
     }
 

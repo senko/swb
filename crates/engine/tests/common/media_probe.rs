@@ -70,7 +70,16 @@ pub(crate) fn folder_of(probe: &str, name: &str) -> String {
 /// The simulated server of a probe case.
 pub(crate) fn site_of(probe: &str, case: &Value) -> MediaSite {
     let folder = folder_of(probe, case["name"].as_str().unwrap());
-    let mut site = MediaSite::new(&folder, case["html"].as_str().unwrap());
+    // The probe's server fills in `$ORIGIN`, `$OTHER` (another origin) and
+    // `$FOLDER`; the simulated server has the origins `main.test` and
+    // `other.test`.
+    let html = case["html"]
+        .as_str()
+        .unwrap()
+        .replace("$ORIGIN", "http://main.test")
+        .replace("$OTHER", "http://other.test")
+        .replace("$FOLDER", &folder);
+    let mut site = MediaSite::new(&folder, &html);
     for (served, path) in case["files"].as_object().into_iter().flatten() {
         site.add_file(served, path.as_str().unwrap());
     }
