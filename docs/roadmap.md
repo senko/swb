@@ -7795,6 +7795,27 @@ Steps:
        (the first frame was decoded during the load) and stops with
        `waiting` at 3.88 s, where the 720p rendition brings a new decoder
        configuration (step 3b2). The feed costs about 0.5 µs per frame.
+
+     3b2 done (2026-12-01): configuration changes during playback (ADR
+     0048 "Implementation notes (M15 step 3b2)").
+     - At a frame of another decoder configuration (a new init segment of
+       a rendition switch, or `changeType`) the track's decoder drains and
+       a decoder of the new configuration (with the thread count of its
+       size) replaces it; no frame is lost. An init segment with the same
+       bytes keeps the decoder, also A, then B, then A. Every init segment
+       needs a random access point next (MSE step 3.3), so a GOP has one
+       configuration.
+     - `videoWidth` and `videoHeight` change and `resize` fires when the
+       first frame of a new size becomes current. `resize-on-new-init`
+       and `resize-with-change-type` equal Chromium's rows with no
+       departure.
+     - At most two decoders per track are alive (the one that drains and
+       the next). A configuration change takes 8.6 ms to the first frame
+       at 720p and 55 ms at 2160p; a page that alternates configurations
+       at every frame costs 1.06 ms per frame against 0.65 ms.
+     - On the videojs.org fixture the hero plays to the end after a click
+       on play: `resize` to 1280 x 720 at 3.962 s (Chromium 3.99 s),
+       `currentTime` 10.0 after 10 s, `ended` at 35.925 s, no `waiting`.
    - 3c (`implementer`): hls.js on the page: cross-origin
      `XMLHttpRequest` with `arraybuffer` bodies up to 20 MB and `abort()`,
      the first frame, playback of the whole stream, the quality menu, the
@@ -7947,6 +7968,20 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
 - M15 step 3b1: an idle `MediaSource` pipeline gives its place to a
   pipeline that waits for one; a file pipeline keeps the 15 s rule. One
   rule for both?
+- M15 step 3b2: the frame budget reservation of a pipeline grows at the
+  first larger frame and does not shrink after a switch to a smaller size
+  (a page that went to 2160p and back to 720p keeps the 2160p share until
+  the run ends).
+- M15 step 3b2: a file whose frame size changes in the middle of the
+  stream fires no `resize` and keeps the metadata's `videoWidth` and
+  `videoHeight` (Chromium fires `resize`; not measured).
+- M15 step 3b2: the feed's first decoder comes from the track's last
+  configuration at the open; when the first frames use another one, the
+  pipeline switches at the first frame (one decoder open more).
+- M15 step 3b2 review: two size changes inside one pipeline update (A,
+  then B, then A again, with a lag of more than one frame) report only
+  the last size, so one `resize` fires; Chromium may fire one per frame
+  that it presents (not measured).
 - M15 step 2: FFmpeg's mov demuxer shifts presentation times by the
   largest negative composition offset when there is no edit list (8.5 to
   16.7 ms on Mux's segments). M14's playback of an MP4 file with negative
@@ -9739,7 +9774,12 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   which adds load. `osm_zagreb_without_the_transport_map_matches_chromium`
   failed once in `just check` of M14 feature 8: the first two Leaflet
   markers had the other order (`.leaflet-marker-pane > *` #1 and #2
-  swapped); it passed alone 3 of 3 times.
+  swapped); it passed alone 3 of 3 times. The hostile case
+  `large-message-to-a-frame-in-a-loop-js-on` (12 messages of 200 MiB to a
+  frame on 20 ms timers, in a 1.5 s settle) is `inactive` when the machine
+  is busy: the notes of ADR 0036 and ADR 0044, and M15 step 3b2, where it
+  ran next to a media build (alone on a quiet machine: ok, 1.6 s, 676
+  MiB).
 - `:focus-visible`: in Chromium a Shift key alone sets the keyboard
   modality, Control and Alt alone do not; swb sets it for every key.
   No input path sends a modifier key alone today.

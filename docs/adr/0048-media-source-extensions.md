@@ -1272,3 +1272,122 @@ charge); `engine/tests/media_source.rs` (every case of `mse-playback.json` but
 the two of step 3b2, with the departures listed there, `frames_at_paused_times`
 without `requestVideoFrameCallback`; the other files' rows of `readyState` 4,
 `loadeddata`, `canplay`, `canplaythrough` now compare as they are).
+
+## Implementation notes (M15 step 3b2)
+
+Configuration changes while playing: a new decoder at a new initialization
+segment, `resize` at the first frame of a new size, `changeType`, the
+rendition switch of hls.js.
+
+**Where the code is.** `swb_media::mse::track` (`set_config` keeps the id of
+an equal configuration; `GopSnapshot::configs`), `mse::buffer`
+(`init_received`), `feed.rs` (`TrackRead::Config`, `FeedRead::Config`,
+`Feed::config_applied`, `same_decoder`), `pipeline/demux.rs`
+(`switch_config`, `wait_video_switch`), `pipeline/backlog.rs` (the audio
+backlog, `AudioItem::Config`), `pipeline/video.rs` (`VideoItem::Decoder`: `switch`,
+`replace`), `pipeline/shared.rs` (`State::video_switching`,
+`DemuxWait::Switch`, `PacketQueue::clear_for_seek`,
+`QueuedFrame::natural_size`), `pipeline/update.rs` (`Report::Resize`),
+`decode.rs` (`VideoDecoder::natural_size`, `AudioDecoder::hand_over`). The
+engine: `media/source.rs` (`mse_resize`), `backend.rs` and `step.rs`
+(`Note::Resize`).
+
+**Decisions and departures from section 6.**
+
+- **One id per configuration.** `TrackBuffer::set_config` looks for an
+  alive configuration with the same bytes, sample entry and time scale (at
+  most 64 entries of at most 64 KiB) and makes it the current one; so A, B,
+  A gives A's frames one id (hls.js appends the 720p init segment again
+  after a 540p one). The feed compares the bytes too (`same_decoder`: the
+  configuration bytes and the sample entry; not the time scale, as the
+  packets are in microseconds): another id with the same bytes keeps the
+  decoder.
+- **Every initialization segment needs a random access point next** (MSE
+  "initialization segment received", the step that sets the need random
+  access point flag of each track buffer,
+  <https://w3c.github.io/media-source/#sourcebuffer-init-segment-received>;
+  step 3a set the flag at the first one only). So a GOP never mixes two configurations, and the frame at
+  which the feed switches is a random access point.
+- **The copy of a GOP holds its configurations** (`GopSnapshot::configs`):
+  the GOP rule plays frames after they left the track buffer, and their
+  configuration may have gone with them. A frame whose configuration is
+  known neither there nor in the track buffer is dropped with a `warn!`
+  (it cannot happen with the rules above).
+- **The order.** The feed gives `Config` before the first frame of a new
+  configuration, until the pipeline calls `config_applied` (a seek or the end
+  of the run before that: the feed gives it again if the frame after the seek
+  needs it). Video: the demux thread waits until the video thread has ended
+  the last switch (`DemuxWait::Switch`; blocked on the owner only when the
+  video thread waits for room in the frame queue), opens the decoder (the
+  threads of its size) and queues it (`VideoItem::Decoder`); the video thread
+  drains the old decoder (its frames are converted by it and queued), drops
+  it and goes on with the new one. Audio: the configuration goes into the
+  backlog after the old configuration's packets; at it the decoder drains
+  (its samples and the resampler's tail go into the ring), then a decoder of
+  the new configuration replaces it and takes over the start of a seek that
+  is not reached yet. The configuration's bytes count against the backlog's
+  byte limit (`backlog_bytes`), so many distinct configurations stay within
+  it. The samples in the ring play on; the ring's placement
+  of chunks by time (silence for a small gap, a cut for an overlap) joins the
+  two decoders' samples.
+- **Seeks and reopening during a switch.** A seek keeps a queued decoder in
+  the packet queue (`clear_for_seek`): the feed has applied its configuration.
+  The queue's `clear` and `clear_for_seek` give the removed items back, and
+  the callers drop them after the state lock (a queued decoder joins FFmpeg
+  threads when it drops).
+  The video thread skips the drain when a seek came meanwhile. For audio, the
+  last configuration in the backlog (or the one whose drain runs) replaces the
+  decoder at once at a seek, and the one whose drain runs at a reopen.
+- **The first decoder** comes from the track's current configuration at the
+  open (as in step 3b1), which is the last init segment's: when the first
+  frames have another one (hls.js appended the next rendition's init segment
+  before playback started), the first frame switches at once. One decoder
+  open more; not worth a lookup at the open.
+- **`resize`.** A media source's video decoder gives each frame its natural
+  size (the frame's size with the `pasp` of its sample entry); the pipeline
+  reports `Report::Resize` when the frame that becomes current has another
+  size than the one before (the first frame reports its size too). The
+  engine sets `videoWidth`, `videoHeight` and the size that layout uses, and
+  fires `resize`, when the size differs from the element's (the first size
+  came from the init segment at `loadedmetadata`). Files report no size per
+  frame: their size comes with the metadata (a stream whose size changes in
+  a file is not handled; backlog).
+- **The frame budget.** The reservation grows at the first converted frame of
+  a larger size (`fit_frame_size`, M14 feature 10a), and does not shrink after
+  a switch to a smaller size (backlog).
+- **Errors.** A decoder that FFmpeg refuses at the open of a switch fails the
+  run as `Unsupported`; parameter sets that FFmpeg opens but cannot decode fail
+  at the first packet as `Decode`. The engine reports both as code 3, as at the
+  open (`mse_pipeline_failed`).
+
+**Limits** (section 8, new rows): a configuration change costs one drain and
+one decoder open; a track has at most two decoders alive (the one that drains
+and the next: the demux thread opens a video decoder only after the video
+thread dropped the one before; the audio decoder is replaced after its drain).
+A page that alternates two configurations at every frame (one-frame GOPs)
+gets a decoder per frame and nothing more:
+`alternating_configurations_cost_a_decoder_per_frame` (200 frames of 320 x
+240 and 480 x 360, optimized test build) takes 1.06 ms per frame against 0.65
+ms with one configuration; the C side's leaks are `media-asan`'s.
+
+**Numbers** (the development machine): the time of a configuration change,
+from the open of the decoder to its first frame (Mux's renditions,
+`decode::tests::the_time_of_a_configuration_change`): 720p 8.6 ms (open 0.7
+ms, first frame after 9 packets), 2160p 55 ms (open 0.6 ms, 8 threads); the
+queue of decoded frames (250 ms at 24 fps) covers both. On
+`fixtures/js/videojs-player` (JavaScript on, media build, headless, virtual
+time, a click on play after a settle of 10 s) the hero plays through hls.js's
+switch from 540p to 720p: `resize` to 1280 x 720 at 3.962 s (Chromium: 3.99
+s, diagnosis 3.9), `currentTime` 10.0 after 10 s, `ended` at 35.925 s, no
+`waiting`; peak RSS 644 MiB.
+
+**Tests.** `swb_media` unit tests: `the_same_init_segment_again_keeps_its_configuration`,
+`a_later_init_segment_needs_a_random_access_point`. `swb-media/tests/feed_switch.rs`:
+A, B, A with the test streams (every frame equal to a feed of each stream alone,
+the sizes, the `Resize` reports, two switches), the same init segment again (no
+switch, video and audio), the hostile alternation, a refused configuration, and
+the rendition switch of diagnosis 3.9 with Mux's segments (local fixture; either
+GOP at 4 s, no frame lost, sizes change only at GOP boundaries, the audio group
+change without a gap). `engine/tests/media_source.rs`:
+`mse_playback_matches_chromium` runs `resize-on-new-init` and
+`resize-with-change-type` too, with no departure.

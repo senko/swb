@@ -113,6 +113,9 @@ impl Pipeline {
         let mut st = shared.lock();
         // Taking frames notifies the video thread (`FrameQueue`).
         let consumed = self.advance(now, &mut st, &mut out);
+        if let Some(size) = self.resized.take() {
+            out.push(Report::Resize { size });
+        }
         if st.buffered_dirty {
             st.buffered_dirty = false;
             out.push(Report::Buffered(st.buffered.clone()));
@@ -182,10 +185,17 @@ impl Pipeline {
         }
     }
 
-    /// Makes `frame` current.
+    /// Makes `frame` current; a change of its natural size is reported at
+    /// the end of the update.
     fn show(&mut self, frame: shared::QueuedFrame) {
         self.generation += 1;
         self.quality.total_frames += 1;
+        if let Some(size) = frame.natural_size
+            && self.shown_size != Some(size)
+        {
+            self.shown_size = Some(size);
+            self.resized = Some(size);
+        }
         if let Some(image) = &frame.image {
             // A reduced copy is not the pool's: it goes.
             let reduced = self.reduced_from.take().is_some();

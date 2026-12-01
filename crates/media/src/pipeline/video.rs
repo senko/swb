@@ -3,7 +3,10 @@
 //! into pooled pixmaps (not when the video is not painted), and queues them
 //! for the owner. After a seek it keeps only the frame at the target and
 //! the frames after it. A frame that is already late when it is decoded
-//! (its successor is due) is dropped without its conversion.
+//! (its successor is due) is dropped without its conversion. At a new
+//! configuration of a media source (`VideoItem::Decoder`, ADR 0048 section
+//! 6) it drains its decoder and goes on with the new one; each frame of a
+//! media source carries its natural size.
 
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
@@ -104,7 +107,11 @@ impl VideoWorker {
                     Next::Item(VideoItem::Flush { epoch, target_us }) => {
                         self.flush(epoch, target_us);
                     }
-                    // Nothing comes after the end but a flush.
+                    // The feed reopens with a flush before its next
+                    // decoder; a decoder after the end replaces the
+                    // drained one all the same.
+                    Next::Item(VideoItem::Decoder(next)) => self.replace(*next),
+                    // Nothing else comes after the end.
                     Next::Item(_) => {}
                 }
                 continue;
@@ -145,10 +152,54 @@ impl VideoWorker {
                         Next::Item(VideoItem::Flush { epoch, target_us }) => {
                             self.flush(epoch, target_us);
                         }
+                        Next::Item(VideoItem::Decoder(next)) => {
+                            if !self.switch(*next)? {
+                                return Ok(());
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// A new configuration of a media source (ADR 0048 section 6): drains
+    /// the decoder (its delayed frames are queued as usual, converted by
+    /// it), then `next` replaces it. A seek that came meanwhile skips the
+    /// drain (its frames would be of no use). `false` when the run ended.
+    fn switch(&mut self, next: VideoDecoder) -> Result<bool, MediaError> {
+        let stale = {
+            let st = self.shared.lock();
+            st.run != self.run || st.epoch != self.epoch
+        };
+        if !stale {
+            self.decoder.finish()?;
+            // A drained decoder gives its delayed frames (at most its
+            // reorder delay and threads), then `Ended`.
+            while let Receive::Ready(raw) = self.decoder.receive()? {
+                let (held, frame) = self.filter.offer(raw);
+                for f in [held, frame].into_iter().flatten() {
+                    if !self.push(&f)? {
+                        return Ok(false);
+                    }
+                }
+            }
+        }
+        self.replace(next);
+        Ok(true)
+    }
+
+    /// `next` replaces the decoder, which ends here (its threads with it);
+    /// the demux thread may open the next decoder now.
+    fn replace(&mut self, next: VideoDecoder) {
+        let old = std::mem::replace(&mut self.decoder, next);
+        drop(old);
+        let mut st = self.shared.lock();
+        if st.run == self.run {
+            st.video_switching = false;
+        }
+        drop(st);
+        self.shared.demux_cv.notify_all();
     }
 
     fn send(&mut self, packet: Packet) -> Result<(), MediaError> {
@@ -308,6 +359,7 @@ impl VideoWorker {
             duration_us: duration,
             image,
             at_target,
+            natural_size: self.decoder.natural_size(raw),
         };
         let mut st = shared.lock();
         if st.run != self.run {

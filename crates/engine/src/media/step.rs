@@ -255,6 +255,7 @@ impl Media {
             Note::Underrun => self.note_underrun(node),
             Note::Resumed => self.note_resumed(node),
             Note::Ended => self.note_ended(cx, node),
+            Note::Resize(size) => self.mse_resize(node, size),
         }
         true
     }

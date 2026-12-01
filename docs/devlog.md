@@ -4,6 +4,25 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-01: M15 step 3b2, configuration changes during playback
+
+- At a new init segment with other configuration bytes (a rendition
+  switch of hls.js, or `changeType`) the track's decoder drains and a new
+  decoder replaces it; no frame is lost. Equal bytes keep the decoder, also
+  when hls.js appends 540p, 720p and 540p again.
+- `resize` and `videoWidth` change at the first frame of the new size.
+  The two resize cases of `mse-playback.json` equal Chromium's rows.
+- On the videojs.org fixture the hero now plays to the end after a click
+  on play: 720p from 3.96 s (Chromium 3.99 s), `ended` at 35.9 s, no
+  `waiting`.
+- The review found no defect in the threads of a switch (a stress test of
+  1,086 switches with seeks, closes and suspends in between); the fix round
+  added tests of interrupted switches, counted the audio configurations in
+  the backlog's byte limit, and frees a queued decoder after the state
+  lock, not under it.
+- Next: step 3c, hls.js on the page (its requests, the quality menu, the
+  costs on the page thread).
+
 ## 2026-12-01: M15 step 3b1, playback from the track buffers
 
 - An element with a `MediaSource` plays. The pipeline of ADR 0047 has a

@@ -611,6 +611,94 @@ fn change_type_needs_a_new_init_segment() {
     assert_eq!(buffered(&c), vec![(0.08, 2.08)]);
 }
 
+/// The decoder configuration of each frame (M15 step 3b2): an init
+/// segment appended again after another one (A, B, A; hls.js appends the
+/// 720p init segment again after a 540p one) gives A's frames one id, and
+/// the frames after each init segment have its configuration.
+#[test]
+fn the_same_init_segment_again_keeps_its_configuration() {
+    let mut c = core(VIDEO);
+    feed(
+        &mut c,
+        &[
+            "v-init.mp4",
+            "v-0.m4s",
+            "vb-init.mp4",
+            "vb-1.m4s",
+            "v-init.mp4",
+            "v-2.m4s",
+        ],
+    );
+    let store = c.store().lock().unwrap();
+    let track = store.video.as_ref().unwrap();
+    let ids: Vec<u32> = track.frames().map(|f| f.config).collect();
+    assert_eq!(ids.len(), 75);
+    let (a, b) = (ids[0], ids[25]);
+    assert_ne!(a, b);
+    assert!(ids[..25].iter().all(|&id| id == a));
+    assert!(ids[25..50].iter().all(|&id| id == b));
+    assert!(ids[50..].iter().all(|&id| id == a));
+    assert_eq!(track.current_config(), Some(a));
+    // An init segment without frames after it (B again) is the current
+    // configuration until the next one.
+    drop(store);
+    feed(&mut c, &["vb-init.mp4"]);
+    let store = c.store().lock().unwrap();
+    assert_eq!(store.video.as_ref().unwrap().current_config(), Some(b));
+}
+
+/// Every initialization segment, not only the first, needs a random access
+/// point next (MSE "initialization segment received", the step that sets the
+/// need random access point flag of each track buffer,
+/// <https://w3c.github.io/media-source/#sourcebuffer-init-segment-received>):
+/// the frames of a media segment before its first key frame are dropped
+/// after a second init segment too, so a GOP never mixes two configurations.
+#[test]
+fn a_later_init_segment_needs_a_random_access_point() {
+    use build::{Sample, Traf};
+    let gop = |first: u64, key: bool| {
+        let samples = (0..3)
+            .map(|i| Sample {
+                duration: 3600,
+                key: key && i == 0,
+                cts: 0,
+                size: 8,
+            })
+            .collect();
+        build::segment(&[Traf {
+            track: 1,
+            tfdt: first * 3600,
+            samples,
+        }])
+    };
+    let mut c = core(VIDEO);
+    append(&mut c, &build::init_video(90_000, 320, 240));
+    append(&mut c, &gop(0, true));
+    // The same frames continue the GOP without an init segment between.
+    append(&mut c, &gop(3, false));
+    assert_eq!(
+        c.store()
+            .lock()
+            .unwrap()
+            .video
+            .as_ref()
+            .unwrap()
+            .frame_count(),
+        6
+    );
+    // After an init segment (another size) the frames without a key frame
+    // go; the next key frame starts a GOP.
+    append(&mut c, &build::init_video(90_000, 480, 360));
+    append(&mut c, &gop(6, false));
+    append(&mut c, &gop(9, true));
+    let store = c.store().lock().unwrap();
+    let track = store.video.as_ref().unwrap();
+    assert_eq!(track.frame_count(), 9);
+    let ids: Vec<u32> = track.frames().map(|f| f.config).collect();
+    assert!(ids[..6].iter().all(|&id| id == ids[0]));
+    assert!(ids[6..].iter().all(|&id| id != ids[0]));
+}
+
 /// hls.js's offset with Mux's first segment (540p: `tfdt` 3840 of 90000,
 /// composition offsets down to -850 ticks): in integer microseconds the
 /// first frame lands on 0 and the first GOP stays (ADR 0048 section 3).

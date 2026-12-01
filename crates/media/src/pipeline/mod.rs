@@ -14,14 +14,18 @@
 //! gap: such a wait is not pending work and not watched by the no-progress
 //! limit (`State::stalled_on_feed`), and the clock stops where the decoded
 //! data ends (an underrun). `endOfStream()` ([`Pipeline::set_feed_ended`])
-//! makes the end of the data the end: the decoders drain.
+//! makes the end of the data the end: the decoders drain. At a new decoder
+//! configuration (M15 step 3b2) the track's decoder drains and one of the
+//! new configuration replaces it; the frames carry their natural size, and
+//! [`Report::Resize`] says when a frame of another size becomes current.
 //!
 //! The element (in the engine) owns a [`Pipeline`] and drives it from the
 //! page thread: it passes the time of its clock to [`Pipeline::update`],
 //! which advances the media clock, makes the frame at the media time
 //! current, lets the silent output consume the samples up to it, and
 //! returns the [`Report`]s (metadata, the first frame, buffered ranges,
-//! underrun and resume, seek done, `timeupdate` points, the end, errors).
+//! underrun and resume, seek done, `timeupdate` points, the end, errors, a
+//! new natural size).
 //! The pipeline calls the owner's notify (from its threads) when a report
 //! is ready or data that the owner waits for was decoded.
 //!
@@ -48,6 +52,7 @@
 //! All times are microseconds: media times on the element's timeline
 //! ([`Timeline`]), clock times on the owner's clock.
 
+mod backlog;
 mod demux;
 mod due;
 mod opener;
@@ -214,6 +219,15 @@ pub enum Report {
     /// The pipeline failed and stopped; [`MediaError::element_code`] gives
     /// the code of `MediaError`.
     Error(MediaError),
+    /// A frame whose natural size differs from the frame before it became
+    /// current (a media source: a new initialization segment of another
+    /// size, ADR 0048 section 6, "`resize` and the natural size"); the first
+    /// frame that shows reports its size too. Files do not report it: their
+    /// size comes with the metadata.
+    Resize {
+        /// The natural width and height.
+        size: (u32, u32),
+    },
 }
 
 /// The frame that is shown now.
@@ -263,6 +277,9 @@ pub struct PipelineStats {
     /// Frames that were not converted because the run held its share of
     /// the frame budget (M14 feature 10a).
     pub frames_over_budget: u64,
+    /// Decoders opened for a new configuration of a media source, video and
+    /// audio (M15 step 3b2; not the decoders of the open).
+    pub decoder_switches: u64,
 }
 
 /// Where the pipeline is.
@@ -321,6 +338,11 @@ pub struct Pipeline {
     /// The waker of the packet feed (the track buffers' signals hold it
     /// weakly: it goes with the pipeline).
     feed_waker: Option<FeedWaker>,
+    /// The natural size of the last frame that became current, if its
+    /// frames have one (a media source).
+    shown_size: Option<(u32, u32)>,
+    /// A change of `shown_size` that `update` reports.
+    resized: Option<(u32, u32)>,
 }
 
 impl Pipeline {
@@ -421,6 +443,8 @@ impl Pipeline {
         let shared = Arc::new(Shared::new(input, slots, notify, &settings));
         let mut p = Pipeline {
             feed_waker: None,
+            shown_size: None,
+            resized: None,
             shared,
             phase: Phase::Running,
             clock: MediaClock::new(clock, 0),
@@ -494,10 +518,10 @@ impl Pipeline {
     /// Ends the current run: its threads stop (a blocked read of the source
     /// returns at once) and give their place back.
     fn end_run(&mut self) {
-        let (frames, place): (Vec<_>, _) = {
+        let (frames, packets, place): (Vec<_>, _, _) = {
             let mut st = self.shared.lock();
             st.run += 1;
-            st.packets.clear();
+            let packets = st.packets.clear();
             // The ring goes with the run; the next run makes its own.
             st.ring = None;
             st.ring_base = None;
@@ -511,8 +535,10 @@ impl Pipeline {
             if let Some((_, place)) = &place {
                 place.end(self.shared.stall_limit);
             }
-            (st.frames.take_all(), place)
+            (st.frames.take_all(), packets, place)
         };
+        // Outside the lock: a queued decoder joins FFmpeg threads.
+        drop(packets);
         drop(frames);
         // The threads hold the place until they end.
         drop(place);
@@ -768,6 +794,7 @@ impl Pipeline {
             pixmaps_live: self.shared.pool.live(),
             pixmap_bytes: self.shared.pool.live_bytes(),
             frames_over_budget: c.frames_over_budget.load(Ordering::Relaxed),
+            decoder_switches: c.decoder_switches.load(Ordering::Relaxed),
         }
     }
 

@@ -1390,6 +1390,34 @@ impl Media {
         }
     }
 
+    /// A frame of the natural size `size` became current (M15 step 3b2, ADR
+    /// 0048 section 6): when it differs from the element's natural size,
+    /// `videoWidth` and `videoHeight` take it and `resize` fires (Chromium
+    /// changes them at the first frame of a new size, not at the append:
+    /// rows `resize-on-new-init` and `resize-with-change-type`). Only a
+    /// video with a `MediaSource` and its metadata; the first size came from
+    /// the initialization segment.
+    pub(super) fn mse_resize(&mut self, node: NodeId, size: (u32, u32)) {
+        let Some(element) = self.elements.get_mut(&node) else {
+            return;
+        };
+        if !element.video
+            || element.source.is_none()
+            || element.ready_state < HAVE_METADATA
+            || element.mse_size == Some(size)
+            || size.0 == 0
+            || size.1 == 0
+        {
+            return;
+        }
+        element.mse_size = Some(size);
+        if let Some(meta) = &mut element.meta {
+            meta.size = Some(size);
+        }
+        self.touched.insert(node);
+        self.queue(node, "resize");
+    }
+
     // ----- What the element shows -----
 
     /// The element's `buffered` (MSE `HTMLMediaElement.buffered`): the

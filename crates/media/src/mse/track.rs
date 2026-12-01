@@ -186,6 +186,10 @@ pub(crate) struct GopSnapshot {
     pub(crate) frames: Vec<Frame>,
     /// The end of the GOP's frames when it was taken.
     pub(crate) max_end: i64,
+    /// The decoder configurations of the frames, by id: the copy keeps
+    /// them, as the frames may leave the track buffer (and their
+    /// configuration with them) before the feed gives them out.
+    pub(crate) configs: Vec<(u32, Arc<TrackConfig>)>,
 }
 
 /// A decoder configuration and the number of frames that use it.
@@ -295,17 +299,20 @@ impl TrackBuffer {
         self.current
     }
 
-    /// An initialization segment gives the track `config`: a configuration
-    /// with other bytes becomes a new one (at most
-    /// [`limits::MAX_CONFIGS`] alive).
+    /// An initialization segment gives the track `config`. A configuration
+    /// that is alive with the same bytes, sample entry and time scale keeps
+    /// its id (hls.js appends the init segment of a rendition again after
+    /// another one: A, B, A gives A's frames one id, so the feed keeps
+    /// their decoder); another becomes a new one (at most
+    /// [`limits::MAX_CONFIGS`] alive). The search compares at most
+    /// [`limits::MAX_CONFIGS`] entries of at most 64 KiB each.
     pub fn set_config(&mut self, config: &TrackConfig) -> Result<(), ParseError> {
-        if let Some(entry) = self
-            .current
-            .and_then(|id| self.configs.iter().find(|c| c.id == id))
-            && entry.config.config == config.config
-            && entry.config.detail == config.detail
-            && entry.config.timescale == config.timescale
-        {
+        if let Some(entry) = self.configs.iter().find(|c| {
+            c.config.config == config.config
+                && c.config.detail == config.detail
+                && c.config.timescale == config.timescale
+        }) {
+            self.current = Some(entry.id);
             return Ok(());
         }
         self.prune_configs();
@@ -758,7 +765,11 @@ impl TrackBuffer {
     /// are shared). The frames of a GOP are in increasing `seq` order, so
     /// the first is found by a binary search: O(log n) and at most `limit`
     /// clones. The copy has no frames when the GOP has no newer frame;
-    /// `None` when the GOP is gone.
+    /// `None` when the GOP is gone. It holds the configurations of its
+    /// frames: one search of the (at most [`limits::MAX_CONFIGS`])
+    /// configurations at each frame whose configuration differs from the
+    /// frame before it (a GOP has one: a new initialization segment needs a
+    /// random access point).
     #[cfg_attr(
         not(feature = "ffmpeg"),
         allow(dead_code, reason = "the packet feed of the pipeline calls it")
@@ -773,10 +784,24 @@ impl TrackBuffer {
         let from = gop.frames.partition_point(|f| f.seq <= after_seq);
         let rest = gop.frames.get(from..).unwrap_or_default();
         let frames: Vec<Frame> = rest.iter().take(limit.max(1)).cloned().collect();
+        let mut configs: Vec<(u32, Arc<TrackConfig>)> = Vec::new();
+        let mut last = None;
+        for f in &frames {
+            if last == Some(f.config) {
+                continue;
+            }
+            last = Some(f.config);
+            if !configs.iter().any(|(id, _)| *id == f.config)
+                && let Some(c) = self.config(f.config)
+            {
+                configs.push((f.config, Arc::clone(c)));
+            }
+        }
         Some(GopSnapshot {
             key,
             frames,
             max_end: gop.max_end,
+            configs,
         })
     }
 

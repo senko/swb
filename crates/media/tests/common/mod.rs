@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub(crate) mod driver;
+pub(crate) mod feed;
 
 use std::path::PathBuf;
 

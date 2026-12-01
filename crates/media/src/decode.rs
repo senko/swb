@@ -322,6 +322,8 @@ impl Demux {
             stream: track.stream,
             colors: track.colors,
             untagged_bt709: false,
+            reports_size: false,
+            pixel_aspect: None,
         }))
     }
 
@@ -504,12 +506,14 @@ impl Packet {
 impl VideoDecoder {
     /// A decoder of a media source's video track from its configuration
     /// (the `avcC` payload), with the threads of ADR 0047 section 6 for its
-    /// coded size, and the color tags of its `colr` box.
+    /// coded size, and the color tags of its `colr` box. Its frames report
+    /// their natural size ([`VideoDecoder::natural_size`]).
     pub(crate) fn from_config(track: &mse::TrackConfig) -> Result<VideoDecoder, MediaError> {
         let mse::EntryDetail::Video {
             width,
             height,
             colour,
+            pixel_aspect,
             ..
         } = &track.detail
         else {
@@ -532,6 +536,8 @@ impl VideoDecoder {
             stream: MSE_VIDEO_STREAM,
             colors: colour_tags(colour.as_ref()),
             untagged_bt709: true,
+            reports_size: true,
+            pixel_aspect: *pixel_aspect,
         })
     }
 }
@@ -620,12 +626,29 @@ pub struct VideoDecoder {
     /// `frames-at-paused-times`: the untagged 320 x 240 test stream shows
     /// BT.709 colors in a `MediaSource`, BT.601 as a file).
     untagged_bt709: bool,
+    /// A media source's decoder reports the natural size of each frame (the
+    /// pixel aspect ratio of its sample entry): the size can change at a new
+    /// initialization segment (ADR 0048 section 6, "`resize` and the
+    /// natural size"). `None` for a file's decoder, whose size comes with the
+    /// metadata only.
+    reports_size: bool,
+    /// The pixel aspect ratio of the sample entry (`pasp`) of a media
+    /// source's decoder.
+    pixel_aspect: Option<(u32, u32)>,
 }
 
 impl VideoDecoder {
     /// The stream index of the track.
     pub fn stream(&self) -> usize {
         self.stream
+    }
+
+    /// The natural size of `frame` (`videoWidth` and `videoHeight` while it
+    /// is the current frame) for a media source's decoder; `None` for a
+    /// file's.
+    pub(crate) fn natural_size(&self, frame: &RawVideoFrame) -> Option<(u32, u32)> {
+        self.reports_size
+            .then(|| natural_size(frame.size(), self.pixel_aspect))
     }
 
     /// Sends a packet of the track; `Ok(false)` when the decoder is full
@@ -782,6 +805,13 @@ impl AudioDecoder {
     /// Drops the samples before `target_us`, also inside a frame (a seek).
     pub fn start_at(&mut self, target_us: i64) {
         self.start_us = Some(target_us);
+    }
+
+    /// `next` takes over from this decoder at a new configuration of a media
+    /// source (ADR 0048 section 6): the samples before the start of a seek
+    /// that this decoder has not reached yet are dropped there too.
+    pub(crate) fn hand_over(&self, next: &mut AudioDecoder) {
+        next.start_us = self.start_us;
     }
 
     /// Drops the samples before `at_us`: the start of an audio frame that the
@@ -971,6 +1001,78 @@ mod tests {
             }
         }
         out
+    }
+
+    /// The time of a configuration change at 720p and at 2160p (Mux's
+    /// renditions in the local fixture `fixtures/js/videojs-player`, not
+    /// committed; skipped without it): the open of a decoder from the
+    /// configuration bytes (the threads of the size) and the packets up to
+    /// its first frame. ADR 0048 section 6 measured 6 to 8 ms at 720p and 63
+    /// ms at 2160p in the spike; the queue of decoded frames (250 ms at 24
+    /// fps) covers it. Prints the numbers.
+    #[test]
+    fn the_time_of_a_configuration_change() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures/js/videojs-player/files");
+        for (name, init, segment) in [
+            ("720p", "62ba3335e2be955d.bin", "b46a30cb61189065.bin"),
+            ("2160p", "4caeaec652f3f28a.bin", "0612d2279ec887d9.bin"),
+        ] {
+            let (Ok(init), Ok(segment)) = (
+                std::fs::read(dir.join(init)),
+                std::fs::read(dir.join(segment)),
+            ) else {
+                eprintln!("skipped: the local fixture fixtures/js/videojs-player is not there");
+                return;
+            };
+            let kinds = TypeKinds {
+                video: true,
+                audio: false,
+            };
+            let mut core = SourceBufferCore::new(kinds, Arc::new(NoLease) as Arc<dyn ByteLease>);
+            for bytes in [init, segment] {
+                core.prepare_append(bytes.len(), 0).expect("fits");
+                core.begin_append(bytes);
+                while core.run(100_000) == AppendStep::More {}
+            }
+            let store = core.store().lock().expect("lock");
+            let track = store.video.as_ref().expect("the track");
+            let config = Arc::clone(
+                track
+                    .config(track.current_config().expect("a configuration"))
+                    .expect("the configuration"),
+            );
+            let packets: Vec<Packet> = track
+                .frames()
+                .take(64)
+                .map(|f| Packet::from_frame(f).expect("a packet"))
+                .collect();
+            drop(store);
+            let started = std::time::Instant::now();
+            let mut decoder = VideoDecoder::from_config(&config).expect("opens");
+            let opened = started.elapsed();
+            let mut sent = 0;
+            let first = 'first: {
+                for p in &packets {
+                    while !decoder.send(p).expect("decodes") {
+                        if let Receive::Ready(raw) = decoder.receive().expect("decodes") {
+                            break 'first Some(raw);
+                        }
+                    }
+                    sent += 1;
+                    if let Receive::Ready(raw) = decoder.receive().expect("decodes") {
+                        break 'first Some(raw);
+                    }
+                }
+                None
+            };
+            let raw = first.expect("a frame");
+            eprintln!(
+                "a configuration change to {name}: open {opened:?}, first frame ({:?}) after {sent} packets in {:?}",
+                raw.size(),
+                started.elapsed()
+            );
+        }
     }
 
     /// The decoders that the packet feed makes from the configuration bytes

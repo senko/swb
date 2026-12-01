@@ -2092,10 +2092,10 @@ tables with `crates/media/tests/data/mse-frames.txt` (decode and
 presentation times in µs, sizes, key flags of every test segment, from
 `mp4info.py --packets`).
 
-**Tests of playback from the track buffers (M15 step 3b1).** In the media
-build `mse_playback_matches_chromium` runs the cases of `mse-playback.json`
-the same way, except the two resize cases (step 3b2) and
-`frames-at-paused-times`, which needs `requestVideoFrameCallback`:
+**Tests of playback from the track buffers (M15 steps 3b1 and 3b2).** In
+the media build `mse_playback_matches_chromium` runs the cases of
+`mse-playback.json` the same way, except `frames-at-paused-times`, which
+needs `requestVideoFrameCallback`:
 `frames_at_paused_times` checks the same frames without it (pixels within
 3 levels). The rows of `readyState` 4, `loadeddata`, `canplay` and
 `canplaythrough` of the other files now compare as they are. The feed's
@@ -2104,7 +2104,17 @@ the demuxer path, waits at the end of the data and before gaps, the GOP
 rule (also a GOP that grows in later appends, and a removal between two
 parts of a large GOP), reopening, a close while the feed waits, a stall of
 30 s in virtual and in real time, and the charge of the feed's copy on the
-media budget. `decode::tests::decoders_from_configuration_give_the_frames_of_the_demuxer`
+media budget. Configuration changes (step 3b2) are in
+`crates/media/tests/feed_switch.rs`: A, B, A with `v` and `vb` (every frame
+equal to a feed of each stream alone, the sizes, `Report::Resize`), an init
+segment appended again (no switch; video and audio), the hostile
+alternation of two configurations at every frame (time per frame printed),
+a configuration that FFmpeg cannot decode (a decode error), and, with the
+local fixture `fixtures/js/videojs-player` (skipped without it), the
+rendition switch of diagnosis 3.9 with Mux's segments. The helpers of both
+files are in `tests/common/feed.rs`.
+`decode::tests::the_time_of_a_configuration_change` prints the time to the
+first frame after a switch at 720p and 2160p (local fixture). `decode::tests::decoders_from_configuration_give_the_frames_of_the_demuxer`
 compares the decoders made from configuration bytes with the demuxer path,
 and `crates/media-ffi/tests/boundary.rs` checks the arguments of the two C
 functions (also under `just media-asan`).

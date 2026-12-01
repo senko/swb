@@ -46,7 +46,7 @@ use tiny_skia::Pixmap;
 use super::opener::InputSpec;
 use super::pool::FramePool;
 use super::slots::{PipelineSlots, RunPlace};
-use crate::decode::Packet;
+use crate::decode::{Packet, VideoDecoder};
 use crate::origin::Timeline;
 use crate::ring::SampleRing;
 use crate::{MediaError, MediaInfo, Notify, OUTPUT_RATE};
@@ -136,6 +136,11 @@ pub(crate) enum VideoItem {
     Flush { epoch: u64, target_us: i64 },
     /// The end of the stream: drain the decoder.
     End,
+    /// A new decoder configuration of a media source (ADR 0048 section 6):
+    /// drain the decoder (its frames play), then this decoder replaces it.
+    /// At most one is in the queue or being switched to
+    /// (`State::video_switching`).
+    Decoder(Box<VideoDecoder>),
 }
 
 /// The video packet queue and what its bounds need: the bytes and the
@@ -197,16 +202,35 @@ impl PacketQueue {
         Some(item)
     }
 
-    /// Empties the queue and notifies the demux thread (room).
-    pub(crate) fn clear(&mut self) {
-        let had_items = !self.items.is_empty();
-        self.items.clear();
+    /// Empties the queue and notifies the demux thread (room). Returns the
+    /// items: the caller drops them after it releases the state lock (a
+    /// queued decoder joins FFmpeg threads when it drops).
+    #[must_use]
+    pub(crate) fn clear(&mut self) -> VecDeque<VideoItem> {
+        let items = std::mem::take(&mut self.items);
         self.times.clear();
         self.bytes = 0;
         self.packets = 0;
-        if had_items {
+        if !items.is_empty() {
             self.room.notify_all();
         }
+        items
+    }
+
+    /// Empties the queue for a seek of the same run, but keeps a new
+    /// decoder ([`VideoItem::Decoder`]): the packet feed counts on the video
+    /// thread having it (the frames after the seek may be of its
+    /// configuration). Returns the other items, as [`PacketQueue::clear`].
+    #[must_use]
+    pub(crate) fn clear_for_seek(&mut self) -> VecDeque<VideoItem> {
+        let mut items = self.clear();
+        let at = items
+            .iter()
+            .rposition(|item| matches!(item, VideoItem::Decoder(_)));
+        if let Some(item) = at.and_then(|at| items.remove(at)) {
+            self.push(item);
+        }
+        items
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -239,6 +263,9 @@ pub(crate) struct QueuedFrame {
     pub(crate) image: Option<Arc<Pixmap>>,
     /// The frame of a seek (shown when the seek ends).
     pub(crate) at_target: bool,
+    /// The natural size of the frame (a media source's frames; the owner
+    /// reports a change when the frame becomes current).
+    pub(crate) natural_size: Option<(u32, u32)>,
 }
 
 /// The queue of decoded frames. Each removal notifies the video thread,
@@ -335,6 +362,11 @@ pub(crate) enum DemuxWait {
     /// or a gap): a change of the track buffers, a command or (with
     /// `audio_pending`) room in the ring wakes it.
     Feed { audio_pending: bool },
+    /// The video thread has not finished the last switch of decoders
+    /// (`State::video_switching`): the next decoder opens after it, so a
+    /// track has at most two decoders (the old one, which drains, and the
+    /// new one). With `audio_pending` room in the ring wakes it too.
+    Switch { audio_pending: bool },
 }
 
 /// What the video thread waits for.
@@ -449,9 +481,12 @@ pub(crate) struct State {
     pub(crate) feed_ended: bool,
     /// The duration of the media source at the open (the metadata's).
     pub(crate) feed_duration: Option<i64>,
-    /// The feed's video track waits for data (the end of its data, a gap,
-    /// or a stop).
+    /// The feed's video track waits for data (the end of its data, or a
+    /// gap).
     pub(crate) feed_video_waits: bool,
+    /// A new video decoder was queued ([`VideoItem::Decoder`]) and the video
+    /// thread has not dropped the old one yet.
+    pub(crate) video_switching: bool,
 }
 
 /// Counters for tests and measurements.
@@ -465,6 +500,9 @@ pub(crate) struct Counters {
     /// Frames that were not converted because the run held its share of
     /// the frame budget.
     pub(crate) frames_over_budget: AtomicU64,
+    /// Decoders opened for a new configuration of a media source (video
+    /// and audio; not the decoders of the open).
+    pub(crate) decoder_switches: AtomicU64,
 }
 
 impl Counters {
@@ -593,6 +631,7 @@ impl Shared {
                 feed_ended: false,
                 feed_duration: None,
                 feed_video_waits: false,
+                video_switching: false,
             }),
             demux_cv,
             video_cv,
@@ -838,6 +877,9 @@ impl State {
                     | DemuxWait::Feed {
                         audio_pending: true
                     }
+                    | DemuxWait::Switch {
+                        audio_pending: true
+                    }
             )
         {
             return None;
@@ -885,6 +927,11 @@ impl State {
             }
             // The page, not the owner, lets it go on (`stalled_on_feed`).
             DemuxWait::Feed { .. } => false,
+            // The video thread ends the switch (it may wait for room that
+            // the owner frees: `video_blocked`).
+            DemuxWait::Switch { audio_pending } => {
+                self.video_switching && (!audio_pending || self.ring_full())
+            }
         }
     }
 
@@ -1141,6 +1188,7 @@ mod tests {
                     duration_us: 40_000,
                     image: None,
                     at_target: false,
+                    natural_size: None,
                 });
             }
         }
@@ -1159,6 +1207,7 @@ mod tests {
                         duration_us: 40_000,
                         image: None,
                         at_target: false,
+                        natural_size: None,
                     });
                     continue;
                 }
@@ -1253,7 +1302,7 @@ mod tests {
         }
         assert_eq!((q.packets, q.times.len()), (40, 40));
         assert!(q.bytes < total);
-        q.clear();
+        drop(q.clear());
         assert!(q.is_empty());
         assert_eq!((q.packets, q.bytes), (0, 0));
         // The count bound: 4,096 packets, whatever their bytes and times.

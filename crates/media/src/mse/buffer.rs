@@ -740,10 +740,17 @@ impl SourceBufferCore {
             }
         }
         self.pending_change_type = false;
+        // Every initialization segment, not only the first, sets the need
+        // random access point flag of each track buffer (MSE
+        // "initialization segment received",
+        // https://w3c.github.io/media-source/#sourcebuffer-init-segment-received):
+        // the frames after it start a new GOP with its configuration, and
+        // the feed switches decoders at that random access point (ADR 0048
+        // section 6).
+        self.video.need_rap = true;
+        self.audio.need_rap = true;
         if self.first_kinds.is_none() {
             self.first_kinds = Some(kinds);
-            self.video.need_rap = true;
-            self.audio.need_rap = true;
             self.first_init = Some(init);
         }
         Ok(())

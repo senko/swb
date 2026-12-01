@@ -205,6 +205,9 @@ pub(crate) enum Note {
     Resumed,
     /// Playback reached the end of the media.
     Ended,
+    /// A frame of this natural size became current (a `MediaSource`: the
+    /// size can change at a new initialization segment; M15 step 3b2).
+    Resize((u32, u32)),
 }
 
 /// What the demuxer found, in seconds.
@@ -866,6 +869,7 @@ mod real {
                     Report::Underrun { .. } => self.notes.push_back(Note::Underrun),
                     Report::Resumed { .. } => self.notes.push_back(Note::Resumed),
                     Report::Ended { .. } => self.notes.push_back(Note::Ended),
+                    Report::Resize { size } => self.notes.push_back(Note::Resize(size)),
                     // Buffered ranges are read live.
                     Report::Buffered(_) => {}
                 }

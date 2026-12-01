@@ -638,22 +638,18 @@ mod with_media {
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
-    /// Playback from the track buffers (M15 step 3b1).
+    /// Playback from the track buffers (M15 steps 3b1 and 3b2: also a new
+    /// initialization segment of another frame size while playing, with and
+    /// without `changeType`).
     #[test]
     fn mse_playback_matches_chromium() {
         let failures = run(
             "tools/probes/mse-playback.json",
             include_str!("data/mse-playback.json"),
-            // A new initialization segment of another frame size while
-            // playing: one configuration per track in step 3b1 (step 3b2).
             // The pixels at paused times: the case waits for
             // `requestVideoFrameCallback`, which swb does not have (backlog);
             // `frames_at_paused_times` below compares the pixels.
-            &[
-                "resize-on-new-init",
-                "resize-with-change-type",
-                "frames-at-paused-times",
-            ],
+            &["frames-at-paused-times"],
         );
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }

@@ -24,15 +24,23 @@
 //! source opened again) goes on from the end of the last GOP
 //! ([`TrackRead::Reopened`]: the decoder is flushed first).
 //!
-//! **One configuration per track** (M15 step 3b1): the decoders are made
-//! from the track's configuration at the open; a frame of another
-//! configuration stops the feed of its track with a warning (no wrong
-//! decode). Step 3b2 switches decoders there.
+//! **A new configuration** (M15 step 3b2, ADR 0048 section 6): each track
+//! knows the configuration of its decoder. Before a frame whose
+//! configuration has other bytes (a new initialization segment: a rendition
+//! switch, `changeType`), the track gives [`TrackRead::Config`]; the
+//! pipeline drains the decoder, opens one for the new configuration and
+//! calls [`Feed::config_applied`], and the frame follows. A configuration
+//! with the same bytes and sample entry keeps the decoder (hls.js appends
+//! the same init segment again; Mux's audio groups share one). The copy of
+//! a GOP holds the configurations of its frames, so a frame whose GOP left
+//! the track buffer still has its configuration.
 //!
 //! **Cost under the lock.** A lookup is one or two searches in the map of
 //! GOPs (O(log n)); a copy takes at most [`SNAPSHOT_FRAMES`] frames (a
 //! larger GOP is copied in parts, each part from the live GOP, found by a
-//! binary search on the sequence number).
+//! binary search on the sequence number) and searches the (at most 64)
+//! configurations of the track once per change of configuration among
+//! those frames.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, MutexGuard, PoisonError};
@@ -67,6 +75,14 @@ pub struct FeedSource {
 
 /// A decoder configuration of a track buffer and its id there.
 pub(crate) type CurrentConfig = (u32, Arc<TrackConfig>);
+
+/// Whether a decoder of configuration `a` decodes the frames of `b`: the
+/// same configuration bytes and the same sample entry (codec, size, pixel
+/// aspect, colors; channels and rate). The time scale does not matter: the
+/// packets are in microseconds.
+pub(crate) fn same_decoder(a: &TrackConfig, b: &TrackConfig) -> bool {
+    a.kind == b.kind && a.config == b.config && a.detail == b.detail
+}
 
 impl FeedSource {
     /// The current decoder configuration of each track (video, audio), as
@@ -122,14 +138,14 @@ enum Pos {
         frames: VecDeque<Frame>,
         last_seq: u64,
         max_end: i64,
+        /// The configurations of the copied frames.
+        configs: Vec<CurrentConfig>,
     },
     /// Looks for the GOP after the GOP whose lowest time was `prev_min` and
     /// whose frames ended at `end`.
     After { prev_min: i64, end: i64 },
     /// The decoder got the end of the data there (after `endOfStream()`).
     Drained { prev_min: i64, end: i64 },
-    /// A frame of another configuration came: nothing until a seek.
-    Stopped,
 }
 
 /// What a track gives next.
@@ -137,6 +153,8 @@ enum Pos {
 pub(crate) enum TrackRead {
     /// A frame with this decode time.
     Frame(i64),
+    /// The next frame needs a decoder of another configuration.
+    Config(Arc<TrackConfig>),
     /// Nothing now: the data ends, or a gap follows; an append (or a seek)
     /// changes that.
     Wait,
@@ -163,6 +181,7 @@ fn snapshot_pos(snap: Option<GopSnapshot>, last_seq: u64, after: (i64, i64)) -> 
             last_seq: s.frames.last().map_or(last_seq, |f| f.seq),
             frames: s.frames.into(),
             max_end: s.max_end,
+            configs: s.configs,
         },
         None => Pos::After {
             prev_min: after.0,
@@ -171,13 +190,62 @@ fn snapshot_pos(snap: Option<GopSnapshot>, last_seq: u64, after: (i64, i64)) -> 
     }
 }
 
+/// The decoder configuration of a track's feed, borrowed apart from its position
+/// (the position and the track store's lock are borrowed meanwhile).
+struct ConfigNote<'a> {
+    kind: TrackKind,
+    /// The configuration of the decoder.
+    config: &'a mut CurrentConfig,
+    /// The configuration that the next frame needs.
+    pending: &'a mut Option<CurrentConfig>,
+}
+
+impl ConfigNote<'_> {
+    /// Notes the configuration of `frame`, taken from the copy whose
+    /// configurations are `configs`: the same id or the same bytes keep the
+    /// decoder (another id with the same bytes becomes the decoder's id);
+    /// other bytes wait in `pending`. `false`: the configuration is not
+    /// known (in neither the copy nor the track buffer); the frame cannot be
+    /// decoded and is dropped. A search of at most 64 configurations, only
+    /// for a frame of another id.
+    fn note(self, frame: &Frame, configs: &[CurrentConfig], track: &TrackBuffer) -> bool {
+        if frame.config == self.config.0 {
+            return true;
+        }
+        let found = configs
+            .iter()
+            .find(|(id, _)| *id == frame.config)
+            .map(|(_, c)| Arc::clone(c))
+            .or_else(|| track.config(frame.config).map(Arc::clone));
+        let Some(config) = found else {
+            log::warn!(
+                "media source: a {:?} frame at {} us has no decoder configuration; it is dropped",
+                self.kind,
+                frame.pts
+            );
+            return false;
+        };
+        if same_decoder(&self.config.1, &config) {
+            *self.config = (frame.config, config);
+        } else {
+            *self.pending = Some((frame.config, config));
+        }
+        true
+    }
+}
+
 /// The feed of one track.
 struct TrackFeed {
     kind: TrackKind,
     handle: FeedHandle,
     pos: Pos,
-    /// The configuration of the track's decoder.
-    config: u32,
+    /// The configuration of the track's decoder (its id in the track
+    /// buffer, and the configuration).
+    config: CurrentConfig,
+    /// The configuration that the frame `next` needs, when the decoder has
+    /// another one: given out as [`TrackRead::Config`] until the pipeline
+    /// applies it.
+    pending: Option<CurrentConfig>,
     /// A frame that was taken and not given out yet.
     next: Option<Frame>,
     /// The end was given out ([`TrackRead::End`]).
@@ -187,7 +255,8 @@ struct TrackFeed {
 impl TrackFeed {
     /// The next thing the track gives, without taking a frame. A track
     /// whose decoder got the end gives [`TrackRead::Reopened`] before its
-    /// next frame.
+    /// next frame; a frame of another configuration comes after
+    /// [`TrackRead::Config`].
     fn peek(&mut self, ended: bool) -> TrackRead {
         if self.next.is_none() {
             match self.fill(ended) {
@@ -205,9 +274,20 @@ impl TrackFeed {
         if std::mem::take(&mut self.end_sent) {
             return TrackRead::Reopened;
         }
+        if let Some((_, config)) = &self.pending {
+            return TrackRead::Config(Arc::clone(config));
+        }
         self.next
             .as_ref()
             .map_or(TrackRead::Wait, |f| TrackRead::Frame(f.dts))
+    }
+
+    /// The pipeline has a decoder of the configuration that
+    /// [`TrackRead::Config`] gave.
+    fn config_applied(&mut self) {
+        if let Some(pending) = self.pending.take() {
+            self.config = pending;
+        }
     }
 
     /// Finds the next frame to give out. Each turn of the loop takes the
@@ -246,22 +326,24 @@ impl TrackFeed {
                     frames,
                     last_seq,
                     max_end,
+                    configs,
                 } => match frames.pop_front() {
-                    Some(frame) if frame.config != self.config => {
-                        log::warn!(
-                            "media source: a {:?} frame at {} us has another decoder configuration; \
-                             its track stops (configuration changes come in M15 step 3b2)",
-                            self.kind,
-                            frame.pts
-                        );
-                        Some(Pos::Stopped)
-                    }
                     // An empty frame has nothing to decode (and an empty
                     // packet would drain the decoder). The loop is bounded
                     // by the frames of the track (at most the track's frame
                     // limit): each turn takes one frame from the copy.
                     Some(frame) if frame.bytes.is_empty() => None,
-                    Some(frame) => return Step::Frame(frame),
+                    Some(frame) => {
+                        let note = ConfigNote {
+                            kind: self.kind,
+                            config: &mut self.config,
+                            pending: &mut self.pending,
+                        };
+                        if note.note(&frame, configs, track) {
+                            return Step::Frame(frame);
+                        }
+                        None
+                    }
                     // The copy is used up: look at the live GOP again for
                     // frames after the last one (one binary search and at
                     // most SNAPSHOT_FRAMES clones).
@@ -275,6 +357,7 @@ impl TrackFeed {
                             *max_end = snap.max_end;
                             *last_seq = snap.frames.last().map_or(*last_seq, |f| f.seq);
                             *frames = snap.frames.into();
+                            *configs = snap.configs;
                             None
                         }
                         // No new frame: leave the GOP only when a later GOP
@@ -317,7 +400,6 @@ impl TrackFeed {
                         end: *end,
                     })
                 }
-                Pos::Stopped => return Step::Wait,
             };
             drop(store);
             if let Some(pos) = next {
@@ -335,6 +417,7 @@ impl TrackFeed {
     fn seek(&mut self, target: i64) {
         self.pos = Pos::Find { target };
         self.next = None;
+        self.pending = None;
         self.end_sent = false;
     }
 }
@@ -348,12 +431,30 @@ pub(crate) enum FeedRead {
         packet: Packet,
         trim_to: Option<i64>,
     },
+    /// The next frame of the track `kind` needs a decoder of `config`: the
+    /// decoder drains, a decoder of `config` replaces it, and then
+    /// [`Feed::config_applied`] (until then the feed gives this again).
+    Config {
+        kind: TrackKind,
+        config: Arc<TrackConfig>,
+    },
     /// The end of the track `kind`: its decoder drains.
     End(TrackKind),
     /// The drained track `kind` has data again: its decoder is flushed.
     Reopened(TrackKind),
     /// Nothing now.
     Wait,
+}
+
+/// What a track's `read` (not a frame) gives out at once: an end, a reopen,
+/// a new configuration; `None` for a wait.
+fn at_once(kind: TrackKind, read: TrackRead) -> Option<FeedRead> {
+    match read {
+        TrackRead::End => Some(FeedRead::End(kind)),
+        TrackRead::Reopened => Some(FeedRead::Reopened(kind)),
+        TrackRead::Config(config) => Some(FeedRead::Config { kind, config }),
+        TrackRead::Frame(_) | TrackRead::Wait => None,
+    }
 }
 
 /// The packet feed of a pipeline over a media source's track buffers.
@@ -366,20 +467,21 @@ pub(crate) struct Feed {
 
 impl Feed {
     /// A feed of the tracks of `source` whose decoders have the
-    /// configurations `video` and `audio` (ids in their track buffers),
-    /// from the media time `start`.
+    /// configurations `video` and `audio` (with their ids in the track
+    /// buffers), from the media time `start`.
     pub(crate) fn new(
         source: &FeedSource,
-        video: Option<u32>,
-        audio: Option<u32>,
+        video: Option<CurrentConfig>,
+        audio: Option<CurrentConfig>,
         start: i64,
     ) -> Feed {
-        let track = |handle: &Option<FeedHandle>, config: Option<u32>, kind| {
+        let track = |handle: &Option<FeedHandle>, config: Option<CurrentConfig>, kind| {
             Some(TrackFeed {
                 kind,
                 handle: handle.clone()?,
                 pos: Pos::Find { target: start },
                 config: config?,
+                pending: None,
                 next: None,
                 end_sent: false,
             })
@@ -391,8 +493,20 @@ impl Feed {
         }
     }
 
+    /// The pipeline has a decoder of the configuration that the last
+    /// [`FeedRead::Config`] of the track `kind` gave: its frames follow.
+    pub(crate) fn config_applied(&mut self, kind: TrackKind) {
+        let track = match kind {
+            TrackKind::Video => self.video.as_mut(),
+            TrackKind::Audio => self.audio.as_mut(),
+        };
+        if let Some(t) = track {
+            t.config_applied();
+        }
+    }
+
     /// Whether the video track waited at the last read (its data ends or a
-    /// gap follows, or it stopped).
+    /// gap follows).
     pub(crate) fn video_waits(&self) -> bool {
         self.video_waits
     }
@@ -401,25 +515,43 @@ impl Feed {
     /// `endOfStream()` was called, so the end of a track's data is its end).
     /// A track that waits does not hold the other back.
     pub(crate) fn read(&mut self, ended: bool) -> Result<FeedRead, MediaError> {
-        // An end or a reopen is given out at once (a peek gives it once).
+        // An end, a reopen or a new configuration is given out at once (a
+        // peek gives an end or a reopen once, a configuration until it is
+        // applied).
         let video = self.video.as_mut().map(|t| t.peek(ended));
         self.video_waits = matches!(video, Some(TrackRead::Wait));
-        match video {
-            Some(TrackRead::End) => return Ok(FeedRead::End(TrackKind::Video)),
-            Some(TrackRead::Reopened) => return Ok(FeedRead::Reopened(TrackKind::Video)),
-            _ => {}
-        }
-        let audio = self.audio.as_mut().map(|t| t.peek(ended));
-        match audio {
-            Some(TrackRead::End) => return Ok(FeedRead::End(TrackKind::Audio)),
-            Some(TrackRead::Reopened) => return Ok(FeedRead::Reopened(TrackKind::Audio)),
-            _ => {}
-        }
-        let dts = |read: &Option<TrackRead>| match read {
-            Some(TrackRead::Frame(dts)) => Some(*dts),
-            _ => None,
+        let video_dts = match video {
+            Some(TrackRead::Frame(dts)) => Some(dts),
+            Some(read) => {
+                if let Some(at_once) = at_once(TrackKind::Video, read) {
+                    return Ok(at_once);
+                }
+                None
+            }
+            None => None,
         };
-        let kind = match (dts(&video), dts(&audio)) {
+        let audio_dts = match self.audio.as_mut().map(|t| t.peek(ended)) {
+            Some(TrackRead::Frame(dts)) => Some(dts),
+            Some(read) => {
+                if let Some(at_once) = at_once(TrackKind::Audio, read) {
+                    return Ok(at_once);
+                }
+                None
+            }
+            None => None,
+        };
+        self.take_first(video_dts, audio_dts)
+    }
+
+    /// The packet of the track whose next frame (with the decode times
+    /// `video` and `audio`) comes first in decode order; [`FeedRead::Wait`]
+    /// when neither has one.
+    fn take_first(
+        &mut self,
+        video: Option<i64>,
+        audio: Option<i64>,
+    ) -> Result<FeedRead, MediaError> {
+        let kind = match (video, audio) {
             (Some(v), Some(a)) if a < v => TrackKind::Audio,
             (Some(_), _) => TrackKind::Video,
             (None, Some(_)) => TrackKind::Audio,
@@ -486,10 +618,10 @@ mod tests {
             video: Some(core.feed_handle()),
             audio: Some(core.feed_handle()),
         };
-        let (Some((video, _)), Some((audio, _))) = source.configs() else {
+        let (video @ Some(_), audio @ Some(_)) = source.configs() else {
             panic!("the configurations");
         };
-        let mut feed = Feed::new(&source, Some(video), Some(audio), 0);
+        let mut feed = Feed::new(&source, video, audio, 0);
         let started = std::time::Instant::now();
         let mut got = Vec::new();
         while let FeedRead::Packet { kind, packet, .. } = feed.read(false).expect("reads") {
@@ -572,10 +704,10 @@ mod tests {
             video: Some(core.feed_handle()),
             audio: None,
         };
-        let (Some((video, _)), _) = source.configs() else {
+        let (video @ Some(_), _) = source.configs() else {
             panic!("the configuration");
         };
-        Feed::new(&source, Some(video), None, 0)
+        Feed::new(&source, video, None, 0)
     }
 
     /// A GOP that grows after the feed copied it (a task that ended in the
