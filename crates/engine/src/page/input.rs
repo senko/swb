@@ -70,6 +70,9 @@ pub(super) struct InputState {
     // ----- Events of the user's input (scripts on; `events.rs`) -----
     /// The element that the pointer is over, as the events saw it last.
     pub(super) over: Option<NodeId>,
+    /// The element that has the pointer captured (`setPointerCapture()`, made effective by the
+    /// next pointer event): the pointer events go to it (`events.rs`).
+    pub(super) capture: Option<NodeId>,
     /// The mouse buttons held (`buttons`).
     pub(super) buttons: u16,
     /// The modifier keys of the last input.
@@ -634,11 +637,13 @@ impl Page {
         }
         // A press of the page's own document that ends over a frame: the
         // frame gets the release (measured), the document none of its
-        // events, and the press is over.
-        if self.frames.count() > 0 {
+        // events, and the press is over. A capture keeps the release in the
+        // document, on the capture target (measured, case
+        // `capture-with-a-release-over-an-iframe`: the frame gets nothing).
+        if self.frames.count() > 0 && !self.capture_held() {
             let route = self.route_at(point);
             if route.in_frame() {
-                let ended = self.end_press(button);
+                let ended = self.end_press(button, point);
                 let last = route.last();
                 let (changed, activated) = self
                     .in_frame(last.frame, |p| p.release_in_document(last.point, button))
@@ -651,9 +656,12 @@ impl Page {
 
     /// Ends the press of `button` of the page's own document without a
     /// click. Returns true if a repaint is needed.
-    fn end_press(&mut self, button: MouseButton) -> bool {
+    fn end_press(&mut self, button: MouseButton, point: Point) -> bool {
         self.input.down = None;
-        self.input.buttons &= !crate::page::events::button_bit(button);
+        self.buttons_up(button);
+        // A pending capture target that no pointer event has made active yet
+        // (a timer asked while the press went on) ends here too.
+        self.implicit_release(point);
         if button != MouseButton::Primary {
             return false;
         }

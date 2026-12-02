@@ -519,6 +519,35 @@ fn a_seek_during_a_video_switch_plays_the_frames_of_the_target() {
     player.close();
 }
 
+/// A seek to a frame of another size (M15 step 6a): `Resize` comes before the `SeekDone` of the
+/// seek, as Chromium 148 fires `resize` before `seeked` (the hero: a seek to 0 from 720p shows
+/// 540p; keys scenario, `seeking`, `waiting`, `resize`, `seeked`). The frames alternate in size,
+/// so each of the seeks (to an odd frame, an even one, an odd one, an even one) shows a frame of
+/// the other size than the one before.
+#[test]
+fn a_seek_to_a_frame_of_another_size_reports_the_resize_before_the_end_of_the_seek() {
+    let n = 60;
+    let c = one_frame_gops(n, |i| i % 2 == 1);
+    let mut player = Player::open(&c, true, false, n * 40_000);
+    for frame in [21, 22, 23, 4] {
+        let mut reports = Vec::new();
+        player.p.seek(frame * 40_000);
+        settle_update(&mut player.p, &player.waker, player.now, &mut reports);
+        let resize = reports
+            .iter()
+            .position(|r| matches!(r, Report::Resize { .. }));
+        let done = reports
+            .iter()
+            .position(|r| matches!(r, Report::SeekDone { .. }));
+        assert!(done.is_some(), "frame {frame}: the seek ended: {reports:?}");
+        assert!(
+            resize.is_some() && resize < done,
+            "frame {frame}: Resize before SeekDone: {reports:?}"
+        );
+    }
+    player.close();
+}
+
 /// A close during a switch: every thread ends, whatever the point.
 #[test]
 fn a_close_during_a_video_switch_ends_every_thread() {

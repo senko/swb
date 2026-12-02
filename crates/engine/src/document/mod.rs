@@ -52,6 +52,7 @@ pub(crate) mod fullscreen;
 mod paint_check;
 mod paint_stamp;
 mod pipeline;
+pub(crate) mod pointer_capture;
 mod queries;
 mod resolved;
 #[cfg(debug_assertions)]
@@ -440,6 +441,9 @@ pub struct DocumentState {
     /// True if a script changed the focus and the styles that depend on
     /// `:focus` are outdated: the next style flush computes them again.
     pub(crate) styles_stale: bool,
+    /// The pending capture target of scripts' `setPointerCapture()` and the buttons that
+    /// decide whether a request counts (`pointer_capture.rs`).
+    pub(crate) pointer_capture: pointer_capture::PointerCapture,
     /// The element states that `styles` were computed with: a restyle after
     /// state changes starts from them (ADR 0041 section 5).
     pub(crate) style_states: ElementStates,
@@ -615,6 +619,7 @@ impl DocumentState {
             kept_layout: None,
             container_sizes: swb_style::ContainerSizes::new(),
             styles_stale: false,
+            pointer_capture: pointer_capture::PointerCapture::default(),
             style_states: ElementStates::default(),
             script_requests: ScriptRequests::default(),
             history: HistoryInfo::default(),
@@ -948,6 +953,26 @@ impl swb_web::EngineHost for DocumentState {
 
     fn fullscreen_exit(&mut self, webkit: bool) -> Option<u64> {
         self.queue_fullscreen_exit(webkit)
+    }
+
+    fn set_pointer_capture(
+        &mut self,
+        node: NodeId,
+        pointer_id: i32,
+    ) -> Result<(), swb_web::PointerCaptureError> {
+        self.script_set_pointer_capture(node, pointer_id)
+    }
+
+    fn release_pointer_capture(
+        &mut self,
+        node: NodeId,
+        pointer_id: i32,
+    ) -> Result<(), swb_web::PointerCaptureError> {
+        self.script_release_pointer_capture(node, pointer_id)
+    }
+
+    fn has_pointer_capture(&mut self, node: NodeId, pointer_id: i32) -> bool {
+        self.script_has_pointer_capture(node, pointer_id)
     }
 
     fn can_focus(&mut self, node: NodeId) -> bool {

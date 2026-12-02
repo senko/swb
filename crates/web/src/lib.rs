@@ -145,6 +145,7 @@ mod node_iterator;
 mod page_budget;
 mod performance;
 mod performance_observer;
+mod pointer_capture;
 mod range;
 mod resize_observer;
 mod runtime;
@@ -174,8 +175,8 @@ pub use host::{
     FrameHost, FullscreenFire, FullscreenRejection, FullscreenSettle, ImageInfo, KeyframeInfo,
     LentDocuments, MediaCommand, MediaDelivery, MediaErrorInfo, MediaInfo, MediaTask, MseError,
     MseId, MseTarget, NavigationInfo, NavigationKind, NewFrame, ObservedBox, ObservedPosition,
-    OffsetMetrics, PlayRejection, PlayStart, RangeTextMode, RetiredFrame, ScrollAlign,
-    ScrollMetrics, ScrollRequest, SelectionKey, SelectionRange, SourceBufferCommand,
+    OffsetMetrics, PlayRejection, PlayStart, PointerCaptureError, RangeTextMode, RetiredFrame,
+    ScrollAlign, ScrollMetrics, ScrollRequest, SelectionKey, SelectionRange, SourceBufferCommand,
     SourceBufferInfo, SourceCommand, SourceInfo, SourceState, Viewport,
 };
 pub use idle_callbacks::IDLE_PERIOD_MS;

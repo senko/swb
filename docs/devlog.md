@@ -4,6 +4,28 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-02: M15 step 6a, the player's input
+
+- Step 6 is split: 6a is the player's input (keys, auto-hide, seek by the
+  time slider, menus); 6b is swb's slow replay, the spinner and the
+  rendition switches.
+- The four scenarios ran three times in Chromium with and without
+  picture-in-picture; swb now gives Chromium's state after each of 56
+  groups, with one hero test per scenario. The keys and the auto-hide
+  were equal before any fix.
+- The time slider did not work: it calls `setPointerCapture`, which swb
+  lacked, so its `pointerdown` handler threw. Pointer capture is now
+  implemented and measured (7 probe cases), including a drag that ends
+  over an iframe: the captured pointer's events go to the capture target,
+  and the frame gets none.
+- The Settings menu did not focus its first item: `focus()` in the
+  animation frame after `showPopover()` failed when an ancestor had a
+  transition. `resize` now comes before `seeked` at a seek to another
+  rendition.
+- The playhead after a seek differs by Chromium's decode time, which
+  swb's virtual clock does not count; the tests compare the seek targets.
+- Next: step 6b, the slow replay, the spinner and rendition switches.
+
 ## 2026-12-02: M15 step 5, fullscreen
 
 - The Fullscreen API, its style and the GUI window in fullscreen work as

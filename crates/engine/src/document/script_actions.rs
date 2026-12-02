@@ -106,10 +106,8 @@ impl DocumentState {
         // The styles of the last flush are enough, also when only the
         // focus made them stale; computing them again for each call would
         // make a loop of `focus()` calls quadratic.
-        if let Some(styles) = &self.styles {
-            return styles.get(node).is_some_and(|s| {
-                s.display != Display::None && s.visibility == Visibility::Visible
-            }) && !super::queries::in_skipped_contents(&self.dom, styles, node);
+        if self.styles.is_some() {
+            return self.rendered_in_full_styles(node);
         }
         // After a DOM change: the styles of the element and its ancestors
         // only, not of the whole document (a loop of "append an input,
@@ -122,6 +120,14 @@ impl DocumentState {
             // rendered yet; the element counts as rendered.
             return true;
         };
+        // The query ran the style pass of the whole document when an element of the chain
+        // has a transition (a style change event): the chain was not kept, the full styles
+        // are there (M15 step 6a: the first `focus()` of the first item of the Settings
+        // menu, in the animation frame after `showPopover()`, found no styles of the
+        // ancestors and failed; Chromium's `focus()` updates style first).
+        if self.styles.is_some() {
+            return self.rendered_in_full_styles(node);
+        }
         if style.display == Display::None || style.visibility != Visibility::Visible {
             return false;
         }
@@ -132,6 +138,18 @@ impl DocumentState {
         dom.flat_ancestors(node)
             .filter(|&n| dom.node(n).is_element())
             .all(|n| styles.get(&n).is_some_and(|s| s.display != Display::None))
+    }
+
+    /// [`DocumentState::script_is_rendered`] by the full style map: the element has a style
+    /// (an element below `display: none` has none), it is visible and not in skipped contents.
+    fn rendered_in_full_styles(&self, node: NodeId) -> bool {
+        let Some(styles) = &self.styles else {
+            return false;
+        };
+        styles
+            .get(node)
+            .is_some_and(|s| s.display != Display::None && s.visibility == Visibility::Visible)
+            && !super::queries::in_skipped_contents(&self.dom, styles, node)
     }
 
     /// HTML "focus delegate" of a shadow host whose root delegates focus

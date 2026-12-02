@@ -1,0 +1,64 @@
+{
+ "javascript": true,
+ "viewport": [
+  600,
+  400
+ ],
+ "cases": [
+  {
+   "name": "focus-in-the-frame-after-show-popover",
+   "html": "<!DOCTYPE html><style>body{margin:0}#pop{position:fixed;left:100px;top:100px;width:150px;height:100px;margin:0;padding:0;border:0;transition:opacity 150ms}@starting-style{#pop:popover-open{opacity:0}}#pop div{height:30px}</style><button id=btn style='position:absolute;left:10px;top:10px'>open</button><div id=pop popover=manual><div id=item tabindex=-1>one</div><div id=two tabindex=-1>two</div></div><script>\nconst LOG = [];\nbtn.addEventListener('click', () => { pop.showPopover(); requestAnimationFrame(() => { item.tabIndex = 0; item.focus({preventScroll: true}); LOG.push('raf active=' + (document.activeElement && document.activeElement.id)); }); });\n</script>",
+   "steps": [
+    {"click": [30, 20]},
+    {"wait": 400}
+   ],
+   "measure": [
+    {"js": "({log: LOG, active: document.activeElement && document.activeElement.id, itemFocus: item.matches(':focus'), open: pop.matches(':popover-open')})"}
+   ]
+  },
+  {
+   "name": "focus-at-once-after-show-popover-with-a-transition",
+   "html": "<!DOCTYPE html><style>body{margin:0}#pop{position:fixed;left:100px;top:100px;width:150px;height:100px;margin:0;padding:0;border:0;transition:opacity 150ms}@starting-style{#pop:popover-open{opacity:0}}#pop div{height:30px}</style><button id=btn style='position:absolute;left:10px;top:10px'>open</button><div id=pop popover=manual><div id=item tabindex=-1>one</div></div><script>\nconst LOG = [];\nbtn.addEventListener('click', () => { pop.showPopover(); item.focus(); LOG.push('sync active=' + (document.activeElement && document.activeElement.id)); requestAnimationFrame(() => { LOG.push('raf active=' + (document.activeElement && document.activeElement.id)); }); });\n</script>",
+   "steps": [
+    {"click": [30, 20]},
+    {"wait": 400}
+   ],
+   "measure": [
+    {"js": "({log: LOG, active: document.activeElement && document.activeElement.id})"}
+   ]
+  },
+  {
+   "name": "focus-in-the-frame-after-a-class-shows-a-box-with-a-transition",
+   "html": "<!DOCTYPE html><style>body{margin:0}#box{display:none;position:absolute;left:100px;top:100px;width:150px;height:100px}#box.open{display:block}#box div{height:30px;transition:opacity 150ms}</style><button id=btn style='position:absolute;left:10px;top:10px'>open</button><div id=box><div id=item tabindex=-1>one</div></div><script>\nconst LOG = [];\nbtn.addEventListener('click', () => { box.classList.add('open'); requestAnimationFrame(() => { item.tabIndex = 0; item.focus({preventScroll: true}); LOG.push('raf active=' + (document.activeElement && document.activeElement.id)); }); });\n</script>",
+   "steps": [
+    {"click": [30, 20]},
+    {"wait": 400}
+   ],
+   "measure": [
+    {"js": "({log: LOG, active: document.activeElement && document.activeElement.id, itemFocus: item.matches(':focus')})"}
+   ]
+  },
+  {
+   "name": "focus-in-the-frame-after-a-class-shows-a-box-without-a-transition",
+   "html": "<!DOCTYPE html><style>body{margin:0}#box{display:none;position:absolute;left:100px;top:100px;width:150px;height:100px}#box.open{display:block}#box div{height:30px}</style><button id=btn style='position:absolute;left:10px;top:10px'>open</button><div id=box><div id=item tabindex=-1>one</div></div><script>\nconst LOG = [];\nbtn.addEventListener('click', () => { box.classList.add('open'); requestAnimationFrame(() => { item.tabIndex = 0; item.focus({preventScroll: true}); LOG.push('raf active=' + (document.activeElement && document.activeElement.id)); }); });\n</script>",
+   "steps": [
+    {"click": [30, 20]},
+    {"wait": 400}
+   ],
+   "measure": [
+    {"js": "({log: LOG, active: document.activeElement && document.activeElement.id, itemFocus: item.matches(':focus')})"}
+   ]
+  },
+  {
+   "name": "focus-in-the-frame-into-a-box-that-stays-hidden",
+   "html": "<!DOCTYPE html><style>body{margin:0}#box{display:none;position:absolute;left:100px;top:100px;width:150px;height:100px}#box div{height:30px;transition:opacity 150ms}#vis{display:none}</style><button id=btn style='position:absolute;left:10px;top:10px'>open</button><div id=box><div id=item tabindex=-1>one</div></div><script>\nconst LOG = [];\nbtn.addEventListener('click', () => { item.textContent = 'changed'; requestAnimationFrame(() => { item.tabIndex = 0; item.focus({preventScroll: true}); LOG.push('raf active=' + (document.activeElement && document.activeElement.id)); }); });\n</script>",
+   "steps": [
+    {"click": [30, 20]},
+    {"wait": 400}
+   ],
+   "measure": [
+    {"js": "({log: LOG, active: document.activeElement && document.activeElement.id})"}
+   ]
+  }
+ ]
+}

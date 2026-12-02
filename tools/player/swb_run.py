@@ -11,6 +11,9 @@ after the load and after each group, the log at the end). The media build is nee
         [--fixture NAME] [--swb PATH] [--settle-ms N] [--rust-log SPEC] [--err-out FILE]
     python3 tools/player/swb_run.py steps SCENARIO [--extras A,B,...]
     python3 tools/player/swb_run.py steps-data --out FILE
+    python3 tools/player/swb_run.py group-steps-data --out FILE
+    python3 tools/player/swb_run.py extras SCENARIO CHROMIUM_RUN.json
+    ... run and steps also take --extras-after (the extras wait at the end of their group)
 
 `run` uses the virtual page clock (waits cost nothing) unless `--real` is given; the media
 pipelines run in real time in both modes. `steps` prints the flat list of steps that
@@ -67,16 +70,23 @@ def has_text_steps(css: str, text: str) -> list[dict[str, Any]]:
 
 
 def flatten(
-    groups: list[dict[str, Any]], extras: list[float] | None = None, record: bool = True
+    groups: list[dict[str, Any]],
+    extras: list[float] | None = None,
+    record: bool = True,
+    after: bool = False,
 ) -> list[dict[str, Any]]:
     """The flat list of steps of the step groups (see the module comment). With `record` a
-    `record` step comes after the load and after each group."""
+    `record` step comes after the load and after each group. With `after` the extras (positive
+    only) wait at the end of their group, before its record, not before the group: Chromium's
+    harness takes its real time after the steps of the key scenarios (M15 step 6a)."""
     extras = extras or []
     out: list[dict[str, Any]] = [{"record": RECORD}] if record else []
     for number, group in enumerate(groups):
         extra = extras[number] if number < len(extras) else 0.0
-        if extra > 0:
+        if extra > 0 and not after:
             out.append({"wait": round(extra * 1000)})
+        elif extra < 0 and after:
+            raise ValueError(f"group {number}: a negative extra cannot come after the group")
         elif extra < 0:
             longest = [s for s in out if s.get("wait", 0) >= abs(extra) * 1000 + 100]
             if not longest:
@@ -88,6 +98,8 @@ def flatten(
                 out.extend(has_text_steps(*match.groups()))
             else:
                 out.append(dict(step))
+        if extra > 0 and after:
+            out.append({"wait": round(extra * 1000)})
         if record:
             out.append({"record": RECORD})
     return out
@@ -130,10 +142,23 @@ def parse_extras(text: str | None) -> list[float]:
     return [float(x) for x in text.split(",")] if text else []
 
 
+def extras_of(groups: list[dict[str, Any]], records: list[dict[str, Any]]) -> list[float]:
+    """The `--extras` that make swb's groups as long as the ones of a Chromium run (M15 step 6a):
+    for each group the time between the page's two records (`__pstate().t`) minus the waits of
+    its steps, in seconds (Playwright's calls take real time that swb's virtual clock does not).
+    Never negative: a group that was shorter than its waits keeps them."""
+    out = []
+    for number, group in enumerate(groups):
+        taken = records[number + 1]["state"]["t"] - records[number]["state"]["t"]
+        waits = sum(s.get("wait", 0) for s in group["steps"])
+        out.append(max(0.0, round((taken - waits) / 1000, 2)))
+    return out
+
+
 def run(args: argparse.Namespace) -> int:
     """`run`: one scenario in swb."""
     fixture = ROOT / "fixtures" / "js" / args.fixture
-    steps = flatten(load_groups(args.scenario), parse_extras(args.extras))
+    steps = flatten(load_groups(args.scenario), parse_extras(args.extras), after=args.extras_after)
     command = [
         str(args.swb),
         "--headless",
@@ -187,6 +212,39 @@ def exit_test_steps() -> dict[str, list[dict[str, Any]]]:
     }
 
 
+#: The `--extras-after` of the scenarios of the input tests (M15 step 6a; `extras` of the first
+#: nopip Chromium run of each, `out/m15-f6a/chromium-SCENARIO-nopip-1.json`). The first group
+#: of `keys` is set by hand: Playwright's real time before the click does not play the video.
+GROUP_EXTRAS: dict[str, str] = {
+    "keys": "1.2,0.64,0.63,0.63,0.62,0.62,0.62,0.62,0.62,0.63,0.62,0.61,0.62,0.62,0.62,0.62,"
+    "0.62,0.62,0.63,0.62,0.61,0.61,0.62,0.61,0.61,1.22,0.95,0.93",
+    "autohide": "1.33,0.62,0.61,0.31,0.92,0.31,0.62,0.31,0.62,0.62,0.62,0.92",
+    "seek": "1.31,0.62,3.1,0.62,0.62,0.62,1.53",
+    "menus": "0.62,0.72,0.67,0.66,0.66,0.66,0.62,0.66,1.54",
+}
+
+#: The scenarios of the input tests.
+GROUP_SCENARIOS = ("keys", "autohide", "seek", "menus")
+
+
+def group_steps() -> dict[str, list[dict[str, Any]]]:
+    """The step groups of the input tests (`data/videojs-player-groups-steps.json`): for each
+    scenario a list of `{name, steps}` with the extras of `GROUP_EXTRAS` as a wait at the end of
+    each group and the `:has-text()` clicks converted."""
+    out = {}
+    for name in GROUP_SCENARIOS:
+        extras = parse_extras(GROUP_EXTRAS.get(name))
+        groups = load_groups(name)
+        out[name] = [
+            {
+                "name": group["name"],
+                "steps": flatten([group], extras[number : number + 1], record=False, after=True),
+            }
+            for number, group in enumerate(groups)
+        ]
+    return out
+
+
 def main(argv: list[str]) -> int:
     """The command line."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
@@ -195,6 +253,11 @@ def main(argv: list[str]) -> int:
         sub = commands.add_parser(name)
         sub.add_argument("scenario")
         sub.add_argument("--extras", help="seconds to wait before each group")
+        sub.add_argument(
+            "--extras-after",
+            action="store_true",
+            help="the extras wait at the end of each group (before its record)",
+        )
     runner = commands.choices["run"]
     runner.add_argument("--out", required=True)
     runner.add_argument("--real", action="store_true", help="the page clock runs in real time")
@@ -206,10 +269,25 @@ def main(argv: list[str]) -> int:
     runner.add_argument("--err-out", help="write swb's standard error here")
     data = commands.add_parser("steps-data")
     data.add_argument("--out", required=True)
+    group_data = commands.add_parser("group-steps-data")
+    group_data.add_argument("--out", required=True)
+    extras = commands.add_parser(
+        "extras", help="the --extras that match the group lengths of a Chromium run"
+    )
+    extras.add_argument("scenario")
+    extras.add_argument("run", help="the records of a Chromium run of the scenario")
     args = parser.parse_args(argv[1:])
+    if args.command == "extras":
+        records = json.loads(Path(args.run).read_text(encoding="utf-8"))
+        print(",".join(str(x) for x in extras_of(load_groups(args.scenario), records)))
+        return 0
     if args.command == "steps":
         groups = load_groups(args.scenario)
-        print(json.dumps(flatten(groups, parse_extras(args.extras), record=False)))
+        steps = flatten(groups, parse_extras(args.extras), record=False, after=args.extras_after)
+        print(json.dumps(steps))
+        return 0
+    if args.command == "group-steps-data":
+        Path(args.out).write_text(json.dumps(group_steps(), indent=1) + "\n", encoding="utf-8")
         return 0
     if args.command == "steps-data":
         Path(args.out).write_text(json.dumps(exit_test_steps(), indent=1) + "\n", encoding="utf-8")

@@ -1,0 +1,159 @@
+{
+ "javascript": true,
+ "viewport": [
+  600,
+  300
+ ],
+ "cases": [
+  {
+   "name": "capture-on-the-target-move-out-and-release-outside",
+   "html": "<!DOCTYPE html><style>body{margin:0}#outer{position:absolute;left:0;top:0;width:300px;height:100px;background:#cfc}#inner{position:absolute;left:20px;top:0;width:100px;height:100px;background:#9c9}#other{position:absolute;left:320px;top:0;width:200px;height:100px;background:#fcc}</style><div id=outer><div id=inner></div></div><div id=other></div><script>\nwindow.__log = [];\nconst nm = (n) => n ? (n.nodeType === 9 ? '#document' : n === window ? 'window' : n.id || n.tagName.toLowerCase()) : 'null';\nconst L = (s) => __log.push(s);\nfor (const t of ['pointerover','pointerenter','pointerout','pointerleave','pointermove','pointerdown','pointerup','pointercancel','gotpointercapture','lostpointercapture','mouseover','mouseenter','mouseout','mouseleave','mousemove','mousedown','mouseup','click']) document.addEventListener(t, (e) => L(t + ':' + nm(e.target) + (e.relatedTarget ? '<' + nm(e.relatedTarget) : '')), true);\ninner.addEventListener('pointerdown', (e) => { inner.setPointerCapture(e.pointerId); L('captured has=' + inner.hasPointerCapture(e.pointerId)); });\n</script>",
+   "steps": [
+    {"hover": [50, 50]},
+    {"wait": 100},
+    {"mousedown": "left"},
+    {"wait": 100},
+    {"hover": [60, 50]},
+    {"wait": 100},
+    {"hover": [400, 50]},
+    {"wait": 100},
+    {"hover": [410, 60]},
+    {"wait": 100},
+    {"mouseup": "left"},
+    {"wait": 100},
+    {"hover": [420, 60]},
+    {"wait": 100},
+    {"hover": [50, 60]},
+    {"wait": 200}
+   ],
+   "measure": [
+    {"js": "window.__log"},
+    {"js": "[inner.hasPointerCapture(1), outer.hasPointerCapture(1)]"}
+   ]
+  },
+  {
+   "name": "capture-on-an-ancestor-of-the-target",
+   "html": "<!DOCTYPE html><style>body{margin:0}#slider{position:absolute;left:0;top:0;width:300px;height:100px;background:#cfc}#track{position:absolute;left:20px;top:20px;width:200px;height:60px;background:#9c9}#other{position:absolute;left:320px;top:0;width:200px;height:100px;background:#fcc}</style><div id=slider><div id=track></div></div><div id=other></div><script>\nwindow.__log = [];\nconst nm = (n) => n ? (n.nodeType === 9 ? '#document' : n === window ? 'window' : n.id || n.tagName.toLowerCase()) : 'null';\nconst L = (s) => __log.push(s);\nfor (const t of ['pointerover','pointerenter','pointerout','pointerleave','pointermove','pointerdown','pointerup','gotpointercapture','lostpointercapture','mouseover','mouseenter','mouseout','mouseleave','mousemove','mousedown','mouseup','click']) document.addEventListener(t, (e) => L(t + ':' + nm(e.target) + (e.relatedTarget ? '<' + nm(e.relatedTarget) : '')), true);\nslider.addEventListener('pointerdown', (e) => { slider.setPointerCapture(e.pointerId); L('captured'); });\n</script>",
+   "steps": [
+    {"hover": [100, 50]},
+    {"wait": 100},
+    {"mousedown": "left"},
+    {"wait": 100},
+    {"hover": [150, 50]},
+    {"wait": 100},
+    {"hover": [400, 50]},
+    {"wait": 100},
+    {"mouseup": "left"},
+    {"wait": 200}
+   ],
+   "measure": [
+    {"js": "window.__log"},
+    {"js": "slider.hasPointerCapture(1)"}
+   ]
+  },
+  {
+   "name": "capture-then-click-without-moving",
+   "html": "<!DOCTYPE html><style>body{margin:0}#slider{position:absolute;left:0;top:0;width:300px;height:100px;background:#cfc}#track{position:absolute;left:20px;top:20px;width:200px;height:60px;background:#9c9}</style><div id=slider><div id=track></div></div><script>\nwindow.__log = [];\nconst nm = (n) => n ? (n.nodeType === 9 ? '#document' : n === window ? 'window' : n.id || n.tagName.toLowerCase()) : 'null';\nconst L = (s) => __log.push(s);\nfor (const t of ['pointerover','pointerenter','pointerout','pointerleave','pointermove','pointerdown','pointerup','gotpointercapture','lostpointercapture','mouseover','mousemove','mousedown','mouseup','click']) document.addEventListener(t, (e) => L(t + ':' + nm(e.target) + (e.relatedTarget ? '<' + nm(e.relatedTarget) : '')), true);\nslider.addEventListener('pointerdown', (e) => { slider.setPointerCapture(e.pointerId); L('captured'); });\n</script>",
+   "steps": [
+    {"click": [100, 50]},
+    {"wait": 200}
+   ],
+   "measure": [
+    {"js": "window.__log"},
+    {"js": "slider.hasPointerCapture(1)"}
+   ]
+  },
+  {
+   "name": "capture-api-edges",
+   "html": "<!DOCTYPE html><style>body{margin:0}#a{position:absolute;left:0;top:0;width:200px;height:100px;background:#cfc}#b{position:absolute;left:220px;top:0;width:100px;height:100px;background:#9c9}</style><div id=a></div><div id=b></div><script>\nwindow.__log = [];\nconst L = (s) => __log.push(s);\nconst tryit = (name, f) => { try { L(name + ' -> ' + String(f())); } catch (e) { L(name + ' threw ' + e.name + ': ' + e.message); } };\nwindow.edges = () => {\n  tryit('set no buttons', () => a.setPointerCapture(1));\n  tryit('has after set without buttons', () => a.hasPointerCapture(1));\n  tryit('set bad id', () => a.setPointerCapture(7));\n  tryit('release bad id', () => a.releasePointerCapture(7));\n  tryit('has bad id', () => a.hasPointerCapture(7));\n  tryit('set no argument', () => a.setPointerCapture());\n  const detached = document.createElement('div');\n  tryit('set detached', () => detached.setPointerCapture(1));\n  tryit('typeof', () => [typeof a.setPointerCapture, typeof a.releasePointerCapture, typeof a.hasPointerCapture, a.setPointerCapture.length].join());\n};\nfor (const t of ['gotpointercapture','lostpointercapture']) document.addEventListener(t, (e) => L(t + ':' + e.target.id + ' id=' + e.pointerId + ' type=' + e.pointerType + ' bubbles=' + e.bubbles + ' composed=' + e.composed + ' cancelable=' + e.cancelable), true);\na.addEventListener('pointerdown', (e) => { tryit('set at down', () => a.setPointerCapture(e.pointerId)); tryit('has at down', () => a.hasPointerCapture(e.pointerId)); tryit('b has', () => b.hasPointerCapture(e.pointerId)); tryit('set b at down', () => b.setPointerCapture(e.pointerId)); tryit('a has after b', () => a.hasPointerCapture(e.pointerId)); tryit('b has after b', () => b.hasPointerCapture(e.pointerId)); queueMicrotask(() => L('micro')); });\na.addEventListener('pointermove', (e) => { L('a pointermove'); });\nb.addEventListener('pointermove', (e) => { L('b pointermove'); tryit('release a in move', () => a.releasePointerCapture(e.pointerId)); tryit('release b in move', () => b.releasePointerCapture(e.pointerId)); });\n</script>",
+   "steps": [
+    {"eval": "edges()"},
+    {"hover": [50, 50]},
+    {"wait": 100},
+    {"mousedown": "left"},
+    {"wait": 100},
+    {"hover": [60, 50]},
+    {"wait": 100},
+    {"hover": [250, 50]},
+    {"wait": 100},
+    {"mouseup": "left"},
+    {"wait": 200}
+   ],
+   "measure": [
+    {"js": "window.__log"}
+   ]
+  },
+  {
+   "name": "capture-target-removed-during-the-press",
+   "html": "<!DOCTYPE html><style>body{margin:0}#a{position:absolute;left:0;top:0;width:200px;height:100px;background:#cfc}#b{position:absolute;left:220px;top:0;width:100px;height:100px;background:#9c9}</style><div id=a></div><div id=b></div><script>\nwindow.__log = [];\nconst nm = (n) => n ? (n.nodeType === 9 ? '#document' : n === window ? 'window' : n.id || n.tagName.toLowerCase()) : 'null';\nconst L = (s) => __log.push(s);\nfor (const t of ['pointerover','pointerout','pointermove','pointerdown','pointerup','gotpointercapture','lostpointercapture','mousemove','mouseup','click']) document.addEventListener(t, (e) => L(t + ':' + nm(e.target) + (e.relatedTarget ? '<' + nm(e.relatedTarget) : '')), true);\na.addEventListener('pointerdown', (e) => { a.setPointerCapture(e.pointerId); });\nwindow.drop = () => { a.remove(); L('removed'); };\n</script>",
+   "steps": [
+    {"hover": [50, 50]},
+    {"wait": 100},
+    {"mousedown": "left"},
+    {"wait": 100},
+    {"hover": [60, 50]},
+    {"wait": 100},
+    {"eval": "drop()"},
+    {"wait": 100},
+    {"hover": [250, 50]},
+    {"wait": 100},
+    {"mouseup": "left"},
+    {"wait": 200}
+   ],
+   "measure": [
+    {"js": "window.__log"}
+   ]
+  },
+  {
+   "name": "capture-requested-in-pointerup",
+   "html": "<!DOCTYPE html><style>body{margin:0}#a{position:absolute;left:0;top:0;width:200px;height:100px;background:#cfc}#b{position:absolute;left:220px;top:0;width:100px;height:100px;background:#9c9}</style><div id=a></div><div id=b></div><script>\nwindow.__log = [];\nconst nm = (n) => n ? (n.nodeType === 9 ? '#document' : n === window ? 'window' : n.id || n.tagName.toLowerCase()) : 'null';\nconst L = (s) => __log.push(s);\nfor (const t of ['pointerover','pointerout','pointermove','pointerdown','pointerup','gotpointercapture','lostpointercapture','mouseover','mouseout','mousemove','mouseup','click']) document.addEventListener(t, (e) => L(t + ':' + nm(e.target) + (e.relatedTarget ? '<' + nm(e.relatedTarget) : '')), true);\na.addEventListener('pointerup', (e) => { L('has before=' + a.hasPointerCapture(e.pointerId)); a.setPointerCapture(e.pointerId); L('has in up=' + a.hasPointerCapture(e.pointerId)); queueMicrotask(() => L('has micro=' + a.hasPointerCapture(e.pointerId))); });\na.addEventListener('mouseup', (e) => { L('has in mouseup=' + a.hasPointerCapture(1)); });\na.addEventListener('click', (e) => { L('has in click=' + a.hasPointerCapture(1)); });\n</script>",
+   "steps": [
+    {"hover": [50, 50]},
+    {"wait": 100},
+    {"mousedown": "left"},
+    {"wait": 100},
+    {"mouseup": "left"},
+    {"wait": 100},
+    {"eval": "__log.push('after up has=' + a.hasPointerCapture(1))"},
+    {"hover": [250, 50]},
+    {"wait": 100},
+    {"hover": [260, 60]},
+    {"wait": 200}
+   ],
+   "measure": [
+    {"js": "window.__log"},
+    {"js": "[a.hasPointerCapture(1), b.hasPointerCapture(1)]"}
+   ]
+  },
+  {
+   "name": "capture-with-a-release-over-an-iframe",
+   "javascript": true,
+   "html": "<!DOCTYPE html><html><head><style>body{margin:0} #f{position:absolute;left:100px;top:100px;width:200px;height:100px;border:0} #a{position:absolute;left:0;top:0;width:60px;height:60px;background:#cfc} #b{position:absolute;left:400px;top:100px;width:100px;height:100px;background:#ddd}</style><script>\nwindow.log = [];\nconst nm = t => t === window ? 'win' : t === document ? 'doc' : (t.id || t.nodeName);\nconst rt = e => e.relatedTarget ? '<' + nm(e.relatedTarget) : '';\nfor (const t of ['pointerover', 'pointerout', 'pointermove', 'pointerdown', 'pointerup', 'gotpointercapture', 'lostpointercapture', 'mouseover', 'mouseout', 'mousemove', 'mousedown', 'mouseup', 'click']) document.addEventListener(t, e => log.push('p:' + t + '@' + nm(e.target) + rt(e)), true);\n</script></head><body><div id=a></div><iframe id=f src=f.html></iframe><div id=b></div><script>a.addEventListener('pointerdown', e => { a.setPointerCapture(e.pointerId); });</script></body></html>",
+   "resources": {
+    "f.html": {
+     "text": "<!DOCTYPE html><html><head><style>body{margin:0} #c{position:absolute;left:0;top:0;width:200px;height:100px;background:#eee}</style><script>\nconst nm = t => t === window ? 'win' : t === document ? 'doc' : (t.id || t.nodeName);\nconst rt = e => e.relatedTarget ? '<' + nm(e.relatedTarget) : '';\nfor (const t of ['pointerover', 'pointerout', 'pointermove', 'pointerdown', 'pointerup', 'gotpointercapture', 'lostpointercapture', 'mouseover', 'mouseout', 'mousemove', 'mousedown', 'mouseup', 'click']) document.addEventListener(t, e => parent.log.push('c:' + t + '@' + nm(e.target) + rt(e)), true);\n</script></head><body><div id=c>frame</div></body></html>"
+    }
+   },
+   "steps": [
+    {"hover": [30, 30]},
+    {"wait": 100},
+    {"mousedown": "left"},
+    {"wait": 100},
+    {"hover": [150, 120]},
+    {"wait": 100},
+    {"hover": [200, 150]},
+    {"wait": 100},
+    {"mouseup": "left"},
+    {"wait": 100},
+    {"hover": [210, 150]},
+    {"wait": 100},
+    {"hover": [450, 150]},
+    {"wait": 200}
+   ],
+   "measure": [
+    {"js": "window.log"},
+    {"js": "a.hasPointerCapture(1)"}
+   ]
+  }
+ ]
+}

@@ -7974,10 +7974,54 @@ Steps:
      left the window fullscreen over the new document; Escape left waiting
      requests unsettled (a leak); Ctrl+L focused the hidden address field;
      no notice of the fullscreen state. All are fixed, with tests.
-6. The rest of the player (`implementer`): the keyboard shortcuts, the
-   auto-hide, the spinner (with the slow mode of swb's replay), rendition
-   switches under a slow replay, and the other gaps on the page (items 5
-   to 8).
+6. The rest of the player, in two parts (`implementer` each):
+   - 6a, the player's input: the keyboard shortcuts, the auto-hide, seek
+     and pause by the time slider and the video, the menus (works items 2,
+     5 and 6). Done (2026-12-02; ADR 0048 "Implementation notes (M15 step
+     6a)"):
+     - Each scenario (`keys`, `autohide`, `seek`, `menus` in
+       `tools/player/steps/`) ran three times in Chromium plain and three
+       times without picture-in-picture (`out/m15-f6a/`). swb equals
+       Chromium's state after each group: 28, 12, 7 and 9 groups, one
+       hero test per scenario in `videojs_player.rs`. `plog.py groups`
+       makes the test data from the first run without picture-in-picture.
+     - The keys and the auto-hide were equal already. The controls hide
+       2.0 s after the last pointer move, press or key (Chromium 2001 to
+       2025 ms) and come back at the next one.
+     - Pointer capture is new: `Element.setPointerCapture`,
+       `releasePointerCapture`, `hasPointerCapture`, `gotpointercapture`
+       and `lostpointercapture` (probe `pointer-capture.json`, 7 cases).
+       The time slider calls it at `pointerdown`. Before, the call threw,
+       so a click or a drag on the slider did not set its state or focus
+       its thumb.
+     - `focus()` in the animation frame after `showPopover()` failed when
+       an ancestor had a transition. The Settings menu now focuses its
+       first item as in Chromium (probe `player-focus.json`, 5 cases).
+     - At a seek to a place with a rendition of another size, `resize`
+       now comes before `seeked`, as in Chromium.
+     - Departures, each listed in its test:
+       - the playhead after a seek: Chromium's seek takes 24 to 400 ms
+         of decode time that swb's virtual clock does not count, so the
+         tests compare the jumps and the seek targets;
+       - the first hide after the load: 2.0 s in swb, 2.3 s in Chromium,
+         whose scripts start 0.3 s later;
+       - `data-highlighted` under a still pointer in an opening submenu
+         (in two groups);
+       - `i` (picture-in-picture);
+       - the playback rate: swb plays at rate 1 after `>`, while
+         `playbackRate` reads 1.25 and `ratechange` fires as in Chromium.
+     - The GUI on Xvfb `:77`, with real X events: play, `k`, `m`, an
+       arrow, `f` and Escape, the hide after 2 s and the return on a move
+       act as in the automation.
+     - The review found two bugs, now fixed with probe cases and tests:
+       - a capture outlived a release over an iframe, and a request in a
+         `pointerup` listener gave a capture with no button held;
+       - Chromium sends a captured pointer's moves and release over a
+         frame to the capture target, and swb now does the same.
+       The review also found that the menus test ignored every highlight
+       removal; it now ignores only the two measured ones.
+   - 6b: swb's slow replay, the spinner, rendition switches under a slow
+     replay, and the other gaps on the page (works items 7 and 8).
 7. The exit test (`implementer`): each works item against Chromium on
    the new fixture and the probe files of step 1, the budgets in the GUI
    (`swbtools media-gui` with the hero), the hostile cases of ADR 0048
@@ -8226,6 +8270,31 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
 - M15 step 5: `fullscreen_due` walks the frame tree with two `Vec`s per
   frame decision on pages with frames (cheap at 100 frames); a page-level
   count of documents with fullscreen work would remove the walk.
+- M15 step 6a: the events under a still pointer while a transition moves
+  content (the hero's `data-highlighted="pointer"` in an opening submenu:
+  Chromium sends a `pointerenter` about 80 ms after the change, swb at the
+  next move). The probe tool runs Chromium with animations off; measure
+  with the replay tool (`--animations on`) on the hero, or add an
+  animations option to the probe tool.
+- M15 step 6a: pointer capture has no `pointercancel`, no touch or pen
+  pointers and no `onpointerrawupdate`. A capture in a frame document's
+  own press works but is not measured against Chromium. `mouse_leave`
+  while the pointer is captured fires `pointerout` and `pointerleave` at
+  the capture target; Chromium probably keeps the capture and fires none
+  (not measured).
+- M15 step 6a review: `group_records`, `attribute_changes` and
+  `without_id` in `crates/automation/tests/videojs_player.rs` repeat
+  `player_groups` of `tools/player/plog.py` (the Rust side reduces swb's
+  run, the Python side Chromium's). They agree today; a change in one is
+  silent in the other. A test that runs both on one record would catch
+  it.
+- M15 step 6a: Chromium's own `keys` runs without picture-in-picture
+  differ in the `readyState` that the `resize` of key `0` sees (1 or 4);
+  `plog.py same --loose` lists it.
+- M15 step 6a: the GUI gets no keyboard focus on a display without a
+  window manager (Xvfb): the check script gives it with
+  `XSetInputFocus`. Real window managers give the focus; nothing to do
+  unless swb must run without one.
 - M15 step 4a review: `fetch('data:...')` fails in swb, and so does a
   `<track src="data:text/vtt,...">` (`error`; Chromium: `load`), which
   uses the same path. Answer `data:` URLs in `fetch::start_request` as

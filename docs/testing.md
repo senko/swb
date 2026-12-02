@@ -2545,6 +2545,84 @@ time slider was 936.6 px wide before step 5 (neither button; the pointer at 25 %
   after `set_notice(false)` with the page's pixels back). Xvfb has no window manager, so the
   window keeps its size and the desktop's own exit from fullscreen cannot be tried there.
 
+**Keys, auto-hide, seek and menus (M15 step 6a).** The scenarios `keys`, `autohide`, `seek` and
+`menus` of `tools/player/steps/` (the groups of the works items 2, 5 and 6 of the roadmap) run in
+Chromium three times with the picture-in-picture names deleted (`nopip`, as in step 5) and three
+times plain (`out/m15-f6a/chromium-SCENARIO[-nopip]-N.json`, the replay command of "Player log"
+with `--init-script tools/player/player-log.js` and, for `nopip`, `--init-eval 'window.__PLAYER_OPTS =
+{delete: ["requestPictureInPicture", "pictureInPictureEnabled"]}'`). `python3 tools/player/plog.py
+same [--loose] RUN...` checks the runs equal; `--loose` also ignores the `cuechange` events and the
+targets of `currentTime` writes, which follow the real time of a run. The three plain and the three
+`nopip` runs of `autohide`, `seek` and `menus` are equal without it. The three plain runs of `keys`
+are equal with it, and the three `nopip` runs are equal with it except that the `resize` of the
+key `0` has `readyState` 1 in the first run and 4 in the others (the event comes in the same place;
+the state changes at the same moment as it, in Chromium's race). `python3 tools/player/plog.py groups
+RUN.json [--out FILE]` reduces a run to what each step group did (`player_groups`): the video's
+state, its events (`resize` only in a group with a seek: elsewhere it follows the playhead's passing
+3.96 s, and the group of that follows the real time of the run), the attribute changes of the player
+as `ELEMENT NAME=VALUE` (the labels that follow the time, the generated ids and the tools' own mark
+`data-swbpick` left out), the changes of `data-user-active` with the delay after the last input, the
+places that the page seeked to, the skin, the open popovers, `aria-expanded`, the menu items, the
+focus. The files `crates/automation/tests/data/videojs-player-{keys,autohide,seek,menus}.json` are
+`plog.py groups` of the first `nopip` run of each. `__pstate()` has `active`, `popovers`, `expanded`
+and `pressed` for this.
+
+Playwright's calls take real time that swb's steps do not (0.3 to 0.7 s per step in these runs, 3 s
+for a drag). The steps for swb (`crates/automation/tests/data/videojs-player-groups-steps.json`,
+`python3 tools/player/swb_run.py group-steps-data --out FILE`) therefore end each group with that
+time as a wait (`GROUP_EXTRAS` in `swb_run.py`, from `python3 tools/player/swb_run.py extras SCENARIO
+RUN.json`, which takes the time between two records minus the waits of the group; `--extras-after`
+puts them at the group's end; the first group of `keys` is set by hand, because the real time of the
+click comes before the video plays). The scenario `autohide` waits 3 s and 4 s (not 1.5 s and 7 s):
+the hide must fall inside the group in both browsers, and the video must not reach its end.
+
+Four tests of `crates/automation/tests/videojs_player.rs` (the feature `media` and the fixture),
+each with the departures in its comment:
+
+- `the_keyboard_shortcuts_give_chromiums_states`: 28 groups (Space and `k`, `m`, the arrows, `l` and
+  `j`, the digits, Home and End, `>` and `<`, `c`, `i`, `f`, Escape, `k` with the focus on the body,
+  Space and Enter on the play button). The playhead is compared as a jump (10 s) or a place (digits,
+  Home, End), not as time: Chromium's seek takes 24 to 400 ms of decode time that swb's virtual clock
+  does not count.
+- `the_controls_hide_two_seconds_after_the_last_input`: 12 groups; each hide 2000 ms after the last
+  input (Chromium 2001 to 2025), each show within 50 ms. The page runs 1.5 s before the first step
+  (Chromium's scripts run 0.3 s into the load, so its controls hide at 2.3 s; swb's at 2.0 s).
+- `the_time_slider_and_the_play_button_give_chromiums_states`: a click and a drag on the time slider,
+  pause and play by the button and by a click on the video; compares the places that the page seeks
+  to (17.2 s, 16.2 and 25.1 s, 3.6 s) and the slider's `data-*`.
+- `the_settings_menu_and_the_mute_button_give_chromiums_states`: the mute button and its volume
+  slider, the Settings popover, its Quality and Speed submenus, Escape. Departure: the
+  `data-highlighted="pointer"` that the page sets when content comes under the still pointer.
+
+Engine tests: `crates/engine/tests/pointer_capture.rs` (the seven cases of
+`tools/probes/pointer-capture.json`, answers in `tests/data/pointer-capture.json`, three equal
+Chromium runs: a capture on the pressed element and on its ancestor, the events around
+`gotpointercapture` and `lostpointercapture`, the click target, the errors and messages of the three
+methods, a removed capture target, a request in a `pointerup` listener (no effect), a capture with a
+drag and a release over an `iframe` (the events stay at the capture target); a capture in a frame
+document's own press is not measured against Chromium),
+`crates/engine/tests/pointer_capture_hostile.rs` (100,000 calls
+in one handler, a new target with a removal at each of 300 presses, a target that leaves while the
+button is held, handlers that ask for the capture again, the release of a press on a default control
+and a release that finds no element, which end a pending capture), `crates/engine/tests/player_input.rs` (the
+five cases of `tools/probes/player-focus.json`: `focus()` in the animation frame after the content
+became rendered), `crates/media/tests/feed_switch.rs`
+`a_seek_to_a_frame_of_another_size_reports_the_resize_before_the_end_of_the_seek`.
+
+The probe tool runs Chromium with animations off, so the probe cases cannot test what a transition
+does to `:hover` or to the events under a still pointer: the replay tool (`--animations on`) can,
+on the hero only (backlog).
+
+**The GUI (M15 step 6a).** Not in a test (it needs a display): a run on Xvfb `:77` with the release
+media binary (`swb --remote-port 0 --js --replay fixtures/js/videojs-player https://videojs.org/`,
+real X events through XTEST; the script of the step is in the notes of the step) clicks the play
+button, then presses `k`, `m`, ArrowRight, `f` and Escape, and rests the pointer: the video plays,
+`k` pauses and plays, `m` mutes, ArrowRight seeks 10 s (6.8 to 17.5 s), `f` makes the window fullscreen
+(the viewport 1280 x 900) and Escape leaves it (860), the controls hide (opacity 0) about 2 s after the
+last move and come back (opacity 1) on a move (screenshots `out/m15-f6a/gui-player-*.png`). Xvfb has no
+window manager, so the window gets no keyboard focus: the script gives it the focus with
+`XSetInputFocus`, as a window manager does; without it no key reaches the page.
+
 ## Hostile-page set
 
 swb must never panic, hang or exhaust memory on content from the network.

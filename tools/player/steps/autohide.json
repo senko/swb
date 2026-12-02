@@ -1,14 +1,14 @@
 [
- {"name": "play", "steps": [{"hover": [640, 300]}, {"wait": 300}, {"click": ".media-play-button:visible >> nth=0"}, {"wait": 1500}]},
- {"name": "pointer rests in the player 7 s", "steps": [{"hover": [640, 400]}, {"wait": 7000}]},
+ {"name": "play", "steps": [{"hover": [640, 300]}, {"wait": 300}, {"click": ".media-play-button:visible >> nth=0"}, {"wait": 3000}]},
+ {"name": "pointer rests in the player 4 s", "steps": [{"hover": [640, 400]}, {"wait": 4000}]},
  {"name": "pointer moves", "steps": [{"hover": [700, 420]}, {"wait": 1000}]},
- {"name": "rests again 7 s", "steps": [{"wait": 7000}]},
+ {"name": "rests again 4 s", "steps": [{"wait": 4000}]},
  {"name": "key ArrowLeft", "steps": [{"focus": ".media-container"}, {"key": "ArrowLeft"}, {"wait": 1000}]},
- {"name": "rests again 7 s after the key", "steps": [{"wait": 7000}]},
- {"name": "click the video", "steps": [{"click": [640, 400]}, {"wait": 1500}]},
- {"name": "paused: rests 7 s", "steps": [{"wait": 7000}]},
- {"name": "play again by the key k", "steps": [{"key": "k"}, {"wait": 7000}]},
+ {"name": "rests again 4 s after the key", "steps": [{"wait": 4000}]},
+ {"name": "click the video", "steps": [{"click": [640, 400]}, {"wait": 3000}]},
+ {"name": "paused: rests 4 s", "steps": [{"wait": 4000}]},
+ {"name": "play again by the key k", "steps": [{"key": "k"}, {"wait": 4000}]},
  {"name": "pointer moves out of the player", "steps": [{"hover": [640, 60]}, {"wait": 1000}]},
  {"name": "pointer comes back", "steps": [{"hover": [640, 400]}, {"wait": 1000}]},
- {"name": "pointer on the controls 7 s", "steps": [{"hover": [620, 680]}, {"wait": 7000}, {"eval": "window.__finalDump = true"}]}
+ {"name": "pointer on the controls 4 s", "steps": [{"hover": [620, 680]}, {"wait": 4000}, {"eval": "window.__finalDump = true"}]}
 ]

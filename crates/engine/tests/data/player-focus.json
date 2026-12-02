@@ -1,0 +1,104 @@
+{
+  "cases": [
+    {
+      "name": "focus-in-the-frame-after-show-popover",
+      "viewport": [
+        600,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "({log: LOG, active: document.activeElement && document.activeElement.id, itemFocus: item.matches(':focus'), open: pop.matches(':popover-open')})",
+          "value": {
+            "log": [
+              "raf active=item"
+            ],
+            "active": "item",
+            "itemFocus": true,
+            "open": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "focus-at-once-after-show-popover-with-a-transition",
+      "viewport": [
+        600,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "({log: LOG, active: document.activeElement && document.activeElement.id})",
+          "value": {
+            "log": [
+              "sync active=item",
+              "raf active=item"
+            ],
+            "active": "item"
+          }
+        }
+      ]
+    },
+    {
+      "name": "focus-in-the-frame-after-a-class-shows-a-box-with-a-transition",
+      "viewport": [
+        600,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "({log: LOG, active: document.activeElement && document.activeElement.id, itemFocus: item.matches(':focus')})",
+          "value": {
+            "log": [
+              "raf active=item"
+            ],
+            "active": "item",
+            "itemFocus": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "focus-in-the-frame-after-a-class-shows-a-box-without-a-transition",
+      "viewport": [
+        600,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "({log: LOG, active: document.activeElement && document.activeElement.id, itemFocus: item.matches(':focus')})",
+          "value": {
+            "log": [
+              "raf active=item"
+            ],
+            "active": "item",
+            "itemFocus": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "focus-in-the-frame-into-a-box-that-stays-hidden",
+      "viewport": [
+        600,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "({log: LOG, active: document.activeElement && document.activeElement.id})",
+          "value": {
+            "log": [
+              "raf active=btn"
+            ],
+            "active": "btn"
+          }
+        }
+      ]
+    }
+  ]
+}

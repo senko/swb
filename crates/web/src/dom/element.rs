@@ -47,6 +47,18 @@ impl g::element::ElementImpl for WebState {
         crate::fullscreen::request_fullscreen(cx, this)
     }
 
+    fn set_pointer_capture(cx: &mut Cx<'_>, this: NodeId, pointer_id: i32) -> b::Result<()> {
+        crate::pointer_capture::set(cx, this, pointer_id)
+    }
+
+    fn release_pointer_capture(cx: &mut Cx<'_>, this: NodeId, pointer_id: i32) -> b::Result<()> {
+        crate::pointer_capture::release(cx, this, pointer_id)
+    }
+
+    fn has_pointer_capture(cx: &mut Cx<'_>, this: NodeId, pointer_id: i32) -> b::Result<bool> {
+        crate::pointer_capture::has(cx, this, pointer_id)
+    }
+
     fn webkit_request_fullscreen(cx: &mut Cx<'_>, this: NodeId) -> b::Result<()> {
         crate::fullscreen::webkit_request_fullscreen(cx, this)
     }

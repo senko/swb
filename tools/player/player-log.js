@@ -662,6 +662,11 @@
       statusText: (document.querySelector('.media-status-announcer') || {}).textContent,
       dialogs: Array.from(document.querySelectorAll('[role="alertdialog"], [role="dialog"], dialog, .media-dialog-popup')).map((e) => ({ cls: String(e.className).slice(0, 30), text: (e.textContent || '').trim().slice(0, 120), open: e.matches(':popover-open') || e.open === true })),
       fsEl: elDesc(document.fullscreenElement),
+      // M15 step 6a: the focus, the open popovers and the expanded triggers.
+      active: elDesc(document.activeElement),
+      popovers: Array.from(document.querySelectorAll('[popover]')).filter((e) => e.matches(':popover-open')).map(elDesc),
+      expanded: Array.from(document.querySelectorAll('[aria-expanded]')).map((e) => elDesc(e) + '=' + e.getAttribute('aria-expanded')),
+      pressed: Array.from(document.querySelectorAll('[aria-pressed]')).map((e) => elDesc(e) + '=' + e.getAttribute('aria-pressed')),
       vp: vp(),
     });
   };

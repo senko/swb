@@ -29,8 +29,7 @@ use swb_web::{DispatchTarget, EventInterface, TrustedEvent, UserEvent, UserKind,
 use super::Page;
 use crate::input::{KeyInfo, Modifiers, MouseButton};
 
-/// The pointer id of the mouse in Chromium's pointer events.
-const MOUSE_POINTER_ID: i32 = 1;
+use crate::document::pointer_capture::MOUSE_POINTER_ID;
 
 /// The boxes of the elements for the layout and the scroll offsets they
 /// were collected for.
@@ -59,6 +58,7 @@ fn spec(name: &str) -> Spec {
         "mouseenter" | "mouseleave" => (UserKind::Mouse, false, false, false),
         "pointerover" | "pointerout" | "pointermove" | "pointerdown" | "pointerup" | "click"
         | "auxclick" | "contextmenu" => (UserKind::Pointer, true, true, true),
+        "gotpointercapture" | "lostpointercapture" => (UserKind::Pointer, true, false, true),
         "wheel" => (UserKind::Wheel, true, true, true),
         "keydown" | "keyup" | "keypress" => (UserKind::Keyboard, true, true, true),
         "beforeinput" => (UserKind::Input, true, true, true),
@@ -262,6 +262,8 @@ impl Page {
                 | "pointerenter"
                 | "pointerleave"
                 | "pointermove"
+                | "gotpointercapture"
+                | "lostpointercapture"
                 | "mouseover"
                 | "mouseout"
                 | "mouseenter"
@@ -387,31 +389,134 @@ impl Page {
     /// events; each as `out`, `leave` of the old chain, `over`, `enter`
     /// of the new chain.
     fn boundary_events(&mut self, old: Option<NodeId>, new: NodeId, point: Point) {
+        for prefix in ["pointer", "mouse"] {
+            self.boundary_events_of(prefix, old, new, point);
+        }
+    }
+
+    /// The `out`, `leave`, `over` and `enter` events of one family (`pointer` or `mouse`) for a
+    /// pointer that moved from `old` to `new` ([`Page::boundary_events`]). A pointer that is
+    /// captured gets the two families on either side of `gotpointercapture`.
+    fn boundary_events_of(&mut self, prefix: &str, old: Option<NodeId>, new: NodeId, point: Point) {
         let (leave, enter) = self.boundary_chains(old, new);
         let (old_verified, new_verified) = (old.and_then(|o| self.verify(o)), self.verify(new));
-        for prefix in ["pointer", "mouse"] {
-            if let Some(old) = old {
-                self.fire_mouse(
-                    &format!("{prefix}out"),
-                    old,
-                    point,
-                    Some(new),
-                    0,
-                    0,
-                    (0.0, 0.0),
-                );
-                for &node in &leave {
-                    let kind = format!("{prefix}leave");
-                    let rest = (0, 0, (0.0, 0.0));
-                    self.fire_mouse_verified(&kind, node, point, Some(new), rest, old_verified);
-                }
-            }
-            self.fire_mouse(&format!("{prefix}over"), new, point, old, 0, 0, (0.0, 0.0));
-            for &node in &enter {
-                let kind = format!("{prefix}enter");
+        if let Some(old) = old {
+            self.fire_mouse(
+                &format!("{prefix}out"),
+                old,
+                point,
+                Some(new),
+                0,
+                0,
+                (0.0, 0.0),
+            );
+            for &node in &leave {
+                let kind = format!("{prefix}leave");
                 let rest = (0, 0, (0.0, 0.0));
-                self.fire_mouse_verified(&kind, node, point, old, rest, new_verified);
+                self.fire_mouse_verified(&kind, node, point, Some(new), rest, old_verified);
             }
+        }
+        self.fire_mouse(&format!("{prefix}over"), new, point, old, 0, 0, (0.0, 0.0));
+        for &node in &enter {
+            let kind = format!("{prefix}enter");
+            let rest = (0, 0, (0.0, 0.0));
+            self.fire_mouse_verified(&kind, node, point, old, rest, new_verified);
+        }
+    }
+
+    /// The element that the pointer events go to while the pointer is captured: the capture
+    /// target, if it is still in the document.
+    fn capture_target(&self) -> Option<NodeId> {
+        self.input.capture.filter(|&node| self.is_connected(node))
+    }
+
+    /// Tells the document which buttons are held, for `setPointerCapture()` (a request counts
+    /// only while one is).
+    pub(super) fn note_pointer_buttons(&mut self) {
+        let buttons = self.input.buttons;
+        if let Some(doc) = self.doc.as_deref_mut() {
+            doc.pointer_capture.buttons = buttons;
+        }
+    }
+
+    /// Whether a capture is active or requested: the pointer's events go to the capture target,
+    /// also over a frame (measured, `capture-with-a-release-over-an-iframe`: the frame gets
+    /// none of them).
+    pub(super) fn capture_held(&self) -> bool {
+        self.input.capture.is_some()
+            || self
+                .doc
+                .as_deref()
+                .is_some_and(|doc| doc.pointer_capture.pending.is_some())
+    }
+
+    /// `button` goes up: the page and its document count it as not held. A request of
+    /// `setPointerCapture()` in the `pointerup` listeners then has no effect (measured,
+    /// `capture-requested-in-pointerup`: `hasPointerCapture()` is false in the listeners, after
+    /// them and later).
+    pub(super) fn buttons_up(&mut self, button: MouseButton) {
+        self.input.buttons &= !button_bit(button);
+        self.note_pointer_buttons();
+    }
+
+    /// Pointer Events "implicit release of pointer capture": when the last button is up,
+    /// immediately after `pointerup`, the pending target is cleared and the capture ends with
+    /// `lostpointercapture`. Every path that ends a press calls it: the release on the capture
+    /// target, on nothing, on a native control, and over a frame.
+    pub(super) fn implicit_release(&mut self, point: Point) {
+        if self.input.buttons != 0 {
+            return;
+        }
+        if let Some(doc) = self.doc.as_deref_mut() {
+            doc.pointer_capture.pending = None;
+        }
+        self.process_pending_capture(point);
+    }
+
+    /// Pointer Events "process pending pointer capture", before each pointer event and after a
+    /// press: if the pending target of `setPointerCapture()` differs from the capture target,
+    /// the old one gets `lostpointercapture` (the document, if it left the document), and the
+    /// new one the events of the pointer moving onto it, `gotpointercapture` between the
+    /// `pointer` and the `mouse` ones (measured in Chromium 148,
+    /// `tools/probes/pointer-capture.json`: `pointerout`, `pointerleave`, `pointerover`,
+    /// `gotpointercapture`, `mouseout`, `mouseleave`, `mouseover`). A pending target that left
+    /// the document counts as released.
+    pub(super) fn process_pending_capture(&mut self, point: Point) {
+        let Some(pending) = self.doc.as_deref().map(|d| d.pointer_capture.pending) else {
+            return;
+        };
+        let live = pending.filter(|&node| self.is_connected(node));
+        if live != pending
+            && let Some(doc) = self.doc.as_deref_mut()
+        {
+            doc.pointer_capture.pending = live;
+        }
+        let active = self.input.capture;
+        if live == active {
+            return;
+        }
+        if let Some(old) = active {
+            self.input.capture = None;
+            let target = if self.is_connected(old) {
+                old
+            } else {
+                NodeId::DOCUMENT
+            };
+            self.fire_mouse("lostpointercapture", target, point, None, 0, 0, (0.0, 0.0));
+        }
+        let Some(new) = live else {
+            return;
+        };
+        self.input.capture = Some(new);
+        let old_over = self.input.over;
+        self.input.over = Some(new);
+        let moves = old_over != Some(new);
+        if moves {
+            self.boundary_events_of("pointer", old_over, new, point);
+        }
+        self.fire_mouse("gotpointercapture", new, point, None, 0, 0, (0.0, 0.0));
+        if moves {
+            self.boundary_events_of("mouse", old_over, new, point);
         }
     }
 
@@ -433,9 +538,17 @@ impl Page {
     /// `pointermove` and `mousemove` (measured in Chromium 148, probe
     /// `tools/probes/events-after-layout.json`). The events are trusted.
     pub(super) fn scripted_pointer(&mut self, point: Point, in_frame: bool, moved: bool) {
-        let Some(new) = self.target_at(point) else {
+        self.process_pending_capture(point);
+        // A captured pointer's events go to the capture target, wherever the pointer is, and
+        // it is "over" that element (measured: no `pointerover` or `pointerout` while it
+        // moves over other elements).
+        let captured = self.capture_target();
+        let Some(new) = captured.or_else(|| self.target_at(point)) else {
             return;
         };
+        // The captured pointer's moves go to the capture target also over a frame (measured,
+        // `capture-with-a-release-over-an-iframe`).
+        let in_frame = in_frame && captured.is_none();
         // The element that the pointer was over stays the related target
         // when it left the document: the new target gets `pointerover` and
         // `pointerenter` for its whole chain, and the old one gets nothing
@@ -502,15 +615,17 @@ impl Page {
         // `tools/probes/media-controls-input.json`): the controls act on it.
         if button == MouseButton::Primary && self.controls_down(point) {
             self.input.buttons |= button_bit(button);
+            self.note_pointer_buttons();
             self.input.down = None;
             // The focus moves to the element (events: focus only).
             self.controls_press_focus(point, true);
             return false;
         }
-        let Some(target) = self.target_at(point) else {
+        let Some(target) = self.capture_target().or_else(|| self.target_at(point)) else {
             return true;
         };
         self.input.buttons |= button_bit(button);
+        self.note_pointer_buttons();
         let index = button_index(button);
         let disabled = self.is_disabled_control(target);
         // Light dismiss notes the popover under the pointer before the
@@ -527,6 +642,8 @@ impl Page {
         if compat && !disabled {
             allowed &= self.fire_mouse("mousedown", target, point, None, index, count, (0.0, 0.0));
         }
+        // A `setPointerCapture()` of the listeners takes effect now.
+        self.process_pending_capture(point);
 
         if button == MouseButton::Secondary {
             // Chromium on Linux fires `contextmenu` when the button goes
@@ -603,12 +720,21 @@ impl Page {
         // the control acts.
         if button == MouseButton::Primary && self.controls_up(point) {
             self.input.down = None;
-            self.input.buttons &= !button_bit(button);
+            self.buttons_up(button);
+            self.implicit_release(point);
             return None;
         }
         let down = self.input.down.take().filter(|d| d.button == button);
-        self.input.buttons &= !button_bit(button);
-        let target = self.target_at(point)?;
+        self.buttons_up(button);
+        // The release goes to the capture target; the capture ends after `mouseup`
+        // (Pointer Events "Implicit release of pointer capture": `lostpointercapture` comes
+        // before the `click`; measured).
+        self.process_pending_capture(point);
+        let captured = self.capture_target();
+        let Some(target) = captured.or_else(|| self.target_at(point)) else {
+            self.implicit_release(point);
+            return None;
+        };
         let index = button_index(button);
         let disabled = self.is_disabled_control(target);
         // Light dismiss hides the popovers that the press and the release
@@ -621,6 +747,7 @@ impl Page {
         if down.is_none_or(|d| d.compat) && !disabled {
             self.fire_mouse("mouseup", target, point, None, index, count, (0.0, 0.0));
         }
+        self.implicit_release(point);
         let down = down?;
         // A disabled control gets no `click`, but `auxclick` (measured).
         if drag || (disabled && button == MouseButton::Primary) {
@@ -640,6 +767,11 @@ impl Page {
         let proceed = self.fire_mouse(kind, click_target, point, None, index, count, (0.0, 0.0));
         if button == MouseButton::Primary && count == 2 {
             self.fire_mouse("dblclick", click_target, point, None, 0, count, (0.0, 0.0));
+        }
+        // The pointer is over what is under it again: the boundary events from the element
+        // that was captured (measured: they follow the `click`, with no `pointermove`).
+        if captured.is_some() {
+            self.scripted_pointer(point, false, false);
         }
         Some((click_target, proceed))
     }

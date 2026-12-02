@@ -1,0 +1,935 @@
+{
+ "keys": [
+  {
+   "name": "play",
+   "steps": [
+    {
+     "hover": [
+      640,
+      300
+     ]
+    },
+    {
+     "wait": 300
+    },
+    {
+     "click": ".media-play-button:visible >> nth=0"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "focus": ".media-container"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "wait": 1200
+    }
+   ]
+  },
+  {
+   "name": "key Space",
+   "steps": [
+    {
+     "key": "Space"
+    },
+    {
+     "wait": 700
+    },
+    {
+     "wait": 640
+    }
+   ]
+  },
+  {
+   "name": "key Space again",
+   "steps": [
+    {
+     "key": "Space"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 630
+    }
+   ]
+  },
+  {
+   "name": "key k",
+   "steps": [
+    {
+     "key": "k"
+    },
+    {
+     "wait": 700
+    },
+    {
+     "wait": 630
+    }
+   ]
+  },
+  {
+   "name": "key k again",
+   "steps": [
+    {
+     "key": "k"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key m",
+   "steps": [
+    {
+     "key": "m"
+    },
+    {
+     "wait": 700
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key m again",
+   "steps": [
+    {
+     "key": "m"
+    },
+    {
+     "wait": 700
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key ArrowRight",
+   "steps": [
+    {
+     "key": "ArrowRight"
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key ArrowLeft",
+   "steps": [
+    {
+     "key": "ArrowLeft"
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key l",
+   "steps": [
+    {
+     "key": "l"
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 630
+    }
+   ]
+  },
+  {
+   "name": "key j",
+   "steps": [
+    {
+     "key": "j"
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key ArrowDown",
+   "steps": [
+    {
+     "key": "ArrowDown"
+    },
+    {
+     "wait": 700
+    },
+    {
+     "wait": 610
+    }
+   ]
+  },
+  {
+   "name": "key ArrowDown again",
+   "steps": [
+    {
+     "key": "ArrowDown"
+    },
+    {
+     "wait": 700
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key ArrowUp",
+   "steps": [
+    {
+     "key": "ArrowUp"
+    },
+    {
+     "wait": 700
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key 5",
+   "steps": [
+    {
+     "key": "5"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key 9",
+   "steps": [
+    {
+     "key": "9"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key 0",
+   "steps": [
+    {
+     "key": "0"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key End",
+   "steps": [
+    {
+     "key": "End"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key Home",
+   "steps": [
+    {
+     "key": "Home"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 630
+    }
+   ]
+  },
+  {
+   "name": "key greater",
+   "steps": [
+    {
+     "key": ">"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key less",
+   "steps": [
+    {
+     "key": "<"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "wait": 610
+    }
+   ]
+  },
+  {
+   "name": "key c",
+   "steps": [
+    {
+     "key": "c"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "wait": 610
+    }
+   ]
+  },
+  {
+   "name": "key i",
+   "steps": [
+    {
+     "key": "i"
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key f",
+   "steps": [
+    {
+     "key": "f"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 610
+    }
+   ]
+  },
+  {
+   "name": "key Escape",
+   "steps": [
+    {
+     "key": "Escape"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 610
+    }
+   ]
+  },
+  {
+   "name": "key k with the focus on the body",
+   "steps": [
+    {
+     "eval": "document.activeElement && document.activeElement.blur()"
+    },
+    {
+     "hover": [
+      640,
+      30
+     ]
+    },
+    {
+     "key": "k"
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 1220
+    }
+   ]
+  },
+  {
+   "name": "key Space on the play button",
+   "steps": [
+    {
+     "focus": ".media-play-button:not(.video-controls-center-play)"
+    },
+    {
+     "key": "Space"
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 950
+    }
+   ]
+  },
+  {
+   "name": "key Enter on the play button",
+   "steps": [
+    {
+     "key": "Enter"
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "eval": "window.__finalDump = true"
+    },
+    {
+     "wait": 930
+    }
+   ]
+  }
+ ],
+ "autohide": [
+  {
+   "name": "play",
+   "steps": [
+    {
+     "hover": [
+      640,
+      300
+     ]
+    },
+    {
+     "wait": 300
+    },
+    {
+     "click": ".media-play-button:visible >> nth=0"
+    },
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 1330
+    }
+   ]
+  },
+  {
+   "name": "pointer rests in the player 4 s",
+   "steps": [
+    {
+     "hover": [
+      640,
+      400
+     ]
+    },
+    {
+     "wait": 4000
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "pointer moves",
+   "steps": [
+    {
+     "hover": [
+      700,
+      420
+     ]
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 610
+    }
+   ]
+  },
+  {
+   "name": "rests again 4 s",
+   "steps": [
+    {
+     "wait": 4000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "key ArrowLeft",
+   "steps": [
+    {
+     "focus": ".media-container"
+    },
+    {
+     "key": "ArrowLeft"
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 920
+    }
+   ]
+  },
+  {
+   "name": "rests again 4 s after the key",
+   "steps": [
+    {
+     "wait": 4000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "click the video",
+   "steps": [
+    {
+     "click": [
+      640,
+      400
+     ]
+    },
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "paused: rests 4 s",
+   "steps": [
+    {
+     "wait": 4000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "play again by the key k",
+   "steps": [
+    {
+     "key": "k"
+    },
+    {
+     "wait": 4000
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "pointer moves out of the player",
+   "steps": [
+    {
+     "hover": [
+      640,
+      60
+     ]
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "pointer comes back",
+   "steps": [
+    {
+     "hover": [
+      640,
+      400
+     ]
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "pointer on the controls 4 s",
+   "steps": [
+    {
+     "hover": [
+      620,
+      680
+     ]
+    },
+    {
+     "wait": 4000
+    },
+    {
+     "eval": "window.__finalDump = true"
+    },
+    {
+     "wait": 920
+    }
+   ]
+  }
+ ],
+ "seek": [
+  {
+   "name": "play",
+   "steps": [
+    {
+     "hover": [
+      640,
+      300
+     ]
+    },
+    {
+     "wait": 300
+    },
+    {
+     "click": ".media-play-button:visible >> nth=0"
+    },
+    {
+     "wait": 3500
+    },
+    {
+     "wait": 1310
+    }
+   ]
+  },
+  {
+   "name": "click timeline 50 percent",
+   "steps": [
+    {
+     "click": [
+      619,
+      680
+     ]
+    },
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "drag timeline 20 to 70 percent",
+   "steps": [
+    {
+     "hover": [
+      359,
+      680
+     ]
+    },
+    {
+     "wait": 200
+    },
+    {
+     "mousedown": "left"
+    },
+    {
+     "wait": 150
+    },
+    {
+     "hover": [
+      576,
+      680
+     ]
+    },
+    {
+     "wait": 150
+    },
+    {
+     "hover": [
+      792,
+      680
+     ]
+    },
+    {
+     "wait": 300
+    },
+    {
+     "mouseup": "left"
+    },
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 3100
+    }
+   ]
+  },
+  {
+   "name": "pause",
+   "steps": [
+    {
+     "click": [
+      84,
+      680
+     ]
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "seek while paused 10 percent",
+   "steps": [
+    {
+     "click": [
+      273,
+      680
+     ]
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "play again",
+   "steps": [
+    {
+     "click": [
+      84,
+      680
+     ]
+    },
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "click the video",
+   "steps": [
+    {
+     "click": [
+      640,
+      300
+     ]
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "click": [
+      640,
+      300
+     ]
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "eval": "window.__finalDump = true"
+    },
+    {
+     "wait": 1530
+    }
+   ]
+  }
+ ],
+ "menus": [
+  {
+   "name": "enter the player",
+   "steps": [
+    {
+     "hover": [
+      640,
+      300
+     ]
+    },
+    {
+     "wait": 600
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "mute button",
+   "steps": [
+    {
+     "click": ".media-mute-button"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "wait": 720
+    }
+   ]
+  },
+  {
+   "name": "mute button again",
+   "steps": [
+    {
+     "click": ".media-mute-button"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "wait": 670
+    }
+   ]
+  },
+  {
+   "name": "hover the mute button",
+   "steps": [
+    {
+     "hover": ".media-mute-button"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 660
+    }
+   ]
+  },
+  {
+   "name": "settings menu",
+   "steps": [
+    {
+     "click": ".media-settings-menu-trigger"
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 660
+    }
+   ]
+  },
+  {
+   "name": "quality submenu",
+   "steps": [
+    {
+     "eval": "(() => { for (const e of document.querySelectorAll('[data-swbpick]')) e.removeAttribute('data-swbpick'); const t = \"Quality\"; const c = [...document.querySelectorAll(\".media-menu-trigger-item\")].filter(e => e.textContent.includes(t)); if (!c.length) throw new Error('no match for ' + t); c[0].setAttribute('data-swbpick', '1'); return c.length; })()"
+    },
+    {
+     "click": "[data-swbpick]"
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 660
+    }
+   ]
+  },
+  {
+   "name": "back to the menu",
+   "steps": [
+    {
+     "key": "ArrowLeft"
+    },
+    {
+     "wait": 700
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "speed submenu",
+   "steps": [
+    {
+     "eval": "(() => { for (const e of document.querySelectorAll('[data-swbpick]')) e.removeAttribute('data-swbpick'); const t = \"Speed\"; const c = [...document.querySelectorAll(\".media-menu-trigger-item\")].filter(e => e.textContent.includes(t)); if (!c.length) throw new Error('no match for ' + t); c[0].setAttribute('data-swbpick', '1'); return c.length; })()"
+    },
+    {
+     "click": "[data-swbpick]"
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 660
+    }
+   ]
+  },
+  {
+   "name": "escape",
+   "steps": [
+    {
+     "key": "Escape"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "eval": "window.__finalDump = true"
+    },
+    {
+     "wait": 1540
+    }
+   ]
+  }
+ ]
+}

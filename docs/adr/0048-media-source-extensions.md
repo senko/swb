@@ -2029,3 +2029,86 @@ steps already make. The steps cost nothing without queued work; each update with
 work walks the frame tree once. The page thread's work that page input causes is
 bounded: 256 queued calls per document, a stack of 256, 1024 queued events; a
 request loop with an activation each (a click each) is one request per click.
+
+## Implementation notes (M15 step 6a)
+
+The hero's keys, the auto-hide of its controls, the seek and pause by the time slider and the
+video, and its menus, compared with Chromium group by group ("Keys, auto-hide, seek and menus"
+in `docs/testing.md`; the diagnosis is `docs/player-diagnosis.md` 3.3, 3.6, 3.7 and 3.10). Of
+the four scenarios the keys and the auto-hide were equal to Chromium's states already (28 and
+12 groups); three differences of swb were found and fixed, each with a test against Chromium's
+answer:
+
+**`focus()` in an animation frame after content became rendered.** The Settings menu opens a
+popover with `showPopover()`; the animation frame after it, Video.js highlights the first item and
+calls `focus({preventScroll: true})`. In Chromium the item has the focus (`document.activeElement`
+is the item, and the keys then move through the menu); in swb the focus stayed on the button. The
+check "is it rendered" (`DocumentState::script_is_rendered`) after a DOM change computes the style
+of the element and its ancestors only; when an element of that chain has a `transition`, the read is
+a style change event, and the query runs the style pass of the whole document (ADR 0044 section 3):
+`self.styles` is the full map afterwards, the chain is not kept, and the check looked for the
+ancestors in the empty chain map and found none. It uses the full map now
+(`rendered_in_full_styles`). Probe `tools/probes/player-focus.json` (5 cases: a popover with a
+transition, a focus a frame later and at once, a class that shows a box with and without a
+transition, a box that stays hidden), test `crates/engine/tests/player_input.rs`.
+
+**Pointer capture.** The time slider calls `setPointerCapture(e.pointerId)` in its `pointerdown`
+handler and sets its state (`data-pointing`, `data-interactive`, `data-dragging`), seeks and
+focuses its thumb from the events that follow; swb had no `setPointerCapture`, the call threw, and
+the rest of the handler did not run (`pointerup` and `click` went to the slider's children,
+`document.activeElement` stayed the play button). The three methods are in `pointer-events.idl`
+(`partial interface Element`); the document keeps the pending target (`document/pointer_capture.rs`:
+`setPointerCapture()` counts while a button is held, an id other than the mouse's 1 throws
+`NotFoundError`, a detached element `InvalidStateError`; `hasPointerCapture()` is true as soon as
+the call returns), and the page makes it effective (`Page::process_pending_capture`, events.rs) at
+the start of each pointer event and at the end of a press. Measured in Chromium 148
+(`tools/probes/pointer-capture.json`, 5 cases, three equal runs): the pointer events, with the
+compatibility mouse events, go to the capture target while the pointer is captured, wherever it is,
+and there are no boundary events while it moves; on the capture the old target gets `pointerout` and
+`pointerleave`, the new one `pointerover` (an ancestor of the old target: no `enter`), then
+`gotpointercapture` (bubbles, composed, not cancelable), then the same `mouse` events; `pointerup`
+and `mouseup` go to the target, then `lostpointercapture`, then `click` at the common ancestor of
+the pressed and the capture target (the slider); after the click the boundary events from the
+target to the element under the pointer follow (no `pointermove`); a target that leaves the
+document loses the capture at the document at the next pointer event. Cost: a field read at each
+pointer event; the three methods are O(1); a handler that asks for a capture from a capture event is
+handled at the next pointer event, one per event (`pointer_capture_hostile.rs`). Not implemented:
+`pointercancel`, touch and pen, `onpointerrawupdate`. Not measured against Chromium: a capture in a
+frame document's own press (it works in swb, as in the page's own document).
+
+Review fixes (the same step). Every path that releases the last button ends the capture
+(`Page::implicit_release`, events.rs: the buttons are counted as up before `pointerup`, then the
+pending target is cleared and `lostpointercapture` fires after `mouseup`): the release on the capture
+target, on nothing, on a default control of a media element, and over a frame. Measured in Chromium
+148 (two more cases of `tools/probes/pointer-capture.json`, three equal runs): a
+`setPointerCapture()` in a `pointerup` listener has no effect (`hasPointerCapture()` is false in the
+listener, in `mouseup` and `click`, in a microtask and after the next move, and there is no
+`gotpointercapture`); a capture that the top document made at `pointerdown` keeps the moves, the
+`pointerup`, `mouseup`, `lostpointercapture` and `click` at the capture target while the pointer is
+over a same-origin `iframe` (the frame's document gets no event during the press), and the frame gets
+the boundary events and moves after the release as without a capture.
+
+**`resize` before `seeked`.** A seek to a place where the buffer holds another rendition shows
+the frame of the new size at the end of the seek; Chromium fires `resize` before `seeked`
+(`seeking`, `waiting`, `resize`, `seeked`; the hero's key `0` from 720p to 540p, and a click on the
+slider while paused), swb after `canplaythrough`. The pipeline reports `Resize` before `SeekDone` now
+(`swb_media::pipeline::Pipeline::finish_seek`); test `crates/media/tests/feed_switch.rs`.
+
+**What differs from Chromium.** The playheads: Chromium's seek takes 24 to 400 ms of decode time
+before `seeked` and swb's virtual clock does not count it, so the playhead of swb is ahead by that
+much per seek (the tests compare jumps and places). The hide of the controls after the load comes at
+2.0 s (Chromium 2.3 s: its scripts run 0.3 s into the load; in real time the two start the same).
+`data-highlighted="pointer"` on the item under a still pointer in an opening submenu: in Chromium's
+run the page gets a `pointerenter` for the item that comes under the pointer ~80 ms after the menu
+changed and again ~70 ms later; swb sends the boundary events at DOM changes (M12 feature 3a), not
+when a transition ends. Standalone probes did not reproduce Chromium's events after a transition
+(the probe tool runs with animations off; backlog). After `>` swb plays at rate 1 while
+`playbackRate` reads 1.25 (owner decision: other rates are not in M15); `ratechange` is equal. The
+key `i` is compared with Chromium's run without picture-in-picture (a plain run also has
+`enterpictureinpicture` and `leavepictureinpicture` on the video and the button's `data-pip`).
+
+**GUI.** Checked on Xvfb `:77` with the release media binary and real X events: the click on play,
+`k`, `m`, ArrowRight, `f` and Escape, the controls that hide 2 s after the last move and come back on
+a move behave as in the automation (the keys need the keyboard focus that a window manager gives
+the window: the script gives it with `XSetInputFocus`; Xvfb has none, so without it no key reaches
+the page).

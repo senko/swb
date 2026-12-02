@@ -210,6 +210,15 @@ pub trait ElementImpl: b::Host {
     /// `undefined webkitRequestFullScreen()`.
     fn webkit_request_full_screen(cx: &mut b::Cx<'_>, this: b::NodeId) -> b::Result<()>;
 
+    /// `undefined setPointerCapture(long pointerId)`.
+    fn set_pointer_capture(cx: &mut b::Cx<'_>, this: b::NodeId, pointer_id: i32) -> b::Result<()>;
+
+    /// `undefined releasePointerCapture(long pointerId)`.
+    fn release_pointer_capture(cx: &mut b::Cx<'_>, this: b::NodeId, pointer_id: i32) -> b::Result<()>;
+
+    /// `boolean hasPointerCapture(long pointerId)`.
+    fn has_pointer_capture(cx: &mut b::Cx<'_>, this: b::NodeId, pointer_id: i32) -> b::Result<bool>;
+
     /// `sequence<Animation> getAnimations(optional GetAnimationsOptions options)`.
     fn get_animations(cx: &mut b::Cx<'_>, this: b::NodeId, options: super::types::GetAnimationsOptions) -> b::Result<Vec<swb_js::Gc<swb_js::Object>>>;
 
@@ -1054,6 +1063,39 @@ fn op_webkit_request_full_screen<H: ElementImpl>(rt: &mut swb_js::Runtime, call:
     })
 }
 
+fn op_set_pointer_capture<H: ElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("Element", "setPointerCapture"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_node(rt, call, super::ELEMENT)?;
+        b::glue::require_arguments(call, 1)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::long(rt, v, b::convert::IntMode::Plain).map_err(|e| e.argument(0))?;
+        <H as ElementImpl>::set_pointer_capture(&mut b::Cx::new(rt, call, super::ELEMENT), this, a0)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_release_pointer_capture<H: ElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("Element", "releasePointerCapture"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_node(rt, call, super::ELEMENT)?;
+        b::glue::require_arguments(call, 1)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::long(rt, v, b::convert::IntMode::Plain).map_err(|e| e.argument(0))?;
+        <H as ElementImpl>::release_pointer_capture(&mut b::Cx::new(rt, call, super::ELEMENT), this, a0)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_has_pointer_capture<H: ElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("Element", "hasPointerCapture"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_node(rt, call, super::ELEMENT)?;
+        b::glue::require_arguments(call, 1)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::long(rt, v, b::convert::IntMode::Plain).map_err(|e| e.argument(0))?;
+        let result = <H as ElementImpl>::has_pointer_capture(&mut b::Cx::new(rt, call, super::ELEMENT), this, a0)?;
+        Ok(swb_js::VmResult::Ok(swb_js::Value::Bool(result))?)
+    })
+}
+
 fn op_get_animations<H: ElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
     b::glue::run(rt, call, b::Context::Operation("Element", "getAnimations"), super::DOM_EXCEPTION, |rt| {
         let this = b::glue::this_node(rt, call, super::ELEMENT)?;
@@ -1229,6 +1271,7 @@ pub fn define<H: ElementImpl>(rt: &mut swb_js::Runtime, realm: u32) -> swb_js::V
     rt.define_method(realm, target, "hasAttribute", 1, op_has_attribute::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "hasAttributeNS", 2, op_has_attribute_ns::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "hasAttributes", 0, op_has_attributes::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "hasPointerCapture", 1, op_has_pointer_capture::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "insertAdjacentElement", 2, op_insert_adjacent_element::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "insertAdjacentHTML", 2, op_insert_adjacent_html::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "insertAdjacentText", 2, op_insert_adjacent_text::<H>, swb_js::Attributes::MEMBER)?;
@@ -1236,6 +1279,7 @@ pub fn define<H: ElementImpl>(rt: &mut swb_js::Runtime, realm: u32) -> swb_js::V
     rt.define_method(realm, target, "prepend", 0, op_prepend::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "querySelector", 1, op_query_selector::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "querySelectorAll", 1, op_query_selector_all::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "releasePointerCapture", 1, op_release_pointer_capture::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "remove", 0, op_remove::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "removeAttribute", 1, op_remove_attribute::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "removeAttributeNS", 2, op_remove_attribute_ns::<H>, swb_js::Attributes::MEMBER)?;
@@ -1251,6 +1295,7 @@ pub fn define<H: ElementImpl>(rt: &mut swb_js::Runtime, realm: u32) -> swb_js::V
     rt.define_method(realm, target, "setAttributeNS", 3, op_set_attribute_ns::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "setAttributeNode", 1, op_set_attribute_node::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "setAttributeNodeNS", 1, op_set_attribute_node_ns::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "setPointerCapture", 1, op_set_pointer_capture::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "toggleAttribute", 1, op_toggle_attribute::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "webkitMatchesSelector", 1, op_webkit_matches_selector::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "webkitRequestFullScreen", 0, op_webkit_request_full_screen::<H>, swb_js::Attributes::MEMBER)?;

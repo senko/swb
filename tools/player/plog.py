@@ -7,11 +7,12 @@ records; the last one has `dump` (the log) when the steps end with
 
     python3 tools/player/plog.py show RUN.json [--kinds a,b] [--skip a,b] [--from T] [--to T]
     python3 tools/player/plog.py states RUN.json
-    python3 tools/player/plog.py same RUN.json RUN.json...
+    python3 tools/player/plog.py same [--loose] RUN.json RUN.json...
     python3 tools/player/plog.py expect RUN.json [RUN.json...]
     python3 tools/player/plog.py data DIR [--also DIR ...] --out FILE
     python3 tools/player/plog.py thumbs RUN.json
     python3 tools/player/plog.py fullscreen RUN.json
+    python3 tools/player/plog.py groups RUN.json [--out FILE]
 
 `show` prints the log in order (time in ms of the page, kind, fields); `states` the
 `__pstate()` record after the load and after each step group; `same` compares the
@@ -26,6 +27,7 @@ step 3c compares (`expected`): the data of
 import argparse
 import itertools
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -82,18 +84,22 @@ def show_lines(
     return out
 
 
-def reduce(log: list[dict[str, Any]]) -> list[str]:
+def reduce(log: list[dict[str, Any]], loose: bool = False) -> list[str]:
     """The entries of a log without what changes from run to run (times, the
-    exact seek targets, blob URLs, throttled events), one JSON text each."""
+    exact seek targets, blob URLs, throttled events), one JSON text each. With `loose` (the
+    scenarios of M15 step 6a, whose real time moves the playhead from run to run) the
+    `cuechange` events and the targets of `currentTime` writes are left out too."""
     out = []
     for entry in log:
         if entry["k"] in ("input", "feature", "attr") or entry.get("ev") in THROTTLED:
+            continue
+        if loose and entry.get("ev") == "cuechange":
             continue
         kept = {k: v for k, v in entry.items() if k not in NOISE_FIELDS}
         if isinstance(kept.get("v"), str) and kept["v"].startswith("blob:"):
             kept["v"] = "blob:"
         if kept.get("p") == "currentTime":
-            kept["v"] = round(float(kept.get("v", 0)) * 2) / 2
+            kept["v"] = 0 if loose else round(float(kept.get("v", 0)) * 2) / 2
         out.append(json.dumps(kept, sort_keys=True))
     return out
 
@@ -192,6 +198,115 @@ def fullscreen_groups(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+#: Attribute changes that follow the time of the video, not the group: left out of `groups`.
+TIMED_ATTRS = ("remaining-time-value", "current-time-value", "duration-value")
+
+
+def _no_id(description: str) -> str:
+    """An element description (`tag#id.class.class`) without its id."""
+    return re.sub(r"#[^.=\s]+", "", description)
+
+
+def _round(value: Any, digits: int) -> Any:
+    return round(value, digits) if isinstance(value, float) else value
+
+
+def player_groups(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What the exit tests of M15 step 6a compare of the scenarios `keys`, `autohide`, `seek` and
+    `menus` after each step group (the record after the load, the first, is not a group's):
+
+    - `video`: `paused`, `ended`, `muted`, `volume`, `rate`, `seeking` and `readyState` of the
+      page's video at the end of the group;
+    - `ct`: its `currentTime`; `ctAtInput`: that time taken back to the first input event of the
+      group (minus the time since, while it plays: Playwright's calls take real time that swb's
+      do not, so the playheads of the two differ by the extra time); `jump`: `ctAtInput` minus
+      where the previous group's playhead was at the input (a seek of 10 s gives 10);
+    - `events`: the page's video's events of the group in order (the throttled ones left out;
+      `resize` only in a group with a seek, where its place among `seeking` and `seeked`
+      counts: in another group it comes when the playhead passes 3.96 s, where the stream goes
+      to 720p, and the group of that depends on the real time of the run); `resizes`: the
+      sizes of all the `resize` events of the group; `seekTargets`: the values that the page
+      wrote to `currentTime` (to 0.1 s);
+    - `attrs`: the attribute changes of the player in the group, as `ELEMENT NAME=VALUE`, each
+      once and sorted (the labels that follow the time left out);
+    - `userActive`: the changes of `data-user-active`, `[ELEMENT, VALUE, MS SINCE THE LAST
+      INPUT]` (the controls hide 2 s after it and come back within a few ms of the next one);
+    - the other fields of `__pstate()` that describe the screen: `skin`, `controls` (its
+      opacity and visibility), `volSlider`, `menu`, `popovers`, `expanded`, `pressed`,
+      `active`, `dialogs` and `fsEl`."""
+    log = log_of(records)
+    out = []
+    for before, record in itertools.pairwise(records):
+        part = log[before["len"] : record["len"]]
+        state, last = record["state"], before["state"]
+        inputs = [e for e in part if e["k"] == "input"]
+        started = inputs[0]["t"] if inputs else last["t"]
+        video_events = [
+            e
+            for e in part
+            if e["k"] == "media-ev" and e["o"] == "video#1" and e["ev"] not in THROTTLED
+        ]
+        seeks = any(e["ev"] == "seeking" for e in video_events)
+        events = [e["ev"] for e in video_events if seeks or e["ev"] != "resize"]
+        resizes = [[e["vw"], e["vh"]] for e in video_events if e["ev"] == "resize"]
+        targets = [
+            round(float(e["v"]), 1) for e in part if e["k"] == "set" and e.get("p") == "currentTime"
+        ]
+        attrs: set[str] = set()
+        active: list[list[Any]] = []
+        for e in part:
+            if e["k"] != "attr":
+                continue
+            if e["name"] == "data-user-active":
+                before_input = [i["t"] for i in log if i["k"] == "input" and i["t"] <= e["t"]]
+                since = e["t"] - before_input[-1] if before_input else None
+                item = [e["el"], e["v"], None if since is None else round(since)]
+                if item[:2] not in [a[:2] for a in active]:
+                    active.append(item)
+            elif e["name"] != "data-swbpick" and not any(e["el"].endswith(s) for s in TIMED_ATTRS):
+                attrs.add(f"{_no_id(e['el'])} {e['name']}={e['v']}")
+        video, was = state["video"], last["video"]
+        playing = not video["paused"]
+        at_input = video["ct"] - ((state["t"] - started) / 1000 if playing else 0)
+        was_at_input = was["ct"] + ((started - last["t"]) / 1000 if not was["paused"] else 0)
+        controls = state["controls"] or {}
+        slider = state["volSlider"]
+        out.append(
+            {
+                "video": {
+                    "paused": video["paused"],
+                    "ended": video["ended"],
+                    "muted": video["muted"],
+                    "volume": _round(video["vol"], 4),
+                    "rate": video["rate"],
+                    "seeking": video["seeking"],
+                    "readyState": video["rs"],
+                },
+                "ct": video["ct"],
+                "ctAtInput": round(at_input, 3),
+                "jump": round(at_input - was_at_input, 3),
+                "events": events,
+                "resizes": resizes,
+                "seekTargets": targets,
+                "attrs": sorted(attrs),
+                "userActive": active,
+                "skin": state["skin"],
+                "controls": [controls.get("op"), controls.get("vis")],
+                "volSlider": slider and [slider["op"], slider["vis"], slider["disp"]],
+                # The rendition that "Auto" has chosen at that moment is hls.js's own timing.
+                "menu": [re.sub(r"Auto \(\d+p\)", "Auto (?p)", m) for m in state["menu"]],
+                # The generated ids (`#base-ui-_r47R_d_`) are left out.
+                "popovers": [_no_id(e) for e in state["popovers"]],
+                "expanded": [_no_id(e) for e in state["expanded"]],
+                "pressed": [_no_id(e) for e in state["pressed"]],
+                "active": _no_id(state["active"]),
+                "dialogs": state["dialogs"],
+                "fsEl": state["fsEl"],
+            }
+        )
+    return out
+
+
 def state_lines(records: list[dict[str, Any]]) -> list[str]:
     """One line per `__pstate()` record."""
     out = []
@@ -220,6 +335,11 @@ def _parser() -> argparse.ArgumentParser:
     states.add_argument("run", type=Path)
     same = commands.add_parser("same", help="compare runs without times")
     same.add_argument("runs", type=Path, nargs="+")
+    same.add_argument(
+        "--loose",
+        action="store_true",
+        help="also ignore the cuechange events and the targets of currentTime writes",
+    )
     expect = commands.add_parser("expect", help="the data of the exit test, as JSON")
     expect.add_argument("runs", type=Path, nargs="+")
     data = commands.add_parser(
@@ -242,6 +362,13 @@ def _parser() -> argparse.ArgumentParser:
         "fullscreen", help="the fullscreen API's calls, events and states after each group, as JSON"
     )
     fullscreen.add_argument("run", type=Path)
+    groups = commands.add_parser(
+        "groups",
+        help="the state, events and attribute changes after each group of a run of keys, "
+        "autohide, seek or menus, as JSON",
+    )
+    groups.add_argument("run", type=Path)
+    groups.add_argument("--out", type=Path, help="write the JSON here (a test's data file)")
     return parser
 
 
@@ -254,7 +381,7 @@ def main(argv: list[str]) -> int:
     if args.command == "same":
         if len(args.runs) < 2:
             parser.error("same needs at least two runs")
-        runs = [reduce(log_of(load(path))) for path in args.runs]
+        runs = [reduce(log_of(load(path)), args.loose) for path in args.runs]
         status = 0
         for path, run in zip(args.runs[1:], runs[1:], strict=True):
             difference = first_difference(runs[0], run)
@@ -278,6 +405,13 @@ def main(argv: list[str]) -> int:
         return 0
     if args.command == "fullscreen":
         print(json.dumps(fullscreen_groups(load(args.run)), indent=1))
+        return 0
+    if args.command == "groups":
+        text = json.dumps(player_groups(load(args.run)), indent=1)
+        if args.out:
+            args.out.write_text(text + "\n", encoding="utf-8")
+        else:
+            print(text)
         return 0
     if args.command == "expect":
         results = [expected(log_of(load(path))) for path in args.runs]

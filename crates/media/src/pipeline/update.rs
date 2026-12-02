@@ -167,6 +167,11 @@ impl Pipeline {
                 self.show(f);
             }
         }
+        // `resize` comes before `seeked` (Chromium 148, M15 step 6a: a seek to a place
+        // with a rendition of another size, `seeking`, `waiting`, `resize`, `seeked`).
+        if let Some(size) = self.resized.take() {
+            out.push(Report::Resize { size });
+        }
         let seekable = self.metadata.as_ref().is_none_or(|m| m.info.seekable);
         let position = if seekable {
             s.target_us

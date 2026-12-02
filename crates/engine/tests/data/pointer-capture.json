@@ -1,0 +1,350 @@
+{
+  "cases": [
+    {
+      "name": "capture-on-the-target-move-out-and-release-outside",
+      "viewport": [
+        600,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "window.__log",
+          "value": [
+            "pointerover:inner",
+            "pointerenter:#document",
+            "pointerenter:html",
+            "pointerenter:body",
+            "pointerenter:outer",
+            "pointerenter:inner",
+            "mouseover:inner",
+            "mouseenter:#document",
+            "mouseenter:html",
+            "mouseenter:body",
+            "mouseenter:outer",
+            "mouseenter:inner",
+            "pointermove:inner",
+            "mousemove:inner",
+            "pointerdown:inner",
+            "captured has=true",
+            "mousedown:inner",
+            "gotpointercapture:inner",
+            "pointermove:inner",
+            "mousemove:inner",
+            "pointermove:inner",
+            "mousemove:inner",
+            "pointermove:inner",
+            "mousemove:inner",
+            "pointerup:inner",
+            "mouseup:inner",
+            "lostpointercapture:inner",
+            "click:inner",
+            "pointerout:inner<other",
+            "pointerleave:inner<other",
+            "pointerleave:outer<other",
+            "pointerover:other<inner",
+            "pointerenter:other<inner",
+            "mouseout:inner<other",
+            "mouseleave:inner<other",
+            "mouseleave:outer<other",
+            "mouseover:other<inner",
+            "mouseenter:other<inner",
+            "pointermove:other",
+            "mousemove:other",
+            "pointerout:other<inner",
+            "pointerleave:other<inner",
+            "pointerover:inner<other",
+            "pointerenter:outer<other",
+            "pointerenter:inner<other",
+            "mouseout:other<inner",
+            "mouseleave:other<inner",
+            "mouseover:inner<other",
+            "mouseenter:outer<other",
+            "mouseenter:inner<other",
+            "pointermove:inner",
+            "mousemove:inner"
+          ]
+        },
+        {
+          "kind": "js",
+          "label": "[inner.hasPointerCapture(1), outer.hasPointerCapture(1)]",
+          "value": [
+            false,
+            false
+          ]
+        }
+      ]
+    },
+    {
+      "name": "capture-on-an-ancestor-of-the-target",
+      "viewport": [
+        600,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "window.__log",
+          "value": [
+            "pointerover:track",
+            "pointerenter:#document",
+            "pointerenter:html",
+            "pointerenter:body",
+            "pointerenter:slider",
+            "pointerenter:track",
+            "mouseover:track",
+            "mouseenter:#document",
+            "mouseenter:html",
+            "mouseenter:body",
+            "mouseenter:slider",
+            "mouseenter:track",
+            "pointermove:track",
+            "mousemove:track",
+            "pointerdown:track",
+            "captured",
+            "mousedown:track",
+            "pointerout:track<slider",
+            "pointerleave:track<slider",
+            "pointerover:slider<track",
+            "gotpointercapture:slider",
+            "mouseout:track<slider",
+            "mouseleave:track<slider",
+            "mouseover:slider<track",
+            "pointermove:slider",
+            "mousemove:slider",
+            "pointermove:slider",
+            "mousemove:slider",
+            "pointerup:slider",
+            "mouseup:slider",
+            "lostpointercapture:slider",
+            "click:slider",
+            "pointerout:slider<other",
+            "pointerleave:slider<other",
+            "pointerover:other<slider",
+            "pointerenter:other<slider",
+            "mouseout:slider<other",
+            "mouseleave:slider<other",
+            "mouseover:other<slider",
+            "mouseenter:other<slider"
+          ]
+        },
+        {
+          "kind": "js",
+          "label": "slider.hasPointerCapture(1)",
+          "value": false
+        }
+      ]
+    },
+    {
+      "name": "capture-then-click-without-moving",
+      "viewport": [
+        600,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "window.__log",
+          "value": [
+            "pointerover:track",
+            "pointerenter:#document",
+            "pointerenter:html",
+            "pointerenter:body",
+            "pointerenter:slider",
+            "pointerenter:track",
+            "mouseover:track",
+            "pointermove:track",
+            "mousemove:track",
+            "pointerdown:track",
+            "captured",
+            "mousedown:track",
+            "pointerout:track<slider",
+            "pointerleave:track<slider",
+            "pointerover:slider<track",
+            "gotpointercapture:slider",
+            "mouseover:slider<track",
+            "pointerup:slider",
+            "mouseup:slider",
+            "lostpointercapture:slider",
+            "click:slider",
+            "pointerout:slider<track",
+            "pointerover:track<slider",
+            "pointerenter:track<slider",
+            "mouseover:track<slider"
+          ]
+        },
+        {
+          "kind": "js",
+          "label": "slider.hasPointerCapture(1)",
+          "value": false
+        }
+      ]
+    },
+    {
+      "name": "capture-api-edges",
+      "viewport": [
+        600,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "window.__log",
+          "value": [
+            "set no buttons -> undefined",
+            "has after set without buttons -> false",
+            "set bad id threw NotFoundError: Failed to execute 'setPointerCapture' on 'Element': No active pointer with the given id is found.",
+            "release bad id threw NotFoundError: Failed to execute 'releasePointerCapture' on 'Element': No active pointer with the given id is found.",
+            "has bad id -> false",
+            "set no argument threw TypeError: Failed to execute 'setPointerCapture' on 'Element': 1 argument required, but only 0 present.",
+            "set detached threw InvalidStateError: Failed to execute 'setPointerCapture' on 'Element': InvalidStateError",
+            "typeof -> function,function,function,1",
+            "a pointermove",
+            "set at down -> undefined",
+            "has at down -> true",
+            "b has -> false",
+            "set b at down -> undefined",
+            "a has after b -> false",
+            "b has after b -> true",
+            "micro",
+            "gotpointercapture:b id=1 type=mouse bubbles=true composed=true cancelable=false",
+            "b pointermove",
+            "release a in move -> undefined",
+            "release b in move -> undefined",
+            "lostpointercapture:b id=1 type=mouse bubbles=true composed=true cancelable=false",
+            "b pointermove",
+            "release a in move -> undefined",
+            "release b in move -> undefined"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "capture-target-removed-during-the-press",
+      "viewport": [
+        600,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "window.__log",
+          "value": [
+            "pointerover:a",
+            "pointermove:a",
+            "mousemove:a",
+            "pointerdown:a",
+            "gotpointercapture:a",
+            "pointermove:a",
+            "mousemove:a",
+            "removed",
+            "lostpointercapture:#document",
+            "pointerover:html<a",
+            "pointerout:html<b",
+            "pointerover:b<html",
+            "pointermove:b",
+            "mousemove:b",
+            "pointerup:b",
+            "mouseup:b"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "capture-requested-in-pointerup",
+      "viewport": [
+        600,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "window.__log",
+          "value": [
+            "pointerover:a",
+            "mouseover:a",
+            "pointermove:a",
+            "mousemove:a",
+            "pointerdown:a",
+            "pointerup:a",
+            "has before=false",
+            "has in up=false",
+            "has micro=false",
+            "mouseup:a",
+            "has in mouseup=false",
+            "click:a",
+            "has in click=false",
+            "after up has=false",
+            "pointerout:a<b",
+            "pointerover:b<a",
+            "mouseout:a<b",
+            "mouseover:b<a",
+            "pointermove:b",
+            "mousemove:b",
+            "pointermove:b",
+            "mousemove:b"
+          ]
+        },
+        {
+          "kind": "js",
+          "label": "[a.hasPointerCapture(1), b.hasPointerCapture(1)]",
+          "value": [
+            false,
+            false
+          ]
+        }
+      ]
+    },
+    {
+      "name": "capture-with-a-release-over-an-iframe",
+      "viewport": [
+        600,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "window.log",
+          "value": [
+            "p:pointerover@a",
+            "p:mouseover@a",
+            "p:pointermove@a",
+            "p:mousemove@a",
+            "p:pointerdown@a",
+            "p:mousedown@a",
+            "p:gotpointercapture@a",
+            "p:pointermove@a",
+            "p:mousemove@a",
+            "p:pointermove@a",
+            "p:mousemove@a",
+            "p:pointerup@a",
+            "p:mouseup@a",
+            "p:lostpointercapture@a",
+            "p:click@a",
+            "p:pointerout@a<f",
+            "p:pointerover@f<a",
+            "p:mouseout@a<f",
+            "p:mouseover@f<a",
+            "c:pointerover@c",
+            "c:mouseover@c",
+            "c:pointermove@c",
+            "c:mousemove@c",
+            "c:pointerout@c",
+            "c:mouseout@c",
+            "p:pointerout@f<b",
+            "p:pointerover@b<f",
+            "p:mouseout@f<b",
+            "p:mouseover@b<f",
+            "p:pointermove@b",
+            "p:mousemove@b"
+          ]
+        },
+        {
+          "kind": "js",
+          "label": "a.hasPointerCapture(1)",
+          "value": false
+        }
+      ]
+    }
+  ]
+}

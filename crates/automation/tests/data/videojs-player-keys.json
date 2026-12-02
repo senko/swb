@@ -1,0 +1,2292 @@
+[
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 1,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 3.974,
+  "ctAtInput": -1.064,
+  "jump": -1.064,
+  "events": [
+   "play",
+   "playing",
+   "durationchange"
+  ],
+  "resizes": [
+   [
+    1280,
+    720
+   ]
+  ],
+  "seekTargets": [],
+  "attrs": [
+   "button.media-button.media-play-button aria-label=Pause",
+   "button.media-button.media-play-button data-open=",
+   "button.media-button.media-play-button data-paused=None",
+   "button.media-button.media-play-button data-started=",
+   "button.media-button.media-play-button data-starting-style=",
+   "button.media-button.media-play-button data-starting-style=None",
+   "div.media-popup.media-popup-safe-area data-starting-style=None",
+   "div.media-poster data-visible=None",
+   "div.media-skin.media-container data-controls-visible=",
+   "div.media-skin.media-container data-controls-visible=None",
+   "div.media-slider.media-time-slider data-playing=",
+   "div.video-controls-backdrop data-started=",
+   "div.video-controls-backdrop data-visible=",
+   "div.video-controls-backdrop data-visible=None",
+   "div.video-controls-center data-started=",
+   "div.video-controls-center data-visible=",
+   "div.video-controls-center data-visible=None",
+   "div.video-controls-primary.video-controls-compact-primary data-started=",
+   "div.video-controls-primary.video-controls-compact-primary data-visible=",
+   "div.video-controls-primary.video-controls-compact-primary data-visible=None",
+   "div.video-controls-secondary.video-controls-top-controls data-started=",
+   "div.video-controls-secondary.video-controls-top-controls data-visible=",
+   "div.video-controls-secondary.video-controls-top-controls data-visible=None",
+   "div.video-controls.video-controls-content data-started=",
+   "div.video-controls.video-controls-content data-visible=",
+   "div.video-controls.video-controls-content data-visible=None",
+   "div.video-time-slider-group data-started=",
+   "div.video-time-slider-group data-visible=",
+   "div.video-time-slider-group data-visible=None",
+   "kbd.media-tooltip-shortcut data-starting-style=None",
+   "span data-starting-style=None"
+  ],
+  "userActive": [
+   [
+    "div.video-controls-center",
+    null,
+    2025
+   ],
+   [
+    "div.video-controls-backdrop",
+    null,
+    2025
+   ],
+   [
+    "div.video-time-slider-group",
+    null,
+    2025
+   ],
+   [
+    "div.video-controls-primary.video-controls-compact-primary",
+    null,
+    2025
+   ],
+   [
+    "div.video-controls-secondary.video-controls-top-controls",
+    null,
+    2025
+   ],
+   [
+    "div.video-controls.video-controls-content",
+    null,
+    2025
+   ],
+   [
+    "div.video-controls-center",
+    "",
+    2
+   ],
+   [
+    "div.video-controls-backdrop",
+    "",
+    2
+   ],
+   [
+    "div.video-time-slider-group",
+    "",
+    2
+   ],
+   [
+    "div.video-controls-primary.video-controls-compact-primary",
+    "",
+    2
+   ],
+   [
+    "div.video-controls-secondary.video-controls-top-controls",
+    "",
+    2
+   ],
+   [
+    "div.video-controls.video-controls-content",
+    "",
+    2
+   ]
+  ],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": true,
+   "ended": false,
+   "muted": false,
+   "volume": 1,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 3.981,
+  "ctAtInput": 3.981,
+  "jump": 0.002,
+  "events": [
+   "pause"
+  ],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [
+   "button.media-button.media-play-button aria-label=Play",
+   "button.media-button.media-play-button data-paused=",
+   "div.media-playback-status-indicator data-ending-style=",
+   "div.media-playback-status-indicator data-open=",
+   "div.media-playback-status-indicator data-open=None",
+   "div.media-playback-status-indicator data-starting-style=",
+   "div.media-playback-status-indicator data-starting-style=None",
+   "div.media-slider.media-time-slider data-playing=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 1,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 5.797,
+  "ctAtInput": 3.973,
+  "jump": -0.008,
+  "events": [
+   "play",
+   "playing"
+  ],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [
+   "button.media-button.media-play-button aria-label=Pause",
+   "button.media-button.media-play-button data-paused=None",
+   "div.media-playback-status-indicator data-ending-style=",
+   "div.media-playback-status-indicator data-open=",
+   "div.media-playback-status-indicator data-open=None",
+   "div.media-playback-status-indicator data-starting-style=",
+   "div.media-playback-status-indicator data-starting-style=None",
+   "div.media-slider.media-time-slider data-playing="
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": true,
+   "ended": false,
+   "muted": false,
+   "volume": 1,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 5.8,
+  "ctAtInput": 5.8,
+  "jump": 0.0,
+  "events": [
+   "pause"
+  ],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [
+   "button.media-button.media-play-button aria-label=Play",
+   "button.media-button.media-play-button data-paused=",
+   "div.media-playback-status-indicator data-ending-style=",
+   "div.media-playback-status-indicator data-open=",
+   "div.media-playback-status-indicator data-open=None",
+   "div.media-playback-status-indicator data-starting-style=",
+   "div.media-playback-status-indicator data-starting-style=None",
+   "div.media-slider.media-time-slider data-playing=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 1,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 7.6,
+  "ctAtInput": 5.779,
+  "jump": -0.021,
+  "events": [
+   "play",
+   "playing"
+  ],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [
+   "button.media-button.media-play-button aria-label=Pause",
+   "button.media-button.media-play-button data-paused=None",
+   "div.media-playback-status-indicator data-ending-style=",
+   "div.media-playback-status-indicator data-open=",
+   "div.media-playback-status-indicator data-open=None",
+   "div.media-playback-status-indicator data-starting-style=",
+   "div.media-playback-status-indicator data-starting-style=None",
+   "div.media-slider.media-time-slider data-playing="
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": true,
+   "volume": 1,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 8.958,
+  "ctAtInput": 7.637,
+  "jump": 0.033,
+  "events": [
+   "volumechange"
+  ],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [
+   "button.media-button.media-mute-button aria-label=Unmute",
+   "button.media-button.media-mute-button data-muted=",
+   "button.media-button.media-mute-button data-volume-level=off",
+   "div.media-indicator.media-volume-indicator data-ending-style=",
+   "div.media-indicator.media-volume-indicator data-open=",
+   "div.media-indicator.media-volume-indicator data-open=None",
+   "div.media-indicator.media-volume-indicator data-starting-style=",
+   "div.media-indicator.media-volume-indicator data-starting-style=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 1,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 10.261,
+  "ctAtInput": 8.947,
+  "jump": -0.015,
+  "events": [
+   "volumechange"
+  ],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [
+   "button.media-button.media-mute-button aria-label=Mute",
+   "button.media-button.media-mute-button data-muted=None",
+   "button.media-button.media-mute-button data-volume-level=high",
+   "div.media-indicator.media-volume-indicator data-ending-style=",
+   "div.media-indicator.media-volume-indicator data-open=",
+   "div.media-indicator.media-volume-indicator data-open=None",
+   "div.media-indicator.media-volume-indicator data-starting-style=",
+   "div.media-indicator.media-volume-indicator data-starting-style=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 1,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 21.747,
+  "ctAtInput": 20.13,
+  "jump": 9.865,
+  "events": [
+   "seeking",
+   "waiting",
+   "seeked",
+   "canplay",
+   "playing",
+   "canplaythrough"
+  ],
+  "resizes": [],
+  "seekTargets": [
+   20.3
+  ],
+  "attrs": [
+   "button.media-button.media-seek-button data-seeking=",
+   "button.media-button.media-seek-button data-seeking=None",
+   "div.media-seek-indicator data-ending-style=",
+   "div.media-seek-indicator data-open=",
+   "div.media-seek-indicator data-open=None",
+   "div.media-seek-indicator data-starting-style=",
+   "div.media-seek-indicator data-starting-style=None",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-preview data-seeking=",
+   "div.media-slider-preview data-seeking=None",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=None",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=None",
+   "div.media-slider.media-time-slider data-playing=",
+   "div.media-slider.media-time-slider data-playing=None",
+   "div.media-slider.media-time-slider data-seeking=",
+   "div.media-slider.media-time-slider data-seeking=None",
+   "div.media-time-slider-chapter data-seeking=",
+   "div.media-time-slider-chapter data-seeking=None",
+   "div.media-time-slider-chapters data-seeking=",
+   "div.media-time-slider-chapters data-seeking=None",
+   "output.media-time-slider-value data-seeking=",
+   "output.media-time-slider-value data-seeking=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 1,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 12.887,
+  "ctAtInput": 11.271,
+  "jump": -10.479,
+  "events": [
+   "seeking",
+   "waiting",
+   "seeked",
+   "canplay",
+   "playing",
+   "canplaythrough"
+  ],
+  "resizes": [],
+  "seekTargets": [
+   11.7
+  ],
+  "attrs": [
+   "button.media-button.media-seek-button data-seeking=",
+   "button.media-button.media-seek-button data-seeking=None",
+   "div.media-seek-indicator data-ending-style=",
+   "div.media-seek-indicator data-open=",
+   "div.media-seek-indicator data-open=None",
+   "div.media-seek-indicator data-starting-style=",
+   "div.media-seek-indicator data-starting-style=None",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-preview data-seeking=",
+   "div.media-slider-preview data-seeking=None",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=None",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=None",
+   "div.media-slider.media-time-slider data-playing=",
+   "div.media-slider.media-time-slider data-playing=None",
+   "div.media-slider.media-time-slider data-seeking=",
+   "div.media-slider.media-time-slider data-seeking=None",
+   "div.media-time-slider-chapter data-seeking=",
+   "div.media-time-slider-chapter data-seeking=None",
+   "div.media-time-slider-chapters data-seeking=",
+   "div.media-time-slider-chapters data-seeking=None",
+   "output.media-time-slider-value data-seeking=",
+   "output.media-time-slider-value data-seeking=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 1,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 24.149,
+  "ctAtInput": 22.533,
+  "jump": 9.637,
+  "events": [
+   "seeking",
+   "waiting",
+   "seeked",
+   "canplay",
+   "playing",
+   "canplaythrough"
+  ],
+  "resizes": [],
+  "seekTargets": [
+   22.9
+  ],
+  "attrs": [
+   "button.media-button.media-seek-button data-seeking=",
+   "button.media-button.media-seek-button data-seeking=None",
+   "div.media-seek-indicator data-ending-style=",
+   "div.media-seek-indicator data-open=",
+   "div.media-seek-indicator data-open=None",
+   "div.media-seek-indicator data-starting-style=",
+   "div.media-seek-indicator data-starting-style=None",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-preview data-seeking=",
+   "div.media-slider-preview data-seeking=None",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=None",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=None",
+   "div.media-slider.media-time-slider data-playing=",
+   "div.media-slider.media-time-slider data-playing=None",
+   "div.media-slider.media-time-slider data-seeking=",
+   "div.media-slider.media-time-slider data-seeking=None",
+   "div.media-time-slider-chapter data-seeking=",
+   "div.media-time-slider-chapter data-seeking=None",
+   "div.media-time-slider-chapters data-seeking=",
+   "div.media-time-slider-chapters data-seeking=None",
+   "output.media-time-slider-value data-seeking=",
+   "output.media-time-slider-value data-seeking=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 1,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 15.443,
+  "ctAtInput": 13.827,
+  "jump": -10.326,
+  "events": [
+   "seeking",
+   "waiting",
+   "seeked",
+   "canplay",
+   "playing",
+   "canplaythrough"
+  ],
+  "resizes": [],
+  "seekTargets": [
+   14.1
+  ],
+  "attrs": [
+   "button.media-button.media-seek-button data-seeking=",
+   "button.media-button.media-seek-button data-seeking=None",
+   "div.media-seek-indicator data-ending-style=",
+   "div.media-seek-indicator data-open=",
+   "div.media-seek-indicator data-open=None",
+   "div.media-seek-indicator data-starting-style=",
+   "div.media-seek-indicator data-starting-style=None",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-preview data-seeking=",
+   "div.media-slider-preview data-seeking=None",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=None",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=None",
+   "div.media-slider.media-time-slider data-playing=",
+   "div.media-slider.media-time-slider data-playing=None",
+   "div.media-slider.media-time-slider data-seeking=",
+   "div.media-slider.media-time-slider data-seeking=None",
+   "div.media-time-slider-chapter data-seeking=",
+   "div.media-time-slider-chapter data-seeking=None",
+   "div.media-time-slider-chapters data-seeking=",
+   "div.media-time-slider-chapters data-seeking=None",
+   "output.media-time-slider-value data-seeking=",
+   "output.media-time-slider-value data-seeking=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 16.76,
+  "ctAtInput": 15.448,
+  "jump": 0.002,
+  "events": [
+   "volumechange"
+  ],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [
+   "div.media-indicator.media-volume-indicator data-ending-style=",
+   "div.media-indicator.media-volume-indicator data-open=",
+   "div.media-indicator.media-volume-indicator data-open=None",
+   "div.media-indicator.media-volume-indicator data-starting-style=",
+   "div.media-indicator.media-volume-indicator data-starting-style=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 0.9,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 18.079,
+  "ctAtInput": 16.766,
+  "jump": 0.003,
+  "events": [
+   "volumechange"
+  ],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [
+   "div.media-indicator.media-volume-indicator data-ending-style=",
+   "div.media-indicator.media-volume-indicator data-open=",
+   "div.media-indicator.media-volume-indicator data-open=None",
+   "div.media-indicator.media-volume-indicator data-starting-style=",
+   "div.media-indicator.media-volume-indicator data-starting-style=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 19.392,
+  "ctAtInput": 18.08,
+  "jump": -0.002,
+  "events": [
+   "volumechange"
+  ],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [
+   "div.media-indicator.media-volume-indicator data-ending-style=",
+   "div.media-indicator.media-volume-indicator data-open=",
+   "div.media-indicator.media-volume-indicator data-open=None",
+   "div.media-indicator.media-volume-indicator data-starting-style=",
+   "div.media-indicator.media-volume-indicator data-starting-style=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 19.549,
+  "ctAtInput": 17.732,
+  "jump": -1.663,
+  "events": [
+   "seeking",
+   "waiting",
+   "seeked",
+   "canplay",
+   "playing",
+   "canplaythrough"
+  ],
+  "resizes": [],
+  "seekTargets": [
+   18.0
+  ],
+  "attrs": [
+   "button.media-button.media-seek-button data-seeking=",
+   "button.media-button.media-seek-button data-seeking=None",
+   "div.media-seek-indicator data-ending-style=",
+   "div.media-seek-indicator data-open=",
+   "div.media-seek-indicator data-open=None",
+   "div.media-seek-indicator data-starting-style=",
+   "div.media-seek-indicator data-starting-style=None",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-preview data-seeking=",
+   "div.media-slider-preview data-seeking=None",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=None",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=None",
+   "div.media-slider.media-time-slider data-playing=",
+   "div.media-slider.media-time-slider data-playing=None",
+   "div.media-slider.media-time-slider data-seeking=",
+   "div.media-slider.media-time-slider data-seeking=None",
+   "div.media-time-slider-chapter data-seeking=",
+   "div.media-time-slider-chapter data-seeking=None",
+   "div.media-time-slider-chapters data-seeking=",
+   "div.media-time-slider-chapters data-seeking=None",
+   "output.media-time-slider-value data-seeking=",
+   "output.media-time-slider-value data-seeking=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 34.007,
+  "ctAtInput": 32.192,
+  "jump": 12.64,
+  "events": [
+   "seeking",
+   "waiting",
+   "seeked",
+   "canplay",
+   "playing",
+   "canplaythrough"
+  ],
+  "resizes": [],
+  "seekTargets": [
+   32.3
+  ],
+  "attrs": [
+   "button.media-button.media-seek-button data-seeking=",
+   "button.media-button.media-seek-button data-seeking=None",
+   "div.media-seek-indicator data-ending-style=",
+   "div.media-seek-indicator data-open=",
+   "div.media-seek-indicator data-open=None",
+   "div.media-seek-indicator data-starting-style=",
+   "div.media-seek-indicator data-starting-style=None",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-preview data-seeking=",
+   "div.media-slider-preview data-seeking=None",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=None",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=None",
+   "div.media-slider.media-time-slider data-playing=",
+   "div.media-slider.media-time-slider data-playing=None",
+   "div.media-slider.media-time-slider data-seeking=",
+   "div.media-slider.media-time-slider data-seeking=None",
+   "div.media-time-slider-chapter data-seeking=",
+   "div.media-time-slider-chapter data-seeking=None",
+   "div.media-time-slider-chapters data-seeking=",
+   "div.media-time-slider-chapters data-seeking=None",
+   "output.media-time-slider-value data-seeking=",
+   "output.media-time-slider-value data-seeking=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 1.72,
+  "ctAtInput": -0.093,
+  "jump": -34.103,
+  "events": [
+   "seeking",
+   "waiting",
+   "resize",
+   "seeked",
+   "canplay",
+   "playing",
+   "canplaythrough"
+  ],
+  "resizes": [
+   [
+    960,
+    540
+   ]
+  ],
+  "seekTargets": [
+   0.0
+  ],
+  "attrs": [
+   "button.media-button.media-seek-button data-seeking=",
+   "button.media-button.media-seek-button data-seeking=None",
+   "div.media-seek-indicator data-ending-style=",
+   "div.media-seek-indicator data-open=",
+   "div.media-seek-indicator data-open=None",
+   "div.media-seek-indicator data-starting-style=",
+   "div.media-seek-indicator data-starting-style=None",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-preview data-seeking=",
+   "div.media-slider-preview data-seeking=None",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=None",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=None",
+   "div.media-slider.media-time-slider data-playing=",
+   "div.media-slider.media-time-slider data-playing=None",
+   "div.media-slider.media-time-slider data-seeking=",
+   "div.media-slider.media-time-slider data-seeking=None",
+   "div.media-time-slider-chapter data-seeking=",
+   "div.media-time-slider-chapter data-seeking=None",
+   "div.media-time-slider-chapters data-seeking=",
+   "div.media-time-slider-chapters data-seeking=None",
+   "output.media-time-slider-value data-seeking=",
+   "output.media-time-slider-value data-seeking=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": true,
+   "ended": true,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 35.925,
+  "ctAtInput": 35.925,
+  "jump": 34.203,
+  "events": [
+   "seeking",
+   "waiting",
+   "seeked",
+   "canplay",
+   "playing",
+   "canplaythrough",
+   "pause",
+   "ended"
+  ],
+  "resizes": [],
+  "seekTargets": [
+   35.9
+  ],
+  "attrs": [
+   "button.media-button.media-play-button aria-label=Replay",
+   "button.media-button.media-play-button data-ended=",
+   "button.media-button.media-play-button data-paused=",
+   "button.media-button.media-seek-button data-seeking=",
+   "button.media-button.media-seek-button data-seeking=None",
+   "div.media-seek-indicator data-ending-style=",
+   "div.media-seek-indicator data-open=",
+   "div.media-seek-indicator data-open=None",
+   "div.media-seek-indicator data-starting-style=",
+   "div.media-seek-indicator data-starting-style=None",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-preview data-seeking=",
+   "div.media-slider-preview data-seeking=None",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=None",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=None",
+   "div.media-slider.media-time-slider data-playing=None",
+   "div.media-slider.media-time-slider data-seeking=",
+   "div.media-slider.media-time-slider data-seeking=None",
+   "div.media-time-slider-chapter data-seeking=",
+   "div.media-time-slider-chapter data-seeking=None",
+   "div.media-time-slider-chapters data-seeking=",
+   "div.media-time-slider-chapters data-seeking=None",
+   "output.media-time-slider-value data-seeking=",
+   "output.media-time-slider-value data-seeking=None"
+  ],
+  "userActive": [
+   [
+    "div.video-controls-center",
+    null,
+    2008
+   ],
+   [
+    "div.video-controls-backdrop",
+    null,
+    2008
+   ],
+   [
+    "div.video-time-slider-group",
+    null,
+    2008
+   ],
+   [
+    "div.video-controls-primary.video-controls-compact-primary",
+    null,
+    2008
+   ],
+   [
+    "div.video-controls-secondary.video-controls-top-controls",
+    null,
+    2008
+   ],
+   [
+    "div.video-controls.video-controls-content",
+    null,
+    2008
+   ]
+  ],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": true,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 0,
+  "ctAtInput": 0,
+  "jump": -35.925,
+  "events": [
+   "seeking",
+   "seeked",
+   "canplay",
+   "canplaythrough"
+  ],
+  "resizes": [],
+  "seekTargets": [
+   0.0
+  ],
+  "attrs": [
+   "button.media-button.media-play-button aria-label=Play",
+   "button.media-button.media-play-button data-ended=None",
+   "button.media-button.media-play-button data-started=None",
+   "button.media-button.media-seek-button data-seeking=",
+   "button.media-button.media-seek-button data-seeking=None",
+   "div.media-poster data-visible=",
+   "div.media-seek-indicator data-ending-style=",
+   "div.media-seek-indicator data-open=",
+   "div.media-seek-indicator data-open=None",
+   "div.media-seek-indicator data-starting-style=",
+   "div.media-seek-indicator data-starting-style=None",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-buffer.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=",
+   "div.media-slider-fill.media-time-slider-chapter-layer data-seeking=None",
+   "div.media-slider-preview data-seeking=",
+   "div.media-slider-preview data-seeking=None",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=",
+   "div.media-slider-thumb.media-time-slider-thumb data-seeking=None",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=",
+   "div.media-slider-track.media-time-slider-chapter-track data-seeking=None",
+   "div.media-slider.media-time-slider data-seeking=",
+   "div.media-slider.media-time-slider data-seeking=None",
+   "div.media-time-slider-chapter data-seeking=",
+   "div.media-time-slider-chapter data-seeking=None",
+   "div.media-time-slider-chapters data-seeking=",
+   "div.media-time-slider-chapters data-seeking=None",
+   "div.video-controls-backdrop data-started=None",
+   "div.video-controls-center data-started=None",
+   "div.video-controls-primary.video-controls-compact-primary data-started=None",
+   "div.video-controls-secondary.video-controls-top-controls data-started=None",
+   "div.video-controls.video-controls-content data-started=None",
+   "div.video-time-slider-group data-started=None",
+   "output.media-time-slider-value data-seeking=",
+   "output.media-time-slider-value data-seeking=None"
+  ],
+  "userActive": [
+   [
+    "div.video-controls-center",
+    "",
+    12
+   ],
+   [
+    "div.video-controls-backdrop",
+    "",
+    12
+   ],
+   [
+    "div.video-time-slider-group",
+    "",
+    12
+   ],
+   [
+    "div.video-controls-primary.video-controls-compact-primary",
+    "",
+    12
+   ],
+   [
+    "div.video-controls-secondary.video-controls-top-controls",
+    "",
+    12
+   ],
+   [
+    "div.video-controls.video-controls-content",
+    "",
+    12
+   ],
+   [
+    "div.video-controls-center",
+    null,
+    2010
+   ],
+   [
+    "div.video-controls-backdrop",
+    null,
+    2010
+   ],
+   [
+    "div.video-time-slider-group",
+    null,
+    2010
+   ],
+   [
+    "div.video-controls-primary.video-controls-compact-primary",
+    null,
+    2010
+   ],
+   [
+    "div.video-controls-secondary.video-controls-top-controls",
+    null,
+    2010
+   ],
+   [
+    "div.video-controls.video-controls-content",
+    null,
+    2010
+   ]
+  ],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": true,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1.25,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 0,
+  "ctAtInput": 0,
+  "jump": 0,
+  "events": [
+   "ratechange"
+  ],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [],
+  "userActive": [
+   [
+    "div.video-controls-center",
+    "",
+    5
+   ],
+   [
+    "div.video-controls-backdrop",
+    "",
+    5
+   ],
+   [
+    "div.video-time-slider-group",
+    "",
+    5
+   ],
+   [
+    "div.video-controls-primary.video-controls-compact-primary",
+    "",
+    5
+   ],
+   [
+    "div.video-controls-secondary.video-controls-top-controls",
+    "",
+    5
+   ],
+   [
+    "div.video-controls.video-controls-content",
+    "",
+    5
+   ]
+  ],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1.25\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": true,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 0,
+  "ctAtInput": 0,
+  "jump": 0,
+  "events": [
+   "ratechange"
+  ],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": true,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 0,
+  "ctAtInput": 0,
+  "jump": 0,
+  "events": [],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": true,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 0,
+  "ctAtInput": 0,
+  "jump": 0,
+  "events": [],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [
+   "div.media-indicator.media-status-indicator data-ending-style=",
+   "div.media-indicator.media-status-indicator data-open=",
+   "div.media-indicator.media-status-indicator data-open=None",
+   "div.media-indicator.media-status-indicator data-starting-style=",
+   "div.media-indicator.media-status-indicator data-starting-style=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "null"
+ },
+ {
+  "video": {
+   "paused": true,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 0,
+  "ctAtInput": 0,
+  "jump": 0,
+  "events": [],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [
+   "button.media-button.media-fullscreen-button aria-label=Exit fullscreen",
+   "button.media-button.media-fullscreen-button data-fullscreen=",
+   "button.media-button.media-play-button data-ending-style=",
+   "button.media-button.media-play-button data-ending-style=None",
+   "button.media-button.media-play-button data-open=None",
+   "div.media-indicator.media-status-indicator data-ending-style=",
+   "div.media-indicator.media-status-indicator data-open=",
+   "div.media-indicator.media-status-indicator data-open=None",
+   "div.media-indicator.media-status-indicator data-starting-style=",
+   "div.media-indicator.media-status-indicator data-starting-style=None",
+   "div.media-popup.media-popup-safe-area data-ending-style=",
+   "kbd.media-tooltip-shortcut data-ending-style=",
+   "span data-ending-style="
+  ],
+  "userActive": [
+   [
+    "div.video-controls-center",
+    null,
+    2003
+   ],
+   [
+    "div.video-controls-backdrop",
+    null,
+    2003
+   ],
+   [
+    "div.video-time-slider-group",
+    null,
+    2003
+   ],
+   [
+    "div.video-controls-primary.video-controls-compact-primary",
+    null,
+    2003
+   ],
+   [
+    "div.video-controls-secondary.video-controls-top-controls",
+    null,
+    2003
+   ],
+   [
+    "div.video-controls.video-controls-content",
+    null,
+    2003
+   ]
+  ],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "div.media-skin.media-container"
+ },
+ {
+  "video": {
+   "paused": true,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 0,
+  "ctAtInput": 0,
+  "jump": 0,
+  "events": [],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [],
+  "userActive": [
+   [
+    "div.video-controls-center",
+    "",
+    2
+   ],
+   [
+    "div.video-controls-backdrop",
+    "",
+    2
+   ],
+   [
+    "div.video-time-slider-group",
+    "",
+    2
+   ],
+   [
+    "div.video-controls-primary.video-controls-compact-primary",
+    "",
+    2
+   ],
+   [
+    "div.video-controls-secondary.video-controls-top-controls",
+    "",
+    2
+   ],
+   [
+    "div.video-controls.video-controls-content",
+    "",
+    2
+   ]
+  ],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "div.media-skin.media-container",
+  "dialogs": [],
+  "fsEl": "div.media-skin.media-container"
+ },
+ {
+  "video": {
+   "paused": true,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 0,
+  "ctAtInput": 0,
+  "jump": 0,
+  "events": [],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [],
+  "userActive": [
+   [
+    "div.video-controls-center",
+    null,
+    2002
+   ],
+   [
+    "div.video-controls-backdrop",
+    null,
+    2002
+   ],
+   [
+    "div.video-time-slider-group",
+    null,
+    2002
+   ],
+   [
+    "div.video-controls-primary.video-controls-compact-primary",
+    null,
+    2002
+   ],
+   [
+    "div.video-controls-secondary.video-controls-top-controls",
+    null,
+    2002
+   ],
+   [
+    "div.video-controls.video-controls-content",
+    null,
+    2002
+   ],
+   [
+    "div.video-controls-center",
+    "",
+    2
+   ],
+   [
+    "div.video-controls-backdrop",
+    "",
+    2
+   ],
+   [
+    "div.video-time-slider-group",
+    "",
+    2
+   ],
+   [
+    "div.video-controls-primary.video-controls-compact-primary",
+    "",
+    2
+   ],
+   [
+    "div.video-controls-secondary.video-controls-top-controls",
+    "",
+    2
+   ],
+   [
+    "div.video-controls.video-controls-content",
+    "",
+    2
+   ]
+  ],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "body.relative.font-sans",
+  "dialogs": [],
+  "fsEl": "div.media-skin.media-container"
+ },
+ {
+  "video": {
+   "paused": false,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 1.569,
+  "ctAtInput": -0.381,
+  "jump": -0.381,
+  "events": [
+   "play",
+   "playing"
+  ],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [
+   "button.media-button.media-play-button aria-label=Pause",
+   "button.media-button.media-play-button data-open=",
+   "button.media-button.media-play-button data-paused=None",
+   "button.media-button.media-play-button data-started=",
+   "button.media-button.media-play-button data-starting-style=",
+   "button.media-button.media-play-button data-starting-style=None",
+   "div.media-popup.media-popup-safe-area data-starting-style=None",
+   "div.media-poster data-visible=None",
+   "div.media-slider.media-time-slider data-playing=",
+   "div.video-controls-backdrop data-started=",
+   "div.video-controls-center data-started=",
+   "div.video-controls-primary.video-controls-compact-primary data-started=",
+   "div.video-controls-secondary.video-controls-top-controls data-started=",
+   "div.video-controls.video-controls-content data-started=",
+   "div.video-time-slider-group data-started=",
+   "kbd.media-tooltip-shortcut data-starting-style=None",
+   "span data-starting-style=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "button.media-button.media-play-button",
+  "dialogs": [],
+  "fsEl": "div.media-skin.media-container"
+ },
+ {
+  "video": {
+   "paused": true,
+   "ended": false,
+   "muted": false,
+   "volume": 0.95,
+   "rate": 1,
+   "seeking": false,
+   "readyState": 4
+  },
+  "ct": 1.572,
+  "ctAtInput": 1.572,
+  "jump": 0.0,
+  "events": [
+   "pause"
+  ],
+  "resizes": [],
+  "seekTargets": [],
+  "attrs": [
+   "button.media-button.media-play-button aria-label=Play",
+   "button.media-button.media-play-button data-paused=",
+   "div.media-slider.media-time-slider data-playing=None"
+  ],
+  "userActive": [],
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "controls": [
+   "1",
+   "visible"
+  ],
+  "volSlider": null,
+  "menu": [
+   "QualityAuto (?p)",
+   "AudioDefault (hidden)",
+   "Speed1\u00d7",
+   "CaptionsOff (hidden)"
+  ],
+  "popovers": [
+   "div.media-popup.media-popup-safe-area"
+  ],
+  "expanded": [
+   "button.flex.size-10=false",
+   "button.md:hidden.inline-flex=false",
+   "button.media-button.media-mute-button=false",
+   "button.media-button.media-settings-menu-trigger=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false",
+   "div.media-menu-trigger-item=false"
+  ],
+  "pressed": [],
+  "active": "button.media-button.media-play-button",
+  "dialogs": [],
+  "fsEl": "div.media-skin.media-container"
+ }
+]

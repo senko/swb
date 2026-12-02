@@ -48,6 +48,25 @@ def test_extras_wait_before_a_group_and_a_negative_one_shortens_a_wait():
         swb_run.flatten(GROUPS, [0, -9], record=False)
 
 
+def test_extras_after_wait_at_the_end_of_a_group_and_never_shorten():
+    steps = swb_run.flatten(GROUPS, [0, 1.5], record=False, after=True)
+    assert steps[-1] == {"wait": 1500} and steps.count({"wait": 1500}) == 1
+    with pytest.raises(ValueError, match="cannot come after"):
+        swb_run.flatten(GROUPS, [0, -0.5], record=False, after=True)
+
+
+def test_the_extras_of_a_chromium_run_are_what_its_groups_took_beyond_their_waits():
+    records = [{"state": {"t": 1000}}, {"state": {"t": 5000}}, {"state": {"t": 7300}}]
+    assert swb_run.extras_of(GROUPS, records) == [1.0, 0.0]
+
+
+def test_the_group_steps_of_the_input_tests_are_the_checked_in_data():
+    path = swb_run.ROOT / "crates/automation/tests/data/videojs-player-groups-steps.json"
+    assert json.loads(path.read_text(encoding="utf-8")) == swb_run.group_steps()
+    for groups in swb_run.group_steps().values():
+        assert groups and all(g["steps"] and g["name"] for g in groups)
+
+
 def test_the_source_groups_are_not_changed():
     before = json.dumps(GROUPS)
     swb_run.flatten(GROUPS, [0, -0.5])

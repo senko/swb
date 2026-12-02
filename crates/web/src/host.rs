@@ -711,6 +711,16 @@ pub struct KeyframeInfo {
     pub values: Vec<(String, String)>,
 }
 
+/// Why `setPointerCapture()` or `releasePointerCapture()` throws (Chromium 148, measured with
+/// `tools/probes/pointer-capture.json`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointerCaptureError {
+    /// No active pointer has the id: `NotFoundError`.
+    NoPointer,
+    /// The element is not connected: `InvalidStateError`.
+    NotConnected,
+}
+
 /// Why a `requestFullscreen()` or `exitFullscreen()` promise rejects
 /// (Chromium 148: a `TypeError` with these messages, measured with
 /// `tools/probes/fullscreen-api.json`).
@@ -1221,6 +1231,37 @@ pub trait EngineHost: Any {
     fn fullscreen_exit(&mut self, webkit: bool) -> Option<u64> {
         let _ = webkit;
         None
+    }
+
+    /// `element.setPointerCapture(pointerId)` (Pointer Events "Pointer capture", M15 step 6a):
+    /// `node` becomes the pending capture target of the pointer, if a button is held; the
+    /// capture takes effect before the next pointer event. `NoPointer` if no such pointer is
+    /// active (only the mouse, id 1, is), `NotConnected` for a node outside the document.
+    fn set_pointer_capture(
+        &mut self,
+        node: NodeId,
+        pointer_id: i32,
+    ) -> Result<(), PointerCaptureError> {
+        let _ = (node, pointer_id);
+        Err(PointerCaptureError::NoPointer)
+    }
+
+    /// `element.releasePointerCapture(pointerId)`: `node` is no longer the pending capture
+    /// target; `NoPointer` if the pointer is not active.
+    fn release_pointer_capture(
+        &mut self,
+        node: NodeId,
+        pointer_id: i32,
+    ) -> Result<(), PointerCaptureError> {
+        let _ = (node, pointer_id);
+        Err(PointerCaptureError::NoPointer)
+    }
+
+    /// `element.hasPointerCapture(pointerId)`: `node` is the pending capture target of the
+    /// pointer.
+    fn has_pointer_capture(&mut self, node: NodeId, pointer_id: i32) -> bool {
+        let _ = (node, pointer_id);
+        false
     }
 
     /// The `iframe` element of the document that holds the focus through

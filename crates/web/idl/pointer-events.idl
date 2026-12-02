@@ -26,7 +26,8 @@
 // - The members of PointerEvent that no mouse-only browser fills (`persistentDeviceId`
 //   stays) are all there; `getCoalescedEvents` has no [SecureContext]
 //   (Chromium has it on http://127.0.0.1 and file: pages).
-// - `Element.setPointerCapture` and its two partners, `Navigator.maxTouchPoints`
+// - `Element.setPointerCapture` and its two partners are there since M15 step 6a
+//   (the time slider of the hero captures the pointer); `Navigator.maxTouchPoints`
 //   and `onpointerrawupdate` are not copied (docs/roadmap.md, backlog).
 // - The pointer event handler attributes (`onpointerover`, ...) are in
 //   html.idl with the other GlobalEventHandlers.
@@ -164,6 +165,12 @@ dictionary PointerEventInit : MouseEventInit {
   long persistentDeviceId = 0;
   sequence<PointerEvent> coalescedEvents = [];
   sequence<PointerEvent> predictedEvents = [];
+};
+
+partial interface Element {
+  undefined setPointerCapture(long pointerId);
+  undefined releasePointerCapture(long pointerId);
+  boolean hasPointerCapture(long pointerId);
 };
 
 partial interface mixin GlobalEventHandlers {

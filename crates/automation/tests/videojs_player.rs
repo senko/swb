@@ -232,6 +232,15 @@ fn differences(scenario: &str, log: &[Value], departures: &[(&str, &str)]) -> Ve
 /// No console error, no failure of the log's own hooks, no `waiting` of the page's video
 /// and no error of the element.
 fn assert_clean(page: &mut Page, log: &[Value], scenario: &str) {
+    assert_no_errors(page, log, scenario);
+    let waiting = log
+        .iter()
+        .any(|e| e["k"] == "media-ev" && e["ev"] == "waiting");
+    assert!(!waiting, "{scenario}: the video waited for data");
+}
+
+/// [`assert_clean`] without the check for `waiting` (a scenario with seeks has it).
+fn assert_no_errors(page: &mut Page, log: &[Value], scenario: &str) {
     assert_eq!(
         console_errors(page),
         Vec::<String>::new(),
@@ -242,10 +251,6 @@ fn assert_clean(page: &mut Page, log: &[Value], scenario: &str) {
         hook.is_empty(),
         "{scenario}: the log's hooks failed: {hook:?}"
     );
-    let waiting = log
-        .iter()
-        .any(|e| e["k"] == "media-ev" && e["ev"] == "waiting");
-    assert!(!waiting, "{scenario}: the video waited for data");
     assert_eq!(
         value(page, "document.querySelector('video').error"),
         Value::Null,
@@ -510,6 +515,617 @@ fn the_fullscreen_scenario_gives_chromiums_states() {
         assert!(rects.len() >= 4);
         assert_eq!(rects[0]["rect"], json!([0, 0, 1280, 800]));
         assert_clean(&mut page, &log, "fullscreen");
+    });
+}
+
+// ---- M15 step 6a: keys, auto-hide, seek and menus, group by group ----------------------------
+
+/// The step groups of the scenarios `keys`, `autohide`, `seek` and `menus` for swb
+/// (`python3 tools/player/swb_run.py group-steps-data`): `tools/player/steps/SCENARIO.json` with
+/// the time that Playwright's calls take in Chromium's first run added as a wait at the end of
+/// each group (swb's steps take none), and the `:has-text()` clicks converted.
+const GROUP_STEPS: &str = include_str!("data/videojs-player-groups-steps.json");
+
+/// The page's state and the length of the player log, after the load and after each group:
+/// what the `record` step of the Chromium runs writes.
+struct Snapshot {
+    state: Value,
+    len: usize,
+}
+
+fn snapshot(page: &mut Page) -> Snapshot {
+    let state = value(page, "JSON.parse(window.__pstate())");
+    let len = value(page, "window.__plog.length").as_u64().unwrap();
+    Snapshot {
+        state,
+        len: usize::try_from(len).unwrap(),
+    }
+}
+
+/// An element description (`tag#id.class`) without its generated id.
+fn without_id(text: &str) -> String {
+    let mut out = String::new();
+    let mut skipping = false;
+    for c in text.chars() {
+        if c == '#' {
+            skipping = true;
+            continue;
+        }
+        if skipping && (c == '.' || c == '=' || c.is_whitespace()) {
+            skipping = false;
+        }
+        if !skipping {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// A menu entry with the rendition that "Auto" has chosen taken out (`Auto (540p)`).
+fn without_auto_rendition(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(i) = rest.find("Auto (") {
+        let after = &rest[i + 6..];
+        let digits = after.chars().take_while(char::is_ascii_digit).count();
+        if digits > 0 && after[digits..].starts_with("p)") {
+            out.push_str(&rest[..i]);
+            out.push_str("Auto (?p)");
+            rest = &after[digits + 2..];
+        } else {
+            out.push_str(&rest[..i + 6]);
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The attribute changes whose values follow the time of the video, not the step group.
+const TIMED_ATTRIBUTES: [&str; 3] = [
+    "remaining-time-value",
+    "current-time-value",
+    "duration-value",
+];
+
+/// `x` rounded to `digits` decimals.
+fn round(x: f64, digits: i32) -> f64 {
+    let k = 10f64.powi(digits);
+    (x * k).round() / k
+}
+
+/// The events of the page's video in a part of the log (the throttled ones left out; `resize`
+/// only in a part with a seek), the sizes of all its `resize` events, and the values that the
+/// page wrote to `currentTime` (to 0.1 s).
+fn video_events(part: &[Value]) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
+    let events: Vec<&Value> = part
+        .iter()
+        .filter(|e| {
+            e["k"] == "media-ev"
+                && e["o"] == "video#1"
+                && !["timeupdate", "progress", "stalled", "suspend"]
+                    .contains(&e["ev"].as_str().unwrap())
+        })
+        .collect();
+    let seeks = events.iter().any(|e| e["ev"] == "seeking");
+    let names = events
+        .iter()
+        .filter(|e| seeks || e["ev"] != "resize")
+        .map(|e| e["ev"].clone())
+        .collect();
+    let resizes = events
+        .iter()
+        .filter(|e| e["ev"] == "resize")
+        .map(|e| json!([e["vw"], e["vh"]]))
+        .collect();
+    let targets = part
+        .iter()
+        .filter(|e| e["k"] == "set" && e["p"] == "currentTime")
+        .map(|e| json!(round(e["v"].as_f64().unwrap(), 1)))
+        .collect();
+    (names, resizes, targets)
+}
+
+/// The attribute changes in a part of the log, as `ELEMENT NAME=VALUE` (each once; the labels that
+/// follow the time and the tool's mark left out), and the changes of `data-user-active` with the
+/// ms since the last input of the whole `log`.
+fn attribute_changes(
+    part: &[Value],
+    log: &[Value],
+) -> (std::collections::BTreeSet<String>, Vec<Value>) {
+    let mut attrs = std::collections::BTreeSet::new();
+    let mut active: Vec<Value> = Vec::new();
+    for e in part.iter().filter(|e| e["k"] == "attr") {
+        let el = e["el"].as_str().unwrap();
+        let v = match &e["v"] {
+            Value::Null => "None".to_owned(),
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        if e["name"] == "data-user-active" {
+            let t = e["t"].as_f64().unwrap();
+            let since = log
+                .iter()
+                .rfind(|i| i["k"] == "input" && i["t"].as_f64().unwrap() <= t)
+                .map(|i| round(t - i["t"].as_f64().unwrap(), 0));
+            let item = json!([el, e["v"], since]);
+            if !active.iter().any(|a| a[0] == item[0] && a[1] == item[1]) {
+                active.push(item);
+            }
+        } else if e["name"] != "data-swbpick" && !TIMED_ATTRIBUTES.iter().any(|s| el.ends_with(s)) {
+            attrs.insert(format!(
+                "{} {}={v}",
+                without_id(el),
+                e["name"].as_str().unwrap()
+            ));
+        }
+    }
+    (attrs, active)
+}
+
+/// `tools/player/plog.py groups`: what each step group did, from the snapshots before and
+/// after it and the whole player log (see `plog.py`'s `player_groups` for the fields).
+fn group_records(snapshots: &[Snapshot], log: &[Value]) -> Vec<Value> {
+    let strings = |v: &Value| -> Vec<Value> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|e| json!(without_id(e.as_str().unwrap())))
+            .collect()
+    };
+    snapshots
+        .windows(2)
+        .map(|pair| {
+            let (before, record) = (&pair[0], &pair[1]);
+            let part = &log[before.len.min(log.len())..record.len.min(log.len())];
+            let (state, last) = (&record.state, &before.state);
+            let started = part
+                .iter()
+                .find(|e| e["k"] == "input")
+                .map_or(last["t"].as_f64().unwrap(), |e| e["t"].as_f64().unwrap());
+            let (events, resizes, targets) = video_events(part);
+            let (attrs, active) = attribute_changes(part, log);
+            let (video, was) = (&state["video"], &last["video"]);
+            let playing = video["paused"] == json!(false);
+            let ct = video["ct"].as_f64().unwrap();
+            let at_input = ct
+                - if playing {
+                    (state["t"].as_f64().unwrap() - started) / 1000.0
+                } else {
+                    0.0
+                };
+            let was_at_input = was["ct"].as_f64().unwrap()
+                + if was["paused"] == json!(false) {
+                    (started - last["t"].as_f64().unwrap()) / 1000.0
+                } else {
+                    0.0
+                };
+            let controls = &state["controls"];
+            let slider = &state["volSlider"];
+            json!({
+                "video": {
+                    "paused": video["paused"],
+                    "ended": video["ended"],
+                    "muted": video["muted"],
+                    "volume": round(video["vol"].as_f64().unwrap(), 4),
+                    "rate": video["rate"],
+                    "seeking": video["seeking"],
+                    "readyState": video["rs"],
+                },
+                "ct": ct,
+                "ctAtInput": round(at_input, 3),
+                "jump": round(at_input - was_at_input, 3),
+                "events": events,
+                "resizes": resizes,
+                "seekTargets": targets,
+                "attrs": attrs,
+                "userActive": active,
+                "skin": state["skin"],
+                "controls": [controls["op"], controls["vis"]],
+                "volSlider": if slider.is_null() {
+                    Value::Null
+                } else {
+                    json!([slider["op"], slider["vis"], slider["disp"]])
+                },
+                "menu": state["menu"].as_array().unwrap().iter()
+                    .map(|m| json!(without_auto_rendition(m.as_str().unwrap()))).collect::<Vec<_>>(),
+                "popovers": strings(&state["popovers"]),
+                "expanded": strings(&state["expanded"]),
+                "pressed": strings(&state["pressed"]),
+                "active": without_id(state["active"].as_str().unwrap()),
+                "dialogs": state["dialogs"],
+                "fsEl": state["fsEl"],
+            })
+        })
+        .collect()
+}
+
+/// What a scenario's comparison with Chromium looks at beyond the strict fields (`video`,
+/// `events`, `attrs`, `skin`, `controls`, `volSlider`, `menu`, `popovers`, `expanded`,
+/// `pressed`, `active`, `dialogs`, `fsEl`).
+struct Compare<'a> {
+    /// The groups whose playhead at the first input is compared (an absolute seek).
+    absolute: &'a [&'a str],
+    /// The groups whose jump is compared (a relative seek).
+    relative: &'a [&'a str],
+    /// Whether the changes of `data-user-active` are compared, with their delay after the
+    /// last input.
+    user_active: bool,
+    /// Whether the values that the page wrote to `currentTime` are compared (the places that a
+    /// click or a drag on the time slider gives, not the jumps of the keys).
+    seek_targets: bool,
+    /// Attribute changes that contain one of these texts are left out of the comparison (a
+    /// departure, with its reason in the test).
+    ignore_attrs: &'a [&'a str],
+    /// Attribute changes (the whole entry, `ELEMENT NAME=VALUE`) that Chromium has in one group
+    /// and swb does not, left out of the comparison in that group only: (group, entry).
+    ignore_attrs_in: &'a [(&'a str, &'a str)],
+    /// Fields that differ from Chromium in one group, with the reason in the test.
+    departures: &'a [(&'a str, &'a str)],
+}
+
+/// The most that a playhead may differ from Chromium's, in seconds: Chromium's three runs agree
+/// within 0.4 s, and the time between a seek and `seeked` is real decode time that the page
+/// clock of swb (virtual) does not count.
+const PLAYHEAD_TOLERANCE: f64 = 0.6;
+
+/// The most that a place that the page seeks to may differ from Chromium's, in seconds: the
+/// pointer's x is the same and the width of the slider is that of Chromium's layout (the runs
+/// of Chromium differ by 0.03 s: the pointer's sub-pixel place).
+const SEEK_TOLERANCE: f64 = 0.15;
+
+/// The most that the delay of a change of `data-user-active` after the last input may differ
+/// from Chromium's, in ms (Chromium's three runs: 2002 to 2025).
+const USER_ACTIVE_TOLERANCE: f64 = 50.0;
+
+/// Whether two JSON values are equal, numbers by value (`1` and `1.0` are the same here).
+fn same_json(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_json(p, q))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|w| same_json(v, w)))
+        }
+        _ => a == b,
+    }
+}
+
+/// The differences between swb's record of a group and Chromium's.
+fn group_differences(name: &str, got: &Value, want: &Value, compare: &Compare<'_>) -> Vec<String> {
+    let mut problems = Vec::new();
+    for field in [
+        "video",
+        "events",
+        "attrs",
+        "skin",
+        "controls",
+        "volSlider",
+        "menu",
+        "popovers",
+        "expanded",
+        "pressed",
+        "active",
+        "dialogs",
+        "fsEl",
+    ] {
+        if compare.departures.contains(&(name, field)) {
+            continue;
+        }
+        let kept = |v: &Value| -> Value {
+            if field != "attrs" {
+                return v.clone();
+            }
+            let entries = v.as_array().unwrap().iter();
+            let kept = entries
+                .filter(|a| {
+                    let entry = a.as_str().unwrap();
+                    !compare.ignore_attrs.iter().any(|t| entry.contains(t))
+                        && !compare
+                            .ignore_attrs_in
+                            .iter()
+                            .any(|(group, e)| *group == name && *e == entry)
+                })
+                .cloned();
+            Value::Array(kept.collect())
+        };
+        let (g, w) = (kept(&got[field]), kept(&want[field]));
+        if !same_json(&g, &w) {
+            problems.push(format!("{name} {field}:\n  swb:      {g}\n  Chromium: {w}"));
+        }
+    }
+    let mut near = |field: &str| {
+        let (g, w) = (got[field].as_f64().unwrap(), want[field].as_f64().unwrap());
+        if (g - w).abs() > PLAYHEAD_TOLERANCE {
+            problems.push(format!("{name} {field}: swb {g}, Chromium {w}"));
+        }
+    };
+    if compare.absolute.contains(&name) {
+        near("ctAtInput");
+    }
+    if compare.relative.contains(&name) {
+        near("jump");
+    }
+    if compare.seek_targets {
+        let numbers = |v: &Value| -> Vec<f64> {
+            v["seekTargets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_f64().unwrap())
+                .collect()
+        };
+        let (g, w) = (numbers(got), numbers(want));
+        if g.len() != w.len()
+            || g.iter()
+                .zip(&w)
+                .any(|(a, b)| (a - b).abs() > SEEK_TOLERANCE)
+        {
+            problems.push(format!("{name} seek targets: swb {g:?}, Chromium {w:?}"));
+        }
+    }
+    if compare.user_active {
+        let (g, w) = (
+            got["userActive"].as_array().unwrap(),
+            want["userActive"].as_array().unwrap(),
+        );
+        let kinds = |l: &[Value]| {
+            l.iter()
+                .map(|a| (a[0].clone(), a[1].clone()))
+                .collect::<Vec<_>>()
+        };
+        if kinds(g) != kinds(w) {
+            problems.push(format!(
+                "{name} data-user-active changes:\n  swb:      {}\n  Chromium: {}",
+                got["userActive"], want["userActive"]
+            ));
+        }
+        for (a, b) in g.iter().zip(w) {
+            if (a[2].as_f64().unwrap_or(0.0) - b[2].as_f64().unwrap_or(0.0)).abs()
+                > USER_ACTIVE_TOLERANCE
+            {
+                problems.push(format!(
+                    "{name} data-user-active delay: swb {a}, Chromium {b}"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+/// Runs the groups of `scenario` (after `settle` of page time) and compares each with the
+/// reference `want` (`plog.py groups` of Chromium's first run without picture-in-picture).
+/// Returns the problems and the page for further checks.
+fn run_groups(scenario: &str, want: &str, settle: u64, compare: &Compare<'_>) -> Option<Page> {
+    let mut page = hero(Duration::from_millis(settle))?;
+    let all: Value = serde_json::from_str(GROUP_STEPS).unwrap();
+    let groups = all[scenario].as_array().unwrap();
+    let want: Vec<Value> = serde_json::from_str(want).unwrap();
+    assert_eq!(groups.len(), want.len(), "{scenario}: the groups");
+    let mut snapshots = vec![snapshot(&mut page)];
+    for group in groups {
+        run_steps(&mut page, group["steps"].as_array().unwrap()).unwrap();
+        snapshots.push(snapshot(&mut page));
+    }
+    let log = player_log(&mut page);
+    let got = group_records(&snapshots, &log);
+    let mut problems = Vec::new();
+    for ((group, got), want) in groups.iter().zip(&got).zip(&want) {
+        let name = group["name"].as_str().unwrap();
+        problems.extend(group_differences(name, got, want, compare));
+    }
+    // The sizes of all `resize` events, in order: which group has the one at 3.96 s depends on
+    // the real time of Chromium's run.
+    let sizes = |records: &[Value]| -> Vec<Value> {
+        records
+            .iter()
+            .flat_map(|r| r["resizes"].as_array().unwrap().clone())
+            .collect()
+    };
+    if sizes(&got) != sizes(&want) {
+        problems.push(format!(
+            "{scenario} resize sizes: swb {:?}, Chromium {:?}",
+            sizes(&got),
+            sizes(&want)
+        ));
+    }
+    assert!(problems.is_empty(), "{scenario}:\n{}", problems.join("\n"));
+    assert_no_errors(&mut page, &log, scenario);
+    Some(page)
+}
+
+/// What `plog.py groups` made of Chromium's first run of `keys` without picture-in-picture
+/// (`out/m15-f6a/chromium-keys-nopip-1.json`; the three plain and the three `nopip` runs agree
+/// in every compared field, except that a plain run has the picture-in-picture events and
+/// button for the key `i`).
+const KEYS: &str = include_str!("data/videojs-player-keys.json");
+
+/// M15 step 6a, works item 5: the keyboard shortcuts of the hero. 28 groups (Space and `k`, `m`,
+/// the arrows, `l` and `j`, the digits, Home and End, `>` and `<`, `c`, `i`, `f`, Escape, `k`
+/// with the focus on the body, Space and Enter on the focused play button) give Chromium's
+/// states: the video (`paused`, `muted`, `volume`, `playbackRate`, `ended`), its events, the
+/// skin's `data-*`, the indicators that open for a key (`data-open`, `data-starting-style`,
+/// `data-ending-style`), the fullscreen element, the focus. The playhead is compared where it is
+/// not the real time of the run: a jump of 10 s for the arrows, `l` and `j`, the place for the
+/// digits, Home and End (swb's virtual clock does not count the 0.05 to 0.4 s that a seek takes
+/// in Chromium, so the playheads of the two drift apart by that much per seek).
+///
+/// Departures: none in the compared fields. The key `i` is compared with Chromium's run
+/// without picture-in-picture (swb reports it unavailable: a plain Chromium run also has
+/// `enterpictureinpicture` and `leavepictureinpicture` on the video and the button's
+/// `data-pip`). After `>` swb plays at rate 1 while `playbackRate` reads 1.25 (owner decision:
+/// other rates are not in M15); the group `>` runs while paused, so the playhead does not show
+/// it, and `ratechange` is equal.
+#[test]
+fn the_keyboard_shortcuts_give_chromiums_states() {
+    on_page_thread(|| {
+        let compare = Compare {
+            absolute: &["key 5", "key 9", "key 0", "key Home", "key End"],
+            relative: &["key ArrowRight", "key ArrowLeft", "key l", "key j"],
+            user_active: false,
+            seek_targets: false,
+            ignore_attrs: &[],
+            ignore_attrs_in: &[],
+            departures: &[],
+        };
+        let Some(mut page) = run_groups("keys", KEYS, 2000, &compare) else {
+            return;
+        };
+        // The keys reached the page's listeners: Space and `k` paused and played it.
+        assert_eq!(
+            value(&mut page, "document.querySelector('video').playbackRate"),
+            json!(1)
+        );
+    });
+}
+
+/// What `plog.py groups` made of Chromium's first run of `autohide` without picture-in-picture
+/// (`out/m15-f6a/chromium-autohide-nopip-1.json`; the six runs agree).
+const AUTOHIDE: &str = include_str!("data/videojs-player-autohide.json");
+
+/// M15 step 6a, works item 6: the controls hide 2.0 s after the last pointer move, press or key
+/// and come back on the next one. After each of the 12 groups (play; the pointer rests; it
+/// moves; it rests; a key; it rests; a click on the video; paused, the pointer rests; `k`;
+/// a move at the top of the page; a move back; the pointer rests on the controls) the changes of
+/// `data-user-active` on the six elements of the controls come in Chromium's order, each hide
+/// 2000 ms (Chromium: 2001 to 2025) after the last input and each show within 50 ms after the
+/// input (Chromium: 1 to 4 ms; swb: the same millisecond), and the skin's
+/// `data-controls-visible` is as in Chromium (the controls stay visible while the video is
+/// paused). The state of the player after each group equals Chromium's.
+///
+/// The page runs 1.5 s before the first step, not 2: the controls hide 2.0 s after the load
+/// when no input comes (Chromium: 2.3 s, because its scripts run 0.3 s into the load; swb's
+/// run at once in virtual time), and Chromium's first input comes at 1.9 s. Each group ends with
+/// the time that Playwright's calls took in Chromium's run (`GROUP_STEPS`).
+#[test]
+fn the_controls_hide_two_seconds_after_the_last_input() {
+    on_page_thread(|| {
+        let compare = Compare {
+            absolute: &[],
+            relative: &[],
+            user_active: true,
+            seek_targets: false,
+            ignore_attrs: &[],
+            ignore_attrs_in: &[],
+            departures: &[],
+        };
+        let Some(mut page) = run_groups("autohide", AUTOHIDE, 1500, &compare) else {
+            return;
+        };
+        // The scenario ends with the pointer on the controls, hidden under it.
+        assert_eq!(
+            value(
+                &mut page,
+                "document.querySelector('.video-controls-content').hasAttribute('data-user-active')"
+            ),
+            json!(false)
+        );
+    });
+}
+
+/// What `plog.py groups` made of Chromium's first run of `seek` without picture-in-picture
+/// (`out/m15-f6a/chromium-seek-nopip-1.json`; the six runs agree).
+const SEEK: &str = include_str!("data/videojs-player-seek.json");
+
+/// M15 step 6a, works item 2: a click and a drag on the time slider, the pause and play by the
+/// button and by a click on the video (which pauses after 200 ms), while playing and paused.
+/// After each of the 7 groups the video's state and events, the skin, the slider's `data-*`
+/// (`data-pointing`, `data-interactive`, `data-dragging`, `data-seeking`, `data-playing`), the
+/// focus (a press on the slider focuses its thumb) and the places that the page seeks to
+/// (17.2 s for 50 %, 16.2 and 25.1 s for the two moves of the drag, 3.6 s for 10 %) equal
+/// Chromium's. The slider captures the pointer at `pointerdown` (`setPointerCapture`, new in
+/// swb in this step): without it `pointerup` and the click go to the slider's children, and the
+/// slider's pointer state is not set.
+///
+/// Departures: the playheads after a seek. Chromium's seek takes 24 to 400 ms of real decode
+/// time before `seeked`, swb's virtual clock does not count it, so the playhead of swb is ahead
+/// by that much per seek (the groups compare the places that the page seeks to, and the
+/// playhead of the paused group). The opacity of the controls at the end of `click the video`:
+/// the fade-out of the controls ran 92 ms in Chromium's record and had not started in swb's
+/// (the controls hide 2000 ms after the last input in both, `autohide`).
+#[test]
+fn the_time_slider_and_the_play_button_give_chromiums_states() {
+    on_page_thread(|| {
+        let compare = Compare {
+            absolute: &[],
+            relative: &[],
+            user_active: false,
+            seek_targets: true,
+            ignore_attrs: &[],
+            ignore_attrs_in: &[],
+            departures: &[("click the video", "controls")],
+        };
+        let Some(mut page) = run_groups("seek", SEEK, 2000, &compare) else {
+            return;
+        };
+        // The video is playing after the last click on it (pause, then play).
+        assert_eq!(
+            value(&mut page, "document.querySelector('video').paused"),
+            json!(false)
+        );
+    });
+}
+
+/// What `plog.py groups` made of Chromium's first run of `menus` without picture-in-picture
+/// (`out/m15-f6a/chromium-menus-nopip-1.json`; the six runs agree).
+const MENUS: &str = include_str!("data/videojs-player-menus.json");
+
+/// M15 step 6a, works item 2: the mute button and its volume slider, the Settings popover
+/// (`popover="manual"`) with its Quality, Speed and Captions entries, `aria-expanded` and
+/// `aria-checked`, and Escape that closes a submenu and then the menu. After each of the 9
+/// groups the video's `muted`, the open popovers (the volume slider's, the menu's), the
+/// `aria-expanded` of the triggers, the items of the open menu with their `aria-checked`, the
+/// focus (the first item of a menu gets it when it opens) and the attribute changes equal
+/// Chromium's. The first item's focus is `focus({preventScroll: true})` in the animation frame
+/// after `showPopover()`; swb refused it before this step (see `crates/engine/tests/
+/// player_input.rs`).
+///
+/// Departure: `data-highlighted="pointer"` on the item under the pointer. In Chromium's run the
+/// page marks the item that comes under the still pointer when a submenu opens or closes ~80 ms
+/// after the change (a `pointerenter` that the page sees; the pointer events of Chromium after
+/// content moves under a still pointer: backlog); swb sends boundary events at DOM changes, not
+/// at the end of the layout, so that attribute comes later in swb (at the next move). The
+/// highlights that the keyboard sets (`data-highlighted=""` and the `None` that clears it) are
+/// compared everywhere, with two exceptions, each the clearing (`=None`) of the same pointer
+/// highlight, which Chromium's page does when the item under the still pointer changes: in
+/// "quality submenu" the radio item (the one that comes under the pointer when the submenu
+/// opens) and in "back to the menu" the trigger item (the one that comes under it when the
+/// submenu closes). No other group keeps an ignore for `=None`.
+#[test]
+fn the_settings_menu_and_the_mute_button_give_chromiums_states() {
+    on_page_thread(|| {
+        let compare = Compare {
+            absolute: &[],
+            relative: &[],
+            user_active: false,
+            seek_targets: false,
+            ignore_attrs: &["data-highlighted=pointer"],
+            ignore_attrs_in: &[
+                (
+                    "quality submenu",
+                    "div.media-menu-radio-item data-highlighted=None",
+                ),
+                (
+                    "back to the menu",
+                    "div.media-menu-trigger-item data-highlighted=None",
+                ),
+            ],
+            departures: &[],
+        };
+        let Some(mut page) = run_groups("menus", MENUS, 2000, &compare) else {
+            return;
+        };
+        // The menu is closed after the two Escapes.
+        assert_eq!(
+            value(
+                &mut page,
+                "document.querySelector('.media-settings-menu-trigger').getAttribute('aria-expanded')"
+            ),
+            json!("false")
+        );
     });
 }
 
