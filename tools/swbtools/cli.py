@@ -33,6 +33,7 @@ from swbtools.media_gui import SUITES as MEDIA_GUI_SUITES
 from swbtools.media_gui import Options as MediaGuiOptions
 from swbtools.media_gui import find_binary as media_gui_binary
 from swbtools.media_gui import media_gui
+from swbtools.media_gui_hero import run_hero as media_gui_hero
 from swbtools.module_cases import SUBCOMMANDS as PROBE_NET_CASES
 from swbtools.module_cases import write_cases
 from swbtools.pages import list_fixtures, list_js_fixtures, read_meta
@@ -307,6 +308,8 @@ def cmd_media_gui(args: argparse.Namespace) -> int:
         seconds=args.seconds,
         daemon_dir=Path(args.dir) if args.dir else None,
         log_dir=args.log_dir,
+        record_dir=args.record_dir,
+        hero_runner=media_gui_hero,
     )
     return media_gui(cases, options, args.check, args.json)
 
@@ -812,9 +815,10 @@ def build_parser() -> argparse.ArgumentParser:
             "time, in a memory-capped scope, and reports per case the CPU, the peak and settled "
             "RSS, the frames shown and dropped, the wake-ups, the start, seek and sync times "
             "(docs/testing.md, 'Media in the GUI'). A case is FILE:STATE:LAYOUT[:SECONDS]: "
-            "FILE one of idle, 1080p, wiki, 4k, m4a, small; STATE one of idle, playing, paused, "
-            "ended, out, display-none, hidden, unmapped, seek, seek-playing, moving, still, "
-            "controls-moving, controls-still, controls-paused, sync; LAYOUT full or box. Without "
+            "FILE one of idle, 1080p, wiki, 4k, m4a, small, hero; STATE one of idle, playing, "
+            "paused, ended, out, display-none, hidden, unmapped, seek, seek-playing, moving, "
+            "still, controls-moving, controls-still, controls-paused, sync (the hero has "
+            "session, quality, sync, stall: the videojs.org player); LAYOUT full or box. Without "
             "--audio the run is silent (--no-audio-output, empty runtime directories); with "
             "--audio pw-private it uses the private daemon of `pw-private` after its isolation "
             "proof. --check compares the worst of the runs with the budgets of the tool and "
@@ -839,6 +843,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", type=Path, metavar="FILE", help="write the results as JSON")
     p.add_argument("--swb", type=Path, help="path of the swb binary (a release build with media)")
     p.add_argument("--log-dir", type=Path, help="write the frame log of each run to a file here")
+    p.add_argument(
+        "--record-dir",
+        type=Path,
+        help="with --audio pw-private, the hero's sound cases record the output here (WAV) "
+        "and check it for gaps",
+    )
     p.add_argument("--dir", help="the private daemon's runtime directory (default tmp/pw-private)")
     p.set_defaults(func=cmd_media_gui)
 

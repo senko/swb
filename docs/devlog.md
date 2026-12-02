@@ -4,6 +4,30 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-02: M15 step 7a, the hero in the GUI
+
+- `swbtools media-gui` runs the videojs.org hero in the window (release
+  build, 1280 x 720, the replay) with real X input: play by a click,
+  seeks by clicks on the time slider, quality choices by the menu, and
+  sound only through the private PipeWire daemon. `--init-script` now
+  works in the window, so the page's events reach the tool as console
+  lines, with or without sound.
+- Escape in the window went straight to the browser's stop, so the
+  player's menus never closed on it. The page now gets it first.
+- Met: CPU 108 % while playing (limit 200 %), memory +227 MiB at 720p,
+  `canplay` 456 ms, the first frame 89 ms after the click, seeks 91 and
+  44 ms, no dropped frames while the page is still, no audio gap at the
+  rendition switches.
+- Missed: dropped frames while the menu moves, sound up to 118 ms ahead
+  of the picture (one frame period is 41.7 ms), and +640 MiB at the
+  peak after choosing 2160p. Learned: the cause of the first two is one
+  load, the main thread at 98 % while the hero plays, where Chromium's
+  renderer uses 35 %. The budgets of the misses stay at swb's level and
+  are listed in code as known misses.
+- Next: step 7c finds where the main thread's time goes and reduces it,
+  then step 7b (hostile streams, each works item against its tests, the
+  other targets, the build without media).
+
 ## 2026-12-02: M15 step 6b, slow replay, spinner and rendition switches
 
 - swb's replay has a slow mode, `--replay-slow RULE`, with the rule text

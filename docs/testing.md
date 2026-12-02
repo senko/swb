@@ -2316,6 +2316,74 @@ regression of about 30 % fails; another process at 10 % of a core adds 8 to
 17 %. Run it on an idle machine and say what else ran. Tests (no GUI;
 swb's environment is checked on a fake binary): `tools/tests/test_media_gui.py`.
 
+### The hero in the GUI (M15 step 7a)
+
+`swbtools media-gui hero:STATE:full` runs the videojs.org hero (`swb --js --replay
+fixtures/js/videojs-player https://videojs.org/`, the replay: no network) on the private Xvfb in a window
+whose viewport is 1280 x 720 (window 1280 x 760: the toolbar is 40 px; the viewport of `player_budget.py`).
+Code: `tools/swbtools/media_gui_hero.py`; the init script `tools/player/gui-marks.js`; tests
+`tools/tests/test_media_gui_hero.py`. `--suite hero` (`session`, `quality`) is silent, `--suite hero-audio`
+(`sync`, `stall`) is for `--audio pw-private` (`--record-dir DIR` records the null sink's monitor to a WAV
+file per run and checks it for gaps).
+
+Input is real: XTEST pointer and key events and the window's `XSetInputFocus`. A click on the play button
+is the user activation, a click on the time slider is a seek, three clicks (settings, Quality, the item)
+choose a quality, then Escape twice (since step 7a the window gives Escape to the page first and stops the
+load only when the page did not handle it; before, it never reached the page and the menus did not close).
+The list of the quality menu is longer than the menu at this viewport, so the tool turns the mouse wheel
+over the menu until the 2160p item lies in it (Chromium's click scrolls it in).
+
+Marks: `swb --init-script` now works in the window. `gui-marks.js` writes `swbmark NAME EPOCH_MS PERF_MS JSON`
+(the events of the `video` with `currentTime`, `readyState` and size, `click`, `pointerdown`, `keydown`),
+`swbrect NAME X Y W H` (the controls that the tool clicks, polled every 250 ms and written on a change) and
+`swbstate popovers N` to the console, which the log prints at the warn level, so the runs with sound (no
+automation server) have them too. A document's first 1000 console lines go to the log at their level, so the
+poll is quiet. The tool maps `Date.now()` to the clock of the frame log by the median offset of the run.
+A console line is a mark only with swb's console prefix (`[... WARN  console] swbmark ...`); a malformed
+mark line is counted in the run's problems. The rectangle poll (`querySelectorAll` and
+`getBoundingClientRect` every 250 ms, a forced layout) costs CPU in every phase: it cancels in the
+`*_above_page` numbers and is part of the absolute CPU numbers. It is not measured yet; step 7c measures it
+with an A/B run. A scenario that fails (a control that does not appear, an X error) fails its run with a
+problem, and the suite goes on with the other runs; a recording that does not finish is a problem and its
+WAV file is not read.
+
+Cases: `session` runs the phases of `player_budget.py` in one run: `loaded` (the page before play, after
+`canplay` and 1.5 s), play and 3 s of warm-up, `playing`, a seek by a click at 30 % of the time slider, a
+pause, `paused`, a seek at 60 %, a seek to the end and play, `ended`; each phase is `--seconds` (20). `quality`
+plays, then chooses 360p, 2160p and Auto 6 s apart. `sync` (sound) plays the whole stream, replays, seeks six
+times (50, 15, 75, 30, 60, 5 % of the slider, 3 s apart) and chooses the three qualities 6 s apart.
+`stall` runs `--replay-slow 'count=2,delay=6000,match=/1\.m4s'` and clicks play about 1 s into the page.
+
+Numbers of a phase (`playing.cpu_pct`, ...): `cpu_pct` of all threads and `thread_cpu_pct`, `rss_settled_mib`,
+`rss_above_idle_mib` and `rss_peak_above_idle_mib` (the peak, `VmHWM`; works item 10's 600 MiB counts it
+too) against the settled `loaded` phase of the run, `cpu_above_page_pct`, `dropped` and `shown` (the
+`media` lines, 0.5 s resolution). `start`: `canplay_ms` (`performance.now()` at the first `canplay`),
+`first_frame_ms` (from the page's `click` on play to the first `sync` line: swb has no
+`requestVideoFrameCallback`; the `sync` line is written when the pipeline presents the frame to the page, and
+the page's draw that puts it on the screen comes about one page frame later, so the number is optimistic
+against Chromium's). `seek_playing`, `seek_paused`: `click_to_seeked_ms` and `click_to_frame_ms` (the
+first `sync` line after `seeked`; paused: the first frame with pixels after `seeked`). `timeline`: the actions,
+the `resize` sizes and where frames dropped, in seconds from the play click. `sync` adds `sync_long`,
+`sync_replay`, `sync_seeks`, `sync_switches` (`media - video`, the jumps, the audio-clock share, and
+`excess_max_ms`: a diagnostic, not the works measure, which is the raw `media - video` within one frame
+period of the file, 41.7 ms at 24 fps; the excess is `media - video` minus the period minus the render,
+composition and present time of the first `frame` line after the `sync` line, the draw that puts the frame
+on the screen) and a window
+per seek and per choice; `--record-dir` adds `recording` (the runs of digital silence between the first and the
+last sound, and those within 0.5 s of an action; the recording's time 0 is placed by the first sound at the
+first `playing`, to about 100 ms). `stall`: the playhead at `waiting` and at the `playing` after it, and
+`resize_minus_playing_ms`.
+
+Budgets (`--check`; `HERO_LIMITS` in `media_gui.py`, numbers in ADR 0048 "Implementation notes (M15 step
+7a)"): each limit is the worst of the case's three runs plus 25 %, rounded up (CPU % and ms to 5, MiB to 10,
+frames to 5), never looser than the works limit of M15 works items 9 and 10 unless it is a known miss. The
+works limits and the known misses are one table, `HERO_WORKS`: the known misses are `quality.dropped` (works
+0), `quality.rss_peak_above_idle_mib` (600 MiB) and the three raw sync maxima (one frame period of the file,
+41.7 ms); their budgets stay at swb's level as regression guards until step 7c. The tests check the rule, that
+no other budget is above its works limit, and that each miss has a budget above its limit. Run the two
+suites on an idle machine and say what else ran: `--suite hero --runs 3 --check`, and `--suite hero-audio
+--audio pw-private --runs 3 --check --record-dir DIR`.
+
 ### The videojs.org player (M15 step 1a)
 
 Report: docs/player-diagnosis.md. The tools are in `tools/player/` (own

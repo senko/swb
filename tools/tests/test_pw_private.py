@@ -5,6 +5,7 @@ output" for the run by hand)."""
 
 import subprocess
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -167,3 +168,61 @@ def test_only_our_own_process_is_stopped(tmp_path: Path) -> None:
     assert not pw_private._ours(os.getpid(), tmp_path)
     assert not pw_private._ours(2**30, tmp_path)
     assert not pw_private.is_running(tmp_path)
+
+
+class FakePwRecord:
+    """Stands in for the `pw-record` process: records the signals it gets."""
+
+    started: ClassVar[list["FakePwRecord"]] = []
+
+    def __init__(self, command: list[str], **kwargs: object) -> None:
+        self.command = command
+        self.env = kwargs.get("env")
+        self.signals: list[int] = []
+        self.returncode = 0
+        FakePwRecord.started.append(self)
+
+    def send_signal(self, number: int) -> None:
+        self.signals.append(number)
+
+    def wait(self, timeout: float | None = None) -> int:
+        return 0
+
+
+def test_a_recording_ends_when_its_stop_event_is_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import signal
+    import threading
+    import time
+
+    FakePwRecord.started = []
+    monkeypatch.setattr(pw_private.subprocess, "Popen", FakePwRecord)
+    directory = paths.repo_root() / "tmp" / "pw-record-test"
+    stop = threading.Event()
+    threading.Timer(0.1, stop.set).start()
+    start = time.monotonic()
+    # 900 s long, but the event ends it at once; SIGINT lets pw-record write the header.
+    assert pw_private.record(directory, tmp_path / "out" / "a.wav", 900.0, stop) == 0
+    assert time.monotonic() - start < 5.0
+    (process,) = FakePwRecord.started
+    assert process.signals == [signal.SIGINT]
+    assert process.command[0] == "pw-record"
+    assert process.command[-1] == str(tmp_path / "out" / "a.wav")
+    assert (tmp_path / "out").is_dir()
+    assert isinstance(process.env, dict)
+    assert process.env["PIPEWIRE_RUNTIME_DIR"] == str(directory.resolve())
+
+
+def test_a_recording_without_an_event_lasts_its_seconds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+
+    FakePwRecord.started = []
+    monkeypatch.setattr(pw_private.subprocess, "Popen", FakePwRecord)
+    directory = paths.repo_root() / "tmp" / "pw-record-test"
+    start = time.monotonic()
+    pw_private.record(directory, tmp_path / "b.wav", 0.2)
+    assert time.monotonic() - start >= 0.2
+    assert len(FakePwRecord.started[0].signals) == 1

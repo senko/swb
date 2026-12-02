@@ -46,7 +46,7 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -100,6 +100,8 @@ def media_files() -> dict[str, MediaFile]:
     real = paths.js_fixtures_dir() / "media"
     return {
         "idle": MediaFile(None, None, "none"),
+        # The videojs.org hero (M15 step 7a): no file, the page of the fixture; 24 fps.
+        HERO: MediaFile(None, 24.0, "hero"),
         "1080p": MediaFile(real / "mux-1080p30-20s.mp4", 30.0, "video"),
         "wiki": MediaFile(real / "wikimedia-web-browser-demo.webm", 25.0, "video"),
         # avg_frame_rate 77490000/3225877; 47.95 is the time base.
@@ -129,6 +131,15 @@ STATES = (
     "sync",  # playing with sound, ten seeks at the end (--audio pw-private)
 )
 LAYOUTS = ("full", "box")
+
+HERO = "hero"
+"""The file name of the cases of the videojs.org hero (`media_gui_hero`)."""
+
+HERO_STATES = ("session", "quality", "sync", "stall")
+"""The states of the hero: `session` (the page before play, playing, a seek
+playing, paused, a seek paused, ended), `quality` (the menu: 360p, 2160p,
+Auto while playing), `sync` (with sound: the whole stream, seeks, quality
+switches) and `stall` (a slow replay of the first segments)."""
 
 
 @dataclass(frozen=True)
@@ -191,10 +202,13 @@ def parse_case(text: str, files: dict[str, MediaFile] | None = None) -> Case:
     file, state, layout = parts[:3]
     if file not in files:
         raise ValueError(f"{text!r}: unknown file {file!r} (one of {', '.join(files)})")
-    if state not in STATES:
-        raise ValueError(f"{text!r}: unknown state {state!r} (one of {', '.join(STATES)})")
+    states = HERO_STATES if file == HERO else STATES
+    if state not in states:
+        raise ValueError(f"{text!r}: unknown state {state!r} (one of {', '.join(states)})")
     if layout not in LAYOUTS:
         raise ValueError(f"{text!r}: unknown layout {layout!r} (one of {', '.join(LAYOUTS)})")
+    if file == HERO and layout != "full":
+        raise ValueError(f"{text!r}: the hero has the layout `full` only")
     if (file == "idle") != (state == "idle"):
         raise ValueError(f"{text!r}: the file and the state `idle` go together")
     seconds = float(parts[3]) if len(parts) == 4 else None
@@ -228,6 +242,9 @@ SUITES = {
     "budgets": BUDGET_CASES,
     "audio": ["idle:idle:full:5", "m4a:playing:full:10", "1080p:playing:full:20"],
     "sync": ["1080p:sync:full"],
+    # M15 step 7a: the hero, silent (`--runs 3 --check`), and with sound.
+    "hero": ["hero:session:full", "hero:quality:full"],
+    "hero-audio": ["hero:sync:full", "hero:stall:full"],
 }
 
 
@@ -610,16 +627,19 @@ def drain(stream: Any) -> None:
 
 
 class LogReader(threading.Thread):
-    """Reads the stderr of swb into a list."""
+    """Reads the stderr of swb into a list, and the arrival time of each line
+    (`CLOCK_MONOTONIC`, the clock of the frame log) into `times`."""
 
     def __init__(self, stream: Any) -> None:
         super().__init__(daemon=True)
         self.stream = stream
         self.lines: list[str] = []
+        self.times: list[float] = []
 
     def run(self) -> None:
         for line in self.stream:
             self.lines.append(line)
+            self.times.append(monotonic())
 
 
 class LinkWatcher(threading.Thread):
@@ -673,6 +693,12 @@ class Options:
     watcher: LinkWatcher | None = None
     log_dir: Path | None = None
     """Where to write the stderr of each run (the frame log)."""
+    record_dir: Path | None = None
+    """With `--audio pw-private`, the hero's sound cases record the null sink's
+    monitor here (a WAV file per run) and check it for gaps."""
+    hero_runner: Callable[["Case", "Options"], dict[str, Any]] | None = None
+    """Runs one hero case (`media_gui_hero.run_hero`; `cli.py` passes it, so
+    that this module does not import the hero's)."""
 
 
 def snapshot(pid: int) -> dict[str, Any]:
@@ -717,7 +743,7 @@ def run_case(case: Case, options: Options, files: dict[str, MediaFile]) -> dict[
     display: XDisplay | None = None
     try:
         display = XDisplay(display_name)
-        gui = _start_swb(options, display_name, work, f"file://{page}")
+        gui = start_swb(options, display_name, work, f"file://{page}")
         reader = LogReader(gui.stderr)
         reader.start()
         browser = None
@@ -763,8 +789,13 @@ def run_case(case: Case, options: Options, files: dict[str, MediaFile]) -> dict[
     return result
 
 
-def _start_swb(options: Options, display: str, work: Path, url: str) -> subprocess.Popen[str]:
-    """Starts swb (release media binary) on the private display."""
+def start_swb(
+    options: Options, display: str, work: Path, url: str, page_args: list[str] | None = None
+) -> subprocess.Popen[str]:
+    """Starts swb (release media binary) on the private display. `page_args`
+    replaces the page's arguments (`--js` and the URL of the case): the
+    hero's `--replay`, `--init-script` and URL. The silent mode adds
+    `--no-audio-output` and `--remote-port 0` to them."""
     set_env = {"DISPLAY": display, "XDG_SESSION_TYPE": "x11"}
     if options.audio == "pw-private":
         assert options.daemon_dir is not None
@@ -772,7 +803,7 @@ def _start_swb(options: Options, display: str, work: Path, url: str) -> subproce
         for line in pw_private.env_lines(options.daemon_dir):
             name, _, value = line.partition("=")
             set_env[name] = value
-        args = ["--js", url]
+        args = page_args if page_args is not None else ["--js", url]
         if options.watcher is not None:
             options.watcher.kick()
     else:
@@ -781,7 +812,8 @@ def _start_swb(options: Options, display: str, work: Path, url: str) -> subproce
         set_env.update(
             RUST_LOG=RUST_LOG, PIPEWIRE_RUNTIME_DIR=str(runtime), XDG_RUNTIME_DIR=str(runtime)
         )
-        args = ["--no-audio-output", "--js", "--remote-port", "0", "about:blank"]
+        args = ["--no-audio-output", "--remote-port", "0"]
+        args += page_args if page_args is not None else ["--js", "about:blank"]
     # No variable of the owner that names another PipeWire or Pulse server may
     # reach swb, whichever the audio mode (the set variables come after the
     # unset ones in `env`).
@@ -975,6 +1007,127 @@ class Budget:
     only (a run with sound has no page marks); None: to all."""
 
 
+@dataclass(frozen=True)
+class HeroLimit:
+    """The limit of a hero budget and the number it was set from: `worst` is the worst value of
+    the case's three runs in the final `--check` files (`out/m15-f7a/hero-check.json` and
+    `hero-audio-check.json`, M15 step 7a). The rule: the limit is the worst plus 25 %, rounded
+    up (CPU % and ms to 5, MiB to 10, frames to 5; ratios: the works limit); the idle states'
+    `cpu_above_page_pct` is the page plus 1 point. `test_media_gui_hero.py` checks the rule and
+    `HERO_WORKS`. `excess_max_ms` is the diagnostic number of `media_gui_hero.draw_excess`."""
+
+    case: str
+    metric: str
+    kind: str
+    limit: float
+    worst: float
+    note: str
+    audio: str | None = None
+
+    def budget(self) -> "Budget":
+        """The budget of this limit."""
+        return Budget(self.case, self.metric, self.kind, self.limit, self.note, None, self.audio)
+
+
+SESSION, QUALITY, SYNC = "hero:session:full", "hero:quality:full", "hero:sync:full"
+SOUND = "pw-private"
+"""The `audio` mode of the runs with sound."""
+HERO_LIMITS: list[HeroLimit] = [
+    HeroLimit(SESSION, "playing.cpu_pct", "max", 135.0, 107.85, "CPU % of one core"),
+    HeroLimit(SESSION, "playing.rss_above_idle_mib", "max", 280.0, 217.6, "RSS above the page"),
+    HeroLimit(SESSION, "playing.rss_peak_above_idle_mib", "max", 310.0, 242.7, "peak RSS above"),
+    HeroLimit(SESSION, "playing.dropped", "max", 0, 0, "frames dropped in 20 s"),
+    HeroLimit(SESSION, "playing.fps_ratio", "min", 0.98, 1.0, "frames shown / 24"),
+    HeroLimit(SESSION, "start.canplay_ms", "max", 540, 430.4, "navigation to canplay"),
+    HeroLimit(SESSION, "start.first_frame_ms", "max", 115, 88.7, "play click to the frame"),
+    HeroLimit(SESSION, "seek_playing.click_to_frame_ms", "max", 185, 148.0, "seek playing"),
+    HeroLimit(SESSION, "seek_paused.click_to_seeked_ms", "max", 55, 42.0, "seek paused"),
+    HeroLimit(SESSION, "seek_paused.click_to_frame_ms", "max", 110, 86.1, "seek paused, frame"),
+    HeroLimit(SESSION, "paused.cpu_above_page_pct", "max", 1.0, -0.6, "CPU after pause"),
+    HeroLimit(SESSION, "ended.cpu_above_page_pct", "max", 1.0, -0.75, "CPU after the end"),
+    HeroLimit(QUALITY, "quality.cpu_pct", "max", 160.0, 125.73, "CPU %, 360p, 2160p, Auto"),
+    HeroLimit(QUALITY, "quality.rss_above_idle_mib", "max", 340.0, 270.8, "RSS above the page"),
+    # Known miss (works item 10): the peak at 2160p.
+    HeroLimit(QUALITY, "quality.rss_peak_above_idle_mib", "max", 810.0, 643.2, "peak RSS above"),
+    HeroLimit(QUALITY, "quality.waiting_marks", "max", 0, 0, "stalls at the choices"),
+    # Known miss (works item 10): dropped frames while the menu animates.
+    HeroLimit(QUALITY, "quality.dropped", "max", 40, 30, "frames dropped (works: 0)"),
+    # Works item 9, with sound (`--audio pw-private`): `media - video` over the stream, after
+    # the seeks and after the quality choices (the three maxima are known misses against one
+    # frame period), and the diagnostic excess over a period plus the draw time.
+    HeroLimit(SYNC, "sync_long.max_ms", "max", 100.0, 77.94, "media - video, 36 s", SOUND),
+    HeroLimit(SYNC, "sync_long.excess_max_ms", "max", 20.0, 15.47, "over period + draw", SOUND),
+    HeroLimit(SYNC, "sync_long.audio_share", "min", 0.99, 0.999, "audio clock share", SOUND),
+    HeroLimit(SYNC, "sync_seeks.max_ms", "max", 105.0, 82.28, "media - video, 6 seeks", SOUND),
+    HeroLimit(SYNC, "sync_seeks.excess_max_ms", "max", 30.0, 20.46, "over period + draw", SOUND),
+    HeroLimit(SYNC, "sync_switches.max_ms", "max", 150.0, 118.19, "media - video, 3 picks", SOUND),
+    HeroLimit(SYNC, "sync_switches.excess_max_ms", "max", 55.0, 43.59, "over period + draw", SOUND),
+]  # fmt: skip
+
+
+@dataclass(frozen=True)
+class WorksLimit:
+    """A limit of the works items of M15 (docs/roadmap.md) for a hero metric, and whether swb
+    misses it. `miss` is why the budget is above the limit (a known miss, a regression guard
+    until step 7c); None: the budget is within the limit."""
+
+    case: str
+    metric: str
+    kind: str
+    limit: float
+    item: int
+    miss: str | None = None
+
+
+FRAME_PERIOD_24_MS = 1000 / 24
+"""One frame period of the hero's 24 fps video: M14 works item 4's bound for `media - video`."""
+
+_SYNC_MISS = (
+    "the audio clock leads the frame by up to 118 ms: the page draws late while it animates "
+    "(the main thread is full); the fix is less page work per frame (step 7c)"
+)
+HERO_WORKS: list[WorksLimit] = [
+    WorksLimit(SESSION, "playing.cpu_pct", "max", 200.0, 10),
+    WorksLimit(SESSION, "playing.rss_above_idle_mib", "max", 600.0, 10),
+    WorksLimit(SESSION, "playing.rss_peak_above_idle_mib", "max", 600.0, 10),
+    WorksLimit(SESSION, "playing.dropped", "max", 0, 10),
+    WorksLimit(SESSION, "start.canplay_ms", "max", 1500, 10),
+    WorksLimit(SESSION, "start.first_frame_ms", "max", 300, 10),
+    WorksLimit(SESSION, "seek_playing.click_to_frame_ms", "max", 500, 10),
+    WorksLimit(SESSION, "seek_paused.click_to_seeked_ms", "max", 250, 10),
+    WorksLimit(SESSION, "seek_paused.click_to_frame_ms", "max", 250, 10),
+    WorksLimit(SESSION, "paused.cpu_above_page_pct", "max", 1.0, 10),
+    WorksLimit(SESSION, "ended.cpu_above_page_pct", "max", 1.0, 10),
+    WorksLimit(QUALITY, "quality.cpu_pct", "max", 200.0, 10),
+    WorksLimit(QUALITY, "quality.rss_above_idle_mib", "max", 600.0, 10),
+    WorksLimit(
+        QUALITY,
+        "quality.rss_peak_above_idle_mib",
+        "max",
+        600.0,
+        10,
+        "2160p: the peak resident memory (VmHWM) is 637 to 643 MiB above the page; the settled "
+        "value is 260 to 271",
+    ),
+    WorksLimit(QUALITY, "quality.waiting_marks", "max", 0, 8),
+    WorksLimit(
+        QUALITY,
+        "quality.dropped",
+        "max",
+        0,
+        10,
+        "25 to 30 frames drop in 28 s while the menu opens and closes: the page thread is full "
+        "(98 % busy while the hero plays)",
+    ),
+    WorksLimit(SYNC, "sync_long.max_ms", "max", FRAME_PERIOD_24_MS, 9, _SYNC_MISS),
+    WorksLimit(SYNC, "sync_seeks.max_ms", "max", FRAME_PERIOD_24_MS, 9, _SYNC_MISS),
+    WorksLimit(SYNC, "sync_switches.max_ms", "max", FRAME_PERIOD_24_MS, 9, _SYNC_MISS),
+]
+"""The works limits of the hero's budgets and the known misses (case, metric, limit, item,
+why). A budget above its works limit must be listed with a `miss`; a `miss` needs a budget
+above the limit. `test_media_gui_hero.py` checks both."""
+
+
 # The limits are what swb reaches (the worst of three runs, release build,
 # idle machine; docs/performance.md "M14 exit: media budgets") plus a margin:
 # 25 % rounded up to 5 (CPU %, ms) or 10 (MiB); a floor of 1 % of a core for
@@ -1024,6 +1177,7 @@ BUDGETS: list[Budget] = [
     Budget("1080p:controls-paused:box", "cpu_pct", "max", 0.2, "CPU % of paused controls"),
     Budget("1080p:sync:full", "sync_long.max_ms", "max", 33.3, "media - video, 180 s"),
     Budget("1080p:sync:full", "sync_seeks.max_ms", "max", 33.3, "media - video, after seeks"),
+    *[limit.budget() for limit in HERO_LIMITS],
 ]
 
 
@@ -1152,15 +1306,24 @@ def table(results: list[dict[str, Any]]) -> str:
     head = [title for _, title in COLUMNS]
     rows = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in results:
-        cells = []
-        for key, _ in COLUMNS:
-            if key == "case":
-                cells.append(r["case"] + (" (sound)" if r["audio"] != "none" else ""))
-                continue
-            value = next((v for k in key.split("|") if (v := _shown(r, k)) is not None), None)
-            cells.append("" if value is None else f"{value:g}")
-        rows.append("| " + " | ".join(cells) + " |")
+        # A hero run has a dictionary of numbers per phase: a row each.
+        for label, data in [(r["case"], r)] if "phases" not in r else _phase_rows(r):
+            cells = []
+            for key, _ in COLUMNS:
+                if key == "case":
+                    cells.append(label + (" (sound)" if r["audio"] != "none" else ""))
+                    continue
+                value = next(
+                    (v for k in key.split("|") if (v := _shown(data, k)) is not None), None
+                )
+                cells.append("" if value is None else f"{value:g}")
+            rows.append("| " + " | ".join(cells) + " |")
     return "\n".join(rows)
+
+
+def _phase_rows(result: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """The rows of a result with phases: its name, a slash and the phase."""
+    return [(f"{result['case']} / {name}", result[name]) for name in result["phases"]]
 
 
 def check_table(checks: list[Check]) -> str:
@@ -1269,7 +1432,12 @@ def _run_all(
     for case in cases:
         for run in range(options.runs):
             log.info("%s, run %d of %d", case.name, run + 1, options.runs)
-            result = run_case(case, options, files)
+            if case.file == HERO:
+                if options.hero_runner is None:
+                    raise RuntimeError("no hero runner (Options.hero_runner)")
+                result = options.hero_runner(case, options)
+            else:
+                result = run_case(case, options, files)
             result["run"] = run + 1
             results.append(result)
             print(json.dumps({k: v for k, v in result.items() if k != "stderr_other"}), flush=True)

@@ -435,3 +435,58 @@ fn without_a_modal_dialog_everything_is_hit_and_focusable() {
         );
     });
 }
+
+/// A page that shows `html` in 800 x 600 with JavaScript on or off.
+fn open_with_scripts(site: &Site, html: &str, scripts: bool) -> Page {
+    let url = site.page("page.html", html);
+    let mut page = new_page(Arc::new(NetworkFetcher::new()), 2, Size::new(800.0, 600.0));
+    page.set_javascript(scripts);
+    page.navigate(url);
+    finish_loading(&mut page, Duration::from_secs(30));
+    page
+}
+
+/// The window's Escape decision (M15 step 7a, `gui/mod.rs`): the window stops the load only
+/// when `Page::key_down(Escape)` returns false, so the return value is true exactly when the
+/// page handled the key (a listener canceled it, or it closed a popover or a modal dialog).
+#[test]
+fn escape_is_handled_when_a_listener_cancels_it_or_it_closes_a_popover_or_a_dialog() {
+    on_page_thread(|| {
+        let site = Site::new("modal-escape");
+        let escape = |page: &mut Page| page.key_down(&Key::Escape, Modifiers::NONE);
+
+        // A plain page, without and with scripts but no listener: not handled.
+        let mut page = open_with_scripts(&site, "<p>plain</p>", false);
+        assert!(!escape(&mut page), "a plain page");
+        let mut page = open_with_scripts(&site, "<p>scripts</p><script>var x = 1</script>", true);
+        assert!(!escape(&mut page), "scripts and no listener");
+
+        // A `keydown` listener that cancels the event.
+        let html = "<p>cancel</p><script>addEventListener('keydown',\
+            function(e){e.preventDefault()})</script>";
+        let mut page = open_with_scripts(&site, html, true);
+        assert!(escape(&mut page), "a listener that calls preventDefault");
+        // A listener that does not cancel it: not handled.
+        let html = "<p>watch</p><script>addEventListener('keydown',function(e){})</script>";
+        let mut page = open_with_scripts(&site, html, true);
+        assert!(!escape(&mut page), "a listener that does not cancel");
+
+        // An open popover that Escape closes.
+        let html = "<div id=p popover>menu</div><script>p.showPopover()</script>";
+        let mut page = open_with_scripts(&site, html, true);
+        assert_eq!(js(&mut page, "p.matches(':popover-open')"), "true");
+        assert!(escape(&mut page), "an open popover");
+        assert_eq!(js(&mut page, "p.matches(':popover-open')"), "false");
+        assert!(
+            !escape(&mut page),
+            "the popover is closed: nothing left to handle"
+        );
+
+        // An open modal dialog.
+        let html = "<dialog id=d><button>in</button></dialog><script>d.showModal()</script>";
+        let mut page = open_with_scripts(&site, html, true);
+        assert_eq!(js(&mut page, "String(d.open)"), "true");
+        assert!(escape(&mut page), "an open modal dialog");
+        assert_eq!(js(&mut page, "String(d.open)"), "false");
+    });
+}

@@ -35,6 +35,7 @@ import logging
 import os
 import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -490,10 +491,10 @@ def watch(directory: Path, seconds: float, interval: float = 0.02) -> int:
     return total
 
 
-def record(directory: Path, out: Path, seconds: float) -> int:
+def record(directory: Path, out: Path, seconds: float, stop: threading.Event | None = None) -> int:
     """Records the null sink's monitor to the WAV file `out` (32-bit float,
-    stereo, 48 kHz) for `seconds`; the links come from `watch`. Returns the
-    exit code of `pw-record`."""
+    stereo, 48 kHz) for `seconds` (or until `stop` is set); the links come
+    from `watch`. Returns the exit code of `pw-record`."""
     directory = check_dir(directory)
     out.parent.mkdir(parents=True, exist_ok=True)
     process = subprocess.Popen(
@@ -514,7 +515,7 @@ def record(directory: Path, out: Path, seconds: float) -> int:
         stderr=subprocess.DEVNULL,
     )
     try:
-        time.sleep(seconds)
+        (stop or threading.Event()).wait(seconds)
     finally:
         # SIGINT makes pw-record finish the WAV header.
         process.send_signal(signal.SIGINT)

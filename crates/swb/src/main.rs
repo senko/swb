@@ -167,11 +167,12 @@ struct Args {
     #[arg(long, value_name = "JSON", requires = "headless")]
     steps: Option<String>,
 
-    /// Headless: run this script file before every other script of the page
-    /// (the document of the URL on the command line; the replay tool's
-    /// `--init-script` in Chromium). For the player log of
-    /// `tools/player/player-log.js` (docs/testing.md).
-    #[arg(long, value_name = "FILE", requires = "headless")]
+    /// Run this script file before every other script of the page (the
+    /// document of the URL on the command line; the replay tool's
+    /// `--init-script` in Chromium), in the window too. For the player log of
+    /// `tools/player/player-log.js` and the marks of
+    /// `tools/player/gui-marks.js` (docs/testing.md).
+    #[arg(long, value_name = "FILE")]
     init_script: Option<PathBuf>,
 
     /// Use the bundled test fonts instead of the system fonts.
@@ -241,6 +242,27 @@ impl Args {
     /// deterministic). Headless mode never gets here.
     fn audio_output(&self) -> bool {
         !self.headless && !self.no_audio_output && self.remote_port.is_none()
+    }
+
+    /// Whether JavaScript runs from the command line (`--js` or
+    /// `--javascript on`).
+    fn javascript(&self) -> bool {
+        self.js || self.javascript == Some(true)
+    }
+
+    /// `--init-script` without JavaScript: the script is inserted into the
+    /// document but never runs.
+    fn init_script_is_unused(&self) -> bool {
+        self.init_script.is_some() && !self.javascript()
+    }
+
+    /// Warns about options that have no effect together.
+    fn warn_about_unused_options(&self) {
+        if self.init_script_is_unused() {
+            log::warn!(
+                "--init-script has no effect without --js: the script is inserted but never runs"
+            );
+        }
     }
 }
 
@@ -375,7 +397,8 @@ fn main() -> Result<()> {
     let fetcher = init_script::wrap(fetcher, args.init_script.as_deref(), url.as_ref())?;
     let fetcher = slow_replay(fetcher, &args.replay_slow)?;
 
-    let javascript = args.js || args.javascript == Some(true);
+    let javascript = args.javascript();
+    args.warn_about_unused_options();
     let animations = args.animations.unwrap_or(true);
     let mode = if args.virtual_time {
         ClockMode::Virtual
@@ -525,6 +548,38 @@ mod tests {
                 .try_get_matches_from(["swb", "--replay-slow", "delay=1,match=a", "about:blank"])
                 .is_err()
         );
+    }
+
+    /// `--init-script` also works in the window (M15 step 7a: the marks of
+    /// `tools/player/gui-marks.js`).
+    #[test]
+    fn the_init_script_does_not_need_headless() {
+        let args = parse(&["swb", "--init-script", "marks.js", "about:blank"]);
+        assert_eq!(
+            args.init_script.as_deref(),
+            Some(std::path::Path::new("marks.js"))
+        );
+        assert!(!args.headless);
+    }
+
+    /// `--init-script` without `--js` is inserted but never runs: the
+    /// start warns.
+    #[test]
+    fn an_init_script_without_javascript_is_unused() {
+        let without = parse(&["swb", "--init-script", "marks.js", "about:blank"]);
+        assert!(without.init_script_is_unused());
+        let with = parse(&["swb", "--init-script", "marks.js", "--js", "about:blank"]);
+        assert!(!with.init_script_is_unused());
+        let setting = parse(&[
+            "swb",
+            "--init-script",
+            "marks.js",
+            "--javascript",
+            "on",
+            "about:blank",
+        ]);
+        assert!(!setting.init_script_is_unused());
+        assert!(!parse(&["swb", "about:blank"]).init_script_is_unused());
     }
 
     #[test]

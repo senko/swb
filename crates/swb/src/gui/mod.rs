@@ -838,8 +838,14 @@ impl App {
                 self.page.go_back();
                 self.sync_address();
             }
+            // The page gets Escape first (it closes a popover or a dialog, and a
+            // script may cancel it); the browser stops the load only when the
+            // page did not handle it. (Before M15 step 7a the window kept the
+            // key for the stop, so the player's menus did not close.)
             Key::Named(NamedKey::Escape) => {
-                self.page.stop();
+                if !self.page.key_down(&swb_engine::Key::Escape, modifiers) {
+                    self.page.stop();
+                }
                 self.sync_address();
             }
             key => {

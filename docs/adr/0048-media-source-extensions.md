@@ -2282,3 +2282,137 @@ screenshot `out/m15-f6b/gui-slow-2-stalled-spinner.png`) 0.5 s later, and the en
 data at 6.0 s (`readyState` 4, 1280 x 720); then Settings, Quality and 360p by real clicks at the
 playhead 12.2 s: the frame stays 960 x 540 until 15.96 s and is 640 x 360 from there (the choice
 flushes only the range ahead of the next segment, as in Chromium).
+
+## Implementation notes (M15 step 7a)
+
+The hero in the GUI against the budgets of works items 9 and 10 (the tool and its method are in
+`docs/testing.md` "The hero in the GUI"; runs in `out/m15-f7a/`, local). Release media build, window with a
+1280 x 720 viewport, the replay of `fixtures/js/videojs-player`, three runs of each case. The machine was
+the owner's desktop (load average 2 to 3: a Chrome at 70 % of a core over its lifetime, Firefox, Spotify), not
+idle; the CPU of a run is per process, so only contention could move it.
+
+**Changes.** `swb --init-script` works in the window (it was `--headless` only): the marks of
+`tools/player/gui-marks.js` come to the log as console lines, so the runs with sound have them. The window
+gives Escape to the page first and stops the load only when the page did not handle it (`gui/mod.rs`
+`handle_page_key`): before, the key never reached the page, so no popover (the player's menus) closed by
+Escape in the window. `XDisplay.focus` and `XDisplay.key` in the tools. No engine change.
+
+**Budgets, swb against Chromium** (Chromium: `player_budget.py`, three runs, headless shell; swb: the
+`hero:session:full` and `hero:quality:full` runs of `--check`, worst of three):
+
+| Budget (works item 10) | Limit | Chromium | swb |
+|---|---|---|---|
+| CPU playing 720p (all threads) | 200 % | 78.6 (renderer 34.5, GPU 43.9) | 107.4 to 108.1 (main thread 98.4, decode 8 threads about 1 each) |
+| RSS above the page before play | 600 MiB | +122 | +210.7 to 226.9 |
+| dropped frames, 20 s | 0 | 0 | 0, 0, 0 (of 480) |
+| `canplay` from the navigation | 1.5 s | 416 ms | 396 to 456 ms |
+| click on play to the first frame | 300 ms | 38 ms (rVFC) | 47 to 89 ms (first `sync` line, see below) |
+| seek playing, to `seeked` / to the frame | 500 ms | 258 / 349 ms | 67 to 91 / 122 to 154 ms |
+| seek paused, to `seeked` / to the frame | 250 ms | 117 ms / - | 38 to 44 / 80 to 86 ms |
+| CPU paused, ended, against the page before play | page + 1 | 2.5, 2.1 against 2.4 | 1.2 to 1.4, 1.1 to 1.4 against 1.9 to 2.1 |
+
+The page before play costs 1.9 to 2.1 % (Chromium 2.4).
+
+**Definitions.** `first_frame_ms` is from the page's `click` on the play button to the first `sync` line after
+it. The `sync` line is written when the pipeline presents the frame to the page; the page's draw that puts it
+on the screen comes after the line, about one page frame (12 to 25 ms of render) later. The number is
+therefore optimistic against Chromium's (`requestVideoFrameCallback`), and a 300 ms limit does not need more.
+The memory limit of works item 10 (600 MiB above the idle page) counts the peak (`VmHWM`) as well as the
+settled value: the budgets have both (`rss_above_idle_mib`, `rss_peak_above_idle_mib`). The sync measure of
+works item 9 is M14 works item 4's: the raw `media - video` of the `sync` lines within one frame period of
+the file (41.7 ms at 24 fps). The "excess over a period plus the draw time" below is a diagnostic number
+with its own budgets, not the works measure.
+
+**The cost of the marks.** `gui-marks.js` polls the rectangles of the controls every 250 ms
+(`querySelectorAll` and `getBoundingClientRect`, which force a layout also while the video plays). The cost
+is in every phase, so the `*_above_page` numbers cancel it; the absolute CPU numbers (`playing.cpu_pct`,
+`quality.cpu_pct`, the page before play at 2.0 %) include it. It is not measured: step 7c measures it with
+an A/B run (the tool computing the rectangles once per click) before the absolute numbers go into a
+comparison with Chromium.
+
+**Budgets.** The limit of each hero budget is the worst of the case's three runs in the final `--check` runs
+(`out/m15-f7a/hero-check.json`, `hero-audio-check.json`) plus 25 %, rounded up (CPU % and ms to 5, MiB to 10,
+dropped frames to 5), never looser than the works limit unless the budget is a known miss; the idle states
+are the page plus 1 point, and the ratios keep their works-level limits. `HERO_LIMITS` in `media_gui.py`
+holds each limit with its worst value and `HERO_WORKS` holds the works limits and the known misses; the
+tests check the rule, that every budget is within its works limit except the listed misses, and that every
+listed miss has a budget above its works limit. The limits were set after the check runs; the stored runs
+pass them (24 budgets, none failed, the excess recomputed with the definition below). Step 7c reruns all
+hero suites with `--check` after it reduces the main thread's load.
+
+| Budget | Worst of 3 | Limit | Works limit |
+|---|---|---|---|
+| `session` `playing.cpu_pct` | 107.85 | 135 | 200 |
+| `session` `playing.rss_above_idle_mib` | 217.6 | 280 | 600 |
+| `session` `playing.rss_peak_above_idle_mib` | 242.7 | 310 | 600 |
+| `session` `playing.dropped` | 0 | 0 | 0 |
+| `session` `playing.fps_ratio` | 1.0 | >= 0.98 | |
+| `session` `start.canplay_ms` | 430.4 | 540 | 1500 |
+| `session` `start.first_frame_ms` | 88.7 | 115 | 300 |
+| `session` `seek_playing.click_to_frame_ms` | 148.0 | 185 | 500 |
+| `session` `seek_paused.click_to_seeked_ms` | 42.0 | 55 | 250 |
+| `session` `seek_paused.click_to_frame_ms` | 86.1 | 110 | 250 |
+| `session` `paused.cpu_above_page_pct`, `ended.cpu_above_page_pct` | -0.6, -0.75 | 1.0 | page + 1 |
+| `quality` `quality.cpu_pct` | 125.73 | 160 | 200 |
+| `quality` `quality.rss_above_idle_mib` | 270.8 | 340 | 600 |
+| `quality` `quality.rss_peak_above_idle_mib` (miss) | 643.2 | 810 | 600 |
+| `quality` `quality.waiting_marks` | 0 | 0 | 0 |
+| `quality` `quality.dropped` (miss) | 30 | 40 | 0 |
+| `sync` `sync_long.max_ms` (miss) | 77.94 | 100 | 41.7 |
+| `sync` `sync_seeks.max_ms` (miss) | 82.28 | 105 | 41.7 |
+| `sync` `sync_switches.max_ms` (miss) | 118.19 | 150 | 41.7 |
+| `sync` `sync_long.excess_max_ms` (diagnostic) | 15.47 | 20 | |
+| `sync` `sync_seeks.excess_max_ms` (diagnostic) | 20.46 | 30 | |
+| `sync` `sync_switches.excess_max_ms` (diagnostic) | 43.59 | 55 | |
+| `sync` `sync_long.audio_share` | 0.999 | >= 0.99 | |
+
+**What misses**, by works item; these budgets stay at swb's level as regression guards until step 7c.
+
+- Item 10, dropped frames while the page animates. The main thread is 98 % busy while the hero plays (the
+  frame log: 12 to 25 ms of page render for each of 43 presents a second, the page's own 60 Hz frame
+  callbacks and the 24 video frames; 107 % is the whole process), so a menu that opens or the controls that
+  fade in take frames: `hero:quality:full` drops 25 to 30 frames in 28 s in the three check runs (the quality
+  choices: the clicks on the menu at 3.7 to 7 s, 12.4 to 15.7 s and 21.5 to 24.7 s of the run; one more at
+  each switch to 720p). The CPU limit is met by a large margin, the dropped-frame limit of 0 is met while
+  the page is still (`session`), not while it moves. This is also item 8's "no glitch" at the quality
+  choices (no stall, no audio gap, but dropped frames). The fix is less page work per frame or a second
+  thread for the raster (backlog).
+- Item 10, memory at 2160p: the peak resident memory goes above +600 MiB over the page (VmHWM 1.09 GiB:
+  +599 to +602 in the first runs, +637 to +643 in `--check`, which had a longer choice window); the settled
+  value is +260 to 271 MiB. The budget `quality.rss_peak_above_idle_mib` guards the peak.
+- Item 9, sync by M14 item 4's measure: the raw `media - video` maximum is 74 to 78 ms over the stream, 80 to
+  82 ms after the seeks and 106 to 118 ms after the quality choices, against 41.7 ms (below).
+
+**Sound** (`--audio pw-private`; three runs, `hero:sync:full`; isolation: the tool's proofs passed, and
+`ss -xp` on a running swb showed two sockets, the private Xvfb's and `tmp/pw-private/pipewire-0` of the private
+daemon, and the three `PIPEWIRE_*` variables of the private client environment; `PULSE_SERVER` and the owner's
+`PIPEWIRE_*` names are unset). `media - video` of the `sync` lines (frame period 41.7 ms). The excess is a diagnostic number: for each line,
+`media - video` minus the period minus the render, composition and present time of the first `frame` line
+after the `sync` line (the page's draw that puts the frame on the screen):
+
+| Window | Lines | Max (ms) | Lines over a period | Max excess over period + draw time (ms) | Audio clock |
+|---|---|---|---|---|---|
+| the stream, 36 s | about 1,490 | 74 to 78 | 27 % | 5.3 to 15.5 | 99.9 % |
+| after each of 6 seeks (3 s) | about 446 | 80 to 82 | 50 % | 17.1 to 20.5 | 100 % |
+| after the 3 quality choices (7.4 s each) | about 683 | 106 to 118 | 39 % | 37.2 to 43.6 | 100 % |
+
+(The first review fixes changed the draw time from the `frame` line before the `sync` line to the one after
+it; by the old definition the excess was 0.05 to 5.15, -0.4 to -0.1 and 29.7 to 43.4 ms.) A frame is on the
+screen about one period after its time (mean 33 ms; the page draws it after the pipeline presents it). By
+works item 9's measure, the raw maximum within one period, all three windows miss. The excess is largest at
+the quality choices: it comes in the first 0.2 s of the choice and while the menu animates, when the page
+thread is full (the frame is drawn late and the audio clock does not wait), so the audio leads the picture
+by up to 118 ms there. There is no jump except the six seeks. The sound recording of the null sink (`pw-private record`, 32-bit float
+stereo): the runs of digital silence between the first and the last sound are the end of the stream (11.8,
+19.4 ms, then 2.6 to 3.0 s until the replay), the six seeks (54 to 97 ms each, the flush) and the end of the
+replay: none within 0.5 s of the `resize` of any of the three switches (640 x 360, 3840 x 2160, 1280 x 720),
+so no audio gap at a rendition switch. A gap would show as a silent run of 5 ms or more in the recording
+between sounds, near the `resize`.
+
+**The stall in the GUI** (`hero:stall:full` with sound and silent, `--replay-slow
+'count=2,delay=6000,match=/1\.m4s'`, the click about 1.1 s into the page, so the stall lasts 2.2 s):
+`waiting` and `playing` after it are at 3.88 s (the playhead resumes where it stopped), `resize` to
+1280 x 720 comes 97 to 125 ms after `playing` (at 3.98 to 4.01 s). The same as swb headless (3.879 s,
++83 ms); Chromium headless: 3.968 s, `resize` 2 ms before `playing`. The audio output's latency does not
+change it. Chromium's GUI was not measured. The cause is not found: Chromium continues up to the end of
+the buffered audio, swb stops at the end of what the `waiting` rule says. Backlog.

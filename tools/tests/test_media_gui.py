@@ -206,8 +206,9 @@ def test_every_suite_case_parses_and_every_budget_names_a_state() -> None:
         for text in cases:
             mg.parse_case(text, files)
     for budget in mg.BUDGETS:
-        _file, state, _layout = budget.case.split(":")
-        assert state == "*" or state in mg.STATES or state.startswith("*")
+        file, state, _layout = budget.case.split(":")
+        states = mg.HERO_STATES if file == mg.HERO else mg.STATES
+        assert state == "*" or state in states or state.startswith("*")
 
 
 # The budgets of works items 4 and 5 (docs/roadmap.md "What works means at the
@@ -266,10 +267,17 @@ def test_the_budgets_cover_the_budgets_of_the_works_items() -> None:
 
 
 def test_the_sync_budgets_are_one_frame_period_of_the_file() -> None:
-    # The works item 4 limit: a frame period of the 30 fps file, 33.3 ms.
+    # The works item 4 limit: a frame period of the 30 fps file, 33.3 ms. The hero's sync maxima
+    # have the period of its 24 fps file (41.7 ms) in `HERO_WORKS`, where swb misses it (known
+    # misses, tested in `test_media_gui_hero.py`).
+    sync_metrics = ("sync_long.max_ms", "sync_seeks.max_ms", "sync_switches.max_ms")
     for budget in mg.BUDGETS:
-        if budget.metric in ("sync_long.max_ms", "sync_seeks.max_ms"):
+        if budget.case == "1080p:sync:full" and budget.metric in sync_metrics[:2]:
             assert budget.limit <= 1000 / 30 + 0.05, budget
+    hero = {w.metric: w for w in mg.HERO_WORKS if w.case == "hero:sync:full"}
+    assert set(hero) == set(sync_metrics)
+    for works in hero.values():
+        assert works.limit == pytest.approx(1000 / 24), works
 
 
 def test_every_work_budget_case_is_in_a_suite() -> None:
@@ -414,7 +422,7 @@ def test_failed_runs_are_listed() -> None:
 
 
 # A fake swb that prints its arguments and its environment: the tests run the
-# real command of `_start_swb` (`env -u ... NAME=VALUE binary args`) on it, so
+# real command of `start_swb` (`env -u ... NAME=VALUE binary args`) on it, so
 # they see what swb would get. No systemd scope, no GUI.
 FAKE_SWB = '#!/bin/sh\nfor a in "$@"; do echo "ARG:$a"; done\nenv\n'
 
@@ -432,7 +440,7 @@ OWNER_ENV = {
 def run_fake_swb(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, audio: str
 ) -> tuple[list[str], dict[str, str]]:
-    """Runs `_start_swb` on the fake swb. Returns its arguments and its
+    """Runs `start_swb` on the fake swb. Returns its arguments and its
     environment."""
     binary = tmp_path / "swb"
     binary.write_text(FAKE_SWB, encoding="utf-8")
@@ -443,7 +451,7 @@ def run_fake_swb(
     work = tmp_path / "work"
     work.mkdir()
     options = mg.Options(binary=binary, audio=audio, daemon_dir=tmp_path / "pw", tmp=tmp_path)
-    process = mg._start_swb(options, ":99", work, "file:///x/page.html")
+    process = mg.start_swb(options, ":99", work, "file:///x/page.html")
     out, _ = process.communicate(timeout=30)
     lines = out.splitlines()
     args = [line[4:] for line in lines if line.startswith("ARG:")]

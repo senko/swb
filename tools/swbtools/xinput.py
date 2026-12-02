@@ -227,6 +227,47 @@ class XDisplay:
             raise XError("XTEST refused a button event")
         self._x11.XFlush(self._handle())
 
+    def focus(self, window: int) -> None:
+        """Gives a window the keyboard focus, as a window manager does (Xvfb
+        has none: without it no key reaches the page)."""
+        self._x11.XSetInputFocus.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_ulong,
+            ctypes.c_int,
+            ctypes.c_ulong,
+        ]
+        errors = _ERRORS[0]
+        self._x11.XSetInputFocus(self._handle(), window, 2, 0)  # RevertToParent, CurrentTime
+        self.sync()
+        if _ERRORS[0] != errors:
+            raise XError("the X server refused to focus the window")
+
+    def key(self, name: str) -> None:
+        """Presses and releases the key with the X key symbol `name` (`Escape`,
+        `space`, `k`). The window that has the keyboard focus gets it: Xvfb has
+        no window manager, so call `focus` first (without a focus no key reaches
+        the page). Raises XError for an unknown name or when XTEST refuses the
+        event."""
+        x11, xtst = self._x11, self._xtst
+        x11.XStringToKeysym.restype = ctypes.c_ulong
+        x11.XStringToKeysym.argtypes = [ctypes.c_char_p]
+        x11.XKeysymToKeycode.restype = ctypes.c_ubyte
+        x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        xtst.XTestFakeKeyEvent.argtypes = [
+            ctypes.c_void_p,
+            ctypes.c_uint,
+            ctypes.c_int,
+            ctypes.c_ulong,
+        ]
+        symbol = x11.XStringToKeysym(name.encode())
+        code = x11.XKeysymToKeycode(self._handle(), symbol) if symbol else 0
+        if not code:
+            raise XError(f"no key {name!r} on the X display")
+        for press in (1, 0):
+            if not xtst.XTestFakeKeyEvent(self._handle(), code, press, 0):
+                raise XError("XTEST refused a key event")
+        x11.XFlush(self._handle())
+
     def cover(self, width: int, height: int) -> int:
         """Maps an opaque window of that size at the top left of the screen,
         above all others, and returns it. Xvfb has no window manager, so this

@@ -8078,16 +8078,73 @@ Steps:
        The review also made the two rule parsers agree on edge cases (in
        the shared example file) and narrowed the quality test's skips to
        the auto-hide attributes.
-7. The exit test, in two parts (`implementer` each):
-   - 7a, the hero in the GUI: the hero as a case of `swbtools media-gui`,
-     the budgets of works item 10 against swb's and Chromium's runs, the
-     final limits, the audio sync over the stream, after seeks and after
-     quality switches (works item 9), and the playhead after a stall in
-     the GUI (step 6b backlog).
-   - 7b, the rest: the hostile streams and appends of ADR 0048 section 8,
-     each works item against its tests (Chromium on the new fixture and
-     the probe files of step 1), the other targets with JavaScript on and
-     off, and the build without media (works items 10 to 12).
+7. The exit test, in three parts, in the order 7a, 7c, 7b:
+   - 7a, the hero in the GUI (`implementer`): the hero as a case of
+     `swbtools media-gui`, the budgets of works item 10 against swb's and
+     Chromium's runs, the final limits, the audio sync over the stream,
+     after seeks and after quality switches (works item 9), and the
+     playhead after a stall in the GUI (step 6b backlog).
+
+     Done (2026-12-02; ADR 0048 "Implementation notes (M15 step 7a)",
+     `docs/testing.md` "The hero in the GUI"):
+     - `swbtools media-gui` has the hero cases `session` (the page before
+       play, playing, the seeks, paused, ended), `quality` (360p, 2160p
+       and Auto by the menu), `sync` and `stall` (with sound through the
+       private PipeWire daemon; `--record-dir` records the output and
+       looks for gaps). The tool drives the window with real X events:
+       the click on play is the user activation, clicks on the time
+       slider seek. The marks come from the init script
+       `tools/player/gui-marks.js` through the console log, so the runs
+       with sound have them too.
+     - swb changes: `--init-script` works in the window; the window gives
+       Escape to the page first and stops the load only when the page did
+       not handle it (before, the player's menus did not close on
+       Escape).
+     - Met (worst of three runs; Chromium in brackets): CPU while playing
+       108 % (79 %; limit 200 %); memory while playing 720p +227 MiB
+       above the page before play (+122; limit 600); no dropped frames in
+       20 s of playback; `canplay` 456 ms (416; limit 1.5 s); the first
+       frame 89 ms after the click (38; limit 300); seeks 91 ms to
+       `seeked` playing and 44 ms paused (258 and 117; limits 500 and
+       250); the CPU after pause and after the end is the page's own; no
+       audio gap at the three rendition switches in the recording.
+     - Missed, all with one cause: the window's main thread is 98 % busy
+       while the hero plays (12 to 25 ms of page rendering for each of 43
+       presents a second; Chromium's renderer: 35 %):
+       - works items 8 and 10: 25 to 30 frames dropped in 28 s while the
+         quality menu opens and closes (none while the page is still);
+       - works item 9: `media - video` reaches 74 to 82 ms over the
+         stream and after seeks, and 106 to 118 ms after quality choices,
+         against one frame period (41.7 ms; M14 works item 4's measure);
+       - works item 10: choosing 2160p raises the peak memory to +636 to
+         +643 MiB above the page (settled +260 to 271); the limit of
+         600 MiB counts the peak.
+       Their budgets in `media_gui.py` stay at swb's level, listed as
+       known misses, until step 7c.
+     - The playhead after a stall in the GUI equals headless (backlog
+       line of step 6b).
+     - The review found no defect in the Rust changes. It found budget
+       limits that did not follow the stated rule, the misses of works
+       item 9 hidden behind a new measure, and no budget for the peak
+       memory; the fixes set every limit by one rule, list the known
+       misses in code with a test, and add an engine test of Escape's
+       return value.
+   - 7c, the main thread's load while the hero plays (7c1, the diagnosis
+     and the small fixes, by an `implementer`; 7c2, the fix by
+     `implementer-hard` if it needs a new design): where the 12 to 25 ms
+     per present go (the page's 60 Hz frame
+     callbacks, style, layout, paint, raster, composition), against M14's
+     plain video page, which meets its budgets; the cost of the init
+     script's rectangle poll (an A/B run); then the fix, for example a
+     video frame that needs no new page raster, or less work for a frame
+     that changes nothing. Also where the 2160p peak memory comes from.
+     Then all hero suites again with `--check`, the final limits, and the
+     known misses closed or reported to the owner.
+   - 7b, the rest (`implementer`): the hostile streams and appends of ADR
+     0048 section 8, each works item against its tests (Chromium on the
+     new fixture and the probe files of step 1), the other targets with
+     JavaScript on and off, and the build without media (works items 10
+     to 12).
 
 Then the maintenance review of M15.
 
@@ -8389,8 +8446,11 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   cost (ADR 0048 section 4).
 - M15 step 6b: after a stall, Chromium's playhead resumes at the end of
   the audio given to the output (3.968 s; swb 3.879 s) and `resize` comes
-  before `playing`. Compare the GUI with Chromium's GUI in step 7, where
-  the audio output has latency.
+  before `playing`. Step 7a measured the GUI with sound through the
+  private PipeWire daemon: the same as headless (playhead 3.88 s,
+  `resize` 97 to 125 ms after `playing`), so the audio output's latency
+  does not change it. Chromium's GUI is not measured; the cause is not
+  found.
 - M15 step 6b: swb has no `PerformanceResourceTiming` for
   `XMLHttpRequest`, so `plog.py moments`' request times have no swb
   counterpart.
@@ -10198,6 +10258,11 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   real-time run that follows the lazy image; passed alone 3 of 3 times;
   the step's new paths are inert without a slow rule). The test waits in
   real time; a wait for an idle page would remove the race;
+  `css_transitions.rs` `transition_probe_rows` failed once in `just
+  check-media-no-asan` of M15 step 7a (case `inherit-parent-reverse`:
+  the colour after a real-time `wait(100)` was rgb(74, 74, 74), expected
+  rgb(72, 72, 72); passed alone 3 of 3 times; the step changed no style
+  or animation code);
   `ars_technica_works_with_javascript_on`
   failed once in `just check` with "grid settings: active element
   differs" (feature 5 fix round; passed alone 4 of 4 times and in the
