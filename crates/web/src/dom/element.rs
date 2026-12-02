@@ -39,6 +39,22 @@ impl g::element::ElementImpl for WebState {
         super::shadow::shadow_root(cx, this)
     }
 
+    fn request_fullscreen(
+        cx: &mut Cx<'_>,
+        this: NodeId,
+        _options: g::types::FullscreenOptions,
+    ) -> b::Result<swb_js::Gc<swb_js::Object>> {
+        crate::fullscreen::request_fullscreen(cx, this)
+    }
+
+    fn webkit_request_fullscreen(cx: &mut Cx<'_>, this: NodeId) -> b::Result<()> {
+        crate::fullscreen::webkit_request_fullscreen(cx, this)
+    }
+
+    fn webkit_request_full_screen(cx: &mut Cx<'_>, this: NodeId) -> b::Result<()> {
+        crate::fullscreen::webkit_request_fullscreen(cx, this)
+    }
+
     fn assigned_slot(cx: &mut Cx<'_>, this: NodeId) -> b::Result<Option<NodeId>> {
         super::shadow::assigned_slot(cx, this)
     }

@@ -1693,3 +1693,21 @@ whole document (backlog of 5d); on the same page the base build takes 0.66 s
 to load, 11.6 s for 30 Tab presses (0.35 s each) and 6.6 s for 30 clicks
 outside, 6e takes 0.68 s, 11.2 s and 5.9 s: the Tab walk is linear in the
 dialog now, but a walk of 100,000 buttons was not what the time went to.
+
+## Update: fullscreen (2026-12-02, ADR 0048 section 10, M15 step 5)
+
+The fullscreen element joins the top layer (`TOP_LAYER` and the new flag
+`FULLSCREEN`, bit 64 of the flag byte; the stack and its events are in
+`top_layer/fullscreen.rs`). Three rules of this ADR change:
+
+- An element stays in the top layer while any of the three reasons holds: a
+  showing popover, a modal dialog, fullscreen (`remove_popover` and
+  `close_dialog` keep a fullscreen element in the layer; leaving fullscreen
+  keeps a popover or a modal dialog there).
+- `TopLayerState::blocking` (section 7) is the last element of the layer that is a
+  modal dialog or fullscreen: Chromium blocks the rest of the document under a
+  fullscreen element as under a modal dialog (measured: `focus()` outside does
+  nothing, Tab stays in the element, the focus outside is lost).
+- The UA sheet gets `:fullscreen:not(:root)` rules with `!important` and
+  `:fullscreen::backdrop` (section 8); the root's `overflow: hidden` is a fix-up of
+  the cascade, not a `:has()` rule.

@@ -113,6 +113,9 @@ pub(crate) mod flags {
     /// The `dialog` is in its document's "open dialogs list" and has a close
     /// watcher: `show()` or `showModal()` opened it (`top_layer/dialog.rs`).
     pub(crate) const DIALOG_OPEN: u8 = 32;
+    /// The element is in its document's fullscreen stack (Fullscreen
+    /// "fullscreen flag"; `:fullscreen`; `top_layer/fullscreen.rs`).
+    pub(crate) const FULLSCREEN: u8 = 64;
 }
 
 impl ElementData {
@@ -193,6 +196,13 @@ impl ElementData {
     #[inline]
     pub fn in_top_layer(&self) -> bool {
         self.flags & flags::TOP_LAYER != 0
+    }
+
+    /// True if the element is in its document's fullscreen stack
+    /// (`:fullscreen`).
+    #[inline]
+    pub fn is_fullscreen(&self) -> bool {
+        self.flags & flags::FULLSCREEN != 0
     }
 
     /// True if the element is a `dialog` that `show()` or `showModal()`

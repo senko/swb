@@ -232,7 +232,10 @@ pub(crate) struct Frame {
     /// (measured, cases `activation-xo-after-commit*` and `xo-act-after-*`). The
     /// frame's document reads it (`DocumentState::user_activation`): `note_activation`
     /// writes both, a commit copies it to the new document.
-    pub(crate) activation: Option<std::time::Instant>,
+    pub(crate) activation: Option<f64>,
+    /// The number of that activation in the page's [`ActivationLog`]: the
+    /// transient activation is spent once a consumption covers it.
+    pub(crate) activation_seq: u64,
     /// The document. For the top-level frame the page holds it (`Page::doc`), and
     /// it is here only during a task of another runtime than the top level's,
     /// which needs it for layout across documents (ADR 0031 section 5).
@@ -308,6 +311,7 @@ impl Frame {
             pending_sandbox: Sandbox::default(),
             location_sandbox: None,
             activation: None,
+            activation_seq: 0,
             doc: None,
             pending: None,
             viewport: DEFAULT_FRAME_VIEWPORT,
@@ -380,6 +384,11 @@ pub(crate) struct Frames {
     /// The nodes that the budget has room for, for the parser of a document
     /// that parses in steps.
     pub(crate) node_room: Rc<Cell<usize>>,
+    /// The page's user activations and their consumption, shared with every
+    /// document of the page (HTML "consume user activation" takes the
+    /// transient activation of all windows of the tree at once, in the
+    /// calling task).
+    pub(crate) activations: Rc<ActivationLog>,
     /// The nodes of the retired documents, by runtime: they stay in the budget
     /// while their runtime lives.
     retired_nodes: HashMap<AgentId, usize>,
@@ -388,9 +397,50 @@ pub(crate) struct Frames {
     pub(crate) focused: FrameId,
 }
 
-/// How long a user's input counts as a transient activation (HTML "transient
-/// activation duration"; Chromium's five seconds).
-const ACTIVATION: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long a user's input counts as a transient activation, in milliseconds
+/// of page time (HTML "transient activation duration"; Chromium's five
+/// seconds).
+const ACTIVATION_MS: f64 = 5000.0;
+
+/// The numbers of the page's user activations and how far they are consumed
+/// (HTML "consume user activation": a script's use of the transient
+/// activation, for example a fullscreen request, takes it from every window
+/// of the page's tree at once; the sticky activation stays). The frames and
+/// the documents hold one number each (`activation_seq`) and share one log,
+/// so that a consumption in one document is seen at once by the others, in
+/// the same task, and by every user of the activation (`window.open`,
+/// `navigator.userActivation`, the sandbox's navigation rule).
+#[derive(Debug, Default)]
+pub(crate) struct ActivationLog {
+    /// The number of the latest activation.
+    latest: Cell<u64>,
+    /// The activations up to this number are consumed.
+    consumed: Cell<u64>,
+}
+
+impl ActivationLog {
+    /// A new activation: its number.
+    pub(crate) fn note(&self) -> u64 {
+        let seq = self.latest.get().saturating_add(1);
+        self.latest.set(seq);
+        seq
+    }
+
+    /// The number of the latest activation (0: none yet).
+    pub(crate) fn latest(&self) -> u64 {
+        self.latest.get()
+    }
+
+    /// Consumes the transient activation of every window.
+    pub(crate) fn consume(&self) {
+        self.consumed.set(self.latest.get());
+    }
+
+    /// True if the activation `seq` is consumed.
+    pub(crate) fn spent(&self, seq: u64) -> bool {
+        seq <= self.consumed.get()
+    }
+}
 
 impl Frames {
     /// The user pressed a button or a key in the document of `frame` (HTML
@@ -400,14 +450,15 @@ impl Frames {
     ///
     /// Returns the frames that got it, for the documents' own activation
     /// state (`navigator.userActivation`, the close watchers).
-    pub(crate) fn note_activation(&mut self, frame: FrameId) -> Vec<FrameId> {
-        let now = std::time::Instant::now();
+    pub(crate) fn note_activation(&mut self, frame: FrameId, now: f64) -> Vec<FrameId> {
         let origin = self.get(frame).and_then(|f| f.origin.clone());
+        let seq = self.activations.note();
         let mut reached = Vec::new();
         let mut seen = HashSet::new();
         for id in self.chain(frame) {
             if let Some(record) = self.get_mut(id) {
                 record.activation = Some(now);
+                record.activation_seq = seq;
                 reached.push(id);
                 seen.insert(id);
             }
@@ -420,6 +471,7 @@ impl Frames {
                 && record.origin.as_ref() == Some(&origin)
             {
                 record.activation = Some(now);
+                record.activation_seq = seq;
                 if seen.insert(id) {
                     reached.push(id);
                 }
@@ -437,10 +489,11 @@ impl Frames {
     /// activation"): a sandbox's `allow-top-navigation-by-user-activation` allows
     /// a script's navigation then (measured: also in a timer, also after a click
     /// in a parent of the same origin).
-    pub(crate) fn has_transient_activation(&self, frame: FrameId) -> bool {
-        self.get(frame)
-            .and_then(|f| f.activation)
-            .is_some_and(|time| time.elapsed() <= ACTIVATION)
+    pub(crate) fn has_transient_activation(&self, frame: FrameId, now: f64) -> bool {
+        self.get(frame).is_some_and(|f| {
+            !self.activations.spent(f.activation_seq)
+                && f.activation.is_some_and(|time| now - time <= ACTIVATION_MS)
+        })
     }
 
     /// A tree with the top-level frame only.
@@ -461,6 +514,7 @@ impl Frames {
             budget: Budget::default(),
             count_cell: Rc::default(),
             node_room: Rc::new(Cell::new(MAX_NODES)),
+            activations: Rc::default(),
             retired_nodes: HashMap::new(),
         }
     }

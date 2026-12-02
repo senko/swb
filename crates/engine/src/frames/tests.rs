@@ -174,7 +174,7 @@ fn an_activation_reaches_ancestors_and_the_origin() {
     let other_child = add(&mut frames, clicked, 2, "http://c.test/");
     let same_sibling = add(&mut frames, FrameId::TOP, 1, "http://a.test/");
     let other_sibling = add(&mut frames, FrameId::TOP, 1, "http://b.test/");
-    let mut reached = frames.note_activation(clicked);
+    let mut reached = frames.note_activation(clicked, 100.0);
     // Each frame once (the documents note the activation once each).
     reached.sort_by_key(|id| id.index);
     let mut expected = vec![FrameId::TOP, clicked, same_child, same_sibling];
@@ -182,10 +182,26 @@ fn an_activation_reaches_ancestors_and_the_origin() {
     assert_eq!(reached, expected);
     for id in [FrameId::TOP, clicked, same_child, same_sibling] {
         assert!(frames.has_sticky_activation(id), "{id}");
-        assert!(frames.has_transient_activation(id), "{id}");
+        assert!(frames.has_transient_activation(id, 5100.0), "{id}");
+        // Five seconds of page time later it is not transient any more, and
+        // a consumed one is not either.
+        assert!(!frames.has_transient_activation(id, 5100.5), "{id}");
     }
     for id in [other_child, other_sibling] {
         assert!(!frames.has_sticky_activation(id), "{id}");
-        assert!(!frames.has_transient_activation(id), "{id}");
+        assert!(!frames.has_transient_activation(id, 100.0), "{id}");
     }
+    // HTML "consume user activation": every window of the tree loses the
+    // transient activation at once, whatever its origin (measured in
+    // Chromium for a frame and its parent: `tools/probes/fullscreen-frames.json`);
+    // the sticky activation stays.
+    frames.activations.consume();
+    for id in [FrameId::TOP, clicked, same_child, same_sibling] {
+        assert!(frames.has_sticky_activation(id), "{id}");
+        assert!(!frames.has_transient_activation(id, 200.0), "{id}");
+    }
+    // A new activation after it is active again.
+    frames.note_activation(clicked, 300.0);
+    assert!(frames.has_transient_activation(FrameId::TOP, 400.0));
+    assert!(frames.has_transient_activation(same_sibling, 400.0));
 }

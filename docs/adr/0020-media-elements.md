@@ -219,3 +219,10 @@ M15 (ADR 0048) changes this ADR in three places:
   rendered in M15 (ADR 0048 section 9). `textTracks` exists (empty in step
   3a; the tracks of the `<track>` children and of `addTextTrack` from step
   4).
+
+Update (M15 step 5, 2026-12-02): the fullscreen button of the native controls works
+(ADR 0048 "Implementation notes (M15 step 5)"). After the metadata it requests
+fullscreen for the `video` element with the click's activation and leaves
+fullscreen when the video is fullscreen; no `click` event reaches the page. In
+fullscreen the controls fill the viewport and the button shows the exit icon.
+The overflow menu still does nothing.

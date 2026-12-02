@@ -11,6 +11,7 @@ records; the last one has `dump` (the log) when the steps end with
     python3 tools/player/plog.py expect RUN.json [RUN.json...]
     python3 tools/player/plog.py data DIR [--also DIR ...] --out FILE
     python3 tools/player/plog.py thumbs RUN.json
+    python3 tools/player/plog.py fullscreen RUN.json
 
 `show` prints the log in order (time in ms of the page, kind, fields); `states` the
 `__pstate()` record after the load and after each step group; `same` compares the
@@ -23,6 +24,7 @@ step 3c compares (`expected`): the data of
 """
 
 import argparse
+import itertools
 import json
 import sys
 from pathlib import Path
@@ -162,6 +164,34 @@ def thumbnails(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def fullscreen_groups(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What the exit test compares of the scenario `fullscreen` (M15 step 5) after each step
+    group: the fullscreen element and the `data-*` attributes of the skin (`__pstate()`), and
+    the Fullscreen API's calls and events of the group in order (`requestFullscreen`,
+    `requestFullscreen resolved`, `fullscreenchange ELEMENT`, `exitFullscreen`, ...), with the
+    changes of the fullscreen button's `data-fullscreen` and `aria-label`. The log's own second
+    sample of an event (`later`) and the time stamps are left out. The record after the load
+    (the first) is not a group's."""
+    log = log_of(records)
+    out = []
+    for before, record in itertools.pairwise(records):
+        events = []
+        for entry in log[before["len"] : record["len"]]:
+            if entry["k"] == "fs" and "later" not in entry:
+                name = entry.get("m") or entry.get("ev")
+                target = entry.get("target") or entry.get("on")
+                events.append(f"{name} {target}" if target else name)
+            elif (
+                entry["k"] == "attr"
+                and "media-fullscreen-button" in entry["el"]
+                and entry["name"] in ("aria-label", "data-fullscreen")
+            ):
+                events.append(f"attr {entry['name']}={entry['v']}")
+        state = record["state"]
+        out.append({"fsEl": state["fsEl"], "skin": state["skin"], "events": events})
+    return out
+
+
 def state_lines(records: list[dict[str, Any]]) -> list[str]:
     """One line per `__pstate()` record."""
     out = []
@@ -208,6 +238,10 @@ def _parser() -> argparse.ArgumentParser:
         "thumbs", help="the timeline preview after each group of a hover-timeline run, as JSON"
     )
     thumbs.add_argument("run", type=Path)
+    fullscreen = commands.add_parser(
+        "fullscreen", help="the fullscreen API's calls, events and states after each group, as JSON"
+    )
+    fullscreen.add_argument("run", type=Path)
     return parser
 
 
@@ -241,6 +275,9 @@ def main(argv: list[str]) -> int:
         return 0
     if args.command == "thumbs":
         print(json.dumps(thumbnails(load(args.run)), indent=1))
+        return 0
+    if args.command == "fullscreen":
+        print(json.dumps(fullscreen_groups(load(args.run)), indent=1))
         return 0
     if args.command == "expect":
         results = [expected(log_of(load(path))) for path in args.runs]

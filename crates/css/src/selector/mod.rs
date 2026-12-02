@@ -631,5 +631,8 @@ pub(crate) const STATE_PSEUDO_CLASSES: &[(&str, ElementState)] = &[
     ("open", ElementState::OPEN),
     ("modal", ElementState::MODAL),
     ("fullscreen", ElementState::FULLSCREEN),
+    // Chromium's prefixed name of `:fullscreen` (measured: matches the same
+    // elements).
+    ("-webkit-full-screen", ElementState::FULLSCREEN),
     ("popover-open", ElementState::POPOVER_OPEN),
 ];

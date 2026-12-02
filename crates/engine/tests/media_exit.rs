@@ -1137,7 +1137,6 @@ mod item8_real_files {
 
     const NOT_IN_M14: &str =
         "not in M14 (the roadmap's \"Not in M14\"); M15 checks whether the player needs it";
-    const M15_FULLSCREEN: &str = "fullscreen (M15)";
     const PIP: &str = "picture-in-picture is reported as unavailable (\"Not in M14\")";
     const EME: &str = "Encrypted Media Extensions: not planned";
     const BACKLOG_QUALITY: &str = "backlog of feature 7b: `getVideoPlaybackQuality()` is not in the IDL (the GUI's frame log has the counters); M15 checks whether video.js needs it";
@@ -1148,11 +1147,9 @@ mod item8_real_files {
     /// value differs, is no departure: it fails. A listed name that swb has
     /// now fails too.
     const ABSENT: &[(&str, &str)] = &[
-        // Fullscreen: M15 (`MediaSource`, `SourceBuffer`, `TextTrack` and
-        // `textTracks` came with step 3a, `VTTCue` and `addTextTrack` with
-        // step 4a).
-        ("requestFullscreen", M15_FULLSCREEN),
-        ("webkitRequestFullscreen", M15_FULLSCREEN),
+        // (`MediaSource`, `SourceBuffer`, `TextTrack` and `textTracks` came
+        // with step 3a, `VTTCue` and `addTextTrack` with step 4a, the
+        // Fullscreen API with step 5.)
         // Web Audio, `captureStream()`, `requestVideoFrameCallback()`: M15
         // checks whether the player needs them.
         ("AudioContext", NOT_IN_M14),

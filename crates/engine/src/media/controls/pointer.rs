@@ -364,6 +364,12 @@ pub(crate) struct PointerState {
     /// The element whose picture a press and release hit: its `click` event
     /// plays or pauses it when no listener cancels it.
     pub(crate) picture: Option<NodeId>,
+    /// The element whose fullscreen button a click hit: the document takes
+    /// it after the release and requests fullscreen for the element, or
+    /// leaves fullscreen if the element is fullscreen (M15 step 5; the
+    /// request needs the click's activation, which the document's window
+    /// has).
+    pub(crate) fullscreen_click: Option<NodeId>,
     /// Shaped time labels.
     pub(crate) labels: LabelCache,
     /// The page time (microseconds) that the page last gave: the picture of

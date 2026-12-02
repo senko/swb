@@ -225,11 +225,13 @@ impl g::navigator::NavigatorImpl for WebState {
 
 impl g::user_activation::UserActivationImpl for WebState {
     fn has_been_active(cx: &mut Cx<'_>, _this: Platform) -> b::Result<bool> {
-        Ok(engine(cx.rt)?.user_activation().0)
+        let now = crate::state::state(cx.rt)?.doc.clock.page_now();
+        Ok(engine(cx.rt)?.user_activation(now).0)
     }
 
     fn is_active(cx: &mut Cx<'_>, _this: Platform) -> b::Result<bool> {
-        Ok(engine(cx.rt)?.user_activation().1)
+        let now = crate::state::state(cx.rt)?.doc.clock.page_now();
+        Ok(engine(cx.rt)?.user_activation(now).1)
     }
 }
 

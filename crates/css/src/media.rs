@@ -78,6 +78,9 @@ pub struct MediaEnvironment {
     /// Scripting is enabled for the document (`scripting: enabled`);
     /// otherwise `scripting: none`.
     pub scripting: bool,
+    /// The document is displayed fullscreen (`display-mode: fullscreen`): an
+    /// element of it is fullscreen. Otherwise the display mode is `browser`.
+    pub fullscreen: bool,
 }
 
 impl Default for MediaEnvironment {
@@ -93,6 +96,7 @@ impl Default for MediaEnvironment {
             fine_pointer: true,
             root_font_size: 16.0,
             scripting: false,
+            fullscreen: false,
         }
     }
 }
@@ -120,6 +124,14 @@ impl MediaQueryList {
     /// `<link>` and `<style>`).
     pub fn parse_str(css: &str) -> Self {
         Self::parse(&crate::parse_component_values(css))
+    }
+
+    /// True if a query of the list tests the `display-mode` feature: the
+    /// list can change its result when the document enters or leaves
+    /// fullscreen (the text of the list is a few words: this is one scan of
+    /// it).
+    pub fn uses_display_mode(&self) -> bool {
+        self.to_string().contains("display-mode")
     }
 
     /// True if the list is empty. An empty list matches all media.
@@ -1118,7 +1130,11 @@ impl FeatureName {
             FeatureName::Pointer | FeatureName::AnyPointer => {
                 keyword(if env.fine_pointer { "fine" } else { "coarse" })
             }
-            FeatureName::DisplayMode => keyword("browser"),
+            FeatureName::DisplayMode => keyword(if env.fullscreen {
+                "fullscreen"
+            } else {
+                "browser"
+            }),
             FeatureName::Update => keyword(if screen { "fast" } else { "none" }),
             FeatureName::OverflowBlock => keyword(if screen { "scroll" } else { "paged" }),
             FeatureName::OverflowInline => keyword(if screen { "scroll" } else { "none" }),
@@ -1268,6 +1284,7 @@ mod tests {
             fine_pointer: true,
             root_font_size: 16.0,
             scripting: false,
+            fullscreen: false,
         }
     }
 
@@ -1477,6 +1494,25 @@ mod tests {
             assert_eq!(list.matches(&env()), off_value, "{query} off");
             assert_eq!(list.matches(&on), on_value, "{query} on");
         }
+    }
+
+    #[test]
+    fn display_mode_follows_fullscreen() {
+        let on = MediaEnvironment {
+            fullscreen: true,
+            ..env()
+        };
+        for (query, off_value, on_value) in [
+            ("(display-mode: fullscreen)", false, true),
+            ("(display-mode: browser)", true, false),
+            ("(display-mode: standalone)", false, false),
+        ] {
+            let list = MediaQueryList::parse_str(query);
+            assert_eq!(list.matches(&env()), off_value, "{query} off");
+            assert_eq!(list.matches(&on), on_value, "{query} on");
+            assert!(list.uses_display_mode());
+        }
+        assert!(!MediaQueryList::parse_str("(min-width: 10px)").uses_display_mode());
     }
 
     #[test]

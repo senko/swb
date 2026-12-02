@@ -810,6 +810,10 @@ impl Element for DomElement<'_> {
         if self.data.is_modal() {
             state |= ElementState::MODAL;
         }
+        // `:fullscreen` (the fullscreen stack, `swb_dom::Document::fullscreen_push`).
+        if self.data.is_fullscreen() {
+            state |= ElementState::FULLSCREEN;
+        }
         state
     }
 

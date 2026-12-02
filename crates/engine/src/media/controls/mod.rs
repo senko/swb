@@ -181,6 +181,9 @@ pub(crate) struct Controls {
     /// The element has a box with default controls (the document sets it
     /// after each layout).
     pub(crate) present: bool,
+    /// The element is its document's fullscreen element: the fullscreen
+    /// button shows the exit icon (the document sets it, M15 step 5).
+    pub(crate) fullscreen: bool,
 }
 
 impl Default for Controls {
@@ -198,6 +201,7 @@ impl Default for Controls {
             focus_volume: false,
             fade: Fade::SHOWN,
             loading_us: None,
+            fullscreen: false,
         }
     }
 }

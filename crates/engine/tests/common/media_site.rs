@@ -172,6 +172,7 @@ fn content_type_of(name: &str) -> &'static str {
         Some("flac") => "audio/flac",
         Some("aac") => "audio/aac",
         Some("png") => "image/png",
+        Some("html") => "text/html",
         _ => "application/octet-stream",
     }
 }

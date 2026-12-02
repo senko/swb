@@ -7930,6 +7930,50 @@ Steps:
    `fullscreenEnabled`, the events, `:fullscreen`, `::backdrop` and the
    top layer; the GUI window and Escape; the fullscreen button of the
    default media controls (item 4; ADR 0048 section 10, ADR 0020).
+
+   Done (2026-12-02; ADR 0048 "Implementation notes (M15 step 5)"):
+   - The API: `requestFullscreen()`, `exitFullscreen()`,
+     `fullscreenElement` (document and shadow root, retargeted),
+     `fullscreenEnabled`, the `webkit` names and events, the handlers, the
+     stack, the events at the rendering update, frames (`allow`,
+     `allowfullscreen`, every ancestor counts). A request takes the
+     transient activation of every window of the page at once (HTML
+     "consume user activation"); the activation runs in page time, so its
+     5 s expiry also holds in virtual time.
+   - Style: the UA rules, `::backdrop`, `:fullscreen` and
+     `:-webkit-full-screen`, the root's `overflow`, `(display-mode:
+     fullscreen)` (a restyle only for pages that test it). As in Chromium,
+     the fullscreen element blocks the rest of the document like a modal
+     dialog, and the focused element outside it gets `blur` first.
+   - The GUI: the toolbar goes, the window becomes borderless fullscreen,
+     and the viewport grows. For 4 s after each entry, swb draws "Press Esc
+     to exit full screen" over the page. Escape leaves fullscreen and the
+     page sees neither the press, its repeats nor the release. Ctrl+L does
+     nothing in fullscreen. Checked on Xvfb `:77` with real X events; the
+     borderless window and an exit through the desktop need a window
+     manager and are not checked.
+   - The native controls: the fullscreen button enters and leaves, with
+     the exit icon in fullscreen.
+   - Chromium's answers: the probe files `fullscreen-api.json` (16 cases),
+     `fullscreen-focus.json` (4), `fullscreen-controls.json` (4) and
+     `fullscreen-frames.json` (9; one activation and requests in two
+     frames, a frame that navigates or goes while fullscreen, a modal
+     dialog and two levels, the `webkit` event names), three equal runs
+     each. swb equals them except the listed departures:
+     picture-in-picture names, `screen.orientation.lock`, `visualViewport`,
+     `outerWidth` in fullscreen (headless Chromium reports 800 x 600), the
+     focus ring of the clicked button, and the blur of a closed dialog's
+     button.
+   - The hero: the `fullscreen` scenario (button, `f`, double click)
+     equals Chromium's states after each group (test
+     `the_fullscreen_scenario_gives_chromiums_states`); the thumbnails
+     data now comes from a Chromium run with the fullscreen button (labels
+     0:17 and 0:32); 8 fullscreen entries left `videojs-departures.json`.
+   - The review found: one click could make an iframe and its parent
+     fullscreen in the same task; a frame that navigated while fullscreen
+     left the window fullscreen over the new document; Escape left waiting
+     requests unsettled (a leak); Ctrl+L focused the hidden address field;
+     no notice of the fullscreen state. All are fixed, with tests.
 6. The rest of the player (`implementer`): the keyboard shortcuts, the
    auto-hide, the spinner (with the slow mode of swb's replay), rendition
    switches under a slow replay, and the other gaps on the page (items 5
@@ -8153,6 +8197,35 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   divide by the rate when other rates play, see the comment there).
 - M15 step 4b: `text_tracks.rs` has 1,780 lines; move the cue clock part
   ("Cues on the media clock") to its own module (maintenance review).
+- M15 step 5: after a click on the native controls' fullscreen button,
+  Chromium keeps the button's round background (focus) while the pointer
+  is away; swb draws none (`fullscreen-controls.json` row
+  `exit-icon-pixels` compares lit and unlit pixels only).
+- M15 step 5: `visualViewport` and `screen.orientation.lock` are missing
+  (the probe rows read them; the test defines a stand-in for
+  `visualViewport`).
+- M15 step 5: the order of `fullscreenerror` and `fullscreenchange` in a
+  frame's own document is not fully measured (the parent's events are).
+- M15 step 5: a frame that entered fullscreen through
+  `webkitRequestFullscreen` and then navigates: the parent's change event
+  has the standard name; Chromium's name is not measured.
+- M15 step 5 review: the focus fixup clears only the focus of a node that
+  left the document. Chromium also blurs an element that stops being
+  rendered (the focused button of a dialog that closes; probe
+  `fullscreen-frames.json` case `dialog-in-fullscreen`). Not specific to
+  fullscreen.
+- M15 step 5: `(display-mode: fullscreen)` in a shadow tree's style sheet
+  does not restyle on entry (only the document's stylist is asked
+  `uses_display_mode`).
+- M15 step 5: `allow="fullscreen https://x"` with explicit origins counts
+  as allowed for every origin; compare the frame's origin with the list.
+- M15 step 5: a window that the desktop takes out of fullscreen takes the
+  page out too; untested, because Xvfb `:77` has no window manager.
+- M15 step 5: entering fullscreen blurs the focused element only in the
+  top-level document, not in a frame document.
+- M15 step 5: `fullscreen_due` walks the frame tree with two `Vec`s per
+  frame decision on pages with frames (cheap at 100 frames); a page-level
+  count of documents with fullscreen work would remove the walk.
 - M15 step 4a review: `fetch('data:...')` fails in swb, and so does a
   `<track src="data:text/vtt,...">` (`error`; Chromium: `load`), which
   uses the same path. Answer `data:` URLs in `fetch::start_request` as
@@ -8421,7 +8494,8 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   module_graph_probe_cases_match_chromium` (`import-call-base-inserted`)
   failed once in a loaded `just check-media` run (two module loads in the
   other order; a 900 ms timer) and passed in the next two runs. Again in
-  the `just check-media` run of feature 7b (passed 3 of 3 alone).
+  the `just check-media` run of feature 7b (passed 3 of 3 alone), and in
+  the `just check-media-no-asan` run of M15 step 5 (passed alone).
 - Media pipeline (feature 5): the time of `Report::Buffered` depends on
   the demuxer's read-ahead and is not deterministic in virtual time
   (like network progress).

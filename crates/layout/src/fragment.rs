@@ -548,6 +548,9 @@ pub struct MediaControlsView {
     pub opacity: f32,
     /// The rotation (radians) of the loading arc, while it shows.
     pub spinner: Option<f32>,
+    /// The element is fullscreen: the fullscreen button shows the icon that
+    /// leaves it (M15 step 5).
+    pub fullscreen: bool,
 }
 
 impl Default for MediaControlsView {
@@ -567,6 +570,7 @@ impl Default for MediaControlsView {
             slider_thumb: false,
             opacity: 1.0,
             spinner: None,
+            fullscreen: false,
         }
     }
 }

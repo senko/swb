@@ -31,8 +31,8 @@ const SWB_VALUES: &[(&str, usize, &str, &str)] = &[
     (
         "shadow-root-interface",
         7,
-        r#""activeElement,adoptedStyleSheets,clonable,constructor,delegatesFocus,elementFromPoint,elementsFromPoint,getAnimations,host,innerHTML,mode,onslotchange,serializable,slotAssignment,styleSheets""#,
-        "`ShadowRoot` lacks the members that ADR 0036 section 9 leaves out of M10",
+        r#""activeElement,adoptedStyleSheets,clonable,constructor,delegatesFocus,elementFromPoint,elementsFromPoint,fullscreenElement,getAnimations,host,innerHTML,mode,onslotchange,serializable,slotAssignment,styleSheets""#,
+        "`ShadowRoot` lacks the members that ADR 0036 section 9 leaves out of M10 (`fullscreenElement` came with M15 step 5)",
     ),
     (
         "navigator-plugins",

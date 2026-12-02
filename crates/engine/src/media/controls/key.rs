@@ -36,6 +36,8 @@ pub(crate) struct ControlsKey {
     slider_thumb: bool,
     opacity_step: u8,
     spinner: Option<u8>,
+    /// The element is fullscreen: the button shows the exit icon.
+    fullscreen: bool,
 }
 
 impl Default for ControlsKey {
@@ -58,6 +60,7 @@ impl Default for ControlsKey {
             slider_thumb: false,
             opacity_step: OPACITY_STEPS as u8,
             spinner: None,
+            fullscreen: false,
         }
     }
 }
@@ -109,6 +112,7 @@ impl ControlsKey {
             spinner: self
                 .spinner
                 .map(|s| f32::from(s) / ANGLE_STEPS as f32 * std::f32::consts::TAU),
+            fullscreen: self.fullscreen,
         }
     }
 }
@@ -216,6 +220,7 @@ impl Element {
                 && (c.hit == MediaHit::Slider || c.drag == Some(Drag::Volume)),
             opacity_step,
             spinner,
+            fullscreen: c.fullscreen,
         }
     }
 

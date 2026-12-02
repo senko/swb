@@ -228,11 +228,18 @@ impl Page {
     pub(super) fn frame_time(&self) -> Option<f64> {
         let animations = self.animation_time();
         if !self.runs_rendering_updates() {
-            return animations;
+            // The fullscreen button of the native controls works without
+            // scripts (M15 step 5).
+            let fullscreen = self.fullscreen_due().then(|| self.grid_frame_time());
+            return [animations, fullscreen]
+                .into_iter()
+                .flatten()
+                .reduce(f64::min);
         }
         let callbacks = (self.any_runtime(ScriptRuntime::has_animation_frame_callbacks)
             || self.observers_due()
-            || self.lazy_due())
+            || self.lazy_due()
+            || self.fullscreen_due())
         .then(|| self.grid_frame_time());
         [self.input.frame_due, callbacks, animations]
             .into_iter()
@@ -433,8 +440,9 @@ impl Page {
     /// callbacks (a page with a `requestAnimationFrame` loop can still be
     /// idle).
     pub(super) fn frame_work_due(&self) -> Option<f64> {
-        let observers = (self.runs_rendering_updates()
+        let observers = ((self.runs_rendering_updates()
             && (self.observers_due() || self.lazy_due()))
+            || self.fullscreen_due())
         .then(|| self.grid_frame_time());
         self.input
             .frame_due
@@ -464,7 +472,7 @@ impl Page {
         if !self.runs_rendering_updates() {
             // No script sees the events.
             self.drop_animation_events();
-            return animated;
+            return animated | self.run_fullscreen_steps();
         }
         let mut ran = self.refresh_hover() | animated;
         let documents = self.documents_with_realms();
@@ -484,6 +492,9 @@ impl Page {
             .unwrap_or(false);
         ran |= self.send_animation_events(FrameId::TOP);
         self.drop_animation_events_without_realm();
+        // HTML "update the rendering": the fullscreen steps follow the
+        // animation events and come before the animation frame callbacks.
+        ran |= self.run_fullscreen_steps();
         if self.has_animation_frames_in(FrameId::TOP) {
             self.run_task(|s| s.run_animation_frame_callbacks(due));
             ran = true;

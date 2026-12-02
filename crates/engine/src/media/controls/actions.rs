@@ -56,7 +56,14 @@ impl Media {
                 self.set_muted(cx, node, !muted);
                 true
             }
-            // Fullscreen and the overflow menu come with M15 and later.
+            // The fullscreen button works once the metadata is known (it is
+            // dimmed before; measured: a click on a dimmed button does
+            // nothing). The document makes the request (it owns the DOM).
+            MediaButton::Fullscreen if e.meta.is_some() => {
+                self.ui.fullscreen_click = Some(node);
+                true
+            }
+            // The overflow menu comes later.
             _ => false,
         }
     }

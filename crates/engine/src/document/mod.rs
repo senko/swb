@@ -47,6 +47,7 @@ mod loads;
 mod media;
 mod media_controls;
 pub use frame_damage::FrameDamage;
+pub(crate) mod fullscreen;
 #[cfg(debug_assertions)]
 mod paint_check;
 mod paint_stamp;
@@ -368,7 +369,25 @@ pub struct DocumentState {
     /// When the document's window last got a user's activation
     /// (`navigator.userActivation`; the page sets it, see
     /// [`Page::note_activation`](crate::Page)).
-    pub(crate) user_activation: Option<Instant>,
+    pub(crate) user_activation: Option<f64>,
+    /// The number of that activation in the page's log
+    /// (`crate::frames::ActivationLog`).
+    pub(crate) activation_seq: u64,
+    /// The page's activation log, shared with the other documents: a
+    /// consumption (a fullscreen request) takes the transient activation
+    /// of every window at once; the sticky activation stays. A document made
+    /// outside a page has a log of its own.
+    pub(crate) activations: Rc<crate::frames::ActivationLog>,
+    /// The Fullscreen API work of the document: the queued requests and exits
+    /// (`fullscreen.rs`).
+    pub(crate) fullscreen: fullscreen::FullscreenWork,
+    /// The document may use the Fullscreen API (`document.fullscreenEnabled`;
+    /// the page sets it: true for the top-level document, the permissions
+    /// policy for a frame).
+    pub(crate) fullscreen_allowed: bool,
+    /// The document is displayed fullscreen (`display-mode: fullscreen`);
+    /// the page sets it from the top-level document's fullscreen stack.
+    pub(crate) display_fullscreen: bool,
     /// The DOM's selection generation and the visible page selection that
     /// `display_list` shows (ADR 0039 section 3: a script's change of the
     /// selection rebuilds the list).
@@ -575,6 +594,11 @@ impl DocumentState {
             frame_focus: None,
             window_blurred: false,
             user_activation: None,
+            activation_seq: 0,
+            activations: Rc::default(),
+            fullscreen: fullscreen::FullscreenWork::default(),
+            fullscreen_allowed: !init.frame,
+            display_fullscreen: false,
             display_selection: (0, None),
             stylist: None,
             animations: RefCell::new(init.animations.records()),
@@ -910,8 +934,20 @@ impl swb_web::EngineHost for DocumentState {
         !self.window_blurred && !self.retired
     }
 
-    fn user_activation(&self) -> (bool, bool) {
-        self.activation_state()
+    fn user_activation(&self, now: f64) -> (bool, bool) {
+        self.activation_state(now)
+    }
+
+    fn fullscreen_enabled(&self) -> bool {
+        self.fullscreen_allowed && !self.retired
+    }
+
+    fn fullscreen_request(&mut self, element: NodeId, webkit: bool, now: f64) -> Option<u64> {
+        self.queue_fullscreen_request(element, webkit, now)
+    }
+
+    fn fullscreen_exit(&mut self, webkit: bool) -> Option<u64> {
+        self.queue_fullscreen_exit(webkit)
     }
 
     fn can_focus(&mut self, node: NodeId) -> bool {

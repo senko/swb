@@ -396,6 +396,10 @@ pub(crate) struct DocState {
     /// settled: by element, the engine's number of the promise, the promise
     /// and its realm, in the order of the calls (`media_element.rs`).
     pub(crate) plays: HashMap<NodeId, VecDeque<(u64, Gc<Object>, u32)>>,
+    /// The `requestFullscreen()` and `exitFullscreen()` promises that the
+    /// engine has not settled: by the engine's number, the promise and its
+    /// realm (`fullscreen.rs`).
+    pub(crate) fullscreen: HashMap<u64, (Gc<Object>, u32)>,
     /// The wrappers of the Media Source Extensions objects of the document
     /// (`media_source.rs`).
     pub(crate) mse: crate::media_source::MseObjects,
@@ -548,6 +552,9 @@ impl DocState {
             tracer.object(*promise);
         }
         for (_, promise, _) in self.plays.values().flatten() {
+            tracer.object(*promise);
+        }
+        for (promise, _) in self.fullscreen.values() {
             tracer.object(*promise);
         }
         self.custom.trace(tracer);

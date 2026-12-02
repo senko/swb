@@ -4,6 +4,31 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-02: M15 step 5, fullscreen
+
+- The Fullscreen API, its style and the GUI window in fullscreen work as
+  in Chromium on 33 probe cases in 4 files, except the listed departures
+  (picture-in-picture names, `visualViewport`, the window size that
+  headless Chromium reports, two focus details). The videojs.org
+  fullscreen scenario (button, `f`, double click) gives Chromium's states;
+  the thumbnails reference now comes from a Chromium run with the
+  fullscreen button.
+- Measured: the fullscreen element blocks the rest of the document like a
+  modal dialog; one activation gives one request in the whole frame tree,
+  and the failed call's `fullscreenerror` comes before the other call's
+  `fullscreenchange`; a frame that navigates leaves fullscreen; an element
+  that entered through `webkitRequestFullscreen` gets only `webkit` events.
+- The GUI hides the toolbar and makes the window borderless. Escape always
+  leaves, and the page never sees it. swb draws "Press Esc to exit full
+  screen" for 4 s, so a page cannot pass a drawn address bar for swb's own.
+  Checked on Xvfb `:77` with real X events; the borderless window itself
+  needs a window manager and is not checked.
+- The review found that one click could make two frames fullscreen, that a
+  frame that navigated kept the window fullscreen, and that Escape left
+  waiting promises unsettled; all are fixed, with tests.
+- Next: step 6, the rest of the player (keyboard shortcuts, auto-hide,
+  spinner, rendition switches under a slow replay).
+
 ## 2026-12-02: M15 step 4b, cues on the media clock and timeline thumbnails
 
 - `activeCues`, `cuechange`, `enter`, `exit` and `pauseOnExit` work on the

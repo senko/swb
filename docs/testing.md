@@ -2473,15 +2473,77 @@ and 95 % of the time slider, at 0 %, and out) and compares, after each group, th
 `img.media-slider-thumbnail-image`, the label of the slider and the preview's `data-*` with
 `data/videojs-player-thumbnails.json` (`python3 tools/player/plog.py thumbs RUN.json`), and the
 events of the video with the scenario's entry of the Chromium data. The reference run is Chromium
-with picture-in-picture and the Fullscreen API deleted (`--init-eval 'window.__PLAYER_OPTS =
-{delete: ["requestPictureInPicture", "pictureInPictureEnabled", "fullscreenEnabled",
-"webkitFullscreenEnabled", "requestFullscreen", "webkitRequestFullscreen",
-"webkitRequestFullScreen"]}'`, `out/m15-f4b/chromium-hover-timeline-nofs-N.json`): swb has no
-Fullscreen API until step 5 and reports picture-in-picture unavailable, so the skin renders
-neither button and the time slider is 936.6 px wide; with both buttons (Chromium's own run,
-`chromium-hover-timeline-N.json`) it is 866 px and the same pointer gives 0:17 and 0:34. When
-step 5 adds the Fullscreen API, delete only the picture-in-picture names and regenerate the
-file. `plog.py data` takes the events of the scenario from the first plain run.
+with picture-in-picture deleted (`--init-eval 'window.__PLAYER_OPTS = {delete:
+["requestPictureInPicture", "pictureInPictureEnabled"]}'`,
+`out/m15-f4b/chromium-hover-timeline-nopip-N.json`, three runs that agree; M15 step 5 regenerated
+the data from them): swb reports picture-in-picture unavailable and, since step 5, has the
+Fullscreen API, so the skin renders the fullscreen button and no picture-in-picture button. The
+time slider was 936.6 px wide before step 5 (neither button; the pointer at 25 % gave 0:16 and
+0:31); with the fullscreen button the same pointer gives 0:17 and 0:32, and with both buttons
+(Chromium's own run, `chromium-hover-timeline-N.json`) the slider is 866 px and the pointer gives
+0:17 and 0:34. `plog.py data` takes the events of the scenario from the first plain run.
+
+**Fullscreen (M15 step 5).** Tests, in the order of the scope of ADR 0048 section 10:
+
+- `crates/engine/tests/fullscreen_api.rs` (default build) runs the 16 cases of
+  `tools/probes/fullscreen-api.json` (answers in `tests/data/fullscreen-api.json`: three equal
+  runs) and the four cases of `tools/probes/fullscreen-focus.json` (Chromium blurs the focused
+  element that is outside the fullscreen element, `focus()` outside does nothing and Tab stays in
+  the element; `tests/data/fullscreen-focus.json`), in virtual time. One `evaluate` is one user
+  activation (`set_evaluation_activation`), as in the probe tool; the `real-*` cases click and
+  press keys. Departures, each with its reason in the test: `pictureInPictureEnabled` and the
+  other picture-in-picture names (swb reports it unavailable), `screen.orientation.lock` (not in
+  swb), `outerWidth` and `outerHeight` during fullscreen (headless Chromium makes them 800 x 600),
+  and `visualViewport` (swb has none: a stand-in with the viewport's size). A `pixels` row compares
+  a screenshot of the viewport within 2 per channel.
+- The same file runs the nine cases of `tools/probes/fullscreen-frames.json` (review round;
+  `tests/data/fullscreen-frames.json`, three equal runs, through the simulated case server because
+  `frame-navigates-src` has `resources`): one activation for the whole frame tree (a request in a
+  frame and one in its parent in one task, in both orders: the second rejects, its
+  `fullscreenerror` comes before the other's `fullscreenchange` and sees the old state, and
+  `navigator.userActivation.isActive` is false in both windows at once), a frame that navigates
+  (`srcdoc`, `src`) or is removed while fullscreen (the parent leaves fullscreen with a
+  `fullscreenchange` at the `iframe`, or at the document for a removal; the new document gets none;
+  `exitFullscreen()` then rejects), a modal `dialog` and two fullscreen levels (clicks, focus,
+  Tab, `exitFullscreen()` pops one level, Escape), and the event names of an element that
+  `webkitRequestFullscreen()` made fullscreen (the `webkit` names only, also at its removal).
+  `DEPARTURES` of that file: the focus fixup after a dialog closes (see the ADR notes).
+- The same file with the feature `media` runs the four cases of `tools/probes/fullscreen-controls.json`
+  (`tests/data/fullscreen-controls.json`, three equal runs): a click on the fullscreen button of
+  `<video controls>` in a 400 x 300 viewport requests fullscreen for the video (the controls then
+  fill the viewport: nine pixels of a flat video, the gradient and two icons within 2 per
+  channel), a second click leaves, a click before the metadata does nothing, and the exit icon's
+  pixels (`exit-icon-pixels`, as a lit or unlit mask).
+- `crates/engine/tests/fullscreen_hostile.rs`: requests in a loop with an activation each, a stack of
+  300 levels (capped at 256) and the removal of its root, a request from a `fullscreenchange`
+  handler, an exit while a request waits, Escape (`exit_fullscreen_fully`) while 256 requests wait
+  (all 257 promises reject), a fullscreen frame that navigates or is removed (`Page::is_fullscreen`
+  turns false), and `requestFullscreen()` on nodes of a document without a
+  browsing context. The unit tests are in `swb_dom` (`top_layer/fullscreen.rs`), `swb_engine`
+  (`document/fullscreen.rs`, `page/fullscreen.rs`, `frames/tests.rs`: the transient activation in
+  page time and its consumption) and `swb_style` (`cascade/fullscreen_tests.rs`).
+- `crates/automation/tests/videojs_player.rs` `the_fullscreen_scenario_gives_chromiums_states`
+  (the feature `media` and the fixture) runs `tools/player/steps/fullscreen.json` and compares after each
+  group the fullscreen element, the skin's `data-*` and the Fullscreen API's calls and events with the
+  label changes of the button (`python3 tools/player/plog.py fullscreen RUN.json`) with
+  `data/videojs-player-fullscreen.json`. Chromium runs, three plain and three with the
+  picture-in-picture names deleted (`out/m15-f5/chromium-fullscreen[-nopip]-N.json`, the replay
+  command of "Player log" with `--steps tools/player/steps/fullscreen.json`), agree; the data is the
+  `nopip` run, as swb reports no picture-in-picture. `python3 tools/player/swb_run.py run
+  fullscreen --out RUN.json` gives the groups of swb, which equal Chromium's.
+- The GUI (the window in fullscreen with Escape) is not in a test: it needs a display. The check is a
+  run on Xvfb `:77` with the release binary and a page whose button requests fullscreen (real X
+  events through XTEST): the click shows the page over the whole window (no toolbar, the viewport
+  1280 x 900 instead of 1280 x 860, `resize` and `fullscreenchange` in the page), the notice "Press
+  Esc to exit full screen" is a dark pill at the top center for 4 s (a screenshot,
+  `out/m15-f5/gui-notice.png`; the pixel at (540, 32) is dark at 1 s and not at 5 s), Ctrl+L and a
+  letter reach the page as `keydown` (no address field in fullscreen), Escape leaves (viewport
+  1280 x 860, the toolbar back, the page sees neither the key press, nor its repeats when the key is
+  held, nor its release), a second entry shows the notice again, and a second Escape outside
+  fullscreen stops the load as before. Unit tests: `gui/compose.rs`
+  `the_fullscreen_notice_shows_and_goes_away` (drawn in a fullscreen frame, centered at the top, gone
+  after `set_notice(false)` with the page's pixels back). Xvfb has no window manager, so the
+  window keeps its size and the desktop's own exit from fullscreen cannot be tried there.
 
 ## Hostile-page set
 

@@ -1,0 +1,443 @@
+{
+  "cases": [
+    {
+      "name": "one-activation-frame-first",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => { await sleep(200); const f = document.getElementById('f'); watch(document, 'top'); watch(f.contentDocument, 'frame'); return {ready: f.contentDocument.readyState, enabled: f.contentDocument.fullscreenEnabled}; })()",
+          "value": {
+            "ready": "complete",
+            "enabled": true
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst f = document.getElementById('f'), d = f.contentDocument, a = document.getElementById('a');\nconst out = {activeBefore: [navigator.userActivation.isActive, f.contentWindow.navigator.userActivation.isActive]};\nconst pf = req(d.getElementById('p'));\nconst pa = req(a);\nout.activeAfterCalls = [navigator.userActivation.isActive, f.contentWindow.navigator.userActivation.isActive];\nout.frame = await pf; out.top = await pa;\nawait sleep(300);\nout.state = {top: fsOf(document), frame: fsOf(d)};\nout.activeAfter = [navigator.userActivation.isActive, f.contentWindow.navigator.userActivation.isActive];\nout.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "activeBefore": [
+              true,
+              true
+            ],
+            "activeAfterCalls": [
+              false,
+              false
+            ],
+            "frame": "resolved",
+            "top": "rejected TypeError",
+            "state": {
+              "top": "f",
+              "frame": "p"
+            },
+            "activeAfter": [
+              false,
+              false
+            ],
+            "ev": [
+              "top.fullscreenerror target=a fs=null",
+              "top.fullscreenchange target=f fs=f",
+              "frame.fullscreenchange target=p fs=p"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { const d = document.getElementById('f').contentDocument; const out = {exit: await exit()}; await sleep(300); out.state = {top: fsOf(document), frame: fsOf(d)}; out.ev = EV.splice(0); return out; })()",
+          "value": {
+            "exit": "resolved",
+            "state": {
+              "top": null,
+              "frame": null
+            },
+            "ev": [
+              "top.fullscreenchange target=f fs=null",
+              "frame.fullscreenchange target=p fs=null"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "one-activation-top-first",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => { await sleep(200); const f = document.getElementById('f'); watch(document, 'top'); watch(f.contentDocument, 'frame'); return {ready: f.contentDocument.readyState, enabled: f.contentDocument.fullscreenEnabled}; })()",
+          "value": {
+            "ready": "complete",
+            "enabled": true
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst f = document.getElementById('f'), d = f.contentDocument, a = document.getElementById('a');\nconst out = {activeBefore: [navigator.userActivation.isActive, f.contentWindow.navigator.userActivation.isActive]};\nconst pa = req(a);\nconst pf = req(d.getElementById('p'));\nout.activeAfterCalls = [navigator.userActivation.isActive, f.contentWindow.navigator.userActivation.isActive];\nout.top = await pa; out.frame = await pf;\nawait sleep(300);\nout.state = {top: fsOf(document), frame: fsOf(d)};\nout.activeAfter = [navigator.userActivation.isActive, f.contentWindow.navigator.userActivation.isActive];\nout.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "activeBefore": [
+              true,
+              true
+            ],
+            "activeAfterCalls": [
+              false,
+              false
+            ],
+            "top": "resolved",
+            "frame": "rejected TypeError",
+            "state": {
+              "top": "a",
+              "frame": null
+            },
+            "activeAfter": [
+              false,
+              false
+            ],
+            "ev": [
+              "frame.fullscreenerror target=p fs=null",
+              "top.fullscreenchange target=a fs=a"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { const d = document.getElementById('f').contentDocument; const out = {exit: await exit()}; await sleep(300); out.state = {top: fsOf(document), frame: fsOf(d)}; out.ev = EV.splice(0); return out; })()",
+          "value": {
+            "exit": "resolved",
+            "state": {
+              "top": null,
+              "frame": null
+            },
+            "ev": [
+              "top.fullscreenchange target=a fs=null"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "frame-navigates-srcdoc",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => { await sleep(200); const f = document.getElementById('f'); watch(document, 'top'); watch(f.contentDocument, 'frame'); return {ready: f.contentDocument.readyState}; })()",
+          "value": {
+            "ready": "complete"
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { const f = document.getElementById('f'), d = f.contentDocument; const out = {req: await req(d.getElementById('p'))}; await sleep(300); out.state = {top: fsOf(document), frame: fsOf(d), ifr: f.matches(':fullscreen')}; out.ev = EV.splice(0); return out; })()",
+          "value": {
+            "req": "resolved",
+            "state": {
+              "top": "f",
+              "frame": "p",
+              "ifr": true
+            },
+            "ev": [
+              "top.fullscreenchange target=f fs=f",
+              "frame.fullscreenchange target=p fs=p"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { const f = document.getElementById('f'); f.srcdoc = '<div id=q>q</div>'; await sleep(500); const d2 = f.contentDocument; watch(d2, 'frame2'); return {top: fsOf(document), frame2: fsOf(d2), ifr: f.matches(':fullscreen'), enabled: d2.fullscreenEnabled, hasQ: !!d2.getElementById('q'), vp: [innerWidth, innerHeight], ev: EV.splice(0)}; })()",
+          "value": {
+            "top": null,
+            "frame2": null,
+            "ifr": false,
+            "enabled": true,
+            "hasQ": true,
+            "vp": [
+              640,
+              400
+            ],
+            "ev": [
+              "top.fullscreenchange target=f fs=null"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { const f = document.getElementById('f'); const out = {exit: await exit()}; await sleep(300); out.state = {top: fsOf(document), frame2: fsOf(f.contentDocument), ifr: f.matches(':fullscreen')}; out.ev = EV.splice(0); return out; })()",
+          "value": {
+            "exit": "rejected TypeError",
+            "state": {
+              "top": null,
+              "frame2": null,
+              "ifr": false
+            },
+            "ev": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "frame-navigates-src",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => { await sleep(300); const f = document.getElementById('f'); watch(document, 'top'); watch(f.contentDocument, 'frame'); return {ready: f.contentDocument.readyState, hasP: !!f.contentDocument.getElementById('p')}; })()",
+          "value": {
+            "ready": "complete",
+            "hasP": true
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { const f = document.getElementById('f'), d = f.contentDocument; const out = {req: await req(d.getElementById('p'))}; await sleep(300); out.state = {top: fsOf(document), frame: fsOf(d), ifr: f.matches(':fullscreen')}; out.ev = EV.splice(0); return out; })()",
+          "value": {
+            "req": "resolved",
+            "state": {
+              "top": "f",
+              "frame": "p",
+              "ifr": true
+            },
+            "ev": [
+              "top.fullscreenchange target=f fs=f",
+              "frame.fullscreenchange target=p fs=p"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { const f = document.getElementById('f'); f.src = 'second.html'; await sleep(600); const d2 = f.contentDocument; watch(d2, 'frame2'); return {top: fsOf(document), frame2: fsOf(d2), ifr: f.matches(':fullscreen'), enabled: d2.fullscreenEnabled, hasQ: !!d2.getElementById('q'), vp: [innerWidth, innerHeight], ev: EV.splice(0)}; })()",
+          "value": {
+            "top": null,
+            "frame2": null,
+            "ifr": false,
+            "enabled": true,
+            "hasQ": true,
+            "vp": [
+              640,
+              400
+            ],
+            "ev": [
+              "top.fullscreenchange target=f fs=null"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { const f = document.getElementById('f'); const out = {exit: await exit()}; await sleep(300); out.state = {top: fsOf(document), frame2: fsOf(f.contentDocument), ifr: f.matches(':fullscreen')}; out.ev = EV.splice(0); return out; })()",
+          "value": {
+            "exit": "rejected TypeError",
+            "state": {
+              "top": null,
+              "frame2": null,
+              "ifr": false
+            },
+            "ev": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "frame-removed",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => { await sleep(200); const f = document.getElementById('f'); watch(document, 'top'); watch(f.contentDocument, 'frame'); return {ready: f.contentDocument.readyState}; })()",
+          "value": {
+            "ready": "complete"
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { const f = document.getElementById('f'), d = f.contentDocument; const out = {req: await req(d.getElementById('p'))}; await sleep(300); out.state = {top: fsOf(document), frame: fsOf(d), ifr: f.matches(':fullscreen')}; out.ev = EV.splice(0); return out; })()",
+          "value": {
+            "req": "resolved",
+            "state": {
+              "top": "f",
+              "frame": "p",
+              "ifr": true
+            },
+            "ev": [
+              "top.fullscreenchange target=f fs=f",
+              "frame.fullscreenchange target=p fs=p"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { const f = document.getElementById('f'); f.remove(); await sleep(500); return {top: fsOf(document), vp: [innerWidth, innerHeight], ev: EV.splice(0)}; })()",
+          "value": {
+            "top": null,
+            "vp": [
+              640,
+              400
+            ],
+            "ev": [
+              "top.fullscreenchange target=doc fs=null"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { const out = {exit: await exit()}; await sleep(300); out.state = {top: fsOf(document)}; out.ev = EV.splice(0); return out; })()",
+          "value": {
+            "exit": "rejected TypeError",
+            "state": {
+              "top": null
+            },
+            "ev": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "dialog-in-fullscreen",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG.splice(0)",
+          "value": [
+            "focus btn",
+            "click target=btn",
+            "blur btn",
+            "fullscreenchange fs=box active=BODY",
+            "focus dbtn",
+            "after showModal: fs=box active=dbtn open=true hit=dlg",
+            "blur dbtn",
+            "click target=dlg",
+            "after click outside the dialog: fs=box active=dlg open=true hit=dlg",
+            "click target=dlg",
+            "after click on inner: fs=box active=dlg open=true hit=dlg",
+            "after focus() on field: fs=box active=dlg open=true hit=dlg",
+            "keydown Tab target=dlg fs=box open=true",
+            "focus dbtn",
+            "after Tab: fs=box active=dbtn open=true hit=dlg",
+            "click target=dbtn",
+            "after click on the dialog button: fs=box active=dbtn open=true hit=dlg",
+            "keydown Escape target=dbtn fs=box open=true",
+            "dialog cancel",
+            "dialog close",
+            "blur dbtn",
+            "after Escape 1: fs=box active=BODY open=false hit=box",
+            "keydown Escape target=BODY fs=box open=false",
+            "after Escape 2: fs=box active=BODY open=false hit=box"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "two-levels",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG.splice(0)",
+          "value": [
+            "focus btn",
+            "click target=btn",
+            "blur btn",
+            "fullscreenchange target=box fs=box active=BODY",
+            "level 1: fs=box active=BODY hit=box/box innerFs=false boxFs=true",
+            "fullscreenchange target=inner fs=inner active=BODY",
+            "level 2: inner resolved: fs=inner active=BODY hit=inner/inner innerFs=true boxFs=true",
+            "focus ib",
+            "click target=ib",
+            "blur ib",
+            "click target=inner",
+            "after clicks on ib and bb: fs=inner active=BODY hit=inner/inner innerFs=true boxFs=true",
+            "after focus() on bb: fs=inner active=BODY hit=inner/inner innerFs=true boxFs=true",
+            "after focus() on field: fs=inner active=BODY hit=inner/inner innerFs=true boxFs=true",
+            "keydown Tab target=BODY fs=inner",
+            "focus ib",
+            "after Tab: fs=inner active=ib hit=inner/inner innerFs=true boxFs=true",
+            "fullscreenchange target=inner fs=box active=ib",
+            "after exitFullscreen: inner resolved,exit resolved: fs=box active=ib hit=box/box innerFs=false boxFs=true",
+            "keydown Escape target=ib fs=box",
+            "after Escape: fs=box active=ib hit=box/box innerFs=false boxFs=true"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "webkit-element-removed",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => { a.webkitRequestFullscreen(); await sleep(300); return {fs: !!document.fullscreenElement, ev: EV.splice(0)}; })()",
+          "value": {
+            "fs": true,
+            "ev": [
+              "a.webkitfullscreenchange",
+              "doc.webkitfullscreenchange target=a type=webkitfullscreenchange"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { const p = a.parentNode; a.remove(); await sleep(300); return {fs: !!document.fullscreenElement, ev: EV.splice(0)}; })()",
+          "value": {
+            "fs": false,
+            "ev": [
+              "doc.webkitfullscreenchange target=doc type=webkitfullscreenchange"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "standard-element-removed",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => { a.requestFullscreen(); await sleep(300); return {fs: !!document.fullscreenElement, ev: EV.splice(0)}; })()",
+          "value": {
+            "fs": true,
+            "ev": [
+              "a.fullscreenchange",
+              "doc.fullscreenchange target=a type=fullscreenchange"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { a.remove(); await sleep(300); return {fs: !!document.fullscreenElement, ev: EV.splice(0)}; })()",
+          "value": {
+            "fs": false,
+            "ev": [
+              "doc.fullscreenchange target=doc type=fullscreenchange"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -78,15 +78,16 @@ impl ToolbarKey {
 /// A rectangle of window pixels: columns `x0..x1`, rows `y0..y1`.
 #[derive(Clone, Copy, Debug)]
 struct PixelRect {
+    x0: usize,
     x1: usize,
     y0: usize,
     y1: usize,
 }
 
-/// The status bubble in `chrome`.
+/// The status bubble or the fullscreen notice in `chrome`.
 struct Bubble {
     status: String,
-    /// The pixels it covers (from the window's left edge).
+    /// The pixels it covers.
     rect: PixelRect,
 }
 
@@ -96,12 +97,16 @@ pub(super) struct Rasters {
     pub(super) page: u32,
     pub(super) toolbar: u32,
     pub(super) bubble: u32,
+    pub(super) notice: u32,
 }
 
 /// The kept layers of a window of one size and scale.
 pub(super) struct Composer {
     size: (u32, u32),
     scale: f32,
+    /// False while a document is fullscreen: the window shows the page only
+    /// (ADR 0048 section 10, "The GUI"), the toolbar has no rows.
+    toolbar_visible: bool,
     /// Rows of the toolbar (device pixels).
     toolbar_rows: usize,
     /// 1 if the toolbar's edge covers part of the first page row (a scale
@@ -113,6 +118,10 @@ pub(super) struct Composer {
     page_current: bool,
     toolbar_key: Option<ToolbarKey>,
     bubble: Option<Bubble>,
+    /// The fullscreen notice ("Press Esc to exit full screen") shows
+    /// ([`Composer::set_notice`]) and its pixels in `chrome`.
+    notice_on: bool,
+    notice: Option<Bubble>,
     pub(super) rasters: Rasters,
     /// What the page raster of the last composition drew (`None`: the page
     /// was not drawn), for the frame log.
@@ -136,21 +145,40 @@ pub(super) fn device_size(window: Size, scale: f32) -> (u32, u32) {
 }
 
 impl Composer {
-    /// Layers for a window of `size` device pixels at `scale`.
+    /// Layers for a window of `size` device pixels at `scale`, with its
+    /// toolbar (the window uses [`Composer::with_toolbar`]).
+    #[cfg(test)]
     pub(super) fn new(size: (u32, u32), scale: f32) -> Result<Self> {
+        Self::with_toolbar(size, scale, true)
+    }
+
+    /// Layers for a window of `size` device pixels at `scale`; without the
+    /// toolbar (`toolbar_visible` false) the page fills the window.
+    pub(super) fn with_toolbar(
+        size: (u32, u32),
+        scale: f32,
+        toolbar_visible: bool,
+    ) -> Result<Self> {
         let (width, height) = size;
-        let rows = toolbar_rows(scale);
+        let rows = if toolbar_visible {
+            toolbar_rows(scale)
+        } else {
+            0
+        };
         let content_h = height.saturating_sub(rows as u32).max(1);
         Ok(Composer {
             size,
             scale,
+            toolbar_visible,
             toolbar_rows: rows,
-            edge: usize::from(TOOLBAR_HEIGHT * scale > rows as f32),
+            edge: usize::from(toolbar_visible && TOOLBAR_HEIGHT * scale > rows as f32),
             chrome: Pixmap::new(width, height).context("cannot allocate frame")?,
             page: Pixmap::new(width, content_h).context("cannot allocate page")?,
             page_current: false,
             toolbar_key: None,
             bubble: None,
+            notice_on: false,
+            notice: None,
             rasters: Rasters::default(),
             damage: None,
             changed: None,
@@ -160,6 +188,19 @@ impl Composer {
     /// True if these layers are for a window of `size` at `scale`.
     pub(super) fn fits(&self, size: (u32, u32), scale: f32) -> bool {
         self.size == size && self.scale == scale
+    }
+
+    /// True if the layers have a toolbar's rows (they are not for a window
+    /// that shows a fullscreen page).
+    pub(super) fn has_toolbar(&self) -> bool {
+        self.toolbar_visible
+    }
+
+    /// Shows or hides the fullscreen notice from the next composition on
+    /// (the GUI shows it for a few seconds after a document enters
+    /// fullscreen).
+    pub(super) fn set_notice(&mut self, on: bool) {
+        self.notice_on = on;
     }
 
     fn width(&self) -> usize {
@@ -201,6 +242,8 @@ impl Composer {
         let toolbar_drawn = self.draw_toolbar(page, toolbar, page_drawn);
         let (old_bubble, bubbles) = (self.bubble.as_ref().map(|b| b.rect), self.rasters.bubble);
         self.draw_bubble(page, page_drawn || toolbar_drawn);
+        let (old_notice, notices) = (self.notice.as_ref().map(|b| b.rect), self.rasters.notice);
+        self.draw_notice(page, page_drawn || toolbar_drawn);
         // The rows that changed.
         if let Some(damage) = self.damage.clone() {
             if damage.full {
@@ -219,6 +262,12 @@ impl Composer {
             || old_bubble.map(|r| (r.x1, r.y0)) != new_bubble.map(|r| (r.x1, r.y0))
         {
             for r in [old_bubble, new_bubble].into_iter().flatten() {
+                self.note_changed(r.y0..r.y1);
+            }
+        }
+        let new_notice = self.notice.as_ref().map(|b| b.rect);
+        if self.rasters.notice != notices || old_notice.is_some() != new_notice.is_some() {
+            for r in [old_notice, new_notice].into_iter().flatten() {
                 self.note_changed(r.y0..r.y1);
             }
         }
@@ -278,6 +327,9 @@ impl Composer {
     /// Rasterizes the toolbar into `chrome` if its state changed (or the
     /// page row under its edge did). Returns true if it did.
     fn draw_toolbar(&mut self, page: &mut Page, toolbar: &Toolbar, page_drawn: bool) -> bool {
+        if !self.toolbar_visible {
+            return false;
+        }
         let key = ToolbarKey::of(page, toolbar);
         let edge_changed = page_drawn && self.edge > 0;
         if self.toolbar_key.as_ref() == Some(&key) && !edge_changed {
@@ -327,6 +379,38 @@ impl Composer {
         self.rasters.bubble += 1;
     }
 
+    /// Draws the fullscreen notice if it shows and is new or if the layers
+    /// under it were drawn again (`under_changed`). When it ends, the page's
+    /// pixels show again at once.
+    fn draw_notice(&mut self, page: &mut Page, under_changed: bool) {
+        if !self.notice_on {
+            self.notice = None;
+            return;
+        }
+        if !under_changed && self.notice.is_some() {
+            return;
+        }
+        let (css_w, _) = self.css_size();
+        let (list, rect) = Toolbar::notice_list(page.fonts(), css_w);
+        let x0 = (rect.x * self.scale).floor().max(0.0) as usize;
+        let x1 = ((rect.x + rect.width) * self.scale).ceil().max(0.0) as usize;
+        let y0 = (rect.y * self.scale).floor().max(0.0) as usize;
+        let y1 = ((rect.y + rect.height) * self.scale).ceil().max(0.0) as usize;
+        let pixels = PixelRect {
+            x0: x0.saturating_sub(BUBBLE_MARGIN),
+            x1: (x1 + BUBBLE_MARGIN).min(self.width()),
+            y0: y0.saturating_sub(BUBBLE_MARGIN),
+            y1: (y1 + BUBBLE_MARGIN).min(self.height()),
+        };
+        self.copy_page_under(pixels);
+        self.rasterize(&list, page);
+        self.notice = Some(Bubble {
+            status: super::toolbar::FULLSCREEN_NOTICE_TEXT.to_owned(),
+            rect: pixels,
+        });
+        self.rasters.notice += 1;
+    }
+
     /// The window size in CSS px.
     fn css_size(&self) -> (f32, f32) {
         (
@@ -341,6 +425,7 @@ impl Composer {
         let x1 = ((rect.x + rect.width) * self.scale).ceil().max(0.0) as usize + BUBBLE_MARGIN;
         let y0 = (rect.y * self.scale).floor().max(0.0) as usize;
         PixelRect {
+            x0: 0,
             x1: x1.min(self.width()),
             y0: y0.saturating_sub(BUBBLE_MARGIN),
             y1: self.height(),
@@ -351,16 +436,17 @@ impl Composer {
     /// that are below the toolbar.
     fn copy_page_under(&mut self, rect: PixelRect) {
         let row_bytes = self.width() * BYTES_PER_PIXEL;
+        let from = rect.x0 * BYTES_PER_PIXEL;
         let to = rect.x1 * BYTES_PER_PIXEL;
         for y in rect.y0.max(self.chrome_rows())..rect.y1 {
-            let Some(src) = self.page_row(y) else {
+            let Some(src) = self.page_row(y).and_then(|row| row.get(from..to)) else {
                 continue;
             };
-            let src = src[..to].to_vec();
+            let src = src.to_vec();
             if let Some(dst) = self
                 .chrome
                 .data_mut()
-                .get_mut(y * row_bytes..y * row_bytes + to)
+                .get_mut(y * row_bytes + from..y * row_bytes + to)
             {
                 dst.copy_from_slice(&src);
             }
@@ -399,13 +485,13 @@ impl Composer {
                 put(y, 0, row);
             }
         }
-        let Some(bubble) = &self.bubble else {
-            return;
-        };
-        let to = bubble.rect.x1 * BYTES_PER_PIXEL;
-        for y in bubble.rect.y0..bubble.rect.y1 {
-            if let Some(part) = chrome.get(y * row_bytes..y * row_bytes + to) {
-                put(y, 0, part);
+        for layer in [&self.bubble, &self.notice].into_iter().flatten() {
+            let from = layer.rect.x0 * BYTES_PER_PIXEL;
+            let to = layer.rect.x1 * BYTES_PER_PIXEL;
+            for y in layer.rect.y0..layer.rect.y1 {
+                if let Some(part) = chrome.get(y * row_bytes + from..y * row_bytes + to) {
+                    put(y, layer.rect.x0, part);
+                }
             }
         }
     }
@@ -605,7 +691,73 @@ mod tests {
             page,
             toolbar,
             bubble,
+            notice: 0,
         }
+    }
+
+    /// The fullscreen window (no toolbar rows) shows the notice "Press Esc
+    /// to exit full screen" centered near the top while it is on, over the
+    /// page, and the page's pixels come back when it ends; a frame that
+    /// changes nothing draws it no more than once.
+    #[test]
+    fn the_fullscreen_notice_shows_and_goes_away() {
+        let window = Size::new(400.0, 300.0);
+        with_window(window, 1.0, |page, toolbar| {
+            page.set_viewport(window, 1.0);
+            let mut composer =
+                Composer::with_toolbar((400, 300), 1.0, false).expect("a small window");
+            assert!(!composer.has_toolbar());
+            composer.compose(page, toolbar);
+            let plain = composer.to_pixmap();
+            assert!(composer.notice.is_none());
+            // The first call starts the record of the rows that change.
+            assert!(composer.take_changed_rows().is_none());
+
+            composer.set_notice(true);
+            composer.compose(page, toolbar);
+            assert_eq!(composer.rasters.notice, 1);
+            let rect = composer.notice.as_ref().expect("the notice").rect;
+            assert_eq!(
+                composer.notice.as_ref().map(|n| n.status.as_str()),
+                Some("Press Esc to exit full screen")
+            );
+            let rows = composer.take_changed_rows().expect("rows");
+            assert!(
+                rows.iter().any(|r| r.start <= rect.y0 && r.end >= rect.y1),
+                "{rows:?}"
+            );
+            // Centered, near the top, dark.
+            assert!(
+                (rect.x0 + rect.x1).abs_diff(400) <= 4,
+                "{} {}",
+                rect.x0,
+                rect.x1
+            );
+            assert!(rect.y1 < 60, "{}", rect.y1);
+            let shown = composer.to_pixmap();
+            let (x, y) = (rect.x0 as u32 + 10, 32);
+            let at = |pixmap: &Pixmap| {
+                let p = pixmap.pixel(x, y).expect("inside the window");
+                [p.red(), p.green(), p.blue()]
+            };
+            assert_eq!(at(&shown), [0x20, 0x21, 0x24]);
+            assert_ne!(at(&plain), [0x20, 0x21, 0x24]);
+
+            // Nothing changed: the notice is not drawn again.
+            composer.compose(page, toolbar);
+            assert_eq!(composer.rasters.notice, 1);
+
+            // After the 4 s: the page's pixels are back, with no raster of
+            // the page.
+            composer.set_notice(false);
+            composer.compose(page, toolbar);
+            assert!(composer.notice.is_none());
+            assert_eq!(composer.rasters.page, 1);
+            assert!(
+                composer.to_pixmap().data() == plain.data(),
+                "the page's pixels differ"
+            );
+        });
     }
 
     /// The first frame, a toolbar change, a hovered link that appears and

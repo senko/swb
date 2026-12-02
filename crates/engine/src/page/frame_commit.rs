@@ -250,6 +250,7 @@ impl Page {
         charge: Charge,
     ) {
         self.unload_for_commit(id);
+        self.frame_leaves_fullscreen(id);
         let Some(frame) = self.frames.get(id) else {
             return;
         };
@@ -292,6 +293,8 @@ impl Page {
             referrer,
         });
         doc.frame_id = id;
+        doc.fullscreen_allowed = self.fullscreen_allowed_for(id, &origin);
+        doc.display_fullscreen = self.is_fullscreen();
         let refresh = doc
             .declarative_refresh()
             .map(|r| (self.clock.now() + r.delay_s * 1000.0, r.url));
@@ -307,9 +310,11 @@ impl Page {
             origin_stays || (storage_site.is_some() && frame.storage_site == storage_site);
         if !activation_stays {
             frame.activation = None;
+            frame.activation_seq = 0;
         }
         // One state: the new document reads the frame's activation.
         doc.user_activation = frame.activation;
+        doc.activation_seq = frame.activation_seq;
         let mut old = frame.doc.replace(doc);
         let old_key = frame.script.take();
         let reuse = frame.reuse_window && origin_stays;

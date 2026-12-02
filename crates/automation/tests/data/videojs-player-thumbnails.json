@@ -43,14 +43,14 @@
    106
   ],
   "opacity": "1",
-  "transform": "matrix(1, 0, 0, 1, -193, -326)",
+  "transform": "matrix(1, 0, 0, 1, -385, -326)",
   "image": [
    "960px",
    "866px",
    1420,
    1280
   ],
-  "label": "0:16",
+  "label": "0:17",
   "preview": "data-orientation=horizontal data-pointing= data-interactive="
  },
  {
@@ -61,14 +61,14 @@
    106
   ],
   "opacity": "1",
-  "transform": "matrix(1, 0, 0, 1, -193, -651)",
+  "transform": "matrix(1, 0, 0, 1, -385, -651)",
   "image": [
    "960px",
    "866px",
    1420,
    1280
   ],
-  "label": "0:31",
+  "label": "0:32",
   "preview": "data-orientation=horizontal data-pointing= data-interactive="
  },
  {

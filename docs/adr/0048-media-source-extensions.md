@@ -1849,3 +1849,183 @@ order of the `cuechange` events of tracks whose events share one update
 beyond the two tracks of `cue-seek-order`, a cue that moves to another
 track while active, `VTTCue` `line`, `position` and friends (not part of this
 step), and the rendering of cues.
+
+## Implementation notes (M15 step 5)
+
+The Fullscreen API, its style and top layer, the window in the GUI, and the
+fullscreen button of the native controls (section 10). Probes:
+`tools/probes/fullscreen-api.json` (16 cases, step 1b), `fullscreen-focus.json`
+(4 cases), `fullscreen-controls.json` (4 cases, with pixels) and, since the review
+round, `fullscreen-frames.json` (9 cases: the activation across frames, the navigation
+and removal of a fullscreen frame, a dialog and two levels, the `webkit` removal events),
+each three equal runs of Chromium 148 in `crates/engine/tests/data/`; the hero's scenario
+`tools/player/steps/fullscreen.json` (three plain runs and three without
+picture-in-picture, equal). The tests are listed in `docs/testing.md`
+("Fullscreen (M15 step 5)").
+
+**Where the state is.** `swb_dom::Document` (`top_layer/fullscreen.rs`): the stack
+of fullscreen elements (the flag `FULLSCREEN` of `ElementData`, bit 64; the
+elements are also in the top layer, `TOP_LAYER`), and the queue of the
+`fullscreenchange` and `fullscreenerror` events (at most 256 elements and 1024
+events; the oldest event goes first). The removing steps of the DOM take a
+removed element out of the stack at once (measured: `fullscreenElement` is null
+right after `remove()`) and queue one `fullscreenchange`; the event target is
+decided when it fires (the element if it is connected, else the document:
+measured for removal, a move and `body.innerHTML`). A popover or a modal dialog
+that is also fullscreen stays in the top layer when it leaves fullscreen
+(`remove_popover`, `close_dialog`). The page's state is `DocumentState::fullscreen`
+(`document/fullscreen.rs`): the queued calls with the checks made at the call.
+
+**The calls.** `requestFullscreen()` checks in the order that Chromium shows: a
+disconnected element rejects (no activation used), then the permissions (the
+document may use fullscreen: the top level, or a frame by `allowfullscreen`,
+`allow` and the origin, `Page::fullscreen_allowed_for`), then the transient
+activation, which the request consumes (`isActive` false, `hasBeenActive` true).
+The consumption takes the transient activation of every window of the page's frame
+tree at once, in the calling task (HTML "consume user activation"; review fix:
+one click gave one request in an iframe and one in its parent, because the other
+documents lost it only at the next update). The frame records and the documents
+share one `ActivationLog` (`frames/mod.rs`): each activation has a number, a
+consumption marks all numbers up to the latest as spent, and a window has the
+transient activation if its number is not spent and its time is less than 5 s old.
+`window.open`, the sandbox's navigation rule and `navigator.userActivation` read the
+same log. Measured (`tools/probes/fullscreen-frames.json`, `one-activation-*`): a
+request in a same-origin frame and one in its parent in one task, in either order:
+the first resolves, the second rejects with a `TypeError`, `isActive` is false in
+both windows right after the calls, and the second fires `fullscreenerror` at its
+own document before the first's `fullscreenchange` and sees the old state
+(`fullscreenElement` null there). So the calls that failed their checks settle at
+the start of the update (`Page::settle_failed_calls`: promise, then error event,
+document by document in tree order), before the update applies the others.
+The options are converted by the IDL (`navigationUI`: a bad value rejects with the
+`TypeError` of the conversion). `webkitRequestFullscreen()` and its other spelling
+return `undefined` and fire the `webkit` events only; the standard calls fire the
+standard events only. The rejections are `TypeError`s with Chromium's messages
+(`Element is not connected`, `Permissions check failed`,
+`Failed to execute 'exitFullscreen' on 'Document': Document not active`).
+The transient activation is counted in page time since this step (the 5 s of the
+window expired in real time before, so virtual-time tests could not see the
+expiry that the probe measures): `Frames::note_activation`, `DocumentState::
+activation_state(now)` and `EngineHost::user_activation(now)` take the page time.
+
+**The rendering update.** HTML "update the rendering" runs the fullscreen steps
+after the animation events and before the animation frame callbacks
+(`Page::run_fullscreen_steps`, `page/fullscreen.rs`): the queued calls of the
+documents in tree order, each applied to its document's stack, then, per
+document, one task that settles the promises (so a `then` callback runs
+first: measured, the promise resolves before `fullscreenchange`) and one task
+per event. A document in a frame puts the `iframe` of each ancestor on its parent's
+stack (measured: the parent's `fullscreenElement` is the `iframe` and `:fullscreen`
+matches it, also the frame's element); an exit pops one level and a frame with an
+empty stack leaves its parent's stack; an exit of the parent past its `iframe`
+empties the frame's stack. A navigation that replaces the document of a fullscreen
+frame (`src`, `srcdoc`, `location`) leaves fullscreen first (Fullscreen's unloading
+cleanup, `Page::frame_leaves_fullscreen`, called by `commit_frame_document`): the
+old document's stack is emptied and the frame's `iframe` leaves its parent's stack,
+and so on up while a stack runs empty. Measured (`frame-navigates-*`): the parent
+fires one `fullscreenchange` at the `iframe` with `fullscreenElement` null, `:fullscreen`
+no longer matches the `iframe`, the new document gets no event, and
+`exitFullscreen()` then rejects; the removal of the frame fires one `fullscreenchange`
+at the parent's document (the removing steps already did that). Before this fix the
+parent stayed fullscreen over the new document and the GUI kept the toolbar hidden.
+`webkitRequestFullscreen()` marks its element (`Document::set_fullscreen_webkit`):
+the event of its removal has the `webkit` name too (measured, `webkit-element-removed`:
+only the `webkit` names fire, at entry and at removal). A request for the element that
+is fullscreen resolves with no event. A frame's own events (the element in the frame, the `iframe` in the
+parent) come inner first; only the parent's were measured. The steps run without
+scripts too (the native button needs them). The frame becomes due through
+`frame_time` and `frame_work_due` (one test of the queues each: the cost on pages
+without fullscreen is one field read per document, and a walk of the frame tree
+only when the page has frames).
+
+**Style.** The UA rules of the specification in `ua.css` (`:fullscreen:not(:root)`
+with `!important`: fixed, inset 0, margin 0, border-box, no min and max sizes,
+width and height 100 %, no transform; `object-fit: contain` without it;
+`iframe:fullscreen` loses border and padding; `:fullscreen::backdrop` black). The
+root's `overflow: hidden` while an element is fullscreen is a fix-up in
+`cascade.rs` (like `modal_inert`: one `:root:has(:fullscreen)` rule would scan the
+root's subtree at each restyle of the root). `:fullscreen` and
+`:-webkit-full-screen` are one state bit (`ElementState::FULLSCREEN`), set from
+the flag byte; a change restyles the element, the root, and the rules that depend on
+the state (`Change::TopLayer`, `dom_changes.rs`), not the document.
+`(display-mode: fullscreen)` follows the top-level document's stack
+(`MediaEnvironment::fullscreen`); a change computes the styles again only if an
+`@media` condition of the document tests `display-mode`
+(`Stylist::uses_display_mode`; a scoped stylist of a shadow tree is not
+asked: backlog).
+
+**The rest of the document is blocked** as by a modal dialog (measured in
+`fullscreen-focus.json`: `focus()` of an element outside does nothing, Tab stays in
+the element, a click outside cannot reach it, and the element that had the focus
+outside loses it, with `blur`, before `fullscreenchange`):
+`TopLayerState::blocking` is the last element of the top layer that is a modal
+dialog or fullscreen, the same `modal_inert` and tab order as ADR 0037 section 7.
+Measured in the review round (`fullscreen-frames.json`, `dialog-in-fullscreen` and
+`two-levels`): a modal `dialog` inside the fullscreen element takes the clicks and
+the focus (a click or `focus()` outside it reaches the dialog or nothing, Tab cycles
+in it, a key Escape sent to the page cancels and closes the dialog, and the next one
+is an ordinary key of the page: the headless run keeps the element fullscreen, and
+swb's engine, which gets the key from the test and not from the GUI, does the same);
+with two levels (an element, then a descendant) the inner one blocks the
+rest, a click reaches only it, `exitFullscreen()` pops one level (`fullscreenchange` at
+the inner element). swb equals Chromium in both except the focus fixup after the dialog
+closes: Chromium blurs the focused button of the closed dialog (`blur`, `activeElement`
+the body); swb's fixup only clears the focus of a node that left the document, so the
+button stays focused in the closed dialog (a departure in the test; the same for a dialog
+outside fullscreen; backlog "focus fixup of an element that stops being rendered").
+
+**Headless.** The viewport, `screen` and `innerWidth` do not change; swb's
+`outerWidth` and `outerHeight` stay the viewport's (headless Chromium makes them
+800 x 600 in fullscreen: a departure); Escape and F11 are keys of the page.
+
+**The GUI** (`gui/mod.rs`, `Page::is_fullscreen`, `Page::exit_fullscreen_fully`): at
+each wake-up `sync_fullscreen` follows the top-level document's stack: the toolbar
+goes (`toolbar_height()` is 0; `Composer::with_toolbar` has no toolbar rows), the
+window becomes borderless fullscreen, the viewport is the window's size and the page
+gets `resize`. Escape while a document is fullscreen calls `exit_fullscreen_fully`
+(every stack is emptied, one `fullscreenchange` for each element), and neither its
+press, nor its repeats, nor its release goes to the page (the flag
+`swallow_escape_release` also clears when the window loses the focus, so that a release
+that never came does not eat a later one). The requests that wait at that moment fail:
+their promises reject with a `TypeError` ("Permissions check failed") with a
+`fullscreenerror` at the next update, and their entries are freed (they used to stay
+pending, as GC roots, up to 256 for each Escape). No Chromium measurement is possible for
+this race (a real request settles at the next update; the key is another task). Ctrl+L
+does nothing while the window shows a fullscreen document (the keys go to the page; there
+is no address field to focus). A notice "Press Esc to exit full screen" shows for 4 s
+after each entry, centered near the top, a dark pill drawn by the composer over the page
+(`Composer::set_notice`, `Toolbar::notice_list`; the page cannot cover or move it); the
+event loop wakes at its end (`notice_until` joins the wake deadline: no timer and no busy
+loop). A window that the desktop takes out of
+fullscreen takes the page out: only after the window was seen fullscreen once (a
+window manager answers late, and Xvfb never). Checked on Xvfb `:77` with real X
+events (XTEST): the click on a button shows the page over the whole window, Escape
+restores the toolbar. Not checked: the borderless window itself and the exit
+through the desktop (Xvfb has no window manager).
+
+**The native controls.** A click on the fullscreen button of `<video controls>` (once
+the metadata is known; it is dimmed before) requests fullscreen for the video with
+the activation of the click, or exits if the video is fullscreen
+(`Media::controls_click_button` notes it, `DocumentState::controls_up` queues the
+call); no `click` event reaches the page. In fullscreen the controls fill the
+viewport and the button draws the icon that leaves it (the shape comes from the pixel
+measurement of Chromium's control, four L polygons in the 20 px icon box: its pixels
+agree with Chromium's within the grid of the probe). Departure: Chromium keeps the round background of the clicked
+fullscreen button also when the pointer is elsewhere (the pixels around the icon are
+a little grayer); swb draws none (backlog).
+
+**What differs from Chromium** (`fullscreen_api.rs`): `pictureInPictureEnabled` and
+the other picture-in-picture names, `screen.orientation.lock`, `outerWidth` and
+`outerHeight` in fullscreen, `visualViewport` (swb has none), the background circle
+above. Not measured and implemented from the specification: the `fullscreenerror`
+events of a frame's own document, `navigationUI` (accepted, no effect), a request
+that arrives while another is pending for the same element (both resolve), the
+order of events of two documents in the same update, and the permissions policy of
+a cross-origin frame with explicit origins in `allow` (counts as allowed).
+
+**Costs.** The checks of a call cost one flag read and one comparison of the
+page time. A removal of an element costs the walk of its subtree that the removing
+steps already make. The steps cost nothing without queued work; each update with
+work walks the frame tree once. The page thread's work that page input causes is
+bounded: 256 queued calls per document, a stack of 256, 1024 queued events; a
+request loop with an activation each (a click each) is one request per click.

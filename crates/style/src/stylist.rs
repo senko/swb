@@ -552,6 +552,16 @@ impl Stylist {
         self.scopes.len()
     }
 
+    /// True if an `@media` condition of the stylist's rules tests
+    /// `display-mode`: entering or leaving fullscreen can change which of
+    /// its rules apply, so the styles are computed again (a document without
+    /// such a condition restyles only what the fullscreen state selects).
+    pub fn uses_display_mode(&self) -> bool {
+        self.media_lists
+            .iter()
+            .any(MediaQueryList::uses_display_mode)
+    }
+
     /// The number of rules (one per selector), for memory estimates.
     pub fn len(&self) -> usize {
         self.rules.len()

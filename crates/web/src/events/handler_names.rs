@@ -158,8 +158,11 @@ pub(super) const NAMES: &[Name] = &[
     h!(Window, "unload"),
     h!(Document, "readystatechange"),
     h!(Document, "visibilitychange"),
-    h!(Document, "fullscreenchange"),
-    h!(Document, "fullscreenerror"),
+    // The fullscreen handlers are on `Element` and `Document` (fullscreen.idl).
+    h!(Element, "fullscreenchange"),
+    h!(Element, "fullscreenerror"),
+    h!(Element, "webkitfullscreenchange"),
+    h!(Element, "webkitfullscreenerror"),
     h!(Document, "pointerlockchange"),
     h!(Document, "pointerlockerror"),
     h!(Document, "freeze"),

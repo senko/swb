@@ -231,7 +231,12 @@ impl Look<'_> {
             }
             MediaPartKind::Fullscreen => {
                 self.hover_circle(items, MediaButton::Fullscreen, enabled, rect);
-                icon(items, rect, color, &FULLSCREEN);
+                let corners = if self.view.fullscreen {
+                    &EXIT_FULLSCREEN
+                } else {
+                    &FULLSCREEN
+                };
+                icon(items, rect, color, corners);
             }
             MediaPartKind::Menu => {
                 self.hover_circle(items, MediaButton::Menu, enabled, rect);
@@ -560,6 +565,47 @@ const FULLSCREEN: [&[(f32, f32)]; 4] = [
         (7.0, 17.0),
         (10.0, 17.0),
         (10.0, 19.0),
+    ],
+];
+
+/// The four corners of the fullscreen button while the video is fullscreen:
+/// L shapes that point inward, 5 units long and 2 thick, at the corners of
+/// the square from 8 to 16 (measured with Chromium 148, probe
+/// `tools/probes/fullscreen-controls.json`, case `exit-icon-pixels`: the
+/// shape comes from the pixels of Chromium's control, read on the grid of
+/// 2 px in this box).
+const EXIT_FULLSCREEN: [&[(f32, f32)]; 4] = [
+    &[
+        (5.0, 14.0),
+        (10.0, 14.0),
+        (10.0, 19.0),
+        (8.0, 19.0),
+        (8.0, 16.0),
+        (5.0, 16.0),
+    ],
+    &[
+        (8.0, 5.0),
+        (10.0, 5.0),
+        (10.0, 10.0),
+        (5.0, 10.0),
+        (5.0, 8.0),
+        (8.0, 8.0),
+    ],
+    &[
+        (14.0, 14.0),
+        (19.0, 14.0),
+        (19.0, 16.0),
+        (16.0, 16.0),
+        (16.0, 19.0),
+        (14.0, 19.0),
+    ],
+    &[
+        (14.0, 5.0),
+        (16.0, 5.0),
+        (16.0, 8.0),
+        (19.0, 8.0),
+        (19.0, 10.0),
+        (14.0, 10.0),
     ],
 ];
 

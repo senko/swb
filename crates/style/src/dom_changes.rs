@@ -556,7 +556,9 @@ impl Marking {
             self.lookup(planner, element, At::Element, |i, ids| {
                 i.states_of(
                     data,
-                    swb_css::ElementState::POPOVER_OPEN | swb_css::ElementState::MODAL,
+                    swb_css::ElementState::POPOVER_OPEN
+                        | swb_css::ElementState::MODAL
+                        | swb_css::ElementState::FULLSCREEN,
                     quirks,
                     ids,
                 );

@@ -1,0 +1,1793 @@
+{
+  "cases": [
+    {
+      "name": "api-surface",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst el = document.getElementById('box');\nreturn {\n  enabled: document.fullscreenEnabled, element: document.fullscreenElement, wkEnabled: document.webkitFullscreenEnabled, wkElement: document.webkitFullscreenElement,\n  wkIsFullScreen: document.webkitIsFullScreen, wkCurrent: document.webkitCurrentFullScreenElement,\n  names: {\n    docExit: typeof document.exitFullscreen, docWkExit: typeof document.webkitExitFullscreen, docWkCancel: typeof document.webkitCancelFullScreen,\n    request: typeof el.requestFullscreen, wkRequest: typeof el.webkitRequestFullscreen, wkRequestCaps: typeof el.webkitRequestFullScreen,\n    mozRequest: typeof el.mozRequestFullScreen, msRequest: typeof el.msRequestFullscreen,\n    onchange: 'onfullscreenchange' in document, onerror: 'onfullscreenerror' in document, elOnchange: 'onfullscreenchange' in el, elWkOnchange: 'onwebkitfullscreenchange' in el, docWkOnchange: 'onwebkitfullscreenchange' in document,\n    videoEnter: typeof document.getElementById('v').webkitEnterFullscreen, videoExit: typeof document.getElementById('v').webkitExitFullscreen,\n    videoDisplaying: typeof document.getElementById('v').webkitDisplayingFullscreen, videoSupports: typeof document.getElementById('v').webkitSupportsFullscreen,\n    pip: [document.pictureInPictureEnabled, typeof document.exitPictureInPicture, typeof document.getElementById('v').requestPictureInPicture, 'disablePictureInPicture' in HTMLVideoElement.prototype, document.pictureInPictureElement],\n    orientation: [typeof screen.orientation, screen.orientation && typeof screen.orientation.lock],\n  },\n  requestLength: el.requestFullscreen.length,\n  matches: [el.matches(':fullscreen'), tryIt(() => el.matches(':-webkit-full-screen')), tryIt(() => document.documentElement.matches(':fullscreen'))],\n  fullscreenOptions: tryIt(() => typeof FullscreenOptions),\n  state: state(),\n  mediaDisplayMode: [matchMedia('(display-mode: fullscreen)').matches, matchMedia('(display-mode: browser)').matches],\n};\n})()",
+          "value": {
+            "enabled": true,
+            "element": null,
+            "wkEnabled": true,
+            "wkElement": null,
+            "wkIsFullScreen": false,
+            "wkCurrent": null,
+            "names": {
+              "docExit": "function",
+              "docWkExit": "function",
+              "docWkCancel": "function",
+              "request": "function",
+              "wkRequest": "function",
+              "wkRequestCaps": "function",
+              "mozRequest": "undefined",
+              "msRequest": "undefined",
+              "onchange": true,
+              "onerror": true,
+              "elOnchange": true,
+              "elWkOnchange": true,
+              "docWkOnchange": true,
+              "videoEnter": "undefined",
+              "videoExit": "undefined",
+              "videoDisplaying": "undefined",
+              "videoSupports": "undefined",
+              "pip": [
+                true,
+                "function",
+                "function",
+                true,
+                null
+              ],
+              "orientation": [
+                "object",
+                "function"
+              ]
+            },
+            "requestLength": 0,
+            "matches": [
+              false,
+              false,
+              false
+            ],
+            "fullscreenOptions": "undefined",
+            "state": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": true
+            },
+            "mediaDisplayMode": [
+              false,
+              true
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "enter-replace-exit",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst box = document.getElementById('box'); watch(box); watch(document.getElementById('other')); watch(document.getElementById('v'));\nconst out = {before: state()};\nout.request = await req(box);\nout.sync = state();\nawait settle();\nout.entered = state();\nout.matches = [box.matches(':fullscreen'), document.documentElement.matches(':fullscreen'), document.getElementById('other').matches(':fullscreen')];\nout.ev = EV.splice(0);\nout.rect = (() => { const r = box.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })();\nout.mediaDisplayMode = matchMedia('(display-mode: fullscreen)').matches;\nreturn out;\n})()",
+          "value": {
+            "before": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": true
+            },
+            "request": "resolved undefined",
+            "sync": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "entered": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "matches": [
+              true,
+              false,
+              false
+            ],
+            "ev": [
+              "el#box.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=box fs=box"
+            ],
+            "rect": [
+              0,
+              0,
+              640,
+              400
+            ],
+            "mediaDisplayMode": true
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// A new user activation: the same element again.\nconst out = {request: await req(document.getElementById('box'))};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "request": "resolved undefined",
+            "state": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": []
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// Another element while one is fullscreen (not inside it).\nconst out = {request: await req(document.getElementById('other'))};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "request": "resolved undefined",
+            "state": {
+              "fs": "other",
+              "wk": "other",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "el#other.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=other fs=other"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// A descendant of the fullscreen element.\nconst out = {request: await req(document.getElementById('v'))};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "request": "resolved undefined",
+            "state": {
+              "fs": "v",
+              "wk": "v",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "el#v.fullscreenchange bubbles=true type=Event",
+              "el#box.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=v fs=v"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst out = {exit: await exit()};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "exit": "resolved undefined",
+            "state": {
+              "fs": "other",
+              "wk": "other",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": true
+            },
+            "ev": [
+              "el#v.fullscreenchange bubbles=true type=Event",
+              "el#box.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=v fs=other"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst out = {exit: await exit()};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "exit": "resolved undefined",
+            "state": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": true
+            },
+            "ev": [
+              "el#other.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=other fs=box"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst out = {exit: await exit()};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "exit": "resolved undefined",
+            "state": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": true
+            },
+            "ev": [
+              "el#box.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=box fs=null"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "activation",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst box = document.getElementById('box'); watch(box);\nconst out = {activeAtStart: [navigator.userActivation.isActive, navigator.userActivation.hasBeenActive]};\nout.first = await req(box);\nout.activeAfterFirst = [navigator.userActivation.isActive, navigator.userActivation.hasBeenActive];\nout.second = await req(box);\nawait settle();\nout.state = state();\nout.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "activeAtStart": [
+              true,
+              true
+            ],
+            "first": "resolved undefined",
+            "activeAfterFirst": [
+              false,
+              true
+            ],
+            "second": "rejected TypeError: Permissions check failed",
+            "state": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "el#box.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=box fs=box",
+              "el#box.fullscreenerror bubbles=true type=Event",
+              "doc.fullscreenerror target=box fs=box"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst out = {exit: await exit()};\nawait settle(); EV.splice(0);\nout.activeAfterExit = navigator.userActivation.isActive;\nreturn out;\n})()",
+          "value": {
+            "exit": "resolved undefined",
+            "activeAfterExit": true
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// The activation of this call expires after about 5 s; the request comes later.\nconst box = document.getElementById('box'); watch(box);\nawait sleep(5500);\nconst out = {active: navigator.userActivation.isActive, request: await req(box)};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "active": false,
+            "request": "rejected TypeError: Permissions check failed",
+            "state": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "el#box.fullscreenerror bubbles=true type=Event",
+              "doc.fullscreenerror target=box fs=null"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "request-failures-and-targets",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\n// detached\nwatch(document.getElementById('box'));\nconst r = await (async () => { const d = document.createElement('div'); d.id = 'detached'; return await req(d); })();\nawait settle();\nconst out = {label: 'detached', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()",
+          "value": {
+            "label": "detached",
+            "result": "rejected TypeError: Element is not connected",
+            "state": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": true
+            },
+            "ev": [
+              "doc.fullscreenerror target=doc fs=null"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// display-none\nwatch(document.getElementById('box'));\nconst r = await (async () => { const d = document.createElement('div'); d.id = 'hidden'; d.style.display = 'none'; document.body.append(d); return await req(d); })();\nawait settle();\nconst out = {label: 'display-none', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()",
+          "value": {
+            "label": "display-none",
+            "result": "resolved undefined",
+            "state": {
+              "fs": "hidden",
+              "wk": "hidden",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "doc.fullscreenchange target=hidden fs=hidden"
+            ],
+            "exit": "resolved undefined"
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// iframe-element\nwatch(document.getElementById('box'));\nconst r = await (async () => { return await req(document.getElementById('ifr')); })();\nawait settle();\nconst out = {label: 'iframe-element', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()",
+          "value": {
+            "label": "iframe-element",
+            "result": "resolved undefined",
+            "state": {
+              "fs": "ifr",
+              "wk": "ifr",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "doc.fullscreenchange target=ifr fs=ifr"
+            ],
+            "exit": "resolved undefined"
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// svg-root\nwatch(document.getElementById('box'));\nconst r = await (async () => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.id = 'svg'; document.body.append(s); return await req(s); })();\nawait settle();\nconst out = {label: 'svg-root', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()",
+          "value": {
+            "label": "svg-root",
+            "result": "resolved undefined",
+            "state": {
+              "fs": "svg",
+              "wk": "svg",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "doc.fullscreenchange target=svg fs=svg"
+            ],
+            "exit": "resolved undefined"
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// html-element\nwatch(document.getElementById('box'));\nconst r = await (async () => { return await req(document.documentElement); })();\nawait settle();\nconst out = {label: 'html-element', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()",
+          "value": {
+            "label": "html-element",
+            "result": "resolved undefined",
+            "state": {
+              "fs": "HTML",
+              "wk": "el",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "doc.fullscreenchange target=HTML fs=HTML"
+            ],
+            "exit": "resolved undefined"
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// body-element\nwatch(document.getElementById('box'));\nconst r = await (async () => { return await req(document.body); })();\nawait settle();\nconst out = {label: 'body-element', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()",
+          "value": {
+            "label": "body-element",
+            "result": "resolved undefined",
+            "state": {
+              "fs": "BODY",
+              "wk": "el",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "doc.fullscreenchange target=BODY fs=BODY"
+            ],
+            "exit": "resolved undefined"
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// bad-options\nwatch(document.getElementById('box'));\nconst r = await (async () => { return await req(document.getElementById('box'), {navigationUI: 'bogus'}); })();\nawait settle();\nconst out = {label: 'bad-options', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()",
+          "value": {
+            "label": "bad-options",
+            "result": "rejected TypeError: Failed to execute 'requestFullscreen' on 'Element': Failed to read the",
+            "state": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": true
+            },
+            "ev": []
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// navigation-ui-hide\nwatch(document.getElementById('box'));\nconst r = await (async () => { return await req(document.getElementById('box'), {navigationUI: 'hide'}); })();\nawait settle();\nconst out = {label: 'navigation-ui-hide', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()",
+          "value": {
+            "label": "navigation-ui-hide",
+            "result": "resolved undefined",
+            "state": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "el#box.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=box fs=box"
+            ],
+            "exit": "resolved undefined"
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// navigation-ui-show\nwatch(document.getElementById('box'));\nconst r = await (async () => { return await req(document.getElementById('box'), {navigationUI: 'show'}); })();\nawait settle();\nconst out = {label: 'navigation-ui-show', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()",
+          "value": {
+            "label": "navigation-ui-show",
+            "result": "resolved undefined",
+            "state": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "el#box.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=box fs=box"
+            ],
+            "exit": "resolved undefined"
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// modal-dialog-open\nwatch(document.getElementById('box'));\nconst r = await (async () => { const dlg = document.createElement('dialog'); dlg.id = 'dlg'; dlg.textContent = 'd'; document.body.append(dlg); dlg.showModal(); const r = await req(document.getElementById('box')); window.__dlg = dlg; return r; })();\nawait settle();\nconst out = {label: 'modal-dialog-open', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()",
+          "value": {
+            "label": "modal-dialog-open",
+            "result": "resolved undefined",
+            "state": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "el#box.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=box fs=box"
+            ],
+            "exit": "resolved undefined"
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// video-element\nwatch(document.getElementById('box'));\nconst r = await (async () => { return await req(document.getElementById('v')); })();\nawait settle();\nconst out = {label: 'video-element', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()",
+          "value": {
+            "label": "video-element",
+            "result": "resolved undefined",
+            "state": {
+              "fs": "v",
+              "wk": "v",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "el#box.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=v fs=v"
+            ],
+            "exit": "resolved undefined"
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// shadow-host\nwatch(document.getElementById('box'));\nconst r = await (async () => { const h = document.createElement('div'); h.id = 'host'; document.body.append(h); const root = h.attachShadow({mode: 'open'}); root.innerHTML = '<p id=inner>x</p>'; const r1 = await req(root.getElementById('inner')); await settle(); const st = state(); return [r1, st.fs, document.fullscreenElement === h, document.fullscreenElement && root.fullscreenElement && root.fullscreenElement.id]; })();\nawait settle();\nconst out = {label: 'shadow-host', result: r, state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nif (window.__dlg) { window.__dlg.close(); window.__dlg = null; }\nreturn out;\n})()",
+          "value": {
+            "label": "shadow-host",
+            "result": [
+              "resolved undefined",
+              "host",
+              true,
+              "inner"
+            ],
+            "state": {
+              "fs": "host",
+              "wk": "host",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "doc.fullscreenchange target=host fs=host"
+            ],
+            "exit": "resolved undefined"
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-style",
+      "viewport": [
+        500,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst box = document.getElementById('box');\nconst props = ['position', 'top', 'left', 'right', 'bottom', 'width', 'height', 'margin', 'padding', 'box-sizing', 'min-width', 'max-width', 'min-height', 'max-height', 'object-fit', 'transform', 'z-index', 'background-color', 'display', 'overflow', 'inset', 'opacity'];\nconst pick = (el, pseudo) => { const s = getComputedStyle(el, pseudo); return Object.fromEntries(props.map((p) => [p, s.getPropertyValue(p)])); };\nconst out = {before: pick(box)};\nout.request = await req(box);\nawait settle();\nout.during = pick(box);\nout.backdrop = pick(box, '::backdrop');\nout.rootDuring = {position: getComputedStyle(document.documentElement).position, overflow: getComputedStyle(document.documentElement).overflow};\nout.bodyDuring = getComputedStyle(document.body).position;\nout.otherHidden = [getComputedStyle(document.getElementById('other')).display, getComputedStyle(document.getElementById('other')).visibility, document.getElementById('other').getBoundingClientRect().width > 0];\nout.videoChild = (() => { const s = getComputedStyle(document.getElementById('v')); return [s.display, s.width]; })();\nout.scroll = [document.scrollingElement.scrollWidth, document.scrollingElement.scrollHeight, scrollX, scrollY];\nawait exit(); await settle();\nout.after = pick(box);\nreturn out;\n})()",
+          "value": {
+            "before": {
+              "position": "static",
+              "top": "auto",
+              "left": "auto",
+              "right": "auto",
+              "bottom": "auto",
+              "width": "200px",
+              "height": "100px",
+              "margin": "0px",
+              "padding": "0px",
+              "box-sizing": "content-box",
+              "min-width": "0px",
+              "max-width": "none",
+              "min-height": "0px",
+              "max-height": "none",
+              "object-fit": "fill",
+              "transform": "none",
+              "z-index": "auto",
+              "background-color": "rgb(0, 153, 255)",
+              "display": "block",
+              "overflow": "visible",
+              "inset": "auto",
+              "opacity": "1"
+            },
+            "request": "resolved undefined",
+            "during": {
+              "position": "fixed",
+              "top": "0px",
+              "left": "0px",
+              "right": "0px",
+              "bottom": "0px",
+              "width": "500px",
+              "height": "400px",
+              "margin": "0px",
+              "padding": "0px",
+              "box-sizing": "border-box",
+              "min-width": "0px",
+              "max-width": "none",
+              "min-height": "0px",
+              "max-height": "none",
+              "object-fit": "contain",
+              "transform": "none",
+              "z-index": "auto",
+              "background-color": "rgb(0, 153, 255)",
+              "display": "block",
+              "overflow": "visible",
+              "inset": "0px",
+              "opacity": "1"
+            },
+            "backdrop": {
+              "position": "fixed",
+              "top": "0px",
+              "left": "0px",
+              "right": "0px",
+              "bottom": "0px",
+              "width": "500px",
+              "height": "400px",
+              "margin": "0px",
+              "padding": "0px",
+              "box-sizing": "content-box",
+              "min-width": "0px",
+              "max-width": "none",
+              "min-height": "0px",
+              "max-height": "none",
+              "object-fit": "fill",
+              "transform": "none",
+              "z-index": "auto",
+              "background-color": "rgb(0, 0, 0)",
+              "display": "block",
+              "overflow": "visible",
+              "inset": "0px",
+              "opacity": "1"
+            },
+            "rootDuring": {
+              "position": "static",
+              "overflow": "hidden"
+            },
+            "bodyDuring": "static",
+            "otherHidden": [
+              "block",
+              "visible",
+              true
+            ],
+            "videoChild": [
+              "inline",
+              "160px"
+            ],
+            "scroll": [
+              500,
+              400,
+              0,
+              0
+            ],
+            "after": {
+              "position": "static",
+              "top": "auto",
+              "left": "auto",
+              "right": "auto",
+              "bottom": "auto",
+              "width": "200px",
+              "height": "100px",
+              "margin": "0px",
+              "padding": "0px",
+              "box-sizing": "content-box",
+              "min-width": "0px",
+              "max-width": "none",
+              "min-height": "0px",
+              "max-height": "none",
+              "object-fit": "fill",
+              "transform": "none",
+              "z-index": "auto",
+              "background-color": "rgb(0, 153, 255)",
+              "display": "block",
+              "overflow": "visible",
+              "inset": "auto",
+              "opacity": "1"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "fullscreen-style-rules",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst box = document.getElementById('box');\nconst probe = () => { const s = getComputedStyle(box); return [s.backgroundColor, s.color, s.outlineStyle, getComputedStyle(box, '::backdrop').backgroundColor, getComputedStyle(box, '::backdrop').opacity]; };\nconst out = {before: probe()};\nawait req(box); await settle();\nout.during = probe();\nout.matchesSelectors = ['#box:fullscreen', ':fullscreen', '#box:-webkit-full-screen', ':-webkit-full-screen', ':fullscreen:not(#other)', 'html:has(:fullscreen)', ':root:fullscreen', 'body:fullscreen', '#box:fullscreen > video', '::backdrop'].map((s) => [s, tryIt(() => box.matches(s))]);\nout.rootOutline = getComputedStyle(document.documentElement).outlineStyle;\nout.backdropBorder = getComputedStyle(box, '::backdrop').borderTopWidth;\nawait exit(); await settle();\nout.after = probe();\nreturn out;\n})()",
+          "value": {
+            "before": [
+              "rgb(0, 153, 255)",
+              "rgb(0, 0, 0)",
+              "none",
+              "rgba(0, 0, 0, 0)",
+              "1"
+            ],
+            "during": [
+              "rgb(255, 0, 0)",
+              "rgb(0, 128, 0)",
+              "none",
+              "rgb(0, 0, 255)",
+              "0.5"
+            ],
+            "matchesSelectors": [
+              [
+                "#box:fullscreen",
+                true
+              ],
+              [
+                ":fullscreen",
+                true
+              ],
+              [
+                "#box:-webkit-full-screen",
+                true
+              ],
+              [
+                ":-webkit-full-screen",
+                true
+              ],
+              [
+                ":fullscreen:not(#other)",
+                true
+              ],
+              [
+                "html:has(:fullscreen)",
+                false
+              ],
+              [
+                ":root:fullscreen",
+                false
+              ],
+              [
+                "body:fullscreen",
+                false
+              ],
+              [
+                "#box:fullscreen > video",
+                false
+              ],
+              [
+                "::backdrop",
+                false
+              ]
+            ],
+            "rootOutline": "solid",
+            "backdropBorder": "3px",
+            "after": [
+              "rgb(0, 153, 255)",
+              "rgb(0, 0, 0)",
+              "none",
+              "rgba(0, 0, 0, 0)",
+              "1"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "viewport-in-fullscreen",
+      "viewport": [
+        500,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst box = document.getElementById('box');\nconst out = {before: state(), dpr: devicePixelRatio, outer: [outerWidth, outerHeight], availScreen: [screen.availWidth, screen.availHeight], vv: [visualViewport.width, visualViewport.height]};\nwindow.__resizes = [];\naddEventListener('resize', () => window.__resizes.push([innerWidth, innerHeight]));\nawait req(box); await settle();\nout.during = state();\nout.outerDuring = [outerWidth, outerHeight];\nout.vvDuring = [visualViewport.width, visualViewport.height];\nout.mq = [matchMedia('(min-width: 900px)').matches, matchMedia('(display-mode: fullscreen)').matches, matchMedia('(max-height: 700px)').matches];\nout.boxRect = (() => { const r = box.getBoundingClientRect(); return [r.width, r.height]; })();\nawait exit(); await settle();\nout.after = state();\nout.outerAfter = [outerWidth, outerHeight];\nout.resizes = window.__resizes;\nreturn out;\n})()",
+          "value": {
+            "before": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                500,
+                400,
+                500,
+                400
+              ],
+              "screen": [
+                500,
+                400
+              ],
+              "active": true
+            },
+            "dpr": 1,
+            "outer": [
+              500,
+              400
+            ],
+            "availScreen": [
+              500,
+              400
+            ],
+            "vv": [
+              500,
+              400
+            ],
+            "during": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                500,
+                400,
+                500,
+                400
+              ],
+              "screen": [
+                500,
+                400
+              ],
+              "active": false
+            },
+            "outerDuring": [
+              800,
+              600
+            ],
+            "vvDuring": [
+              500,
+              400
+            ],
+            "mq": [
+              false,
+              true,
+              true
+            ],
+            "boxRect": [
+              500,
+              400
+            ],
+            "after": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                500,
+                400,
+                500,
+                400
+              ],
+              "screen": [
+                500,
+                400
+              ],
+              "active": false
+            },
+            "outerAfter": [
+              500,
+              400
+            ],
+            "resizes": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "remove-or-change-fullscreen-element",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst box = document.getElementById('box'); watch(box);\nawait req(box); await settle(); EV.splice(0);\nconst out = {before: state()};\nbox.remove();\nout.sync = state();\nawait settle();\nout.after = state();\nout.ev = EV.splice(0);\nout.exitAfter = await exit();\nreturn out;\n})()",
+          "value": {
+            "before": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "sync": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "after": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "doc.fullscreenchange target=doc fs=null"
+            ],
+            "exitAfter": "rejected TypeError: Failed to execute 'exitFullscreen' on 'Document': Document not active"
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// Move the element in the tree while it is fullscreen.\nconst b2 = document.createElement('div'); b2.id = 'b2'; b2.textContent = 'b2'; document.body.append(b2); watch(b2);\nawait req(b2); await settle(); EV.splice(0);\ndocument.body.insertBefore(b2, document.body.firstChild);\nawait settle();\nconst out = {state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nreturn out;\n})()",
+          "value": {
+            "state": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "el#b2.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=b2 fs=null"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst b3 = document.createElement('div'); b3.id = 'b3'; b3.textContent = 'b3'; document.body.append(b3); watch(b3);\nawait req(b3); await settle(); EV.splice(0);\nb3.style.display = 'none';\nawait settle();\nconst out = {state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nreturn out;\n})()",
+          "value": {
+            "state": {
+              "fs": "b3",
+              "wk": "b3",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [],
+            "exit": "resolved undefined"
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst b4 = document.createElement('div'); b4.id = 'b4'; document.body.append(b4); watch(b4);\nawait req(b4); await settle(); EV.splice(0);\ndocument.body.innerHTML = '<p>replaced</p>';\nawait settle();\nconst out = {state: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nreturn out;\n})()",
+          "value": {
+            "state": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "doc.fullscreenchange target=doc fs=null"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// A navigation while fullscreen (same document, fragment) and the visibility.\nconst b5 = document.createElement('div'); b5.id = 'b5'; document.body.append(b5);\nawait req(b5); await settle(); EV.splice(0);\nlocation.hash = '#x';\nawait settle();\nconst out = {afterHash: state(), ev: EV.splice(0)};\nif (document.fullscreenElement) { out.exit = await exit(); await settle(); EV.splice(0); }\nreturn out;\n})()",
+          "value": {
+            "afterHash": {
+              "fs": "b5",
+              "wk": "b5",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [],
+            "exit": "resolved undefined"
+          }
+        }
+      ]
+    },
+    {
+      "name": "event-handlers-and-promise-order",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nwindow.__order = [];\ndocument.onfullscreenchange = () => window.__order.push('document.onfullscreenchange');\ndocument.addEventListener('fullscreenchange', () => window.__order.push('document listener'));\ndocument.addEventListener('webkitfullscreenchange', () => window.__order.push('document webkit listener'));\ndocument.addEventListener('fullscreenchange', () => window.__order.push('document capture'), true);\nconst box = document.getElementById('box');\nbox.onfullscreenchange = () => window.__order.push('el.onfullscreenchange');\nbox.addEventListener('fullscreenchange', () => window.__order.push('el listener'));\nconst p = box.requestFullscreen().then(() => window.__order.push('promise resolved'));\nawait p; await settle();\nreturn window.__order;\n})()",
+          "value": [
+            "promise resolved",
+            "document capture",
+            "el.onfullscreenchange",
+            "el listener",
+            "document.onfullscreenchange",
+            "document listener"
+          ]
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nwindow.__order = [];\nawait document.exitFullscreen().then(() => window.__order.push('exit promise resolved'));\nawait settle();\nreturn window.__order;\n})()",
+          "value": [
+            "exit promise resolved",
+            "document capture",
+            "el.onfullscreenchange",
+            "el listener",
+            "document.onfullscreenchange",
+            "document listener"
+          ]
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\n// Does the promise resolve before the event is dispatched?\nconst seq = [];\ndocument.addEventListener('fullscreenchange', () => seq.push('event'), {once: true});\nconst box = document.getElementById('box');\nconst p = box.requestFullscreen().then(() => seq.push('promise'));\nseq.push('after call');\nawait p; await settle();\nreturn seq;\n})()",
+          "value": [
+            "after call",
+            "promise",
+            "event"
+          ]
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst seq = [];\ndocument.addEventListener('fullscreenchange', () => seq.push('event'), {once: true});\nconst p = document.exitFullscreen().then(() => seq.push('promise'));\nseq.push('after call');\nawait p; await settle();\nreturn seq;\n})()",
+          "value": [
+            "after call",
+            "promise",
+            "event"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "webkit-names",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst box = document.getElementById('box'); watch(box);\nconst out = {};\nout.request = (() => { try { const r = box.webkitRequestFullscreen(); return r === undefined ? 'undefined' : r instanceof Promise ? 'promise' : String(r); } catch (e) { return 'throws ' + errName(e); } })();\nawait settle();\nout.entered = state(); out.isFullScreen = document.webkitIsFullScreen; out.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "request": "undefined",
+            "entered": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "isFullScreen": true,
+            "ev": [
+              "el#box.webkitfullscreenchange bubbles=true type=Event",
+              "doc.webkitfullscreenchange target=box fs=box"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst out = {};\nout.exit = (() => { try { const r = document.webkitExitFullscreen(); return r === undefined ? 'undefined' : r instanceof Promise ? 'promise' : String(r); } catch (e) { return 'throws ' + errName(e); } })();\nawait settle();\nout.exited = state(); out.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "exit": "undefined",
+            "exited": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": true
+            },
+            "ev": [
+              "el#box.webkitfullscreenchange bubbles=true type=Event",
+              "doc.webkitfullscreenchange target=box fs=null"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst box = document.getElementById('box');\nconst out = {};\nout.request = (() => { try { const r = box.webkitRequestFullScreen(); return r === undefined ? 'undefined' : 'promise'; } catch (e) { return 'throws ' + errName(e); } })();\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "request": "undefined",
+            "state": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": false
+            },
+            "ev": [
+              "el#box.webkitfullscreenchange bubbles=true type=Event",
+              "doc.webkitfullscreenchange target=box fs=box"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst out = {};\nout.cancel = (() => { try { document.webkitCancelFullScreen(); return 'ok'; } catch (e) { return 'throws ' + errName(e); } })();\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "cancel": "ok",
+            "state": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": true
+            },
+            "ev": [
+              "el#box.webkitfullscreenchange bubbles=true type=Event",
+              "doc.webkitfullscreenchange target=box fs=null"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "pixels-in-fullscreen",
+      "viewport": [
+        500,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst box = document.getElementById('box');\nconst out = {before: state()};\nout.request = await req(box);\nawait settle();\nout.during = state();\nout.boxRect = (() => { const r = box.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })();\nout.bodyRect = (() => { const r = document.body.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })();\nreturn out;\n})()",
+          "value": {
+            "before": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                500,
+                400,
+                500,
+                400
+              ],
+              "screen": [
+                500,
+                400
+              ],
+              "active": true
+            },
+            "request": "resolved undefined",
+            "during": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                500,
+                400,
+                500,
+                400
+              ],
+              "screen": [
+                500,
+                400
+              ],
+              "active": false
+            },
+            "boxRect": [
+              0,
+              0,
+              500,
+              400
+            ],
+            "bodyRect": [
+              8,
+              8,
+              484,
+              108
+            ]
+          }
+        },
+        {
+          "kind": "pixels",
+          "label": "body[1]",
+          "pixels": [
+            [
+              0,
+              170,
+              51
+            ],
+            [
+              0,
+              170,
+              51
+            ],
+            [
+              0,
+              170,
+              51
+            ],
+            [
+              0,
+              170,
+              51
+            ],
+            [
+              0,
+              170,
+              51
+            ],
+            [
+              0,
+              170,
+              51
+            ],
+            [
+              0,
+              170,
+              51
+            ]
+          ],
+          "points": [
+            [
+              -6,
+              -6
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              100,
+              50
+            ],
+            [
+              150,
+              120
+            ],
+            [
+              300,
+              150
+            ],
+            [
+              400,
+              300
+            ],
+            [
+              480,
+              380
+            ]
+          ],
+          "area": [
+            8.0,
+            8.0,
+            484.0,
+            108.0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pixels-backdrop-and-video",
+      "viewport": [
+        500,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst box = document.getElementById('box');\nconst out = {request: await req(box)};\nawait settle();\nout.rect = (() => { const r = box.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })();\nreturn out;\n})()",
+          "value": {
+            "request": "resolved undefined",
+            "rect": [
+              0,
+              0,
+              500,
+              400
+            ]
+          }
+        },
+        {
+          "kind": "pixels",
+          "label": "body[1]",
+          "pixels": [
+            [
+              0,
+              170,
+              51
+            ],
+            [
+              0,
+              170,
+              51
+            ],
+            [
+              0,
+              170,
+              51
+            ],
+            [
+              0,
+              170,
+              51
+            ],
+            [
+              0,
+              170,
+              51
+            ]
+          ],
+          "points": [
+            [
+              -6,
+              -6
+            ],
+            [
+              100,
+              100
+            ],
+            [
+              250,
+              160
+            ],
+            [
+              300,
+              250
+            ],
+            [
+              400,
+              380
+            ]
+          ],
+          "area": [
+            8.0,
+            8.0,
+            484.0,
+            0.0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "frame-fullscreen",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst ifr = document.getElementById('ifr');\nifr.srcdoc = '<p id=p>x</p>';\nawait sleep(300);\nconst d = ifr.contentDocument;\nconst out = {allowAttr: [ifr.allowFullscreen, ifr.getAttribute('allow')], frameEnabled: d.fullscreenEnabled};\nout.request = await (async () => { try { await d.getElementById('p').requestFullscreen(); return 'resolved'; } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 60); } })();\nawait settle();\nout.state = [document.fullscreenElement && document.fullscreenElement.tagName, d.fullscreenElement && d.fullscreenElement.tagName];\nout.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "allowAttr": [
+              false,
+              null
+            ],
+            "frameEnabled": true,
+            "request": "resolved",
+            "state": [
+              "IFRAME",
+              "P"
+            ],
+            "ev": [
+              "doc.fullscreenchange target=ifr fs=ifr"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst out = {exit: await exit()};\nawait settle();\nout.state = state(); out.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "exit": "resolved undefined",
+            "state": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": true
+            },
+            "ev": [
+              "doc.fullscreenchange target=ifr fs=null"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst ifr = document.getElementById('ifr');\nifr.setAttribute('allowfullscreen', '');\nifr.srcdoc = '<p id=p>y</p>';\nawait sleep(300);\nconst d = ifr.contentDocument;\nconst out = {enabled: d.fullscreenEnabled};\nout.request = await (async () => { try { await d.getElementById('p').requestFullscreen(); return 'resolved'; } catch (e) { return 'rejected ' + errName(e) + ': ' + (e.message || '').slice(0, 60); } })();\nawait settle();\nout.state = [document.fullscreenElement && document.fullscreenElement.tagName, d.fullscreenElement && d.fullscreenElement.tagName, d.getElementById('p').matches(':fullscreen'), ifr.matches(':fullscreen')];\nout.ev = EV.splice(0);\nreturn out;\n})()",
+          "value": {
+            "enabled": true,
+            "request": "resolved",
+            "state": [
+              "IFRAME",
+              "P",
+              true,
+              true
+            ],
+            "ev": [
+              "doc.fullscreenchange target=ifr fs=ifr"
+            ]
+          }
+        },
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst ifr = document.getElementById('ifr');\nconst d = ifr.contentDocument;\nconst out = {exitInFrame: await (async () => { try { await d.exitFullscreen(); return 'resolved'; } catch (e) { return 'rejected ' + errName(e); } })()};\nawait settle();\nout.state = state();\nreturn out;\n})()",
+          "value": {
+            "exitInFrame": "resolved",
+            "state": {
+              "fs": null,
+              "wk": null,
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "real-click-and-escape",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nreturn {ev: EV.splice(0), state: state()};\n})()",
+          "value": {
+            "ev": [
+              "click",
+              "resolved",
+              "el#box.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=box fs=box",
+              "keydown Escape fs=yes",
+              "keyup Escape"
+            ],
+            "state": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "real-click-twice-and-f11",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nreturn {ev: EV.splice(0), state: state()};\n})()",
+          "value": {
+            "ev": [
+              "click",
+              "resolved",
+              "el#box.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=box fs=box",
+              "keydown F11 fs=yes",
+              "keyup F11"
+            ],
+            "state": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": true
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "real-keys-in-fullscreen",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nreturn {ev: EV.splice(0), state: state()};\n})()",
+          "value": {
+            "ev": [
+              "click",
+              "resolved",
+              "el#box.fullscreenchange bubbles=true type=Event",
+              "doc.fullscreenchange target=box fs=box",
+              "keydown f fs=yes",
+              "keyup f",
+              "keydown ArrowRight fs=yes",
+              "keyup ArrowRight",
+              "keydown Space fs=yes",
+              "keyup Space",
+              "keydown Escape fs=yes",
+              "keyup Escape",
+              "keydown Escape fs=yes",
+              "keyup Escape"
+            ],
+            "state": {
+              "fs": "box",
+              "wk": "box",
+              "vp": [
+                640,
+                400,
+                640,
+                400
+              ],
+              "screen": [
+                640,
+                400
+              ],
+              "active": true
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

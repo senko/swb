@@ -354,12 +354,14 @@ const THUMBNAIL_STATE: &str = "(() => { const s = JSON.parse(window.__pstate());
 /// M15 step 4b, works item 3: the hover over the time slider shows the popup with the
 /// storyboard tile of the cue under the pointer and the time, as Chromium (diagnosis 3.4:
 /// (-577, -110) at 0:08, (-1, -1) at 0:00, 190 x 106 popup that follows the pointer, a fade
-/// out when it leaves). The reference is Chromium's run without picture-in-picture and without
-/// the Fullscreen API (`out/m15-f4b/chromium-hover-timeline-nofs-1.json`, `--init-eval
-/// 'window.__PLAYER_OPTS = {delete: [...]}'`): swb has neither until M15 step 5, so the skin
-/// renders neither button, and the time slider is as wide as swb's. With the buttons the
-/// slider is 866 px wide and the same pointer gives 0:17 and 0:34, (-577, -326) and (-769,
-/// -651). Regenerate the data with the fullscreen names left in once step 5 has them.
+/// out when it leaves). The reference is Chromium's run without picture-in-picture
+/// (`out/m15-f4b/chromium-hover-timeline-nopip-1.json`, `--init-eval 'window.__PLAYER_OPTS =
+/// {delete: ["requestPictureInPicture", "pictureInPictureEnabled"]}'`; the three runs agree):
+/// swb reports picture-in-picture unavailable, so the skin renders no button for it, and with
+/// the Fullscreen API (M15 step 5) it renders the fullscreen button, so the time slider is as
+/// narrow as in that run (936.6 px wide before step 5, when the skin had neither button; 866
+/// px with both). The same pointer gives 0:17 and 0:32 and the thumbnail offsets (-385, -326)
+/// and (-385, -651); with neither button they were 0:16 and 0:31 and (-193, ...).
 #[test]
 fn the_time_slider_shows_the_storyboard_thumbnails() {
     on_page_thread(|| {
@@ -409,6 +411,105 @@ fn the_time_slider_shows_the_storyboard_thumbnails() {
             ),
             json!([36, 0, "hidden"])
         );
+    });
+}
+
+/// The groups of steps of the scenario `fullscreen`: the button, Escape (a key of the page in
+/// headless Chromium), the key `f`, the API, a double click and `documentElement`.
+const FULLSCREEN_STEPS: &str = include_str!("../../../tools/player/steps/fullscreen.json");
+
+/// What `tools/player/plog.py fullscreen` reduced of Chromium's run of `fullscreen` (the three
+/// runs agree) after each group: the fullscreen element, the skin's `data-*` and the calls and
+/// events of the Fullscreen API with the changes of the button's label.
+const FULLSCREEN: &str = include_str!("data/videojs-player-fullscreen.json");
+
+/// `plog.py`'s `fullscreen_groups` for the log of a run of `fullscreen` and the states after
+/// each group: the calls and events of the Fullscreen API in order, and the changes of the
+/// fullscreen button's `data-fullscreen` and `aria-label`.
+fn fullscreen_events(log: &[Value]) -> Vec<String> {
+    let mut out = Vec::new();
+    for entry in log {
+        let kind = entry["k"].as_str().unwrap();
+        if kind == "fs" && entry.get("later").is_none() {
+            let name = entry["m"]
+                .as_str()
+                .or_else(|| entry["ev"].as_str())
+                .unwrap();
+            match entry["target"].as_str().or_else(|| entry["on"].as_str()) {
+                Some(target) => out.push(format!("{name} {target}")),
+                None => out.push(name.to_owned()),
+            }
+        } else if kind == "attr"
+            && entry["el"]
+                .as_str()
+                .unwrap()
+                .contains("media-fullscreen-button")
+            && ["aria-label", "data-fullscreen"].contains(&entry["name"].as_str().unwrap())
+        {
+            let v = match &entry["v"] {
+                Value::Null => "None".to_owned(),
+                Value::String(s) => s.clone(),
+                other => other.to_string(),
+            };
+            out.push(format!("attr {}={v}", entry["name"].as_str().unwrap()));
+        }
+    }
+    out
+}
+
+/// M15 step 5, works item 4: the fullscreen scenario of the hero (the player's button, `f`, a
+/// double click, the API on the container and on `documentElement`, and Escape, which is a key
+/// of the page in headless Chromium) gives Chromium's states after each group: the fullscreen
+/// element, the skin's `data-*` attributes, and the calls and events of the Fullscreen API with
+/// the label of the button (`Enter fullscreen`, `Exit fullscreen`). The reference is Chromium's
+/// run without picture-in-picture (`out/m15-f5/chromium-fullscreen-nopip-1.json`; the plain
+/// runs give the same groups). The container fills the viewport: the log's `rect` of the
+/// `fullscreenchange` is 0, 0, 1280 x 800.
+#[test]
+fn the_fullscreen_scenario_gives_chromiums_states() {
+    on_page_thread(|| {
+        let Some(mut page) = hero(Duration::from_millis(2000)) else {
+            return;
+        };
+        let groups: Vec<Value> = serde_json::from_str(FULLSCREEN_STEPS).unwrap();
+        let want: Vec<Value> = serde_json::from_str(FULLSCREEN).unwrap();
+        assert_eq!(groups.len(), want.len());
+        let mut seen = 0;
+        for (group, want) in groups.iter().zip(&want) {
+            let name = group["name"].as_str().unwrap();
+            run_steps(&mut page, group["steps"].as_array().unwrap()).unwrap();
+            let state = value(&mut page, "JSON.parse(window.__pstate())");
+            assert_eq!(
+                state["fsEl"], want["fsEl"],
+                "{name}: the fullscreen element"
+            );
+            assert_eq!(
+                state["skin"], want["skin"],
+                "{name}: the skin's data attributes"
+            );
+            let log = player_log(&mut page);
+            let events = fullscreen_events(&log[seen..]);
+            seen = log.len();
+            let want_events: Vec<String> = want["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e.as_str().unwrap().to_owned())
+                .collect();
+            assert_eq!(
+                events, want_events,
+                "{name}: the Fullscreen API's calls and events"
+            );
+        }
+        // The container filled the viewport while it was fullscreen.
+        let log = player_log(&mut page);
+        let rects: Vec<&Value> = log
+            .iter()
+            .filter(|e| e["k"] == "fs" && e["ev"] == "fullscreenchange" && e.get("rect").is_some())
+            .collect();
+        assert!(rects.len() >= 4);
+        assert_eq!(rects[0]["rect"], json!([0, 0, 1280, 800]));
+        assert_clean(&mut page, &log, "fullscreen");
     });
 }
 

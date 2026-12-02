@@ -358,7 +358,7 @@ pub fn close_dialog<H: TopLayerHost + ?Sized>(
     let was_modal = is_modal(doc, dialog);
     if doc
         .element(dialog)
-        .is_some_and(crate::ElementData::in_top_layer)
+        .is_some_and(|e| e.in_top_layer() && !e.is_fullscreen())
         && was_modal
     {
         if let Some(state) = doc.top_layer.as_deref_mut() {

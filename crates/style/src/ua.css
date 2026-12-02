@@ -133,6 +133,36 @@ dialog:modal::backdrop { background: rgba(0, 0, 0, 0.1); }
 
 [popover]:popover-open::backdrop { pointer-events: none !important; }
 
+/* Fullscreen (Fullscreen API section 6, "Rendering"; measured in Chromium
+   148, `fullscreen-style` of `tools/probes/fullscreen-api.json`). The
+   element is in the top layer (a fixed box of the viewport's size); the
+   root keeps its own style, and `html { overflow: hidden }` while an element
+   is fullscreen is the fix-up in `cascade.rs`. */
+:fullscreen:not(:root) {
+  position: fixed !important;
+  inset: 0 !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  width: 100% !important;
+  height: 100% !important;
+  transform: none !important;
+  /* Not `!important`, as in the specification. */
+  object-fit: contain;
+}
+
+iframe:fullscreen:not(:root) { border: none !important; padding: 0 !important; }
+
+:fullscreen::backdrop {
+  display: block;
+  position: fixed;
+  inset: 0;
+  background: black;
+}
+
 slot {
   display: contents;
 }

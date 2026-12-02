@@ -711,6 +711,45 @@ pub struct KeyframeInfo {
     pub values: Vec<(String, String)>,
 }
 
+/// Why a `requestFullscreen()` or `exitFullscreen()` promise rejects
+/// (Chromium 148: a `TypeError` with these messages, measured with
+/// `tools/probes/fullscreen-api.json`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FullscreenRejection {
+    /// The element is not connected.
+    NotConnected,
+    /// No transient activation, or the permissions policy does not allow
+    /// fullscreen.
+    Permissions,
+    /// `exitFullscreen()` of a document without a fullscreen element.
+    NotActive,
+    /// The fullscreen stack or the queue of requests is full.
+    TooMany,
+}
+
+/// A fullscreen promise that the engine settles: the number that
+/// [`EngineHost::fullscreen_request`] gave, and how it ends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FullscreenSettle {
+    /// The engine's number of the promise.
+    pub id: u64,
+    /// `None`: resolve with `undefined`.
+    pub rejection: Option<FullscreenRejection>,
+}
+
+/// A `fullscreenchange` or `fullscreenerror` event that the engine asks
+/// the runtime to fire (Fullscreen "run the fullscreen steps": the event
+/// bubbles and is composed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FullscreenFire {
+    /// The target: an element, or the document node.
+    pub target: NodeId,
+    /// `fullscreenerror` (else `fullscreenchange`).
+    pub error: bool,
+    /// The `webkit` event name.
+    pub webkit: bool,
+}
+
 /// The document of a task, as the engine lends it to the bindings.
 pub trait EngineHost: Any {
     /// The user agent string (`navigator.userAgent`, ADR 0030): the one
@@ -1151,10 +1190,37 @@ pub trait EngineHost: Any {
 
     /// The window's user activation (`navigator.userActivation`): whether
     /// it has sticky activation (`hasBeenActive`) and transient activation
-    /// (`isActive`). The engine notes the user's presses and keys (HTML
-    /// "activation notification").
-    fn user_activation(&self) -> (bool, bool) {
+    /// (`isActive`) at the page time `now` (milliseconds). The engine notes
+    /// the user's presses and keys (HTML "activation notification").
+    fn user_activation(&self, now: f64) -> (bool, bool) {
+        let _ = now;
         (false, false)
+    }
+
+    /// `document.fullscreenEnabled`: the document may use the Fullscreen
+    /// API (the top-level document; a frame whose permissions policy allows
+    /// it).
+    fn fullscreen_enabled(&self) -> bool {
+        false
+    }
+
+    /// `element.requestFullscreen()` (`webkit`: the `webkit` call, which has
+    /// no promise): checks the request, takes the transient activation if
+    /// the request passes, and queues it for the next rendering update.
+    /// Returns the engine's number of the request, which
+    /// [`FullscreenSettle`] names; `None` if too many requests wait. `now`
+    /// is the page time in milliseconds (the transient activation expires in
+    /// page time).
+    fn fullscreen_request(&mut self, element: NodeId, webkit: bool, now: f64) -> Option<u64> {
+        let _ = (element, webkit, now);
+        None
+    }
+
+    /// `document.exitFullscreen()`: queues the exit; the number as for
+    /// [`EngineHost::fullscreen_request`].
+    fn fullscreen_exit(&mut self, webkit: bool) -> Option<u64> {
+        let _ = webkit;
+        None
     }
 
     /// The `iframe` element of the document that holds the focus through

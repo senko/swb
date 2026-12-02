@@ -60,6 +60,9 @@ pub(crate) struct DocumentMaker {
     /// What the media elements of the page's documents share (the bound on
     /// open pipelines).
     pub(crate) media: crate::media::MediaContext,
+    /// The page's user activations ([`super::ActivationLog`]), shared with
+    /// each new frame document.
+    pub(crate) activations: Rc<super::ActivationLog>,
 }
 
 /// A parsed frame document and what it starts with.
@@ -130,6 +133,7 @@ impl DocumentMaker {
             media: self.media.clone(),
         }));
         doc.history = init.history;
+        doc.activations = Rc::clone(&self.activations);
         doc.sandboxed_origin = init.sandboxed_origin;
         doc.storage_partition = init.storage_partition;
         doc.referrer = init.referrer;
@@ -891,7 +895,10 @@ impl FrameRegistry {
     /// `allow-top-navigation-by-user-activation` counts too (measured, cases
     /// `activation-*`).
     fn script_navigation_rule(&self, source: FrameId) -> fn(Sandbox) -> bool {
-        if self.frames.has_transient_activation(source) {
+        if self
+            .frames
+            .has_transient_activation(source, self.maker.clock.borrow().now())
+        {
             Sandbox::top_navigation_allowed
         } else {
             Sandbox::script_top_navigation_allowed

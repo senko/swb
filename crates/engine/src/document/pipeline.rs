@@ -486,6 +486,7 @@ impl DocumentState {
             device_pixel_ratio: self.view.scale,
             prefers_color_scheme: self.view.color_scheme,
             scripting: self.dom.scripting(),
+            fullscreen: self.display_fullscreen,
             ..MediaEnvironment::default()
         }
     }

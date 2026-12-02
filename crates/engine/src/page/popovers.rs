@@ -8,8 +8,6 @@
 //! [`NoScriptHost`](crate::document::top_layer::NoScriptHost), which fires
 //! none. Both use the algorithms of `swb_dom::top_layer`.
 
-use std::time::Instant;
-
 use swb_dom::{Document, NodeId, TargetAction};
 use swb_layout::Point;
 
@@ -43,11 +41,12 @@ impl Page {
     /// (`navigator.userActivation`), and their close watcher managers may
     /// allow a new group.
     pub(super) fn note_activation(&mut self, frame: FrameId) {
-        let reached = self.frames.note_activation(frame);
-        let now = Instant::now();
+        let now = self.clock.now();
+        let reached = self.frames.note_activation(frame, now);
+        let seq = self.frames.activations.latest();
         for id in reached {
             if let Some(doc) = self.doc_of_mut(id) {
-                doc.note_user_activation(now);
+                doc.note_user_activation(now, seq);
             }
         }
     }

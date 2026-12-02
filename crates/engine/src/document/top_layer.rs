@@ -7,15 +7,14 @@
 //! change steps of `popover` that the bindings did not run with it. A dialog
 //! with no focusable descendant takes the focus itself (`focus_dialog`).
 
-use std::time::{Duration, Instant};
-
 use swb_dom::{Document, NodeId, PopoverError, ToggleState, TopLayerHost};
 
 use super::DocumentState;
 
-/// How long a user's activation counts as transient (HTML "transient
-/// activation duration"; Chromium's five seconds).
-const TRANSIENT_ACTIVATION: Duration = Duration::from_secs(5);
+/// How long a user's activation counts as transient, in milliseconds of
+/// page time (HTML "transient activation duration"; Chromium's five
+/// seconds).
+pub(crate) const TRANSIENT_ACTIVATION_MS: f64 = 5000.0;
 
 /// The host of a document without scripts. It focuses (the popover focusing
 /// steps and the restoration of the focus) unless `focus` is false.
@@ -98,16 +97,21 @@ impl DocumentState {
     /// that the activation reaches (HTML "activation notification"): the
     /// window has an activation now, and the close watcher manager may allow
     /// a new group.
-    pub(crate) fn note_user_activation(&mut self, now: Instant) {
+    pub(crate) fn note_user_activation(&mut self, now: f64, seq: u64) {
         self.user_activation = Some(now);
+        self.activation_seq = seq;
         self.dom.note_user_activation();
     }
 
     /// Sticky and transient activation of the window (HTML "has sticky
-    /// activation", "has transient activation").
-    pub(crate) fn activation_state(&self) -> (bool, bool) {
+    /// activation", "has transient activation") at the page time `now` (in
+    /// milliseconds: virtual time moves the transient window too).
+    pub(crate) fn activation_state(&self, now: f64) -> (bool, bool) {
         match self.user_activation {
-            Some(at) => (true, at.elapsed() <= TRANSIENT_ACTIVATION),
+            Some(at) => (
+                true,
+                !self.activations.spent(self.activation_seq) && now - at <= TRANSIENT_ACTIVATION_MS,
+            ),
             None => (false, false),
         }
     }
@@ -168,14 +172,13 @@ mod tests {
     #[test]
     fn activation_state_is_sticky_and_transient() {
         let mut state = state_of("<p>x</p>");
-        assert_eq!(state.activation_state(), (false, false));
-        state.note_user_activation(Instant::now());
-        assert_eq!(state.activation_state(), (true, true));
-        state.note_user_activation(
-            Instant::now()
-                .checked_sub(Duration::from_secs(6))
-                .expect("an instant six seconds ago"),
-        );
-        assert_eq!(state.activation_state(), (true, false));
+        assert_eq!(state.activation_state(0.0), (false, false));
+        state.note_user_activation(1000.0, state.activations.note());
+        assert_eq!(state.activation_state(1000.0), (true, true));
+        assert_eq!(state.activation_state(6000.0), (true, true));
+        assert_eq!(state.activation_state(6000.5), (true, false));
+        // A new activation starts the window again.
+        state.note_user_activation(6000.5, state.activations.note());
+        assert_eq!(state.activation_state(6001.0), (true, true));
     }
 }

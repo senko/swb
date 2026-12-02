@@ -170,7 +170,9 @@ https://creativecommons.org/licenses/by/4.0/. The changes are swb's.
 
 `crates/web/idl/dom.idl`, `crates/web/idl/html.idl`,
 `crates/web/idl/url.idl`, `crates/web/idl/encoding.idl`,
-`crates/web/idl/fetch.idl`, `crates/web/idl/xhr.idl` and
+`crates/web/idl/fetch.idl`, `crates/web/idl/xhr.idl`,
+`crates/web/idl/fullscreen.idl` (the Fullscreen API Standard,
+https://fullscreen.spec.whatwg.org/, copied on 2 December 2026) and
 `crates/web/idl/webidl.idl` contain IDL blocks copied from the DOM Living
 Standard (https://dom.spec.whatwg.org/; `AbortController` and
 `AbortSignal` copied on 30 October 2026) and the Web IDL Living Standard

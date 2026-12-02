@@ -123,6 +123,7 @@ mod file_api;
 #[rustfmt::skip]
 pub mod generated;
 mod frames;
+mod fullscreen;
 mod host;
 mod html;
 mod idle_callbacks;
@@ -170,11 +171,12 @@ pub use events::{DispatchTarget, EventInterface, TrustedEvent, UserEvent, UserKi
 pub use host::{
     AnimationCommand, AnimationInfo, ControlSnapshot, ControlValidity, ControlWrite, CueCause,
     CueClock, DomRect, EndOfStreamKind, EngineHost, EventOrigins, FormDataEntry, FormDataValue,
-    FrameHost, ImageInfo, KeyframeInfo, LentDocuments, MediaCommand, MediaDelivery, MediaErrorInfo,
-    MediaInfo, MediaTask, MseError, MseId, MseTarget, NavigationInfo, NavigationKind, NewFrame,
-    ObservedBox, ObservedPosition, OffsetMetrics, PlayRejection, PlayStart, RangeTextMode,
-    RetiredFrame, ScrollAlign, ScrollMetrics, ScrollRequest, SelectionKey, SelectionRange,
-    SourceBufferCommand, SourceBufferInfo, SourceCommand, SourceInfo, SourceState, Viewport,
+    FrameHost, FullscreenFire, FullscreenRejection, FullscreenSettle, ImageInfo, KeyframeInfo,
+    LentDocuments, MediaCommand, MediaDelivery, MediaErrorInfo, MediaInfo, MediaTask, MseError,
+    MseId, MseTarget, NavigationInfo, NavigationKind, NewFrame, ObservedBox, ObservedPosition,
+    OffsetMetrics, PlayRejection, PlayStart, RangeTextMode, RetiredFrame, ScrollAlign,
+    ScrollMetrics, ScrollRequest, SelectionKey, SelectionRange, SourceBufferCommand,
+    SourceBufferInfo, SourceCommand, SourceInfo, SourceState, Viewport,
 };
 pub use idle_callbacks::IDLE_PERIOD_MS;
 pub use messaging::{Mail, MailTarget};

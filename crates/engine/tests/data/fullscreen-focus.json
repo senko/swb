@@ -1,0 +1,117 @@
+{
+  "cases": [
+    {
+      "name": "focus-keeps-or-leaves-the-button",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => { const b = document.getElementById('btn'); return {log: LOG.splice(0), active: document.activeElement && document.activeElement.id, btnFocus: b.matches(':focus'), hasFocus: document.hasFocus(), hitBtnPoint: document.elementFromPoint(70, 30) && document.elementFromPoint(70, 30).id, fs: document.fullscreenElement && document.fullscreenElement.id}; })()",
+          "value": {
+            "log": [
+              "focus btn",
+              "click btn",
+              "blur btn",
+              "fullscreenchange fs=box active=",
+              "keydown Space active="
+            ],
+            "active": "",
+            "btnFocus": false,
+            "hasFocus": true,
+            "hitBtnPoint": "box",
+            "fs": "box"
+          }
+        }
+      ]
+    },
+    {
+      "name": "focus-after-tab",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => ({log: LOG.splice(0), active: document.activeElement && document.activeElement.id}))()",
+          "value": {
+            "log": [
+              "focus btn",
+              "blur btn",
+              "fullscreenchange active=",
+              "focus inner",
+              "blur inner",
+              "focus inner2",
+              "blur inner2"
+            ],
+            "active": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "focus-in-field-then-request",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => ({log: LOG.splice(0), active: document.activeElement && document.activeElement.id, value: document.getElementById('field').value, fs: document.fullscreenElement && document.fullscreenElement.id}))()",
+          "value": {
+            "log": [
+              "focus field",
+              "blur field",
+              "fullscreenchange active="
+            ],
+            "active": "",
+            "value": "",
+            "fs": "box"
+          }
+        }
+      ]
+    },
+    {
+      "name": "focus-api-while-fullscreen",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => { const out = {}; const f = document.getElementById('field'); f.focus(); out.afterOutsideFocus = [document.activeElement && document.activeElement.id, f.matches(':focus')]; document.getElementById('inner').focus(); out.afterInnerFocus = [document.activeElement && document.activeElement.id, document.getElementById('inner').matches(':focus')]; document.getElementById('btn').focus(); out.afterBtnFocus = [document.activeElement && document.activeElement.id]; out.log = LOG.splice(0); out.inertOutside = [document.getElementById('btn').inert, document.getElementById('field').inert]; out.cs = [getComputedStyle(f).pointerEvents, getComputedStyle(f).userSelect]; await document.exitFullscreen(); await new Promise((r) => setTimeout(r, 300)); document.getElementById('btn').focus(); out.afterExitBtn = document.activeElement && document.activeElement.id; return out; })()",
+          "value": {
+            "afterOutsideFocus": [
+              "",
+              false
+            ],
+            "afterInnerFocus": [
+              "inner",
+              true
+            ],
+            "afterBtnFocus": [
+              "inner"
+            ],
+            "log": [
+              "focus inner"
+            ],
+            "inertOutside": [
+              false,
+              false
+            ],
+            "cs": [
+              "auto",
+              "auto"
+            ],
+            "afterExitBtn": "btn"
+          }
+        }
+      ]
+    }
+  ]
+}

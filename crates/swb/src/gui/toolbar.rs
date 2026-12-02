@@ -219,7 +219,34 @@ impl Toolbar {
         let bubble = status_bubble(&mut items, fonts, status, width, height);
         (DisplayList { items }, bubble)
     }
+
+    /// Builds the display list of the fullscreen notice ("Press Esc to exit
+    /// full screen") for a window `width` CSS px wide, and its rectangle in
+    /// CSS px: a dark pill with white text, centered near the top. The
+    /// browser draws it over the page (a page cannot cover or move it).
+    pub(crate) fn notice_list(fonts: &mut FontContext, width: f32) -> (DisplayList, Rect) {
+        let mut items = Vec::new();
+        let line = shape_line(fonts, FULLSCREEN_NOTICE_TEXT, 14.0);
+        let w = (line.width + 32.0).min(width);
+        let r = Rect::new(((width - w) / 2.0).max(0.0), 16.0, w, 32.0);
+        items.push(DisplayItem::Rect {
+            rect: r,
+            radii: [(8.0, 8.0); 4],
+            color: Rgba::rgb(0x20, 0x21, 0x24),
+        });
+        items.push(DisplayItem::PushClip(r));
+        line.push_items(
+            &mut items,
+            Point::new(r.x + (r.width - line.width) / 2.0, r.y + 21.0),
+            Rgba::WHITE,
+        );
+        items.push(DisplayItem::PopClip);
+        (DisplayList { items }, r)
+    }
 }
+
+/// The text of the fullscreen notice.
+pub(crate) const FULLSCREEN_NOTICE_TEXT: &str = "Press Esc to exit full screen";
 
 /// The JavaScript toggle: "JS" on a blue pill when JavaScript is on, gray
 /// text when it is off, light gray text when it is not available.

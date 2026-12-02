@@ -122,6 +122,45 @@ impl g::document::DocumentImpl for WebState {
         crate::html::focus::has_focus(cx, this)
     }
 
+    fn fullscreen_enabled(cx: &mut Cx<'_>, this: NodeId) -> b::Result<bool> {
+        crate::fullscreen::fullscreen_enabled(cx, this)
+    }
+
+    fn webkit_fullscreen_enabled(cx: &mut Cx<'_>, this: NodeId) -> b::Result<bool> {
+        crate::fullscreen::fullscreen_enabled(cx, this)
+    }
+
+    fn webkit_is_full_screen(cx: &mut Cx<'_>, this: NodeId) -> b::Result<bool> {
+        crate::fullscreen::is_fullscreen(cx, this)
+    }
+
+    fn fullscreen_element(cx: &mut Cx<'_>, this: NodeId) -> b::Result<Option<NodeId>> {
+        crate::fullscreen::fullscreen_element(cx, this)
+    }
+
+    fn webkit_fullscreen_element(cx: &mut Cx<'_>, this: NodeId) -> b::Result<Option<NodeId>> {
+        crate::fullscreen::fullscreen_element(cx, this)
+    }
+
+    fn webkit_current_full_screen_element(
+        cx: &mut Cx<'_>,
+        this: NodeId,
+    ) -> b::Result<Option<NodeId>> {
+        crate::fullscreen::fullscreen_element(cx, this)
+    }
+
+    fn exit_fullscreen(cx: &mut Cx<'_>, _this: NodeId) -> b::Result<swb_js::Gc<swb_js::Object>> {
+        crate::fullscreen::exit_fullscreen(cx)
+    }
+
+    fn webkit_exit_fullscreen(cx: &mut Cx<'_>, _this: NodeId) -> b::Result<()> {
+        crate::fullscreen::webkit_exit_fullscreen(cx)
+    }
+
+    fn webkit_cancel_full_screen(cx: &mut Cx<'_>, _this: NodeId) -> b::Result<()> {
+        crate::fullscreen::webkit_exit_fullscreen(cx)
+    }
+
     fn url(cx: &mut Cx<'_>, this: NodeId) -> b::Result<String> {
         if !is_main(this) && !state(cx.rt)?.doc.parsed_documents.contains(&this) {
             return Ok("about:blank".to_owned());

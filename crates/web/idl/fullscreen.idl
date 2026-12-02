@@ -1,0 +1,56 @@
+// Source: Fullscreen API Standard, https://fullscreen.spec.whatwg.org/
+// (copied on 2026-12-02), with the `webkit` names of Chromium 148 (measured
+// with `tools/probes/fullscreen-api.json`; ADR 0048 section 10).
+//
+// Copyright © WHATWG (Apple, Google, Mozilla, Microsoft). The standard is
+// licensed under the Creative Commons Attribution 4.0 International
+// License; "to the extent portions of it are incorporated into source
+// code, such portions in the source code are licensed under the BSD
+// 3-Clause License instead" (WHATWG IPR Policy 7.1.1). See
+// THIRD_PARTY_NOTICES.md for the license text.
+//
+// `Document.onfullscreenchange` and `onfullscreenerror` are in html.idl with
+// Chromium's other document event handlers. The standard's
+// `[LegacyLenientSetter]` is left out (the generator has none). Chromium has
+// no global `FullscreenOptions`: a dictionary is no interface object. The
+// `webkit` calls return `undefined` (no promise) and fire the `webkit`
+// events only.
+
+enum FullscreenNavigationUI { "auto", "show", "hide" };
+
+dictionary FullscreenOptions {
+  FullscreenNavigationUI navigationUI = "auto";
+};
+
+partial interface Element {
+  Promise<undefined> requestFullscreen(optional FullscreenOptions options = {});
+  undefined webkitRequestFullscreen();
+  undefined webkitRequestFullScreen();
+  attribute EventHandler onfullscreenchange;
+  attribute EventHandler onfullscreenerror;
+  attribute EventHandler onwebkitfullscreenchange;
+  attribute EventHandler onwebkitfullscreenerror;
+};
+
+partial interface Document {
+  readonly attribute boolean fullscreenEnabled;
+  Promise<undefined> exitFullscreen();
+  readonly attribute boolean webkitFullscreenEnabled;
+  readonly attribute boolean webkitIsFullScreen;
+  readonly attribute Element? webkitCurrentFullScreenElement;
+  undefined webkitExitFullscreen();
+  undefined webkitCancelFullScreen();
+  attribute EventHandler onwebkitfullscreenchange;
+  attribute EventHandler onwebkitfullscreenerror;
+};
+
+// `DocumentOrShadowRoot` (https://dom.spec.whatwg.org/#documentorshadowroot).
+partial interface Document {
+  readonly attribute Element? fullscreenElement;
+  readonly attribute Element? webkitFullscreenElement;
+};
+
+// Chromium's `ShadowRoot` has `fullscreenElement` and no `webkit` name.
+partial interface ShadowRoot {
+  readonly attribute Element? fullscreenElement;
+};

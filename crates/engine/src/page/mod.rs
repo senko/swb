@@ -45,6 +45,7 @@ mod frame_input;
 mod frame_load;
 mod frame_navigate;
 mod frames;
+mod fullscreen;
 mod history_api;
 mod idle;
 mod input;
@@ -504,7 +505,17 @@ impl Page {
         let frame_fonts = swb_net::ByteBudget::new(crate::frames::MAX_FONT_BYTES);
         let frame_vectors: Arc<swb_paint::VectorCache> = Arc::default();
         let lent_fonts: Rc<crate::frames::registry::LentFonts> = Rc::default();
+        // The page's user activations: one log for both frame trees (the
+        // page's and the registry's, which swap during a task) and every
+        // document.
+        let activations: Rc<crate::frames::ActivationLog> = Rc::default();
+        let new_frames = || {
+            let mut frames = Box::new(Frames::new());
+            frames.activations = Rc::clone(&activations);
+            frames
+        };
         let maker = Rc::new(crate::frames::registry::DocumentMaker {
+            activations: Rc::clone(&activations),
             loader: Rc::clone(&loader),
             storage: Rc::clone(&storage),
             fonts: Rc::clone(&lent_fonts),
@@ -526,7 +537,7 @@ impl Page {
             color_scheme: swb_css::ColorScheme::Light,
         };
         let registry = Rc::new(RefCell::new(crate::frames::registry::FrameRegistry {
-            frames: Box::new(Frames::new()),
+            frames: new_frames(),
             maker: Rc::clone(&maker),
             settings: crate::frames::registry::FrameSettings {
                 javascript: false,
@@ -563,7 +574,7 @@ impl Page {
             input: input::InputState::default(),
             drawn: None,
             traversals: std::collections::VecDeque::new(),
-            frames: Box::new(Frames::new()),
+            frames: new_frames(),
             registry,
             maker,
             lent_fonts,

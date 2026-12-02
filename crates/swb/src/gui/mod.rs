@@ -40,6 +40,10 @@ const MULTI_CLICK_TIME: Duration = Duration::from_millis(500);
 /// The largest distance (in CSS px) between the clicks of a double click.
 const MULTI_CLICK_DISTANCE: f32 = 4.0;
 
+/// How long the window shows "Press Esc to exit full screen" after a
+/// document enters fullscreen.
+const FULLSCREEN_NOTICE: Duration = Duration::from_secs(4);
+
 /// The window size (CSS px) that the page uses before the window exists.
 const SIZE_WITHOUT_WINDOW: Size = Size::new(1024.0, 768.0);
 
@@ -178,6 +182,17 @@ struct App {
     occluded: bool,
     /// `Window::is_minimized` as of the last event that can change it.
     minimized: Option<bool>,
+    /// The window shows a fullscreen document: no toolbar, a borderless
+    /// fullscreen window ([`App::sync_fullscreen`]).
+    fullscreen_shown: bool,
+    /// The window was seen fullscreen since `fullscreen_shown` became true.
+    window_was_fullscreen: bool,
+    /// The press of Escape that left fullscreen went to the browser: its
+    /// repeats and its release do too.
+    swallow_escape_release: bool,
+    /// Until when the window shows the notice "Press Esc to exit full
+    /// screen" (after each entry into fullscreen, [`FULLSCREEN_NOTICE`]).
+    notice_until: Option<Instant>,
 }
 
 /// What a frame shows besides the page (see [`App::frame_wanted`]).
@@ -190,6 +205,8 @@ struct FrameKey {
     toolbar: ToolbarKey,
     /// The hovered link (the status bubble).
     status: Option<String>,
+    /// The fullscreen notice shows.
+    notice: bool,
 }
 
 /// The mouse cursor that the window shows.
@@ -270,6 +287,10 @@ impl App {
             window_pixels: (1, 1),
             occluded: false,
             minimized: None,
+            fullscreen_shown: false,
+            window_was_fullscreen: false,
+            swallow_escape_release: false,
+            notice_until: None,
         }
     }
 
@@ -321,7 +342,7 @@ impl App {
         }
         let scale = self.scale();
         let x = self.cursor.x as f32 / scale;
-        let y = self.cursor.y as f32 / scale - TOOLBAR_HEIGHT;
+        let y = self.cursor.y as f32 / scale - self.toolbar_height();
         if y >= 0.0 {
             self.page.wheel(x, y, whole_x, whole_y);
         } else {
@@ -357,7 +378,18 @@ impl App {
             scale: self.scale(),
             toolbar: ToolbarKey::of(&self.page, &self.toolbar),
             status: self.page.hovered_link().map(|u| u.as_str().to_owned()),
+            notice: self.notice_active(),
         })
+    }
+
+    /// True while the window shows the notice that Escape leaves
+    /// fullscreen: the first [`FULLSCREEN_NOTICE`] after each entry. The
+    /// browser draws it over the page, so a page cannot cover or move it.
+    fn notice_active(&self) -> bool {
+        self.fullscreen_shown
+            && self
+                .notice_until
+                .is_some_and(|until| Instant::now() < until)
     }
 
     /// True if a frame would differ from the last one: the page's frame is
@@ -458,9 +490,60 @@ impl App {
         let size = self.window_size();
         let scale = self.scale();
         self.page.set_viewport(
-            Size::new(size.width, (size.height - TOOLBAR_HEIGHT).max(1.0)),
+            Size::new(size.width, (size.height - self.toolbar_height()).max(1.0)),
             scale,
         );
+    }
+
+    /// The height of the toolbar in CSS px: none while the window shows a
+    /// fullscreen document.
+    fn toolbar_height(&self) -> f32 {
+        if self.fullscreen_shown {
+            0.0
+        } else {
+            TOOLBAR_HEIGHT
+        }
+    }
+
+    /// Makes the window follow the page's fullscreen state (ADR 0048
+    /// section 10, "The GUI"): an element of the page entering fullscreen
+    /// hides the toolbar and makes the window borderless fullscreen;
+    /// leaving restores both. The viewport changes with the window (the page
+    /// gets `resize`). A window that the desktop takes out of fullscreen
+    /// takes the page out too, once it was seen fullscreen (a window manager
+    /// answers the request later, and a display without one never does).
+    fn sync_fullscreen(&mut self) {
+        let wanted = self.page.is_fullscreen();
+        if wanted != self.fullscreen_shown {
+            let Some(gfx) = &self.gfx else {
+                return;
+            };
+            self.fullscreen_shown = wanted;
+            self.window_was_fullscreen = false;
+            self.notice_until = wanted.then(|| Instant::now() + FULLSCREEN_NOTICE);
+            gfx.window
+                .set_fullscreen(wanted.then_some(winit::window::Fullscreen::Borderless(None)));
+            if wanted {
+                self.toolbar.focused = false;
+                self.selecting = false;
+            }
+            self.flush_move();
+            self.update_viewport();
+            self.drawn = None;
+            return;
+        }
+        if !wanted {
+            return;
+        }
+        let Some(gfx) = &self.gfx else {
+            return;
+        };
+        if gfx.window.fullscreen().is_some() {
+            self.window_was_fullscreen = true;
+        } else if self.window_was_fullscreen {
+            log::debug!("the window left fullscreen: the page leaves it too");
+            self.page.exit_fullscreen_fully();
+        }
     }
 
     fn request_redraw(&self) {
@@ -519,13 +602,20 @@ impl App {
         // The layers stay between frames; a new window size or scale makes
         // new ones (ADR 0040 section 5).
         let size = (w.get(), h.get());
-        if !self.composer.as_ref().is_some_and(|c| c.fits(size, scale)) {
+        let toolbar = !self.fullscreen_shown;
+        let notice = self.notice_active();
+        if !self
+            .composer
+            .as_ref()
+            .is_some_and(|c| c.fits(size, scale) && c.has_toolbar() == toolbar)
+        {
             self.composer = None;
-            self.composer = Some(Composer::new(size, scale)?);
+            self.composer = Some(Composer::with_toolbar(size, scale, toolbar)?);
         }
         let Some(composer) = &mut self.composer else {
             return Ok(());
         };
+        composer.set_notice(notice);
         let rendered = composer.compose(&mut self.page, &self.toolbar);
 
         let Some(gfx) = &mut self.gfx else {
@@ -576,6 +666,11 @@ impl App {
 
     fn handle_key(&mut self, event_loop: &ActiveEventLoop, event: &KeyEvent) {
         if event.state != ElementState::Pressed {
+            if matches!(event.logical_key, Key::Named(NamedKey::Escape))
+                && std::mem::take(&mut self.swallow_escape_release)
+            {
+                return;
+            }
             // The page sees the release of a key (`keyup`).
             if !self.toolbar.focused
                 && let Some(key) = engine_key(&event.logical_key)
@@ -585,17 +680,34 @@ impl App {
             }
             return;
         }
+        // The repeats of the Escape that left fullscreen belong to the
+        // browser too, like its release.
+        if event.repeat
+            && matches!(event.logical_key, Key::Named(NamedKey::Escape))
+            && self.swallow_escape_release
+        {
+            return;
+        }
         let ctrl = self.modifiers.control_key();
         let alt = self.modifiers.alt_key();
 
         // Global shortcuts.
         match &event.logical_key {
+            // Escape leaves fullscreen and is not given to the page (ADR
+            // 0048 section 10; Fullscreen "fully exit fullscreen").
+            Key::Named(NamedKey::Escape) if self.fullscreen_shown || self.page.is_fullscreen() => {
+                self.page.exit_fullscreen_fully();
+                self.swallow_escape_release = true;
+                self.sync_fullscreen();
+            }
             Key::Character(c)
                 if ctrl && (c.eq_ignore_ascii_case("q") || c.eq_ignore_ascii_case("w")) =>
             {
                 event_loop.exit();
             }
-            Key::Character(c) if ctrl && c.eq_ignore_ascii_case("l") => {
+            // The address field has no toolbar to show in fullscreen: the
+            // key goes to the page like any other.
+            Key::Character(c) if ctrl && c.eq_ignore_ascii_case("l") && !self.fullscreen_shown => {
                 self.toolbar.focused = true;
                 self.toolbar.address.select_all();
             }
@@ -745,11 +857,11 @@ impl App {
         let y = self.cursor.y as f32 / scale;
         match (button, state) {
             (MouseButton::Left, ElementState::Pressed) => {
-                if y < TOOLBAR_HEIGHT {
+                if y < self.toolbar_height() {
                     self.press_toolbar(x, y);
                 } else {
                     self.toolbar.focused = false;
-                    let y = y - TOOLBAR_HEIGHT;
+                    let y = y - self.toolbar_height();
                     let count = self.click_count(x, y);
                     let modifiers = self.engine_modifiers();
                     self.page_pressed = true;
@@ -763,8 +875,11 @@ impl App {
                     self.selecting = false;
                 } else if self.page_pressed {
                     self.page_pressed = false;
-                    self.page
-                        .mouse_up(x, y - TOOLBAR_HEIGHT, swb_engine::MouseButton::Primary);
+                    self.page.mouse_up(
+                        x,
+                        y - self.toolbar_height(),
+                        swb_engine::MouseButton::Primary,
+                    );
                     let selected = self.page.selected_text();
                     self.copy(selected, true);
                     self.sync_address();
@@ -856,9 +971,9 @@ impl App {
         }
         // While the button is held after a press in the page, the page
         // gets the movement also above the page area (drag selection).
-        let in_page = y >= TOOLBAR_HEIGHT || self.page_pressed;
+        let in_page = y >= self.toolbar_height() || self.page_pressed;
         if in_page {
-            self.page.mouse_move(x, y - TOOLBAR_HEIGHT);
+            self.page.mouse_move(x, y - self.toolbar_height());
         } else {
             self.page.mouse_leave();
         }
@@ -1067,6 +1182,9 @@ impl ApplicationHandler<UserEvent> for App {
             // Tasks may have settled what a waiting request waits for.
             self.process_automation(event_loop);
         }
+        // The window follows the page's fullscreen state (the pump ran the
+        // rendering update that applies a request).
+        self.sync_fullscreen();
         // One frame decision per batch, after the pump and the input
         // (ADR 0040 section 2).
         self.sync_address();
@@ -1080,6 +1198,12 @@ impl ApplicationHandler<UserEvent> for App {
         // that the pump could not consume does not spin the loop.
         let deadline = self.automation.as_ref().and_then(Automation::next_deadline);
         let deadline = match (deadline, self.page.next_task_instant()) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        // The fullscreen notice goes away on time: the loop wakes up then
+        // (no timer thread, no busy loop).
+        let deadline = match (deadline, self.notice_until.filter(|_| self.notice_active())) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),
         };
@@ -1110,7 +1234,15 @@ impl ApplicationHandler<UserEvent> for App {
                 self.read_minimized();
                 self.frame_failed = false;
             }
-            WindowEvent::Focused(_) => self.read_minimized(),
+            WindowEvent::Focused(focused) => {
+                // The release of the Escape that left fullscreen may never
+                // come (the window lost the focus first): a later release
+                // belongs to the page.
+                if !focused {
+                    self.swallow_escape_release = false;
+                }
+                self.read_minimized();
+            }
             WindowEvent::RedrawRequested => {
                 // winit delivers the redraw after the turn's window events
                 // and before `about_to_wait`: the frame shows the pending

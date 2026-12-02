@@ -39,6 +39,7 @@ use crate::tree::{Document, NodeId, flags};
 
 mod dialog;
 mod dismiss;
+mod fullscreen;
 mod popover;
 mod watchers;
 
@@ -49,6 +50,7 @@ pub use dismiss::{
     light_dismiss_dialogs_down, light_dismiss_dialogs_up, light_dismiss_down, light_dismiss_up,
     topmost_clicked_popover,
 };
+pub use fullscreen::{FullscreenEvent, FullscreenEventKind, MAX_EVENTS, MAX_STACK};
 pub use popover::*;
 pub use watchers::{WatcherKind, process_close_watchers};
 
@@ -425,12 +427,25 @@ pub struct TopLayerState {
     attribute_hides: Vec<NodeId>,
     /// The serial of the last toggle task.
     serial: u64,
-    /// The modal dialog that blocks the document (HTML "blocked by a modal
-    /// dialog"): the last element of `layer` that has the flag `MODAL`. It
-    /// is made again by [`Document::refresh_blocking`] after each change of
-    /// the flag or of the layer membership of a modal dialog (show, close,
-    /// removal), so that [`TopLayerState::blocking`] costs O(1).
+    /// The element that blocks the document (HTML "blocked by a modal
+    /// dialog"; a fullscreen element blocks it the same way, measured in
+    /// Chromium 148: `focus()` of an element outside does nothing and Tab
+    /// stays inside): the last element of `layer` that has the flag `MODAL`
+    /// or `FULLSCREEN`. It is made again by [`Document::refresh_blocking`]
+    /// after each change of the flags or of the layer membership of such an
+    /// element (show, close, removal, fullscreen), so that
+    /// [`TopLayerState::blocking`] costs O(1).
     blocking: Option<NodeId>,
+    /// The fullscreen stack, bottom first (`fullscreen.rs`); every element
+    /// is also in `layer`.
+    fullscreen: Vec<NodeId>,
+    /// The elements of `fullscreen` that `webkitRequestFullscreen()` made
+    /// fullscreen: their events have the `webkit` names, also the one of
+    /// their removal (measured in Chromium 148, case `webkit-element-removed`
+    /// of `tools/probes/fullscreen-frames.json`).
+    fullscreen_webkit: Vec<NodeId>,
+    /// The fullscreen events that wait for the next rendering update.
+    fullscreen_events: Vec<FullscreenEvent>,
 }
 
 impl TopLayerState {
@@ -560,11 +575,10 @@ impl TopLayerState {
     /// [`TopLayerState::blocking`] by a walk over the top layer from its end
     /// (the length of the top layer).
     pub(crate) fn blocking_scan(&self, doc: &Document) -> Option<NodeId> {
-        self.layer
-            .iter()
-            .rev()
-            .copied()
-            .find(|&n| doc.element(n).is_some_and(crate::ElementData::is_modal))
+        self.layer.iter().rev().copied().find(|&n| {
+            doc.element(n)
+                .is_some_and(|e| e.is_modal() || e.is_fullscreen())
+        })
     }
 }
 
@@ -810,12 +824,26 @@ impl Document {
             .shadow_including_descendants(root)
             .filter(|&n| {
                 self.element(n).is_some_and(|e| {
-                    e.flags & (flags::POPOVER_SHOWING | flags::TOP_LAYER | flags::DIALOG_OPEN) != 0
+                    e.flags
+                        & (flags::POPOVER_SHOWING
+                            | flags::TOP_LAYER
+                            | flags::DIALOG_OPEN
+                            | flags::FULLSCREEN)
+                        != 0
                 })
             })
             .collect();
         let mut left_layer = false;
         for element in found {
+            // Fullscreen "removing steps": the element leaves the stack (the
+            // layer too, unless it is a popover or a modal dialog; the
+            // steps below end those).
+            if self
+                .element(element)
+                .is_some_and(crate::ElementData::is_fullscreen)
+            {
+                self.fullscreen_removed(element);
+            }
             // HTML "removing steps" of `dialog`: an open dialog runs the
             // dialog cleanup steps; a modal one leaves the top layer below.
             if self
@@ -876,6 +904,21 @@ impl Document {
             if state.dialog_pointerdown_target == Some(*node) {
                 state.dialog_pointerdown_target = None;
             }
+        }
+        // The fullscreen stack and its queued events: one pass for all the
+        // nodes, and none when both are empty (a removal of 100,000 nodes
+        // must not scan 1,300 entries for each of them). A queued event of a
+        // node that left the arena goes to the document (its id can be
+        // reused).
+        if !state.fullscreen.is_empty() || !state.fullscreen_events.is_empty() {
+            let gone: std::collections::HashSet<NodeId> = taken.iter().copied().collect();
+            for event in &mut state.fullscreen_events {
+                if gone.contains(&event.target) {
+                    event.target = NodeId::DOCUMENT;
+                }
+            }
+            state.fullscreen.retain(|n| !gone.contains(n));
+            state.fullscreen_webkit.retain(|n| !gone.contains(n));
         }
         values
     }

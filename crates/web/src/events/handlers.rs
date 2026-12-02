@@ -895,6 +895,7 @@ mod tests {
         idl.extend(idl_names(include_str!("../../idl/xhr.idl")));
         idl.extend(idl_names(include_str!("../../idl/file-api.idl")));
         idl.extend(idl_names(include_str!("../../idl/media-source.idl")));
+        idl.extend(idl_names(include_str!("../../idl/fullscreen.idl")));
         let mut table: Vec<&str> = NAMES.iter().map(|n| n.attr).collect();
         idl.sort_unstable();
         idl.dedup();

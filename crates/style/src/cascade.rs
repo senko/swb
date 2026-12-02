@@ -64,6 +64,8 @@ mod container_tests;
 #[cfg(test)]
 mod dom_tests;
 #[cfg(test)]
+mod fullscreen_tests;
+#[cfg(test)]
 mod kept_style_tests;
 #[cfg(test)]
 mod pseudo_content_tests;
@@ -529,6 +531,10 @@ struct Styler<'a> {
     /// The modal dialog that blocks the document, if any (HTML "blocked by a
     /// modal dialog").
     blocked: Option<NodeId>,
+    /// An element of the document is fullscreen: the root computes
+    /// `overflow: hidden` (Chromium, measured: `rootDuring.overflow` of case
+    /// `fullscreen-style`; ADR 0048 section 10).
+    fullscreen: bool,
     scratch: Vec<u32>,
     matched: Vec<u32>,
     /// The tree scope of the element being styled (the document node or a
@@ -634,6 +640,7 @@ impl<'a> Styler<'a> {
             shared: HashMap::new(),
             last_top_layer: [None, None],
             blocked: doc.blocking_dialog(),
+            fullscreen: doc.has_fullscreen(),
             scratch: Vec::new(),
             matched: Vec::new(),
             scope: NodeId::DOCUMENT,
@@ -853,6 +860,7 @@ impl<'a> Styler<'a> {
             style.display = Display::None;
         }
         self.apply_modal_inert(&mut style, el.node_id(), is_root);
+        self.apply_fullscreen_root(&mut style, is_root);
         // HTML rendering: `noscript { display: none !important }` when
         // scripting is enabled (the element is also not rendered if an
         // author sets `display`; measured in Chromium 148). Chromium keeps
@@ -980,6 +988,15 @@ impl<'a> Styler<'a> {
             } else if is_root {
                 style.modal_inert = true;
             }
+        }
+    }
+
+    /// While an element of the document is fullscreen the root computes
+    /// `overflow: hidden` (measured in Chromium 148, `fullscreen-style`).
+    fn apply_fullscreen_root(&self, style: &mut ComputedStyle, is_root: bool) {
+        if is_root && self.fullscreen {
+            style.overflow_x = Overflow::Hidden;
+            style.overflow_y = Overflow::Hidden;
         }
     }
 

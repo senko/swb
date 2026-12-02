@@ -153,7 +153,37 @@ impl DocumentState {
         let painted = Point::new(point.x + self.scroll.x, point.y + self.scroll.y);
         let swallowed = self.with_controls(now_us, |media, cx| media.ui_up(cx, painted));
         self.sync_media_images(None);
+        if let Some(node) = self.media.ui.fullscreen_click.take() {
+            self.controls_toggle_fullscreen(node, now_us as f64 / 1000.0);
+        }
         swallowed
+    }
+
+    /// Tells the controls which media element is fullscreen: its fullscreen
+    /// button shows the icon that leaves it. The page calls it after the
+    /// fullscreen steps. The pictures that differ are made again at the next
+    /// update of the controls.
+    pub(crate) fn sync_controls_fullscreen(&mut self) {
+        if self.media.is_empty() {
+            return;
+        }
+        let fullscreen = self.dom.fullscreen_element();
+        for (&node, element) in &mut self.media.elements {
+            element.controls.fullscreen = fullscreen == Some(node);
+        }
+    }
+
+    /// The click on the fullscreen button of the controls of `node` (M15
+    /// step 5; measured in Chromium 148: the button requests fullscreen for
+    /// the video element and leaves fullscreen when the video is fullscreen).
+    /// The request is the page's own: it needs the transient activation of
+    /// the click.
+    fn controls_toggle_fullscreen(&mut self, node: NodeId, now_ms: f64) {
+        if self.dom.fullscreen_element() == Some(node) {
+            let _ = self.queue_fullscreen_exit(false);
+        } else {
+            let _ = self.queue_fullscreen_request(node, false, now_ms);
+        }
     }
 
     /// The `click` of a press on the picture of `target` was not canceled.

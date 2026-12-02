@@ -397,9 +397,15 @@ pub(super) fn hide_above<H: TopLayerHost + ?Sized>(
 
 /// The end of a hide: the popover leaves its list and the top layer.
 pub(super) fn remove_popover(doc: &mut Document, element: NodeId) {
+    // A fullscreen element stays in the top layer.
+    let fullscreen = doc
+        .element(element)
+        .is_some_and(crate::ElementData::is_fullscreen);
     let state = doc.top_layer_state();
     state.remove_from_list(element);
-    state.remove_from_layer(element);
+    if !fullscreen {
+        state.remove_from_layer(element);
+    }
     if let Some(data) = state.popovers.get_mut(&element) {
         data.invoker = None;
         if std::mem::take(&mut data.watcher) {
@@ -407,7 +413,12 @@ pub(super) fn remove_popover(doc: &mut Document, element: NodeId) {
         }
     }
     state.tidy(element);
-    doc.set_flags(element, flags::POPOVER_SHOWING | flags::TOP_LAYER, false);
+    let cleared = if fullscreen {
+        flags::POPOVER_SHOWING
+    } else {
+        flags::POPOVER_SHOWING | flags::TOP_LAYER
+    };
+    doc.set_flags(element, cleared, false);
     doc.record_top_layer(element);
 }
 

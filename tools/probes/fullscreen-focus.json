@@ -1,0 +1,38 @@
+{
+ "viewport": [640, 400],
+ "javascript": true,
+ "cases": [
+  {
+   "name": "focus-keeps-or-leaves-the-button",
+   "html": "<!DOCTYPE html><body style='margin:0'><button id=btn style='position:absolute;left:10px;top:10px;width:120px;height:40px'>fs</button><input id=field style='position:absolute;left:200px;top:10px;width:120px'><div id=box style='position:absolute;left:10px;top:80px;width:200px;height:100px;background:#09f'><button id=inner>in</button></div><script>\nconst LOG = [];\nconst box = document.getElementById('box');\nfor (const id of ['btn', 'field', 'inner']) { const el = document.getElementById(id); el.addEventListener('focus', () => LOG.push('focus ' + id)); el.addEventListener('blur', () => LOG.push('blur ' + id)); el.addEventListener('click', () => LOG.push('click ' + id)); }\ndocument.getElementById('btn').addEventListener('click', () => box.requestFullscreen());\ndocument.addEventListener('keydown', (e) => LOG.push('keydown ' + (e.key === ' ' ? 'Space' : e.key) + ' active=' + (document.activeElement && document.activeElement.id)));\ndocument.addEventListener('fullscreenchange', () => LOG.push('fullscreenchange fs=' + (document.fullscreenElement ? document.fullscreenElement.id : null) + ' active=' + (document.activeElement && document.activeElement.id)));\n</script></body>",
+   "steps": [{"click": "#btn"}, {"wait": 400}, {"key": "Space"}, {"wait": 300}],
+   "measure": [
+    {"js": "(async () => { const b = document.getElementById('btn'); return {log: LOG.splice(0), active: document.activeElement && document.activeElement.id, btnFocus: b.matches(':focus'), hasFocus: document.hasFocus(), hitBtnPoint: document.elementFromPoint(70, 30) && document.elementFromPoint(70, 30).id, fs: document.fullscreenElement && document.fullscreenElement.id}; })()"}
+   ]
+  },
+  {
+   "name": "focus-after-tab",
+   "html": "<!DOCTYPE html><body style='margin:0'><button id=btn style='position:absolute;left:10px;top:10px;width:120px;height:40px'>fs</button><input id=field style='position:absolute;left:200px;top:10px;width:120px'><div id=box style='position:absolute;left:10px;top:80px;width:200px;height:100px;background:#09f'><button id=inner>in</button><input id=inner2></div><script>\nconst LOG = [];\nconst box = document.getElementById('box');\nfor (const id of ['btn', 'field', 'inner', 'inner2']) { const el = document.getElementById(id); el.addEventListener('focus', () => LOG.push('focus ' + id)); el.addEventListener('blur', () => LOG.push('blur ' + id)); }\ndocument.getElementById('btn').addEventListener('click', () => box.requestFullscreen());\ndocument.addEventListener('fullscreenchange', () => LOG.push('fullscreenchange active=' + (document.activeElement && document.activeElement.id)));\n</script></body>",
+   "steps": [{"click": "#btn"}, {"wait": 400}, {"key": "Tab"}, {"wait": 200}, {"key": "Tab"}, {"wait": 200}, {"key": "Tab"}, {"wait": 200}],
+   "measure": [
+    {"js": "(async () => ({log: LOG.splice(0), active: document.activeElement && document.activeElement.id}))()"}
+   ]
+  },
+  {
+   "name": "focus-in-field-then-request",
+   "html": "<!DOCTYPE html><body style='margin:0'><input id=field style='position:absolute;left:200px;top:10px;width:120px'><div id=box style='position:absolute;left:10px;top:80px;width:200px;height:100px;background:#09f'>box</div><script>\nconst LOG = [];\nfor (const id of ['field']) { const el = document.getElementById(id); el.addEventListener('focus', () => LOG.push('focus ' + id)); el.addEventListener('blur', () => LOG.push('blur ' + id)); el.addEventListener('input', () => LOG.push('input ' + el.value)); }\ndocument.addEventListener('fullscreenchange', () => LOG.push('fullscreenchange active=' + (document.activeElement && document.activeElement.id)));\n</script></body>",
+   "steps": [{"click": "#field"}, {"eval": "document.getElementById('box').requestFullscreen()"}, {"wait": 400}, {"key": "a"}, {"wait": 200}, {"key": "b"}, {"wait": 200}],
+   "measure": [
+    {"js": "(async () => ({log: LOG.splice(0), active: document.activeElement && document.activeElement.id, value: document.getElementById('field').value, fs: document.fullscreenElement && document.fullscreenElement.id}))()"}
+   ]
+  },
+  {
+   "name": "focus-api-while-fullscreen",
+   "html": "<!DOCTYPE html><body style='margin:0'><button id=btn style='position:absolute;left:10px;top:10px;width:120px;height:40px'>fs</button><input id=field style='position:absolute;left:200px;top:10px;width:120px'><div id=box style='position:absolute;left:10px;top:80px;width:200px;height:100px;background:#09f'><button id=inner>in</button></div><script>\nconst LOG = [];\nfor (const id of ['btn', 'field', 'inner']) { const el = document.getElementById(id); el.addEventListener('focus', () => LOG.push('focus ' + id)); el.addEventListener('blur', () => LOG.push('blur ' + id)); }\n</script></body>",
+   "steps": [{"eval": "document.getElementById('box').requestFullscreen()"}, {"wait": 400}],
+   "measure": [
+    {"js": "(async () => { const out = {}; const f = document.getElementById('field'); f.focus(); out.afterOutsideFocus = [document.activeElement && document.activeElement.id, f.matches(':focus')]; document.getElementById('inner').focus(); out.afterInnerFocus = [document.activeElement && document.activeElement.id, document.getElementById('inner').matches(':focus')]; document.getElementById('btn').focus(); out.afterBtnFocus = [document.activeElement && document.activeElement.id]; out.log = LOG.splice(0); out.inertOutside = [document.getElementById('btn').inert, document.getElementById('field').inert]; out.cs = [getComputedStyle(f).pointerEvents, getComputedStyle(f).userSelect]; await document.exitFullscreen(); await new Promise((r) => setTimeout(r, 300)); document.getElementById('btn').focus(); out.afterExitBtn = document.activeElement && document.activeElement.id; return out; })()"}
+   ]
+  }
+ ]
+}
