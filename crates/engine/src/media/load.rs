@@ -13,7 +13,7 @@
 
 use swb_dom::{Document, NodeId, local_name};
 use swb_net::Url;
-use swb_web::{MediaErrorInfo, MediaTask, PlayRejection};
+use swb_web::{CueCause, MediaErrorInfo, MediaTask, PlayRejection};
 
 use super::backend::{self, Failure, Fetch};
 use super::playback::autoplay_attribute;
@@ -114,6 +114,7 @@ impl Media {
         // `volume`, `muted` and `loop` stay; the rate goes back to the
         // default. The promises of `play()` that no one settled yet reject.
         element.epoch = element.epoch.wrapping_add(1);
+        element.cues_started = false;
         element.paused = true;
         element.can_autoplay = true;
         element.seeking = false;
@@ -157,6 +158,9 @@ impl Media {
         if let Some(upto) = unsettled {
             self.push_task(node, node, MediaTask::RejectPlay(upto, PlayRejection::Load));
         }
+        // The active cues are forgotten (they live again at the first seek
+        // or start of playback).
+        self.queue_cues(node, CueCause::Load);
         self.queue_select(node);
     }
 

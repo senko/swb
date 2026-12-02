@@ -1,12 +1,16 @@
-//! M15 step 4a (ADR 0048 section 9): WebVTT and text tracks through
-//! scripts. The cases of `tools/probes/vtt-tracks.json` that do not need the
-//! media clock run in the engine in virtual time and every row is compared
-//! with Chromium 148's (`tests/data/vtt-tracks.json`: `swbtools probe
-//! --json`, three equal runs). The four cases of cue times on the media clock
-//! (`active-cues-paused`, `cuechange-after-seek`, `cuechange-during-playback`,
-//! `cue-modes-and-events`) are step 4b: they are skipped here by name. The
-//! departures are in [`departures`], each with its reason. No media build is
-//! needed: the cases use no decoder.
+//! M15 steps 4a and 4b (ADR 0048 section 9): WebVTT and text tracks through
+//! scripts. The cases of `tools/probes/vtt-tracks.json` run in the engine in
+//! virtual time and every row is compared with Chromium 148's
+//! (`tests/data/vtt-tracks.json`: `swbtools probe --json`, three equal
+//! runs). The nine cases of step 4a need no decoder. The four cases of cue
+//! times on the media clock (`active-cues-paused`, `cuechange-after-seek`,
+//! `cuechange-during-playback`, `cue-modes-and-events`) play an MP4 and need
+//! a media build (`just test-media`); so do the cases of
+//! `tools/probes/vtt-cues.json` (step 4b: edits of cues while they are
+//! current, the order of the events of a seek across two tracks, the order of
+//! cues with equal starts, short cues and `pauseOnExit`;
+//! `tests/data/vtt-cues.json`, three runs). The departures are in
+//! [`departures`], each with its reason.
 
 // Test helpers outside `#[test]` functions unwrap too.
 #![allow(clippy::unwrap_used)]
@@ -52,9 +56,15 @@ fn departures() -> Vec<(&'static str, usize, String, Value)> {
     ]
 }
 
-/// Runs the cases named `only`.
+/// Runs the cases named `only` of the probe `PROBE`.
 fn run(only: &[&str]) -> Vec<String> {
-    let cases = load_cases(PROBE, answers(include_str!("data/vtt-tracks.json")));
+    run_in(PROBE, include_str!("data/vtt-tracks.json"), only)
+}
+
+/// Runs the cases named `only` of the probe file `probe`, against its
+/// answers.
+fn run_in(probe: &'static str, answers_text: &'static str, only: &[&str]) -> Vec<String> {
+    let cases = load_cases(probe, answers(answers_text));
     let only: Vec<String> = only.iter().map(|s| (*s).to_owned()).collect();
     on_page_thread(move || {
         let table = departures();
@@ -62,8 +72,6 @@ fn run(only: &[&str]) -> Vec<String> {
         let mut ran = 0;
         for (case, answer) in cases {
             let name = case["name"].as_str().unwrap().to_owned();
-            // The cases of cue times on the media clock are step 4b: they
-            // are not in `only`.
             if !only.contains(&name) {
                 continue;
             }
@@ -80,7 +88,7 @@ fn run(only: &[&str]) -> Vec<String> {
                 }
                 want
             };
-            for (path, text) in run_case_expecting(PROBE, case, answer, &expect) {
+            for (path, text) in run_case_expecting(probe, case, answer, &expect) {
                 failures.push(format!("{name} {path}: {text}"));
             }
         }
@@ -115,6 +123,54 @@ fn track_loading_matches_chromium() {
 #[test]
 fn add_text_track_and_vttcue_match_chromium() {
     let failures = run(&["add-text-track-and-vttcue"]);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+// ----- Cue times on the media clock (step 4b; a media build plays the MP4) -----
+
+/// The probe file of the cases of step 4b.
+#[cfg(feature = "media")]
+const PROBE_CUES: &str = "tools/probes/vtt-cues.json";
+
+/// Chromium's answers to [`PROBE_CUES`] (`swbtools probe --json`, run
+/// three times; `cue-short-and-pause-on-exit` differs between runs in the
+/// cues of 1 ms, so a test of its own compares it).
+#[cfg(feature = "media")]
+const ANSWERS_CUES: &str = include_str!("data/vtt-cues.json");
+
+/// The active cues at paused positions, the events after seeks, during
+/// playback and when the mode and the cues change (diagnosis 9.7), against
+/// Chromium's rows.
+#[cfg(feature = "media")]
+#[test]
+fn cue_times_on_the_media_clock_match_chromium() {
+    let failures = run(&[
+        "active-cues-paused",
+        "cuechange-after-seek",
+        "cuechange-during-playback",
+        "cue-modes-and-events",
+    ]);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Edits of cues while they are current, the events of seeks across two
+/// tracks (merged by time), the order of cues with equal starts, the cues
+/// at position 0 before and after the first seek or play, short cues (10
+/// ms, 1 ms, zero length, end before start) and `pauseOnExit`.
+#[cfg(feature = "media")]
+#[test]
+fn cue_edits_and_the_order_of_events_match_chromium() {
+    let failures = run_in(
+        PROBE_CUES,
+        ANSWERS_CUES,
+        &[
+            "cue-edits-while-current",
+            "cue-seek-order",
+            "cue-at-position-zero",
+            "cue-order-ties",
+            "cue-short-and-pause-on-exit",
+        ],
+    );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

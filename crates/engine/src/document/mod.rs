@@ -1010,6 +1010,23 @@ impl swb_web::EngineHost for DocumentState {
         self.media.buffered(node)
     }
 
+    fn media_cue_clock(&mut self, node: NodeId) -> swb_web::CueClock {
+        self.process_changes();
+        self.media.cue_clock(node)
+    }
+
+    fn media_set_cues(&mut self, node: NodeId, watching: bool, boundary: Option<i64>) {
+        self.media.set_cues(node, watching, boundary);
+    }
+
+    fn media_queue_cue_events(&mut self, node: NodeId) {
+        self.media.push_task(
+            node,
+            node,
+            swb_web::MediaTask::Cues(swb_web::CueCause::Fire),
+        );
+    }
+
     fn media_source_type_supported(&mut self, type_: &str) -> bool {
         crate::media::source::type_supported(type_)
     }

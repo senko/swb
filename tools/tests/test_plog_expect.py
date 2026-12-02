@@ -57,3 +57,48 @@ def test_expect_prints_the_first_run_and_names_the_runs_that_differ(tmp_path, ca
     captured = capsys.readouterr()
     assert json.loads(captured.out)["video"] == ["append 1"]
     assert "b.json differs from a.json" in captured.err
+
+
+def test_thumbnails_reduce_the_state_after_each_group():
+    def record(popup, opacity, transform, label):
+        state = {
+            "t": 1.0,
+            "video": None,
+            "skin": {},
+            "fsEl": None,
+            "thumb": {"r": popup, "op": opacity},
+            "thumbImg": {"tr": transform, "w": "960px", "h": "866px", "nw": 1420, "nh": 1280},
+            "timeValue": label,
+            "preview": {"data": "data-pointing= data-interactive="},
+        }
+        return {"state": state, "len": 0, "dump": None}
+
+    records = [
+        record([110, 565, 152, 85], "0", "matrix(1, 0, 0, 1, -1, -1)", "0:00"),
+        record([307, 544, 190, 106], "1", "matrix(1, 0, 0, 1, -577, -110)", "0:08"),
+    ]
+    assert plog.thumbnails(records) == [
+        {
+            "popup": [307, 544, 190, 106],
+            "opacity": "1",
+            "transform": "matrix(1, 0, 0, 1, -577, -110)",
+            "image": ["960px", "866px", 1420, 1280],
+            "label": "0:08",
+            "preview": "data-pointing= data-interactive=",
+        }
+    ]
+
+
+def test_data_takes_a_scenario_from_another_directory(tmp_path):
+    first, second = tmp_path / "a", tmp_path / "b"
+    first.mkdir()
+    second.mkdir()
+    state = {"t": 1.0, "video": None, "skin": {}, "fsEl": None}
+    run = json.dumps([{"state": state, "len": 0, "dump": {"log": []}}])
+    for name in ("idle", "play-end", "quality"):
+        (first / f"chromium-{name}-1.json").write_text(run)
+    (second / "chromium-hover-timeline-1.json").write_text(run)
+    out = tmp_path / "data.json"
+    argv = ["plog.py", "data", str(first), "--also", str(second), "--out", str(out)]
+    assert plog.main(argv) == 0
+    assert sorted(json.loads(out.read_text())) == ["hover-timeline", "idle", "play-end", "quality"]

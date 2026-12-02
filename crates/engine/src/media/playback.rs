@@ -36,7 +36,7 @@
 //! passed its place (real time). A seek of such an element ends at once.
 
 use swb_dom::NodeId;
-use swb_web::{MediaTask, PlayRejection, PlayStart};
+use swb_web::{CueCause, MediaTask, PlayRejection, PlayStart};
 
 use super::backend::{Fetch, Note};
 use super::select::Cx;
@@ -54,7 +54,7 @@ const HAVE_FUTURE_DATA: u16 = 3;
 const TICK_US: i64 = 250_000;
 
 /// Seconds as whole microseconds (saturating; NaN is 0).
-fn to_us(seconds: f64) -> i64 {
+pub(super) fn to_us(seconds: f64) -> i64 {
     (seconds * 1e6).round() as i64
 }
 
@@ -263,6 +263,7 @@ impl Media {
         let position = element.position(now_ms);
         element.run_start.get_or_insert(position);
         element.frozen = None;
+        element.cues_started = true;
         let failed = element.damage.is_some();
         if failed {
             let start = to_us(position);
@@ -270,6 +271,10 @@ impl Media {
         } else if let Some(fetch) = &mut element.fetch {
             fetch.play(now_us);
         }
+        // Playback starts: the cues at the position become active (measured:
+        // `enter` and `cuechange` at the start of the play of a video whose
+        // first cue starts at 0).
+        self.queue_cues(node, CueCause::Play);
     }
 
     /// The media clock stops; the run of playback goes into `played`.
@@ -388,6 +393,9 @@ impl Media {
         if playing {
             element.run_start = Some(position);
         }
+        // HTML "seek" step 12: "time marches on" comes before the events.
+        element.cues_started = true;
+        self.queue_cues(node, CueCause::Jump);
         self.queue(node, "timeupdate");
         self.queue(node, "seeked");
         if first {

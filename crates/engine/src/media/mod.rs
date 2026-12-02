@@ -56,6 +56,7 @@
 
 mod backend;
 pub(crate) mod controls;
+mod cues;
 mod frames;
 mod load;
 mod playback;
@@ -64,7 +65,7 @@ mod select;
 pub(crate) mod source;
 mod step;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use swb_dom::NodeId;
 use swb_net::Url;
@@ -244,6 +245,9 @@ pub(crate) struct Element {
     /// The epoch of the element: a load increases it, and the queued tasks
     /// of older epochs are dropped.
     pub(crate) epoch: u32,
+    /// A seek ended or playback started since the last load: the cues of
+    /// the text tracks are live (M15 step 4b, `cues.rs`).
+    pub(crate) cues_started: bool,
     // ----- Playback (feature 6b) -----
     /// `paused`.
     pub(crate) paused: bool,
@@ -353,6 +357,7 @@ impl Element {
             suspend_sent: false,
             idle_since: None,
             epoch: 0,
+            cues_started: false,
             paused: true,
             can_autoplay: true,
             seeking: false,
@@ -553,6 +558,10 @@ pub(crate) struct Media {
     pub(super) paint_tick: u64,
     /// The `MediaSource` and `SourceBuffer` records (`source.rs`).
     pub(super) sources: source::Sources,
+    /// What the bindings told the engine about the cues of the text tracks
+    /// of a media element (M15 step 4b, `cues.rs`); an element has an entry
+    /// while a track is enabled.
+    pub(super) cue_watch: HashMap<NodeId, cues::CueWatch>,
 }
 
 impl Media {
@@ -572,6 +581,7 @@ impl Media {
             retained: retained::Retained::default(),
             paint_tick: 0,
             sources: source::Sources::default(),
+            cue_watch: HashMap::new(),
         }
     }
 
@@ -579,6 +589,7 @@ impl Media {
     /// frame).
     pub(crate) fn clear(&mut self) {
         self.elements.clear();
+        self.cue_watch.clear();
         self.sources = source::Sources::default();
         self.events.clear();
         self.retained.clear();
@@ -656,8 +667,10 @@ impl Media {
             // budget of `MAX_DELIVERY` and the round trip for tasks that a
             // load dropped (a flood of loads queues many). A load does not
             // drop the events of Media Source Extensions.
-            if !matches!(task, MediaTask::Mse(..) | MediaTask::SyncTracks)
-                && self.elements.get(&owner).is_some_and(|e| e.epoch != epoch)
+            if !matches!(
+                task,
+                MediaTask::Mse(..) | MediaTask::SyncTracks | MediaTask::Cues(_)
+            ) && self.elements.get(&owner).is_some_and(|e| e.epoch != epoch)
             {
                 continue;
             }
@@ -675,7 +688,10 @@ impl Media {
     /// false if a load of its element dropped it since it was handed over.
     /// A settling of promises counts as delivered.
     pub(crate) fn task_begin(&mut self, owner: NodeId, epoch: u32, task: MediaTask) -> bool {
-        if matches!(task, MediaTask::Mse(..) | MediaTask::SyncTracks) {
+        if matches!(
+            task,
+            MediaTask::Mse(..) | MediaTask::SyncTracks | MediaTask::Cues(_)
+        ) {
             return true;
         }
         let Some(element) = self.elements.get_mut(&owner) else {
@@ -828,6 +844,7 @@ impl Media {
             .values()
             .filter_map(|e| e.next_due(coarse, now_us))
             .chain(self.reduce_due(now_us))
+            .chain(self.cue_due(coarse, now_us))
             .reduce(f64::min)
     }
 

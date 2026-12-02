@@ -482,6 +482,50 @@ pub enum MediaTask {
     /// tracks is brought up to date (`text_tracks.rs`). A load of the
     /// element does not drop it.
     SyncTracks,
+    /// The active cues of the element's text tracks are to be brought up
+    /// to date (HTML "time marches on", `text_tracks.rs`); the cause says
+    /// how. A load of the element does not drop it.
+    Cues(CueCause),
+}
+
+/// Why the engine asks the bindings to bring the active cues up to date
+/// ([`MediaTask::Cues`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CueCause {
+    /// The playback position passed the next cue boundary that the
+    /// bindings gave the engine.
+    Boundary,
+    /// A seek ended: the position was set, not reached by playback (no cue
+    /// is "missed"). The first seek or start of playback makes the
+    /// element's cues live ([`CueClock::started`]).
+    Jump,
+    /// Playback started: the cues become live if they were not, and the
+    /// position moves by playback from here (HTML "time marches on" step 6:
+    /// a cue that starts at the position and ends before it is missed at
+    /// the next update).
+    Play,
+    /// The element loaded a new resource: the active cues are forgotten
+    /// until the next jump.
+    Load,
+    /// Fire the events of cues that the bindings noted
+    /// ([`EngineHost::media_queue_cue_events`]): the task comes after the
+    /// events that the engine queued before it (`pause` of a cue's
+    /// `pauseOnExit`).
+    Fire,
+}
+
+/// What the bindings read of the media clock to bring the active cues up
+/// to date ([`EngineHost::media_cue_clock`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CueClock {
+    /// The playback position in whole microseconds.
+    pub position_us: i64,
+    /// A seek is in progress (`seeking`): the position is its target.
+    pub seeking: bool,
+    /// A seek ended or playback started since the element's last load: the
+    /// element's cues are live. Before that its tracks have no active cues
+    /// (Chromium computes none, measured).
+    pub started: bool,
 }
 
 // ----- Media Source Extensions (M15 step 3a, ADR 0048) -----
@@ -1292,6 +1336,31 @@ pub trait EngineHost: Any {
     /// `buffered` of the media element `node` (a cheap read).
     fn media_buffered(&mut self, node: NodeId) -> Vec<(f64, f64)> {
         self.media_state(node).buffered
+    }
+
+    /// The position and the `seeking` state of the media element `node`,
+    /// for the active cues of its text tracks (M15 step 4b; a cheap read).
+    fn media_cue_clock(&mut self, node: NodeId) -> CueClock {
+        let _ = node;
+        CueClock::default()
+    }
+
+    /// Tells the engine what the text tracks of the media element `node`
+    /// need of its clock (M15 step 4b): `watching` is true while a track
+    /// of the element is `hidden` or `showing` (a load or a seek then
+    /// queues a [`MediaTask::Cues`]), and `boundary`, in whole
+    /// microseconds, is the media time that the playback position must
+    /// pass for the next change of the active cues; the engine queues a
+    /// [`MediaTask::Cues`] when it does and makes the time one of the
+    /// element's media due times. Replaces the earlier values.
+    fn media_set_cues(&mut self, node: NodeId, watching: bool, boundary: Option<i64>) {
+        let _ = (node, watching, boundary);
+    }
+
+    /// Queues a [`MediaTask::Cues`] with [`CueCause::Fire`] for `node`: it
+    /// comes after the events that the engine queued already.
+    fn media_queue_cue_events(&mut self, node: NodeId) {
+        let _ = node;
     }
 
     // ----- Media Source Extensions (ADR 0048) -----

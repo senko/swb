@@ -1,0 +1,110 @@
+[
+ {
+  "popup": [
+   110,
+   565,
+   152,
+   85
+  ],
+  "opacity": "0",
+  "transform": "matrix(1, 0, 0, 1, -1, -1)",
+  "image": [
+   "960px",
+   "866px",
+   1420,
+   1280
+  ],
+  "label": "0:00",
+  "preview": "data-orientation=horizontal"
+ },
+ {
+  "popup": [
+   307,
+   544,
+   190,
+   106
+  ],
+  "opacity": "1",
+  "transform": "matrix(1, 0, 0, 1, -577, -110)",
+  "image": [
+   "960px",
+   "866px",
+   1420,
+   1280
+  ],
+  "label": "0:08",
+  "preview": "data-orientation=horizontal data-pointing= data-interactive="
+ },
+ {
+  "popup": [
+   524,
+   544,
+   190,
+   106
+  ],
+  "opacity": "1",
+  "transform": "matrix(1, 0, 0, 1, -193, -326)",
+  "image": [
+   "960px",
+   "866px",
+   1420,
+   1280
+  ],
+  "label": "0:16",
+  "preview": "data-orientation=horizontal data-pointing= data-interactive="
+ },
+ {
+  "popup": [
+   914,
+   544,
+   190,
+   106
+  ],
+  "opacity": "1",
+  "transform": "matrix(1, 0, 0, 1, -193, -651)",
+  "image": [
+   "960px",
+   "866px",
+   1420,
+   1280
+  ],
+  "label": "0:31",
+  "preview": "data-orientation=horizontal data-pointing= data-interactive="
+ },
+ {
+  "popup": [
+   92,
+   544,
+   190,
+   106
+  ],
+  "opacity": "1",
+  "transform": "matrix(1, 0, 0, 1, -1, -1)",
+  "image": [
+   "960px",
+   "866px",
+   1420,
+   1280
+  ],
+  "label": "0:00",
+  "preview": "data-orientation=horizontal data-pointing= data-interactive="
+ },
+ {
+  "popup": [
+   111,
+   565,
+   152,
+   85
+  ],
+  "opacity": "0",
+  "transform": "matrix(1, 0, 0, 1, -1, -1)",
+  "image": [
+   "960px",
+   "866px",
+   1420,
+   1280
+  ],
+  "label": "0:00",
+  "preview": "data-orientation=horizontal"
+ }
+]

@@ -120,7 +120,11 @@ impl Media {
         self.touched.insert(node);
         let now_us = self.now_us;
         let others_wait = self.ctx.others_wait();
-        if self.step_loop(node) || self.step_autoplay(cx, node) || self.step_emulation(node) {
+        if self.step_loop(node)
+            || self.step_autoplay(cx, node)
+            || self.step_emulation(node)
+            || self.step_cues(node)
+        {
             return true;
         }
         let Some(element) = self.elements.get_mut(&node) else {

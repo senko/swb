@@ -30,6 +30,8 @@
 //!   (1080p 8.6 Mbit/s, 360p, 2160p, Auto): the same `remove` calls, appends, reopenings of
 //!   the ended source (`sourceopen`), `duration` writes, `endOfStream()` calls and `resize`
 //!   events as Chromium, with no error and no `waiting` (item 8).
+//! - [`the_time_slider_shows_the_storyboard_thumbnails`]: the hover over the time slider shows
+//!   the popup with the tile of the cue under the pointer and the time (item 3, M15 step 4b).
 //!
 //! In all of them no console error (item 12). One departure from Chromium's first run:
 //! after the choice of 360p Chromium appends the first segment of the audio rendition
@@ -332,6 +334,81 @@ fn the_quality_menu_switches_the_rendition_and_the_stream_goes_on() {
         );
         assert_eq!(ended, json!([true, 3840, 2160, 35.925]));
         assert_clean(&mut page, &log, "quality");
+    });
+}
+
+/// The groups of steps of the scenario `hover-timeline` (a move into the player, then the
+/// pointer at 25, 50 and 95 % of the time slider and at 0 %, and out of it).
+const HOVER_STEPS: &str = include_str!("../../../tools/player/steps/hover-timeline.json");
+
+/// What `tools/player/plog.py thumbs` reduced of Chromium's run of `hover-timeline` after
+/// each group: the popup of the preview, its image's transform and the slider's label.
+const THUMBNAILS: &str = include_str!("data/videojs-player-thumbnails.json");
+
+/// The state of the timeline preview, reduced as `plog.py thumbs` does.
+const THUMBNAIL_STATE: &str = "(() => { const s = JSON.parse(window.__pstate()); \
+    const t = s.thumb || {}; const i = s.thumbImg || {}; const p = s.preview || {}; \
+    return {popup: t.r, opacity: t.op, transform: i.tr, image: [i.w, i.h, i.nw, i.nh], \
+    label: s.timeValue, preview: p.data}; })()";
+
+/// M15 step 4b, works item 3: the hover over the time slider shows the popup with the
+/// storyboard tile of the cue under the pointer and the time, as Chromium (diagnosis 3.4:
+/// (-577, -110) at 0:08, (-1, -1) at 0:00, 190 x 106 popup that follows the pointer, a fade
+/// out when it leaves). The reference is Chromium's run without picture-in-picture and without
+/// the Fullscreen API (`out/m15-f4b/chromium-hover-timeline-nofs-1.json`, `--init-eval
+/// 'window.__PLAYER_OPTS = {delete: [...]}'`): swb has neither until M15 step 5, so the skin
+/// renders neither button, and the time slider is as wide as swb's. With the buttons the
+/// slider is 866 px wide and the same pointer gives 0:17 and 0:34, (-577, -326) and (-769,
+/// -651). Regenerate the data with the fullscreen names left in once step 5 has them.
+#[test]
+fn the_time_slider_shows_the_storyboard_thumbnails() {
+    on_page_thread(|| {
+        let Some(mut page) = hero(Duration::from_millis(2000)) else {
+            return;
+        };
+        let groups: Vec<Value> = serde_json::from_str(HOVER_STEPS).unwrap();
+        let want: Vec<Value> = serde_json::from_str(THUMBNAILS).unwrap();
+        assert_eq!(groups.len(), want.len());
+        for (group, want) in groups.iter().zip(&want) {
+            let steps = group["steps"].as_array().unwrap();
+            run_steps(&mut page, steps).unwrap();
+            let got = value(&mut page, THUMBNAIL_STATE);
+            let name = group["name"].as_str().unwrap();
+            // The popup of a hidden preview sits at a sub-pixel position that Chromium
+            // rounds to 110 and 111 in different runs of the same state: 1 px.
+            let near = |a: &Value, b: &Value| {
+                let (a, b) = (a.as_array().unwrap(), b.as_array().unwrap());
+                a.len() == b.len()
+                    && a.iter()
+                        .zip(b)
+                        .all(|(x, y)| (x.as_f64().unwrap() - y.as_f64().unwrap()).abs() <= 1.0)
+            };
+            assert!(
+                near(&got["popup"], &want["popup"]),
+                "{name}: popup {} against Chromium's {}",
+                got["popup"],
+                want["popup"]
+            );
+            for key in ["opacity", "transform", "image", "label", "preview"] {
+                assert_eq!(got[key], want[key], "{name}: {key}");
+            }
+        }
+        let log = player_log(&mut page);
+        assert_eq!(
+            differences("hover-timeline", &log, &[]),
+            Vec::<String>::new()
+        );
+        assert_clean(&mut page, &log, "hover-timeline");
+        // The track holds the storyboard, and no cue is active while the video has not
+        // played (Chromium: none until the first seek or start of playback).
+        assert_eq!(
+            value(
+                &mut page,
+                "(() => { const t = document.querySelector('video').textTracks[0]; \
+                 return [t.cues.length, t.activeCues.length, t.mode]; })()"
+            ),
+            json!([36, 0, "hidden"])
+        );
     });
 }
 

@@ -66,6 +66,7 @@ fn deliver(rt: &mut Runtime, delivery: MediaDelivery) -> VmResult<()> {
         MediaTask::RejectPlay(upto, why) => settle_plays(rt, owner, upto, Some(why)),
         MediaTask::Mse(object, kind) => crate::media_source::deliver(rt, object, kind),
         MediaTask::SyncTracks => crate::text_tracks::sync_task(rt, owner),
+        MediaTask::Cues(cause) => crate::text_tracks::cues_task(rt, owner, cause),
     }
 }
 

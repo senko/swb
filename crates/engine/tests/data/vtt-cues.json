@@ -1,0 +1,425 @@
+{
+  "cases": [
+    {
+      "name": "cue-edits-while-current",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst v = document.createElement('video'); v.muted = true; v.src = 'clip.mp4'; v.setAttribute('width', '320'); document.body.append(v);\nconst t = document.createElement('track'); t.kind = 'metadata'; t.src = 'c.vtt'; v.append(t);\nt.track.mode = 'hidden';\nawait waitEvent(t, 'load');\nawait waitEvent(v, 'loadeddata');\nconst ev = [];\nconst tr = t.track;\ntr.addEventListener('cuechange', () => ev.push('cuechange [' + ids(tr.activeCues) + ']'));\nt.addEventListener('cuechange', () => ev.push('element cuechange'));\ntr.oncuechange = () => ev.push('oncuechange');\nconst listen = (c) => { c.addEventListener('enter', () => ev.push('enter ' + c.id)); c.addEventListener('exit', () => ev.push('exit ' + c.id)); };\nfor (const c of tr.cues) listen(c);\nconst out = {};\nconst step = async (name, f) => {\n  ev.length = 0;\n  const sync = f();\n  const syncActive = ids(tr.activeCues);\n  await sleep(200);\n  out[name] = {sync: sync === undefined ? syncActive : sync, active: ids(tr.activeCues), ev: ev.slice(), order: ids(tr.cues)};\n};\nv.currentTime = 1.1; await waitEvent(v, 'seeked'); await sleep(200);\nout.afterSeek = {active: ids(tr.activeCues), ev: ev.slice()};\nconst X = new VTTCue(1.0, 1.4, 'added'); X.id = 'X'; listen(X);\nawait step('addX', () => { tr.addCue(X); return ids(tr.activeCues); });\nawait step('removeX', () => { tr.removeCue(X); return ids(tr.activeCues); });\nawait step('addXagain', () => { tr.addCue(X); });\nawait step('removeXagain', () => { tr.removeCue(X); });\nconst B = tr.cues.getCueById('B'); const D = tr.cues.getCueById('D'); const C = tr.cues.getCueById('C');\nawait step('D.start=1.0', () => { D.startTime = 1.0; return ids(tr.activeCues); });\nawait step('D.start=0.2', () => { D.startTime = 0.2; return ids(tr.activeCues); });\nawait step('D.start=3.0', () => { D.startTime = 3.0; return ids(tr.activeCues); });\nawait step('B.end=1.05', () => { B.endTime = 1.05; return ids(tr.activeCues); });\nawait step('B.end=1.5', () => { B.endTime = 1.5; return ids(tr.activeCues); });\nawait step('C.start=1.6', () => { C.startTime = 1.6; return ids(tr.activeCues); });\nawait step('C.start=1.2', () => { C.startTime = 1.2; return ids(tr.activeCues); });\nawait step('disable-enable', () => { tr.mode = 'disabled'; tr.mode = 'hidden'; });\nawait step('hidden-showing', () => { tr.mode = 'showing'; });\nawait step('disable', () => { tr.mode = 'disabled'; });\nawait step('enable', () => { tr.mode = 'hidden'; });\nout.order = (() => { const r = []; for (const c of tr.cues) r.push(c.id + ':' + c.startTime); return r; })();\nreturn out;\n})()",
+          "value": {
+            "afterSeek": {
+              "active": "B",
+              "ev": [
+                "enter B",
+                "cuechange [B]",
+                "oncuechange",
+                "element cuechange"
+              ]
+            },
+            "addX": {
+              "sync": "B,X",
+              "active": "B,X",
+              "ev": [
+                "enter X",
+                "cuechange [B,X]",
+                "oncuechange",
+                "element cuechange"
+              ],
+              "order": "A,B,X,C,D"
+            },
+            "removeX": {
+              "sync": "B",
+              "active": "B",
+              "ev": [],
+              "order": "A,B,C,D"
+            },
+            "addXagain": {
+              "sync": "B,X",
+              "active": "B,X",
+              "ev": [
+                "enter X",
+                "cuechange [B,X]",
+                "oncuechange",
+                "element cuechange"
+              ],
+              "order": "A,B,X,C,D"
+            },
+            "removeXagain": {
+              "sync": "B",
+              "active": "B",
+              "ev": [],
+              "order": "A,B,C,D"
+            },
+            "D.start=1.0": {
+              "sync": "D,B",
+              "active": "D,B",
+              "ev": [
+                "enter D",
+                "cuechange [D,B]",
+                "oncuechange",
+                "element cuechange"
+              ],
+              "order": "A,D,B,C"
+            },
+            "D.start=0.2": {
+              "sync": "D,B",
+              "active": "D,B",
+              "ev": [
+                "enter D",
+                "cuechange [D,B]",
+                "oncuechange",
+                "element cuechange"
+              ],
+              "order": "D,A,B,C"
+            },
+            "D.start=3.0": {
+              "sync": "B",
+              "active": "B",
+              "ev": [],
+              "order": "A,B,C,D"
+            },
+            "B.end=1.05": {
+              "sync": "",
+              "active": "",
+              "ev": [],
+              "order": "A,B,C,D"
+            },
+            "B.end=1.5": {
+              "sync": "B",
+              "active": "B",
+              "ev": [
+                "enter B",
+                "cuechange [B]",
+                "oncuechange",
+                "element cuechange"
+              ],
+              "order": "A,B,C,D"
+            },
+            "C.start=1.6": {
+              "sync": "B",
+              "active": "B",
+              "ev": [],
+              "order": "A,B,C,D"
+            },
+            "C.start=1.2": {
+              "sync": "B",
+              "active": "B",
+              "ev": [],
+              "order": "A,B,C,D"
+            },
+            "disable-enable": {
+              "sync": "B",
+              "active": "B",
+              "ev": [
+                "enter B",
+                "cuechange [B]",
+                "oncuechange",
+                "element cuechange"
+              ],
+              "order": "A,B,C,D"
+            },
+            "hidden-showing": {
+              "sync": "B",
+              "active": "B",
+              "ev": [],
+              "order": "A,B,C,D"
+            },
+            "disable": {
+              "sync": null,
+              "active": null,
+              "ev": [],
+              "order": null
+            },
+            "enable": {
+              "sync": "B",
+              "active": "B",
+              "ev": [
+                "enter B",
+                "cuechange [B]",
+                "oncuechange",
+                "element cuechange"
+              ],
+              "order": "A,B,C,D"
+            },
+            "order": [
+              "A:0.5",
+              "B:1",
+              "C:1.2",
+              "D:3"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "cue-short-and-pause-on-exit",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst v = document.createElement('video'); v.muted = true; v.src = 'clip.mp4'; v.setAttribute('width', '320'); document.body.append(v);\nconst t = document.createElement('track'); t.kind = 'metadata'; t.src = 's.vtt'; v.append(t);\nt.track.mode = 'hidden';\nawait waitEvent(t, 'load');\nawait waitEvent(v, 'loadeddata');\nconst tr = t.track;\nconst ev = []; const times = [];\nconst note = (s) => { ev.push(s); times.push(s + ' @' + R(v.currentTime)); };\ntr.addEventListener('cuechange', () => note('cuechange [' + ids(tr.activeCues) + ']'));\nv.addEventListener('pause', () => note('pause'));\nfor (const c of tr.cues) { c.addEventListener('enter', () => note('enter ' + c.id)); c.addEventListener('exit', () => note('exit ' + c.id)); }\ntr.cues.getCueById('P').pauseOnExit = true;\nconst out = {cues: Array.from(tr.cues).map((c) => c.id + ':' + c.startTime + '-' + c.endTime + (c.pauseOnExit ? 'p' : ''))};\n// A 10 ms cue, a 0.1 ms cue, a cue of zero length, a cue whose end is before its start, 5 cues of 1 ms: playing through.\nv.currentTime = 0.9; await waitEvent(v, 'seeked');\nev.length = 0; times.length = 0;\nv.play();\nawait sleep(1500);\nv.pause(); await sleep(100);\nout.short ={ev: ev.slice(), paused: v.paused, active: ids(tr.activeCues)};\n// pauseOnExit: playing through the end of P pauses; a seek over its end does not.\nev.length = 0; times.length = 0;\nv.currentTime = 2.35; await waitEvent(v, 'seeked'); await sleep(100);\nv.play();\nawait sleep(700);\nout.pauseOnExit = {ev: ev.slice(), paused: v.paused, ct: R(Math.round(v.currentTime * 20) / 20), active: ids(tr.activeCues)};\nev.length = 0;\nv.currentTime = 2.35; await waitEvent(v, 'seeked'); await sleep(100);\nv.play(); await sleep(100);\nv.currentTime = 2.9; await waitEvent(v, 'seeked'); await sleep(300);\nout.seekOver = {ev: ev.slice(), paused: v.paused, ct: R(Math.round(v.currentTime * 20) / 20)};\nv.pause();\n// A paused element: the position moves by a seek only; no events while time stands.\nev.length = 0;\nawait sleep(300);\nout.pausedIdle = ev.slice();\nreturn out;\n})()",
+          "value": {
+            "cues": [
+              "S10:1.1-1.11",
+              "S01:1.2-1.201",
+              "Z:1.3-1.3",
+              "N:1.4-1.35",
+              "L:1.7-1.8",
+              "P:2.3-2.5p"
+            ],
+            "short": {
+              "ev": [
+                "enter S10",
+                "cuechange [S10]",
+                "exit S10",
+                "cuechange []",
+                "enter S01",
+                "cuechange [S01]",
+                "exit S01",
+                "cuechange []",
+                "enter Z",
+                "exit Z",
+                "cuechange []",
+                "enter N",
+                "exit N",
+                "cuechange []",
+                "enter L",
+                "cuechange [L]",
+                "exit L",
+                "cuechange []",
+                "enter P",
+                "cuechange [P]",
+                "pause"
+              ],
+              "paused": true,
+              "active": "P"
+            },
+            "pauseOnExit": {
+              "ev": [
+                "pause",
+                "exit P",
+                "cuechange []"
+              ],
+              "paused": true,
+              "ct": 2.5,
+              "active": ""
+            },
+            "seekOver": {
+              "ev": [
+                "enter P",
+                "cuechange [P]",
+                "pause",
+                "exit P",
+                "cuechange []"
+              ],
+              "paused": true,
+              "ct": 2.9
+            },
+            "pausedIdle": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "cue-seek-order",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst v = document.createElement('video'); v.muted = true; v.src = 'clip.mp4'; v.setAttribute('width', '320'); document.body.append(v);\nconst t1 = document.createElement('track'); t1.kind = 'metadata'; t1.src = 'c.vtt'; v.append(t1);\nconst t2 = document.createElement('track'); t2.kind = 'metadata'; t2.src = 'd.vtt'; v.append(t2);\nt1.track.mode = 'hidden'; t2.track.mode = 'hidden';\nawait Promise.all([waitEvent(t1, 'load'), waitEvent(t2, 'load'), waitEvent(v, 'loadeddata')]);\nconst ev = [];\nfor (const [name, t] of [['T1', t1.track], ['T2', t2.track]]) {\n  t.addEventListener('cuechange', () => ev.push(name + ' cuechange [' + ids(t.activeCues) + ']'));\n  for (const c of t.cues) { c.addEventListener('enter', () => ev.push('enter ' + c.id)); c.addEventListener('exit', () => ev.push('exit ' + c.id)); }\n}\nconst out = {};\nconst seek = async (time) => {\n  ev.length = 0;\n  v.currentTime = time; await waitEvent(v, 'seeked'); await sleep(200);\n  out['seek' + time] = {t1: ids(t1.track.activeCues), t2: ids(t2.track.activeCues), ev: ev.slice()};\n};\nfor (const time of [1.6, 3.2, 1.3, 0.75, 1.6, 3.2, 0.75, 1.45, 2.8, 1.35, 0.1]) await seek(time);\nreturn out;\n})()",
+          "value": {
+            "seek1.6": {
+              "t1": "C",
+              "t2": "E",
+              "ev": [
+                "exit A",
+                "enter E",
+                "enter C",
+                "T1 cuechange [C]",
+                "T2 cuechange [E]"
+              ]
+            },
+            "seek3.2": {
+              "t1": "D",
+              "t2": "G",
+              "ev": [
+                "exit C",
+                "exit E",
+                "enter D",
+                "enter G",
+                "T1 cuechange [D]",
+                "T2 cuechange [G]"
+              ]
+            },
+            "seek1.3": {
+              "t1": "B,C",
+              "t2": "E,F",
+              "ev": [
+                "enter B",
+                "enter E",
+                "enter C",
+                "enter F",
+                "exit G",
+                "exit D",
+                "T1 cuechange [B,C]",
+                "T2 cuechange [E,F]"
+              ]
+            },
+            "seek0.75": {
+              "t1": "A",
+              "t2": "",
+              "ev": [
+                "enter A",
+                "exit G",
+                "exit D",
+                "T1 cuechange [A]",
+                "T2 cuechange []"
+              ]
+            },
+            "seek1.45": {
+              "t1": "B,C",
+              "t2": "E",
+              "ev": [
+                "exit A",
+                "enter B",
+                "enter E",
+                "enter C",
+                "T1 cuechange [B,C]",
+                "T2 cuechange [E]"
+              ]
+            },
+            "seek2.8": {
+              "t1": "",
+              "t2": "",
+              "ev": [
+                "exit B",
+                "exit C",
+                "exit E",
+                "T1 cuechange []",
+                "T2 cuechange []"
+              ]
+            },
+            "seek1.35": {
+              "t1": "B,C",
+              "t2": "E,F",
+              "ev": [
+                "enter B",
+                "enter E",
+                "enter C",
+                "enter F",
+                "T1 cuechange [B,C]",
+                "T2 cuechange [E,F]"
+              ]
+            },
+            "seek0.1": {
+              "t1": "",
+              "t2": "",
+              "ev": [
+                "exit F",
+                "exit B",
+                "exit C",
+                "exit E",
+                "T1 cuechange []",
+                "T2 cuechange []"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "cue-at-position-zero",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst out = {};\nconst ev = [];\nconst watch = (name, tr, el) => { tr.addEventListener('cuechange', () => ev.push(name + ' cuechange [' + ids(tr.activeCues) + ']')); for (const c of tr.cues || []) { c.addEventListener('enter', () => ev.push(name + ' enter ' + c.id)); c.addEventListener('exit', () => ev.push(name + ' exit ' + c.id)); } };\nconst snap = async (key, tr, ms = 300) => { await sleep(ms); out[key] = {active: ids(tr.activeCues), ev: ev.splice(0)}; };\n// 1. Media loaded, paused at 0; the track loads before the metadata.\nconst v = document.createElement('video'); v.muted = true; v.src = 'clip.mp4'; v.setAttribute('width', '320'); document.body.append(v);\nconst t = document.createElement('track'); t.kind = 'metadata'; t.src = 'z.vtt'; v.append(t);\nt.track.mode = 'hidden';\nawait Promise.all([waitEvent(t, 'load'), waitEvent(v, 'loadeddata')]);\nconst tr = t.track; watch('v', tr);\nawait snap('loaded', tr);\nv.currentTime = 0; await waitEvent(v, 'seeked'); await snap('seekTo0', tr);\ntr.mode = 'disabled'; tr.mode = 'hidden'; await snap('toggleAt0', tr);\nconst x = new VTTCue(0, 0.5, 'x'); x.id = 'X'; x.addEventListener('enter', () => ev.push('enter X')); tr.addCue(x); await snap('addAt0', tr);\nv.currentTime = 0.5; await waitEvent(v, 'seeked'); await snap('seekTo0.5', tr);\nv.currentTime = 0; await waitEvent(v, 'seeked'); await snap('seekBackTo0', tr);\n// 2. No media: a video without a source.\nconst w = document.createElement('video'); document.body.append(w);\nconst u = document.createElement('track'); u.kind = 'metadata'; u.src = 'z.vtt'; w.append(u);\nu.track.mode = 'hidden'; await waitEvent(u, 'load'); watch('w', u.track);\nawait snap('noMedia', u.track);\n// 3. The track is enabled after the media loaded, at 0.\nconst y = document.createElement('video'); y.muted = true; y.src = 'clip.mp4'; y.setAttribute('width', '320'); document.body.append(y);\nconst k = document.createElement('track'); k.kind = 'metadata'; k.src = 'z.vtt'; y.append(k);\nawait waitEvent(y, 'loadeddata');\nk.track.mode = 'hidden'; await waitEvent(k, 'load'); watch('y', k.track);\nawait snap('enabledAfterMedia', k.track);\ny.play(); await sleep(300); out.playStart = {active: ids(k.track.activeCues), ev: ev.splice(0), ct: R(Math.round(y.currentTime * 10) / 10)};\ny.pause();\nreturn out;\n})()",
+          "value": {
+            "loaded": {
+              "active": "",
+              "ev": []
+            },
+            "seekTo0": {
+              "active": "Z0",
+              "ev": [
+                "v enter Z0",
+                "v cuechange [Z0]"
+              ]
+            },
+            "toggleAt0": {
+              "active": "Z0",
+              "ev": [
+                "v enter Z0",
+                "v cuechange [Z0]"
+              ]
+            },
+            "addAt0": {
+              "active": "Z0,X",
+              "ev": [
+                "enter X",
+                "v cuechange [Z0,X]"
+              ]
+            },
+            "seekTo0.5": {
+              "active": "Z0,X",
+              "ev": []
+            },
+            "seekBackTo0": {
+              "active": "Z0,X",
+              "ev": []
+            },
+            "noMedia": {
+              "active": "",
+              "ev": []
+            },
+            "enabledAfterMedia": {
+              "active": "",
+              "ev": []
+            },
+            "playStart": {
+              "active": "Z0",
+              "ev": [
+                "y enter Z0",
+                "y cuechange [Z0]"
+              ],
+              "ct": 0.3
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "cue-order-ties",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\nconst v = document.createElement('video'); v.muted = true; v.src = 'clip.mp4'; v.setAttribute('width', '320'); document.body.append(v);\nconst t = document.createElement('track'); t.kind = 'metadata'; t.src = 'o.vtt'; v.append(t);\nt.track.mode = 'hidden';\nawait Promise.all([waitEvent(t, 'load'), waitEvent(v, 'loadeddata')]);\nconst tr = t.track;\nconst out = {fileOrder: ids(tr.cues)};\nconst add = (id, s, e) => { const c = new VTTCue(s, e, id); c.id = id; tr.addCue(c); return c; };\nconst W = add('W', 1.0, 2.5); const V = add('V', 1.0, 1.0); const U = add('U', 0.5, 9); const T = add('T', 1.0, 2.0);\nout.afterAdds = ids(tr.cues);\nv.currentTime = 1.5; await waitEvent(v, 'seeked'); await sleep(200);\nout.active = ids(tr.activeCues);\nT.endTime = 3.0;\nout.afterEnd = ids(tr.cues);\nT.startTime = 1.0;\nout.afterSameStart = ids(tr.cues);\nreturn out;\n})()",
+          "value": {
+            "fileOrder": "Q,Y,X,Z",
+            "afterAdds": "U,Q,Y,W,X,Z,T,V",
+            "active": "U,Y,W,X,Z,T",
+            "afterEnd": "U,Q,Y,T,W,X,Z,V",
+            "afterSameStart": "U,Q,Y,T,W,X,Z,V"
+          }
+        }
+      ]
+    }
+  ]
+}

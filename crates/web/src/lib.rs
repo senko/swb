@@ -107,6 +107,7 @@ mod crypto;
 mod cssom;
 mod cssom_sheets;
 mod cssom_view;
+mod cue_timeline;
 mod custom_elements;
 mod dialogs;
 mod document_load;
@@ -167,13 +168,13 @@ mod xhr;
 pub use clock::{ClockMode, PageClock};
 pub use events::{DispatchTarget, EventInterface, TrustedEvent, UserEvent, UserKind, modifiers};
 pub use host::{
-    AnimationCommand, AnimationInfo, ControlSnapshot, ControlValidity, ControlWrite, DomRect,
-    EndOfStreamKind, EngineHost, EventOrigins, FormDataEntry, FormDataValue, FrameHost, ImageInfo,
-    KeyframeInfo, LentDocuments, MediaCommand, MediaDelivery, MediaErrorInfo, MediaInfo, MediaTask,
-    MseError, MseId, MseTarget, NavigationInfo, NavigationKind, NewFrame, ObservedBox,
-    ObservedPosition, OffsetMetrics, PlayRejection, PlayStart, RangeTextMode, RetiredFrame,
-    ScrollAlign, ScrollMetrics, ScrollRequest, SelectionKey, SelectionRange, SourceBufferCommand,
-    SourceBufferInfo, SourceCommand, SourceInfo, SourceState, Viewport,
+    AnimationCommand, AnimationInfo, ControlSnapshot, ControlValidity, ControlWrite, CueCause,
+    CueClock, DomRect, EndOfStreamKind, EngineHost, EventOrigins, FormDataEntry, FormDataValue,
+    FrameHost, ImageInfo, KeyframeInfo, LentDocuments, MediaCommand, MediaDelivery, MediaErrorInfo,
+    MediaInfo, MediaTask, MseError, MseId, MseTarget, NavigationInfo, NavigationKind, NewFrame,
+    ObservedBox, ObservedPosition, OffsetMetrics, PlayRejection, PlayStart, RangeTextMode,
+    RetiredFrame, ScrollAlign, ScrollMetrics, ScrollRequest, SelectionKey, SelectionRange,
+    SourceBufferCommand, SourceBufferInfo, SourceCommand, SourceInfo, SourceState, Viewport,
 };
 pub use idle_callbacks::IDLE_PERIOD_MS;
 pub use messaging::{Mail, MailTarget};

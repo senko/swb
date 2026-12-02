@@ -4,6 +4,31 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-02: M15 step 4b, cues on the media clock and timeline thumbnails
+
+- `activeCues`, `cuechange`, `enter`, `exit` and `pauseOnExit` work on the
+  media clock and match Chromium on 9 probe cases. Chromium departs from
+  the specification in several places (events merged by time across
+  tracks, no `exit` for a removed cue, `pauseOnExit` also at a seek, no
+  active cues before the first seek or play); swb follows the
+  measurements.
+- The cue records stay in the bindings; the engine gets only the next cue
+  boundary of each media element as a due time. An update during playback
+  costs 0.2 µs with 100,000 cues; in real time the engine wakes for cues at
+  most every 16 ms per element.
+- The videojs.org timeline thumbnails match Chromium, compared with a
+  Chromium run without the fullscreen and picture-in-picture buttons
+  (swb has no fullscreen yet, so its time slider is wider). Step 5
+  regenerates the reference.
+- The player log found that cue times were not Chromium's doubles
+  (`6.9719999999999995`); the parser now divides whole milliseconds once.
+- The review found missed cues that fired again at every script edit at
+  the same position (unbounded memory in a loop) and a pause flag that
+  leaked; both are fixed. A new engine test showed that the start of
+  playback was treated as a seek for missed cues; it now has its own
+  cause.
+- Next: step 5, fullscreen.
+
 ## 2026-12-01: M15 step 4a, WebVTT and text track objects
 
 - The WebVTT parser, the text track objects, `addTextTrack` and the

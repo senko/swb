@@ -410,7 +410,11 @@ fn timestamp(s: &str, pos: &mut usize) -> Option<f64> {
     if m > 59.0 || sec > 59.0 {
         return None;
     }
-    let total = h * 3600.0 + m * 60.0 + sec + millis / 1000.0;
+    // Whole milliseconds, then one division: the double nearest to the
+    // decimal (Chromium gives 6.972 and 18.923 where `6 + 972 / 1000` gives
+    // 6.9719999999999995 and 18.923000000000002; the player log of M15 step
+    // 4b showed it).
+    let total = ((h * 3600.0 + m * 60.0 + sec) * 1000.0 + millis) / 1000.0;
     total.is_finite().then_some(total)
 }
 

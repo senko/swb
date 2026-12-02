@@ -464,6 +464,11 @@ mod stub {
             0.0
         }
 
+        /// Whether the media clock runs (never: no pipeline).
+        pub(crate) fn clock_running(&self) -> bool {
+            false
+        }
+
         /// The gain of the audio (`volume`, 0 when muted).
         pub(crate) fn set_gain(&mut self, _gain: f32) {}
 
@@ -1075,6 +1080,12 @@ mod real {
         /// The playback position at page time `now_us`, in seconds.
         pub(crate) fn position_at(&self, now_us: i64) -> f64 {
             self.pipeline.time_at(self.clock_now(now_us)) as f64 / 1e6
+        }
+
+        /// Whether the media clock runs: the media time moves with the
+        /// clock (not while paused, seeking, in an underrun or suspended).
+        pub(crate) fn clock_running(&self) -> bool {
+            !self.suspended && self.pipeline.is_clock_running()
         }
 
         /// The gain of the audio (`volume`, 0 when muted).

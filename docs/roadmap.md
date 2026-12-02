@@ -7887,6 +7887,44 @@ Steps:
    - 4b (`implementer`): `activeCues`, `cuechange`, `enter` and `exit`,
      `pauseOnExit`, with cue boundaries as due times of the media clock;
      the storyboard thumbnails of the hero (item 3).
+
+     4b done (2026-12-02; ADR 0048 "Implementation notes (M15 step 4b)"):
+     - `activeCues`, `cuechange` (at the track and its `track` element),
+       `enter` and `exit`, and `pauseOnExit` on the media clock, with
+       Chromium's measured behaviour (new probe `tools/probes/vtt-cues.json`,
+       5 cases, 3 equal runs): the events of one update merged by time
+       across tracks; cue order start up, end down, creation; edits set
+       the flags at once and fire later; `removeCue` and `disabled` clear
+       the flags with no event; `pauseOnExit` also at a seek, `pause`
+       before `exit`; no active cues before the first seek or play.
+     - The records stay in the bindings: `crates/web/src/cue_timeline.rs`
+       keeps the cues of a track (sorted starts and ends, active flags,
+       next boundary); the engine gets only the next boundary of each media
+       element (`crates/engine/src/media/cues.rs`) as a media due time. In
+       real time the engine wakes for cues at most every 16 ms per element;
+       virtual time wakes at every boundary.
+     - Costs (release, 100,000 cues): an update during playback 0.2 µs; a
+       seek over 80,000 cues 4.7 ms; one cue edit 0.6 µs; an update that
+       enters 100,000 cues 19 ms plus 5 ms to sort.
+     - The four clock cases of `vtt-tracks.json` and the five of
+       `vtt-cues.json` equal Chromium's rows (media build). Cues of 1 ms are
+       not compared (Chromium's results vary between runs).
+     - Cue times are Chromium's doubles (`6.972`, not
+       `6.9719999999999995`); the player log showed it.
+     - The hero: the timeline thumbnails (popup, tile, label) equal
+       Chromium's at 25, 50, 95 and 0 % (test
+       `the_time_slider_shows_the_storyboard_thumbnails`), against a
+       Chromium run without the picture-in-picture and fullscreen buttons,
+       because swb's skin has neither until step 5 (its time slider is
+       wider). Step 5 regenerates that data. `play-end` has Chromium's 36
+       `cuechange` events and active cues; `idle` has none, as Chromium.
+       swb's events come at the boundary, Chromium's 49 to 71 ms later.
+     - The review found a missed cue (zero length or an end before its
+       start) at the position fired again at every `addCue`, setter or
+       mode change (a script loop could queue gigabytes of events), and a
+       `pauseOnExit` flag that stayed set after an edit paused the video;
+       both are fixed, and the start of playback is no longer a jump for
+       missed cues (HTML step 6).
 5. Fullscreen (`implementer`): `requestFullscreen()` and
    `exitFullscreen()` with the user activation rule, `fullscreenElement`,
    `fullscreenEnabled`, the events, `:fullscreen`, `::backdrop` and the
@@ -8093,10 +8131,28 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   read stays for the life of the document (300,000 in a loop: 0.3 s); a
   weak map by node would free it. `HTMLMediaElement.load()` does not reset
   the text tracks (Chromium: not measured).
-- M15 step 4a: a change of a cue's `startTime` does not reorder the cue
-  list, and a load that ends replaces the cues that `addCue` added before
-  (Chromium: not measured). `addCue` and `removeCue` are linear in the
-  cue count (100,000 cues added and removed in a loop: 1.3 s).
+- M15 step 4a: a load that ends replaces the cues that `addCue` added
+  before (Chromium: not measured). (Step 4b fixed the other parts of this
+  item: a change of `startTime` reorders the cue list, and `addCue` and
+  `removeCue` cost O(log n + 256).)
+- M15 step 4b: the total of cues of one media element is not bounded:
+  100,000 per track times 256 tracks, about 450 bytes per cue with the 4b
+  index (about 11 GB). Add a cap per element (for example 1,000,000 cues).
+- M15 step 4b: `getCueById` is linear in the cue count (a loop over
+  100,000 cues calls it 100,000 times).
+- M15 step 4b: a missed cue (zero length, or an end before its start) at
+  the position of a seek fires at the next update of playback, which comes
+  at the next cue boundary; with no boundary after it, it never fires.
+  Chromium also updates at `timeupdate`; not measured for this shape.
+- M15 step 4b: what Chromium does with the active flags when a cue moves
+  to another track while active, and at a load of the media element, is
+  not measured (swb clears them with no event).
+- M15 step 4b: `media/cues.rs` keeps the entry of a media element that was
+  dropped until `Media::clear` (one small entry per element), and
+  `cue_due` assumes rate 1 (correct while the clock plays every rate at 1;
+  divide by the rate when other rates play, see the comment there).
+- M15 step 4b: `text_tracks.rs` has 1,780 lines; move the cue clock part
+  ("Cues on the media clock") to its own module (maintenance review).
 - M15 step 4a review: `fetch('data:...')` fails in swb, and so does a
   `<track src="data:text/vtt,...">` (`error`; Chromium: `load`), which
   uses the same path. Answer `data:` URLs in `fetch::start_request` as

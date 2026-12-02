@@ -2102,7 +2102,8 @@ cases `parser-structure`, `parser-timings`, `parser-settings`, `parser-text`,
 `main.test` and `case-N` (`common/media_probe.rs`, `site_of`), so the CORS cases of
 `track-loading` run against the simulated server's second origin. The four cases of cue
 times on the media clock (`active-cues-paused`, `cuechange-after-seek`,
-`cuechange-during-playback`, `cue-modes-and-events`) are step 4b and are not run. The
+`cuechange-during-playback`, `cue-modes-and-events`) play an MP4 and run in a media build
+only (step 4b, below). The
 departures are listed in the test (the serialization of the processing instruction that
 a cue's timestamp makes). The same file has the tests that the probe has no case for: a
 `default` track in the markup that loads without a script, a `track` that moves to another
@@ -2116,6 +2117,27 @@ file without line ends, nesting 10,000 levels deep, and the cost of the largest 
 profile builds the workspace's crates at `opt-level = 1` and takes about 1.5 times as
 long). After a change of the probe file: run it three times, check that the runs are
 equal, and replace the data file.
+
+**Tests of cue times on the media clock (M15 step 4b; media build, `just test-media`).**
+`vtt_tracks.rs` also runs the four cases of cue times of `vtt-tracks.json` and the five
+cases of `tools/probes/vtt-cues.json` (`cue-edits-while-current`: `addCue`, `removeCue`,
+`startTime`, `endTime` and the mode while a cue is current, with the events and the
+synchronous reads of `activeCues` and `cues`; `cue-seek-order`: seeks across two tracks;
+`cue-at-position-zero`: the cues of a media element that has not played or seeked, with no
+media, and the first play; `cue-order-ties`: equal starts; `cue-short-and-pause-on-exit`: cues
+of 10 ms, 1 ms, zero length and an end before the start, `pauseOnExit` and a seek over its
+end). The answers are `crates/engine/tests/data/vtt-cues.json` (Chromium 148, three runs
+equal; the 1 ms cues of the first version differed between runs and are not in the file;
+kept in `out/m15-f4b/`). `crates/engine/tests/vtt_cues.rs` has the hostile shapes (100,000
+cues with one start, 100,000 cues of 1 ms, a `startTime` change in a `cuechange` handler,
+`addCue` and `removeCue` in a loop while playing, cues past the end, and the review's case:
+1,000 `addCue` calls at the position of 10,000 cues that end before they start, which fire
+nothing until playback counts them once). The unit tests of the structure are in
+`crates/web/src/cue_timeline/tests.rs` (the active cues of the probe, the boundaries, missed
+cues and that each fires once, seeks, a random walk against a scan of all cues, 100,000 cues);
+`cargo test --release -p swb-web --lib cue_timeline::tests::costs -- --ignored --nocapture`
+prints the costs. The engine's side has unit tests in `crates/engine/src/media/cues.rs`. The
+hero's storyboard thumbnails (the scenario `hover-timeline`) are in the player test, below.
 
 **Tests of playback from the track buffers (M15 steps 3b1 and 3b2).** In
 the media build `mse_playback_matches_chromium` runs the cases of
@@ -2441,8 +2463,25 @@ events. The steps are `data/videojs-player-steps.json` (`python3 tools/player/sw
 steps-data --out FILE`; `tools/tests/test_swb_run.py` tests the converter). New Chromium data:
 run each scenario three times with the command above (`--out out/m15-f3c/chromium-SCENARIO-N.json`),
 check them with `plog.py same` and `expect`, then `python3 tools/player/plog.py data
-out/m15-f3c --out crates/automation/tests/data/videojs-player-chromium.json` (the first run of
-each scenario).
+out/m15-f3c --also out/m15-f4b --out crates/automation/tests/data/videojs-player-chromium.json` (the
+first run of each scenario; `--also` names the directories of scenarios that the first lacks).
+
+**The storyboard thumbnails (M15 step 4b).** The test `the_time_slider_shows_the_storyboard_thumbnails`
+runs the groups of `tools/player/steps/hover-timeline.json` (the pointer into the player, at 25, 50
+and 95 % of the time slider, at 0 %, and out) and compares, after each group, the popup
+`div.media-slider-thumbnail` (rectangle within 1 px, opacity), the `transform` of
+`img.media-slider-thumbnail-image`, the label of the slider and the preview's `data-*` with
+`data/videojs-player-thumbnails.json` (`python3 tools/player/plog.py thumbs RUN.json`), and the
+events of the video with the scenario's entry of the Chromium data. The reference run is Chromium
+with picture-in-picture and the Fullscreen API deleted (`--init-eval 'window.__PLAYER_OPTS =
+{delete: ["requestPictureInPicture", "pictureInPictureEnabled", "fullscreenEnabled",
+"webkitFullscreenEnabled", "requestFullscreen", "webkitRequestFullscreen",
+"webkitRequestFullScreen"]}'`, `out/m15-f4b/chromium-hover-timeline-nofs-N.json`): swb has no
+Fullscreen API until step 5 and reports picture-in-picture unavailable, so the skin renders
+neither button and the time slider is 936.6 px wide; with both buttons (Chromium's own run,
+`chromium-hover-timeline-N.json`) it is 866 px and the same pointer gives 0:17 and 0:34. When
+step 5 adds the Fullscreen API, delete only the picture-in-picture names and regenerate the
+file. `plog.py data` takes the events of the scenario from the first plain run.
 
 ## Hostile-page set
 

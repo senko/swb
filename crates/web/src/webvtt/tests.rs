@@ -29,6 +29,18 @@ fn file(timing: &str) -> String {
     format!("WEBVTT\n\n{timing}\nx\n")
 }
 
+/// A time is the double nearest to its decimal, as Chromium's (the storyboard
+/// of videojs.org: `startTime` 6.972 and 18.923; adding `972 / 1000` to 6
+/// gave 6.9719999999999995).
+#[test]
+fn a_timestamp_is_the_double_nearest_to_its_decimal() {
+    let start = |t: &str| first(&file(&format!("{t} --> 99:00:00.000"))).start;
+    assert_eq!(start("00:06.972"), 6.972);
+    assert_eq!(start("00:18.923"), 18.923);
+    assert_eq!(start("01:02.003"), 62.003);
+    assert_eq!(start("100:00:00.001"), 360_000.001);
+}
+
 #[test]
 fn the_header_needs_webvtt_alone_or_with_a_space_or_tab() {
     let body = "\n\n00:00.000 --> 00:01.000\nhello\n";

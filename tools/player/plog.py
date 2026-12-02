@@ -9,7 +9,8 @@ records; the last one has `dump` (the log) when the steps end with
     python3 tools/player/plog.py states RUN.json
     python3 tools/player/plog.py same RUN.json RUN.json...
     python3 tools/player/plog.py expect RUN.json [RUN.json...]
-    python3 tools/player/plog.py data DIR --out FILE
+    python3 tools/player/plog.py data DIR [--also DIR ...] --out FILE
+    python3 tools/player/plog.py thumbs RUN.json
 
 `show` prints the log in order (time in ms of the page, kind, fields); `states` the
 `__pstate()` record after the load and after each step group; `same` compares the
@@ -136,6 +137,31 @@ def expected(log: list[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def thumbnails(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What the exit test compares of the timeline preview after each step group of the
+    scenario `hover-timeline` (M15 step 4b): the popup `div.media-slider-thumbnail` (its
+    rectangle and opacity), the `transform` of `img.media-slider-thumbnail-image`, the label
+    of the time slider, and the preview's `data-*` attributes. The record after the load
+    (the first) is not a group's."""
+    out = []
+    for record in records[1:]:
+        state = record["state"]
+        thumb = state.get("thumb") or {}
+        image = state.get("thumbImg") or {}
+        preview = state.get("preview") or {}
+        out.append(
+            {
+                "popup": thumb.get("r"),
+                "opacity": thumb.get("op"),
+                "transform": image.get("tr"),
+                "image": [image.get("w"), image.get("h"), image.get("nw"), image.get("nh")],
+                "label": state.get("timeValue"),
+                "preview": preview.get("data"),
+            }
+        )
+    return out
+
+
 def state_lines(records: list[dict[str, Any]]) -> list[str]:
     """One line per `__pstate()` record."""
     out = []
@@ -170,11 +196,22 @@ def _parser() -> argparse.ArgumentParser:
         "data", help="the data file of the exit test from DIR/chromium-SCENARIO-1.json"
     )
     data.add_argument("directory", type=Path)
+    data.add_argument(
+        "--also",
+        type=Path,
+        action="append",
+        default=[],
+        help="another directory with runs of the scenarios that DIR lacks (repeatable)",
+    )
     data.add_argument("--out", type=Path, required=True)
+    thumbs = commands.add_parser(
+        "thumbs", help="the timeline preview after each group of a hover-timeline run, as JSON"
+    )
+    thumbs.add_argument("run", type=Path)
     return parser
 
 
-EXIT_TEST_SCENARIOS = ("idle", "play-end", "quality")
+EXIT_TEST_SCENARIOS = ("idle", "play-end", "quality", "hover-timeline")
 
 
 def main(argv: list[str]) -> int:
@@ -191,11 +228,19 @@ def main(argv: list[str]) -> int:
             status |= difference is not None
         return status
     if args.command == "data":
-        data = {
-            name: expected(log_of(load(args.directory / f"chromium-{name}-1.json")))
-            for name in EXIT_TEST_SCENARIOS
-        }
+        data = {}
+        for name in EXIT_TEST_SCENARIOS:
+            for directory in [args.directory, *args.also]:
+                path = directory / f"chromium-{name}-1.json"
+                if path.exists():
+                    data[name] = expected(log_of(load(path)))
+                    break
+            else:
+                parser.error(f"no chromium-{name}-1.json in the directories")
         args.out.write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+        return 0
+    if args.command == "thumbs":
+        print(json.dumps(thumbnails(load(args.run)), indent=1))
         return 0
     if args.command == "expect":
         results = [expected(log_of(load(path))) for path in args.runs]

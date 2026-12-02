@@ -233,5 +233,40 @@
    "endOfStream",
    "sourceended"
   ]
+ },
+ "hover-timeline": {
+  "element": [
+   "loadstart rs=0 0x0",
+   "durationchange rs=0 0x0",
+   "durationchange rs=1 960x540",
+   "resize rs=1 960x540",
+   "loadedmetadata rs=1 960x540",
+   "loadeddata rs=4 960x540",
+   "canplay rs=4 960x540",
+   "canplaythrough rs=4 960x540"
+  ],
+  "resize": [
+   [
+    960,
+    540,
+    0
+   ]
+  ],
+  "video": [
+   "append 676",
+   "append 812890"
+  ],
+  "audio": [
+   "append 620",
+   "append 67129",
+   "append 620",
+   "append 99077"
+  ],
+  "source": [
+   "sourceopen",
+   "duration 35.95354",
+   "addsourcebuffer",
+   "addsourcebuffer"
+  ]
  }
 }

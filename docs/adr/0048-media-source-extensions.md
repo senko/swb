@@ -1659,3 +1659,193 @@ and the active cues are step 4b.
 serialization of the processing instruction that a timestamp makes
 (`<?timestamp 00:00:01.000>` in swb, with `?>` in Chromium; swb's
 serializer follows the HTML specification; backlog).
+
+## Implementation notes (M15 step 4b)
+
+The active cues of the text tracks on the media clock: `activeCues`,
+`cuechange` (at the track and at its `track` element), the `enter` and
+`exit` events of the cues, `pauseOnExit`, the cue boundaries as media due
+times, and the storyboard thumbnails of the hero (section 9, "Cue times on
+the media clock"). Compared with Chromium 148 on the four cases of
+`vtt-tracks.json` that 4a skipped and on `tools/probes/vtt-cues.json`
+(five cases, three runs each; the rows are in
+`crates/engine/tests/data/vtt-cues.json`).
+
+**Where the code is.** `crates/web/src/cue_timeline.rs` (the cues of one track:
+their order, their active flags, the next boundary, the update; no DOM, with its
+unit tests in `cue_timeline/tests.rs`), `crates/web/src/text_tracks.rs` ("Cues
+on the media clock": the glue that reads the clock, fires the events and tells
+the engine), `crates/engine/src/media/cues.rs` (the engine's side: the
+boundary as a due time, the tasks), `MediaTask::Cues(CueCause)`,
+`CueClock`, `EngineHost::media_cue_clock`, `media_set_cues` and
+`media_queue_cue_events` (`crates/web/src/host.rs`), and the tests in
+`crates/engine/tests/vtt_tracks.rs` (the Chromium rows) and
+`vtt_cues.rs` (the hostile shapes; media build).
+
+**Decision: where the cue times live.** Section 9 said the engine, and 4a
+said that step 4b gives the engine the cue times and reads the active set
+back. The records stay in the bindings, as in 4a, and the engine gets one
+number for each media element: the *boundary*, the media time that the
+position must pass for the active cues to change (and a flag that a track is
+enabled). The reasons: (1) the algorithm fires events at cue and track
+objects, reads and writes `startTime`, `endTime` and `pauseOnExit`, and its
+state (the active flags) must change at once when a script edits a cue
+(`activeCues` shows it before the events come, measured); with the cue times in
+the engine every edit and every read would be a call through `EngineHost`
+and a copy of the active set. (2) The engine needs only when to wake and
+which kind of change happened (a boundary, a seek, a load). (3) The
+bindings already hold the `Rc` records of 4a, and `cue_timeline.rs` is a
+pure structure that unit tests can run with 100,000 cues. The engine side is
+200 lines (`cues.rs`) and one entry for each media element that has an
+enabled track. Section 9's "reads the active set back" is the reads of the
+track's `activeCues`, which the bindings answer from their own flags.
+
+**How the clock drives it.**
+
+- *Boundary* (`Media::cue_due`, `step_cues`): while the media clock moves
+  (playing, not seeking, not in an underrun, not suspended), the element's
+  due time is the page time at which the position passes the boundary (the
+  clock runs at rate 1, so it is `now + boundary - position`; with the audio
+  clock the pipeline's own conversion is the same difference). At that time
+  one unit of the step queues `MediaTask::Cues(CueCause::Boundary)` and the
+  bindings run HTML "time marches on": they move the flags of the element's
+  enabled tracks from the last position to the position now, queue the
+  events sorted as the specification says, fire them in that task and answer
+  with the next boundary (`media_set_cues`), which lets the engine queue the
+  next task. A start is a boundary at `start`, the end of an active cue at
+  `end`; the update comes when the position is *past* the boundary (one
+  microsecond later), because a cue is active at its end: an update at the
+  exact time of a cue of zero length would see it active, and Chromium
+  fires `enter` and `exit` together for it (measured), as HTML does for a
+  cue that began and ended between two updates (a "missed" cue).
+- *Seek, play, load*: the engine queues `CueCause::Jump` when a seek ends
+  (before `timeupdate` and `seeked`, HTML "seek" step 12), `CueCause::Play`
+  when playback starts, and `CueCause::Load` when the element loads again.
+  No cue is "missed" in a jump; a load forgets the flags. The start of
+  playback is not a jump (review fix): a cue that starts at the position of
+  the flags and ends before it (a cue of zero length, or one whose end is
+  before its start) is missed at the next update of playback, once (HTML
+  step 6 counts the cues that start at the last position; `TrackCues`
+  keeps whether a step of playback counted them already). An update that
+  does not move the position (each edit of a cue and each mode change runs
+  one) changes nothing: before the review fix, such a cue at the position
+  fired `enter` and `exit` again at every edit, and a script loop of edits
+  over 100,000 such cues queued gigabytes of events. Chromium was not
+  measured for these shapes.
+- *Wake rate*: in virtual time the page wakes at every boundary (the results
+  do not depend on the speed of the machine). In real time (`coarse`) the
+  engine does not wake for the cues of an element more often than every
+  16 ms (`CUE_MIN_GAP_US`, the 60 Hz of the GUI): 100,000 cues of 1 ms make
+  a wake every 16 ms with about 16 cues that began and ended since the last
+  update, which the update handles as missed cues, not 1,000 wake-ups a
+  second. Chromium resolves cues of 1 ms in all three runs of the probe
+  (`enter`, `cuechange [M1]`, `exit`) most of the time, but not always (a cue
+  of 1 ms was a missed cue in one run), so the rows of 1 ms cues are not
+  compared; the 10 ms and 1 ms cues of `cue-short-and-pause-on-exit` are
+  (virtual time wakes at each boundary).
+- *The first update*: a track that loads or is enabled while its media
+  element is paused at its start has no active cue in Chromium (measured:
+  `cue-at-position-zero`: a cue from 0 s is not active, with no event, until the
+  element's first seek or start of playback, also in the hero's `idle` scenario);
+  a seek to the same position (0 to 0) makes it active, and so does the
+  start of playback. `CueClock::started` is that state (the engine sets it
+  at the end of a seek and at the start of the clock, and a load clears it);
+  an enabled track that is not "primed" has no flags, and its first update
+  makes them with no missed cues. A media element without a resource has no
+  active cues (measured).
+
+**What Chromium does, as measured and implemented** (`vtt-cues.json`):
+
+- A cue is active from its start to its end, both inclusive. `cues` and
+  `activeCues` are in cue order: start ascending, end descending, then
+  creation order (the file order of a loaded file). A change of `startTime`
+  or `endTime` moves the cue in `cues`.
+- One update fires the `enter` and `exit` events of all its cues sorted by
+  time (`enter` at the start, `exit` at the later of the end and the start),
+  then by track order and cue order, across tracks; then one `cuechange` at
+  each track that had an event, in the order of the list, at the `TextTrack`
+  (its listeners, then `oncuechange`) and at its `track` element. A seek
+  that gives the same set fires nothing. The brief of this step said "`exit`
+  events before `enter` events"; the measured order is by time (a backward
+  seek from D to B and C: `enter B`, `enter C`, `exit D`).
+- A change of a cue works as "leave, then join": `addCue`, `startTime`,
+  `endTime`, a load and a change of the mode to `hidden` or `showing` set
+  the active flags at once (`activeCues` is right after the call) and fire
+  `enter` and `cuechange` in a task if the cue is active at the position
+  (also for a cue that stayed active: a `startTime` change fires `enter`
+  again); `removeCue`, a change that makes the cue inactive, and a change of
+  the mode to `disabled` clear the flags silently, with no `exit` and no
+  `cuechange`. A track that is `disabled` has no events and `null` lists.
+- `pauseOnExit`: the element pauses when the cue exits, also when a seek
+  makes it exit (the specification says it does not; Chromium does). The
+  `pause` event comes before `exit` and `cuechange`. swb queues the events
+  in the engine's own queue behind `pause` (`media_queue_cue_events`,
+  `CueCause::Fire`) in that case.
+
+**The cost** (`crates/web/src/cue_timeline.rs`; n cues of a track, T enabled
+tracks of the element, k the cues that an operation touches; release
+build, `cargo test --release -p swb-web --lib cue_timeline::tests::costs --
+--ignored --nocapture`, a track of 100,000 cues):
+
+| Operation | Cost |
+|---|---|
+| Load of 100,000 cues (order, sets, hash table), after the parse | 10 ms (8.5 ms when all have one start); the parse of 4 MiB is 18 to 21 ms (4a), so the task of a load is about 35 ms |
+| Enable a track (flags from a scan of the cues) | 0.2 ms |
+| One update during playback (the structure; the engine's call and the dispatch come on top) | 0.22 µs: O(log n + k log k) |
+| A seek | O(T (log n + k log k)); over 80,000 cues 4.7 ms, back over 85,000 cues 3.7 ms; a few cues: microseconds |
+| `addCue`, `startTime`, `endTime`, `removeCue` of one cue | 0.6 µs for an insert, a retime and a remove together: O(log n + 256) |
+| `cues[i]`, `activeCues[i]` | 0.08 µs: O(n / 256) |
+| An update that enters 100,000 cues (one start) | 18 ms, and 5 ms to sort its events; the exit of all 100,000: 10.5 ms |
+
+The update of a boundary visits no cue that has no start or end between the
+two positions: the cues that a range enters or leaves come from two range
+queries on the sorted sets of starts and ends (a `BTreeSet`), the flags are
+changed by a merge when more than 32 cues change, and the events are sorted
+(k log k). An event costs a dispatch only if the cue has a wrapper (a script
+made it, or read it): the 100,000 cues of a loaded file have none until the
+script reads them. The hostile cases (`vtt_cues.rs`, unit tests in
+`cue_timeline/tests.rs`): 100,000 cues with one start (one update with
+100,000 `enter` events, one `cuechange`), 100,000 cues of 1 ms (a boundary
+every millisecond: no cue is visited twice), a `startTime` change in a
+`cuechange` handler (each change is one more task, and the script bounds
+it), `addCue` and `removeCue` in a loop while playing, and cues past the end
+of the media (no wake-up). The work that page input causes in one task is
+bounded by the cue limits of 4a (100,000 cues a track, 256 tracks); the sum
+over the tracks of an element is not bounded (backlog).
+
+**The hero** (media build, replay of `fixtures/js/videojs-player`, virtual
+time). *The log of `play-end`*: the storyboard track fires 36 `cuechange`
+events, one for each cue, the first at the click on play (the cue from 0
+starts to be active then, in Chromium too) and one every 996 ms of media
+time; the active cue of each is Chromium's (the `track-ev` entries of `idle` (6)
+and `play-end` (42) are equal to Chromium's first runs of step 3c, and the 73
+reads of `activeCues` of `play-end` and the one of `idle` are equal in
+number). Chromium's events came 1000 ms apart, 49 to 71 ms after the
+boundary; swb's come at the boundary, so the times of the log differ. There is
+no `cuechange` and no active cue in `idle`. The log showed that the cue times
+were not Chromium's doubles (`6.9719999999999995` for `00:06.972`); the
+parser now makes a time from whole milliseconds with one division
+(`webvtt.rs`), as Chromium does. *Hover*: the popup `div.media-slider-thumbnail`
+with `img.media-slider-thumbnail-image` shows the tile of the cue under the
+pointer and the label; the rows equal Chromium's run of the same skin
+(without the picture-in-picture and fullscreen buttons, which swb does not have
+until step 5: the slider is 936.6 px wide instead of 866 px, and the pointer at
+50 % and 95 % gives 0:16 and 0:31 with (-193, -326) and (-193, -651) in both
+browsers, where Chromium with its buttons gives 0:17 and 0:34); only the
+x of the hidden popup differs by 1 px (110 and 111, which Chromium has in two
+states of the same run). The page reads the text track members 1.2 to 1.5
+times as often as Chromium (`cues.length` 309 against 195 in `idle`); the cause
+is still not found (backlog of 4a).
+
+**What differs from Chromium** (`vtt_tracks.rs` and `vtt_cues.rs` run the
+rows): cues of 1 ms (Chromium resolves most of them, with a jitter of its own
+timer; swb in virtual time resolves each, in real time it treats the ones
+within 16 ms as missed cues); the time of an event (Chromium up to 71 ms
+after the boundary, swb at it in virtual time); `pauseOnExit` also pauses at
+a seek (as Chromium; the specification says no); a media element that
+loads again forgets the active flags (what Chromium does after a load was
+not measured). Not measured and implemented from the specification: the
+order of the `cuechange` events of tracks whose events share one update
+beyond the two tracks of `cue-seek-order`, a cue that moves to another
+track while active, `VTTCue` `line`, `position` and friends (not part of this
+step), and the rendering of cues.
