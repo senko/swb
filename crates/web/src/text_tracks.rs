@@ -68,6 +68,35 @@ use crate::webvtt::{self, Cue, CueNode, Line, Tag};
 /// The most text tracks that one media element has.
 pub(crate) const MAX_TRACKS: usize = 256;
 
+/// The most `change` events of one media element's track list that wait
+/// for their task (the bound of the media element's events, ADR 0047
+/// section 10).
+const MAX_QUEUED_CHANGES: usize = 65_536;
+
+/// The most `addtrack` and `removetrack` events of one media element's
+/// track list that wait for their task (one count for both kinds; M15 step
+/// 7b1 review). A page that adds and removes `track` elements in one task
+/// loses the events past it; the list itself stays right.
+const MAX_QUEUED_LIST_EVENTS: usize = 65_536;
+
+/// The `enter` and `exit` events of the cues of one media element that wait
+/// for their task: at most this many above two per cue of the element's
+/// tracks ([`pending_limit`]). One update of the position gives a cue at
+/// most an `enter` and an `exit`, so a page whose cues all enter at once
+/// (100,000 cues with one start) gets every event; a page that retimes an
+/// active cue in a loop loses the events past the limit (the `activeCues`
+/// lists and the flags of the cues are not events and stay right, and the
+/// `cuechange` events still fire for the tracks that lost an event:
+/// [`MediaTracks::overflow`]).
+const MAX_PENDING_CUE_EVENTS: usize = 65_536;
+
+/// The limit of the waiting `enter` and `exit` events of a media element
+/// with `tracks` (see [`MAX_PENDING_CUE_EVENTS`]).
+fn pending_limit(tracks: &[TrackRef]) -> usize {
+    let cues: usize = tracks.iter().map(|t| t.borrow().cues.len()).sum();
+    MAX_PENDING_CUE_EVENTS.saturating_add(cues.saturating_mul(2))
+}
+
 /// A track record.
 pub(crate) type TrackRef = Rc<RefCell<TrackRec>>;
 /// A cue record.
@@ -137,6 +166,39 @@ struct MediaTracks {
     /// task, which comes after the `pause` event of a `pauseOnExit` cue
     /// ([`advance`]).
     held: bool,
+    /// The `change` events of the list that wait for their task (at most
+    /// [`MAX_QUEUED_CHANGES`]).
+    changes_queued: usize,
+    /// The warning about the bound was logged.
+    changes_warned: bool,
+    /// The `addtrack` and `removetrack` events that wait (at most
+    /// [`MAX_QUEUED_LIST_EVENTS`]) and the warning about the bound.
+    list_events_queued: usize,
+    list_events_warned: bool,
+    /// The tracks that lost an `enter` or `exit` to
+    /// [`MAX_PENDING_CUE_EVENTS`]: they still get their `cuechange`.
+    overflow: HashSet<u64>,
+    /// The warning about that bound was logged.
+    pending_warned: bool,
+}
+
+impl MediaTracks {
+    /// Adds events of cues to the waiting ones, up to `limit`
+    /// ([`pending_limit`]); the track of a dropped event is noted.
+    fn push_pending(&mut self, events: impl IntoIterator<Item = Pending>, limit: usize) {
+        for event in events {
+            if self.pending.len() >= limit {
+                if !std::mem::replace(&mut self.pending_warned, true) {
+                    log::warn!(
+                        "more than {limit} enter and exit events of cues wait: the others are dropped"
+                    );
+                }
+                self.overflow.insert(event.track);
+            } else {
+                self.pending.push(event);
+            }
+        }
+    }
 }
 
 /// An `enter` or `exit` of a cue of the track with the id `track`.
@@ -274,7 +336,7 @@ pub(crate) enum TrackTask {
 pub(crate) fn run_task(rt: &mut Runtime, task: TrackTask) -> VmResult<()> {
     match task {
         TrackTask::ListEvent { media, kind, track } => list_event_task(rt, media, kind, track),
-        TrackTask::Change(media) => fire_list_event(rt, media, "change", None),
+        TrackTask::Change(media) => run_change(rt, media),
         TrackTask::ElementEvent { node, kind } => crate::scripts::fire_at_element(rt, node, kind),
         TrackTask::StartLoad(track) => start_load(rt, track),
         TrackTask::Defaults(media) => run_defaults(rt, media),
@@ -421,14 +483,7 @@ pub(crate) fn sync(rt: &mut Runtime, media: NodeId) -> VmResult<()> {
     touched.sort_unstable();
     touched.dedup();
     for (list, kind, track) in events {
-        queue(
-            rt,
-            TrackTask::ListEvent {
-                media: list,
-                kind,
-                track,
-            },
-        )?;
+        queue_list_event(rt, list, kind, track)?;
     }
     for track in started {
         queue(rt, TrackTask::StartLoad(track))?;
@@ -485,6 +540,32 @@ fn join_list(
     Ok(())
 }
 
+/// Queues a list event of `media`. A list keeps at most
+/// [`MAX_QUEUED_LIST_EVENTS`] of them waiting; the others are dropped (one
+/// warning per media element), but a dropped `removetrack` still forgets
+/// its track, so that the records do not pile up either.
+fn queue_list_event(
+    rt: &mut Runtime,
+    media: NodeId,
+    kind: &'static str,
+    track: u64,
+) -> VmResult<()> {
+    let m = store_mut(rt)?.medias.entry(media).or_default();
+    if m.list_events_queued >= MAX_QUEUED_LIST_EVENTS {
+        if !std::mem::replace(&mut m.list_events_warned, true) {
+            log::warn!(
+                "more than {MAX_QUEUED_LIST_EVENTS} addtrack and removetrack events of text tracks wait: the others are dropped"
+            );
+        }
+        if kind == "removetrack" {
+            forget_removed(rt, track)?;
+        }
+        return Ok(());
+    }
+    m.list_events_queued += 1;
+    queue(rt, TrackTask::ListEvent { media, kind, track })
+}
+
 /// The task of a list event: fires it, and forgets a removed track that is
 /// in no list (not one that moved to another media element's list).
 fn list_event_task(
@@ -493,23 +574,35 @@ fn list_event_task(
     kind: &'static str,
     track: u64,
 ) -> VmResult<()> {
+    if let Some(m) = store_mut(rt)?.medias.get_mut(&media) {
+        m.list_events_queued = m.list_events_queued.saturating_sub(1);
+    }
     let Some(rec) = store(rt)?.ids.get(&track).cloned() else {
         return Ok(());
     };
     fire_list_event(rt, media, kind, Some(&rec))?;
     if kind == "removetrack" {
-        let (in_list, element, has_wrapper) = {
-            let r = rec.borrow();
-            (r.media.is_some(), r.element, r.wrapper.is_some())
-        };
-        if !in_list {
-            let store = store_mut(rt)?;
-            store.ids.remove(&track);
-            if let Some(element) = element
-                && !has_wrapper
-            {
-                store.elements.remove(&element);
-            }
+        forget_removed(rt, track)?;
+    }
+    Ok(())
+}
+
+/// Forgets the record of a removed track that is in no list.
+fn forget_removed(rt: &mut Runtime, track: u64) -> VmResult<()> {
+    let Some(rec) = store(rt)?.ids.get(&track).cloned() else {
+        return Ok(());
+    };
+    let (in_list, element, has_wrapper) = {
+        let r = rec.borrow();
+        (r.media.is_some(), r.element, r.wrapper.is_some())
+    };
+    if !in_list {
+        let store = store_mut(rt)?;
+        store.ids.remove(&track);
+        if let Some(element) = element
+            && !has_wrapper
+        {
+            store.elements.remove(&element);
         }
     }
     Ok(())
@@ -544,9 +637,31 @@ fn fire_list_event(
 
 /// Queues a `change` event of the list of `media`. Each change of a mode
 /// queues one (measured: two changes in one task gave two events; the
-/// specification joins them).
+/// specification joins them). A list keeps at most [`MAX_QUEUED_CHANGES`]
+/// of them waiting: a script that flips a mode in a loop (8 million flips
+/// in 3 s, 150 bytes each) would otherwise grow the queue without bound;
+/// the other changes are dropped, and the events that wait still tell a
+/// listener to read the state (M15 step 7b1).
 fn queue_change(rt: &mut Runtime, media: NodeId) -> VmResult<()> {
+    let m = store_mut(rt)?.medias.entry(media).or_default();
+    if m.changes_queued >= MAX_QUEUED_CHANGES {
+        if !std::mem::replace(&mut m.changes_warned, true) {
+            log::warn!(
+                "more than {MAX_QUEUED_CHANGES} change events of text tracks wait: the others are dropped"
+            );
+        }
+        return Ok(());
+    }
+    m.changes_queued += 1;
     queue(rt, TrackTask::Change(media))
+}
+
+/// The task of a queued `change` event.
+fn run_change(rt: &mut Runtime, media: NodeId) -> VmResult<()> {
+    if let Some(m) = store_mut(rt)?.medias.get_mut(&media) {
+        m.changes_queued = m.changes_queued.saturating_sub(1);
+    }
+    fire_list_event(rt, media, "change", None)
 }
 
 /// The task of the `default` attribute: the first track with it becomes
@@ -782,7 +897,9 @@ fn advance(rt: &mut Runtime, media: NodeId, seeked: bool) -> VmResult<crate::hos
     let jump = seeked || clock.seeking;
     let mut found = Vec::new();
     let mut pause = false;
-    for track in list_tracks(rt, media)? {
+    let tracks = list_tracks(rt, media)?;
+    let limit = pending_limit(&tracks);
+    for track in &tracks {
         let mut rec = track.borrow_mut();
         if !rec.cues.enabled() {
             continue;
@@ -798,8 +915,7 @@ fn advance(rt: &mut Runtime, media: NodeId, seeked: bool) -> VmResult<crate::hos
             .medias
             .entry(media)
             .or_default()
-            .pending
-            .extend(found);
+            .push_pending(found, limit);
     }
     if pause {
         // The `pause` event is queued in the engine: the events of the cues
@@ -842,12 +958,9 @@ fn reconcile(rt: &mut Runtime, media: NodeId) -> VmResult<()> {
         }
     }
     if !dropped.is_empty() {
-        store_mut(rt)?
-            .medias
-            .entry(media)
-            .or_default()
-            .pending
-            .retain(|p| !dropped.contains(&p.track));
+        let m = store_mut(rt)?.medias.entry(media).or_default();
+        m.pending.retain(|p| !dropped.contains(&p.track));
+        m.overflow.retain(|t| !dropped.contains(t));
     }
     let clock = advance(rt, media, false)?;
     let started = clock.started;
@@ -894,15 +1007,16 @@ fn note_enters(rt: &mut Runtime, media: NodeId, track: &TrackRef, ids: &[CueId])
             .collect();
         (rec.id, changes)
     };
+    let limit = pending_limit(&list_tracks(rt, media)?);
     store_mut(rt)?
         .medias
         .entry(media)
         .or_default()
-        .pending
-        .extend(
+        .push_pending(
             changes
                 .into_iter()
                 .map(|change| Pending { track: id, change }),
+            limit,
         );
     Ok(())
 }
@@ -971,12 +1085,9 @@ fn retime(rt: &mut Runtime, cue: &CueRef) -> VmResult<()> {
 pub(crate) fn cues_task(rt: &mut Runtime, media: NodeId, cause: CueCause) -> VmResult<()> {
     let result = match cause {
         CueCause::Load => {
-            store_mut(rt)?
-                .medias
-                .entry(media)
-                .or_default()
-                .pending
-                .clear();
+            let m = store_mut(rt)?.medias.entry(media).or_default();
+            m.pending.clear();
+            m.overflow.clear();
             for track in list_tracks(rt, media)? {
                 track.borrow_mut().cues.unprime();
             }
@@ -1026,8 +1137,11 @@ fn flush_unless_held(rt: &mut Runtime, media: NodeId) -> VmResult<()> {
 /// at the track and at its `track` element. A cue without a wrapper has no
 /// listener and costs no dispatch.
 fn flush(rt: &mut Runtime, media: NodeId) -> VmResult<()> {
-    let mut events = match store_mut(rt)?.medias.get_mut(&media) {
-        Some(m) => std::mem::take(&mut m.pending),
+    let (mut events, lost) = match store_mut(rt)?.medias.get_mut(&media) {
+        Some(m) => (
+            std::mem::take(&mut m.pending),
+            std::mem::take(&mut m.overflow),
+        ),
         None => return Ok(()),
     };
     if events.is_empty() {
@@ -1055,6 +1169,7 @@ fn flush(rt: &mut Runtime, media: NodeId) -> VmResult<()> {
         }
     }
     let mut affected: HashSet<u64> = events.iter().map(|p| p.track).collect();
+    affected.extend(lost);
     for track in &tracks {
         let (id, wrapper, element) = {
             let rec = track.borrow();

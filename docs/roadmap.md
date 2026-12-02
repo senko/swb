@@ -7567,7 +7567,9 @@ cues with `#xywh` regions of `storyboard.jpg`). Fullscreen is requested
 on the player's container. The controls hide 2.0 s after the last input.
 
 What "works" means at the end of M15 (the owner's list of 2026-11-20 in
-testable form, with the numbers of step 1; the owner confirms the list):
+testable form, with the numbers of step 1; the owner confirmed the list
+on 2026-12-02, after step 7c, with the known misses of steps 7a and 7c
+recorded as misses):
 
 1. The hero on videojs.org (JavaScript on, replay of
    `fixtures/js/videojs-player`, which has the whole stream): hls.js
@@ -8179,11 +8181,49 @@ Steps:
        hidden` box); the fix keeps the old blend under a clip mask, with a
        test. It also corrected the memory figures, which mixed runs and
        definitions.
-   - 7b, the rest (`implementer`): the hostile streams and appends of ADR
-     0048 section 8, each works item against its tests (Chromium on the
-     new fixture and the probe files of step 1), the other targets with
-     JavaScript on and off, and the build without media (works items 10
-     to 12).
+   - 7b, the rest, in two parts (`implementer` each, in this order):
+     - 7b1: the hostile-page set gets the cases of the player's APIs:
+       the hostile streams and appends of ADR 0048 section 8, the text
+       track limits of section 9, and fullscreen request loops through
+       the binary (works item 10).
+
+       Done (2026-12-02; ADR 0048 "Implementation notes (M15 step 7b1)",
+       `docs/testing.md` "The cases of M15 step 7b1"):
+       - 24 new cases in `hostile_cases/mse.py`, `text_tracks.py` and
+         `fullscreen.py`: the broken test segments while the video plays,
+         boxes that claim 4 GiB, a `trun` with more frames than its box, a
+         frame over 16 MiB, 65 decoder configurations, a segment that
+         never ends, appends past the quota in a loop, 33 and 4,096
+         buffers, 200,000 tiny frames, the worst overlap (stopped by the
+         work limit after about 5.7 s), `timestampOffset` of ±1e300,
+         `remove()` past 4,096 ranges, attach and detach loops, WebVTT
+         files and cues past their limits, cue and mode floods,
+         fullscreen request loops. 15 need a media build; 9 also run
+         without it. The media set has 33 cases, all pass; peak RSS at
+         most 460 MiB.
+       - Defects found and fixed: three event queues of text tracks grew
+         without bound under a script loop (`change`, 8 million mode
+         flips held 764 MiB; `addtrack`/`removetrack`; cue `enter`/
+         `exit` after retimes, 1.4 GiB). Each now keeps at most 65,536
+         events per media element (the cue events 65,536 plus two per
+         cue, so that 100,000 cues that enter at once keep every event),
+         with one warning; the track state stays right.
+       - The ADR's "box nesting at most 16 levels" was wrong: the reader
+         follows fixed paths and skips other boxes whole, so the depth
+         costs nothing; the row is corrected. The WebVTT file limit is 4
+         MiB (step 4a). After an append error the element's error is code
+         3 (code 4 only before metadata).
+       - The review checked that removing a limit makes its case fail
+         (the frame count, the configurations, the change bound), found
+         the two other unbounded queues, and narrowed the descriptions of
+         cases that checked less than they said.
+     - 7b2: each works item against its tests (Chromium on the new
+       fixture and the probe files of step 1; one exit test file that
+       names the tests that cover an item and fills the gaps), the other
+       targets with JavaScript on and off, and the build without media
+       (works items 1 to 7, 11 and 12). The owner tested the player on
+       the live site by hand on 2026-12-02, with a congested network,
+       and found it works as the list says.
 
 Then the maintenance review of M15.
 
@@ -10358,7 +10398,16 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   or animation code);
   `script_location.rs` `at_most_sixty_four_traversals_wait_and_reloads_are_one`
   (item "Tests (found in feature 12b2)" above) failed once in the media
-  tests of M15 step 7c1 (passed alone 3 of 3 times);
+  tests of M15 step 7c1 (passed alone 3 of 3 times), and once in those
+  of step 7b1 (passed alone);
+  `videojs_player.rs` `the_settings_menu_and_the_mute_button_give_chromiums_states`
+  is not load-sensitive only: it failed in the media tests of M15 step
+  7b1 and then alone 2 of 3 times, at 6b0cf50 (before the step) as well
+  (the speed submenu: swb's radio item lacks Chromium's
+  `data-highlighted` removal; step 6a lists `data-highlighted` under a
+  still pointer as a departure in two other groups). It passed in the
+  media tests of step 7c and in the first run of step 7b1. Step 7b2
+  finds the cause;
   `ars_technica_works_with_javascript_on`
   failed once in `just check` with "grid settings: active element
   differs" (feature 5 fix round; passed alone 4 of 4 times and in the

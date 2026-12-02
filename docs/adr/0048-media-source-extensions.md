@@ -743,7 +743,7 @@ item 9 measures the sync with the trace of M14.
 | `SourceBuffer`s per document | 4,096 in a source (32 per source, section above; the count is of the buffers that are not removed) | `QuotaExceededError` from `addSourceBuffer` |
 | `traf` per `moof`, `trun` per `traf` | at most the init segment's track count; at most 64 `trun` per `traf` | append error |
 | Bytes of one `moof` | 16 MiB (Mux's are about 2 KB); the held bytes count against the quota meanwhile | append error |
-| Box nesting | at most 16 levels inside `moov` and `moof`; at most 4 `stsd` entries read (the first one is used); the `esds` descriptors at most 4 levels deep | append error |
+| Box nesting | fixed depth: the reader reads known containers on fixed paths and skips other boxes whole (no recursion); at most 4 `stsd` entries read (the first one is used); the `esds` reader reads its 3 descriptors | none needed (nothing grows with the depth) |
 | Bytes of one frame | 16 MiB (the packet bound of ADR 0047's pipeline) | append error |
 | Frame size | ADR 0047 section 11 (16,384 px per side, 8192 x 4352 pixels in all), checked on the init segment's sample entry and on each decoded frame as today | append error at the init segment (code 4 before metadata); code 3 in the decoder |
 | Time stamps | time scale above 0; `tfdt` and the sums of durations in ticks as 64-bit integers, the conversion to µs in `i128` (or checked arithmetic: an overflow is an append error); presentation times after the offset within ±2^53 µs, checked after the conversion (the page sees `f64` seconds, exact in that range) | append error |
@@ -2416,3 +2416,83 @@ between sounds, near the `resize`.
 +83 ms); Chromium headless: 3.968 s, `resize` 2 ms before `playing`. The audio output's latency does not
 change it. Chromium's GUI was not measured. The cause is not found: Chromium continues up to the end of
 the buffered audio, swb stops at the end of what the `waiting` rule says. Backlog.
+
+## Implementation notes (M15 step 7b1)
+
+The hostile-page set got the cases of the player's new APIs (`tools/swbtools/hostile_cases/mse.py`,
+`text_tracks.py`, `fullscreen.py`; the list with each case's limit and numbers is in `docs/testing.md`,
+"The cases of M15 step 7b1"). 15 cases need a media build (`media_only`), 9 run in both builds (14 and 8
+before the review fixes, which added `vtt-cue-retime-flood` and `vtt-list-events-flood`). Each page
+checks its limit itself and logs `mse-fail` when the limit does not act. Three runs of each case in the
+media build and three in the default build were equal.
+
+**What the cases show.** Every limit of section 8 that the cases reach acts as the table says: the append
+error for a `moof` of 16 MiB + 1 and of 4 GiB (no wait for the bytes), for a `trun` that counts more frames
+than its box holds, for 100,001 frames in a `moof`, for a frame of 16 MiB + 1, an `avcC` of 64 KiB + 1 and the
+65th configuration of a track buffer, for time stamps past 2^53 µs (offsets of ±1e300 and ±9007199255 s, a
+`tfdt` of 2^60 ticks), for an insert that adds a range past 4,096 and for an append that passes the work
+limit (the worst overlap: 5.6 to 6.0 s of work on the development machine, within the stated 10 s);
+`QuotaExceededError` for the 33rd buffer of a source, the 4,097th of a document, the quota of a video buffer
+(37 appends of 4 MiB) and of an audio buffer (11 MiB of held bytes after a `moof` that never ends), the
+1,000,001st frame of a track buffer and the 16,385th object URL; `remove()` is not refused past 4,096 ranges
+(5,000). A `moof` that claims 16 MiB and the broken test segment `v-1-badsize` hold their bytes and fail
+nothing until the quota; an `mdat` or a `free` box that claims 4 GiB holds nothing (16 appends of 8 MiB).
+Memory: the peak of the media cases is at most 460 MiB (the quota loop: 150 MiB of frames and the page's own
+copies); the set's limit is 1,024 MiB. No panic, no hang in 350 lifecycle rounds with calls during an append,
+80 appends while the element leaves the document in its own listeners, and 66,000 sources attached in turn.
+
+**Departures from the text above, none of them a defect that changes the behavior.**
+
+- *Box nesting* (section 8, formerly "at most 16 levels inside `moov` and `moof`"). The parser reads the known
+  containers on fixed paths and skips every other box whole, without recursion, so a `moov` with a box nested
+  100,000 levels is accepted (0.25 s) and the nesting cannot overflow the stack. No code counts levels. The
+  review of step 7b1 corrected the table row of section 8 to say this ("fixed depth"), so that the table and
+  the code agree.
+- *The WebVTT file limit* is 4 MiB (step 4a), not the 16 MiB of section 9: the case uses 4 MiB + 1 (`error`,
+  `TooLarge`) and 4 MiB (loads, 100,000 cues kept).
+- *`video.error` after an append error* is code 3 (`MEDIA_ERR_DECODE`), also for the append errors of the
+  limits; only an init segment that fails with no metadata gives 4 (the append error algorithm of section 2).
+
+**The defect found and fixed.** A script that flips the `mode` of a text track in a loop queued one `change`
+event of the track list for each flip (step 4a: Chromium does not join two changes in one task), without a
+bound: 8 million flips in 3 s took 760 MiB, and the script's time limit allows about twice as many. A list now
+keeps at most 65,536 `change` events that wait for their task (`MAX_QUEUED_CHANGES` in
+`crates/web/src/text_tracks.rs`, the bound of the media element's events in ADR 0047 section 10); the
+others are dropped with one `warn!` for each media element. The listener still runs for the events that wait
+and reads the state. The test `a_flood_of_mode_changes_queues_a_bounded_number_of_change_events` in
+`crates/engine/tests/vtt_tracks.rs` flips 300,000 times and counts 65,536 events, then one more after the
+queue is free. A normal page flips a mode a few times: no case of the probes (`vtt-tracks.json`) changes.
+
+**Two more bounds of the same class (review fixes).** Two more script loops grew a queue of the text track
+code without bound, found by the review of the step:
+
+- *`enter` and `exit` events of cues.* A loop that moves the start of an active cue (`cue.startTime = ...`)
+  queued one `enter` for each move in `MediaTracks::pending`: 1,408 MiB for 12 million moves. At most 65,536
+  (`MAX_PENDING_CUE_EVENTS`) plus two for each cue of the element's tracks wait now (one update gives a cue at
+  most an `enter` and an `exit`, so 100,000 cues that enter at once keep every event: the test
+  `a_hundred_thousand_cues_with_one_start_enter_in_one_update` of step 4b failed with a flat 65,536 in the
+  orchestrator's check); the others are dropped with one `warn!` for each media element. What a page loses:
+  the `enter` and `exit` events past that limit within one task. What stays right:
+  the flags of the cues, `activeCues` and the next boundary (they are state, not events), and `cuechange`
+  (each track that lost an event is noted and still gets its `cuechange`).
+- *`addtrack` and `removetrack` events.* A loop that adds and removes `track` elements queued one event of
+  the list for each (`TrackTask::ListEvent`): 1,191 MiB for 1 million rounds. At most 65,536 of both kinds
+  (`MAX_QUEUED_LIST_EVENTS`, one count for the two) wait for each media element; the others are dropped with
+  one `warn!`. A dropped `removetrack` still forgets its track record. A page loses the events past the
+  bound; `textTracks` stays right.
+
+Tests: `a_flood_of_track_elements_queues_a_bounded_number_of_list_events` and (media build)
+`a_flood_of_cue_retimes_queues_a_bounded_number_of_enter_events` in `crates/engine/tests/vtt_tracks.rs`; the
+cases `vtt-list-events-flood` and `vtt-cue-retime-flood` of the hostile set.
+
+**Descriptions of the cases.** The review found cases whose description claimed more than the page checks.
+The descriptions and `docs/testing.md` now say what each page checks: `fullscreen-request-loop` (one request
+succeeded, two `fullscreenchange` events, the timer; the queue bounds are tested in `fullscreen_hostile.rs`),
+`fullscreen-nested-frames` (the clicks and the timer only), `fullscreen-removed-in-handler` (no fullscreen
+element, the clicks, at most two requests that never settled), `mse-many-object-urls` (the URL limit; the
+65,536 records are proved by the warning in the log), `mse-segment-that-never-ends` (the one-byte appends
+only end with `update`; the quota is reached by the audio part), `mse-hostile-boxes` (the nested `moov` may
+end `update` or `error`), `mse-tiny-frames` (the frames that `buffered` counts equal the limit of 1,000,000).
+
+**Not covered, for the backlog.** The cases check the counts and the state that the page reads; they do not
+read the display or the pipeline's thread counts after the element leaves the document.

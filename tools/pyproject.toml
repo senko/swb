@@ -44,6 +44,10 @@ allowed-confusables = ["×", "÷"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["ANN"]
+# The cases of M15 step 7b1 hold page scripts (raw strings) with lines of up to about 120 characters.
+"swbtools/hostile_cases/mse.py" = ["E501"]
+"swbtools/hostile_cases/text_tracks.py" = ["E501"]
+"swbtools/hostile_cases/fullscreen.py" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

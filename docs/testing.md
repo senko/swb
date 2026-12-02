@@ -3042,7 +3042,7 @@ the limit of clip paths that need a layer) and `inline-svg-huge-symbols`
 feature `media` by default (`just hostile`): media loads fail at once
 there. `just hostile-media [NAME...]` builds the media release binary
 (`just build-media`) and runs the cases that play media (`Case.media`;
-default: all 18 of them) with `swbtools hostile --media --swb
+default: all 33 of them, 18 of M14 and 15 of M15 step 7b1) with `swbtools hostile --media --swb
 target/release/swb`. The release binary is then a media build until the
 next `just build`. Cases with `media_only` (their log needs decoded media)
 are skipped by a binary whose `--version` does not name FFmpeg, with a
@@ -3065,6 +3065,86 @@ videos through the 16 places in 1,000 s of virtual time: both budgets
 hold; 1.6 GiB), `media-100-streams` (MP4 and Ogg fail, WebM keeps 16
 streams), `media-stalled-open` (a server that never sends a byte: code 3
 after 10 s).
+
+**The cases of M15 step 7b1** (ADR 0048 sections 4, 5, 8, 9 and 10; modules `hostile_cases/mse.py`, `text_tracks.py`
+and `fullscreen.py`). The pages of `mse.py` write their segments in the script (`LIB`: a fragmented-MP4 writer for
+an H.264 track, and `app`/`rm` that await `updateend`) or embed the test segments of `fixtures/media/mse/` as
+base64, and make the page check what its limit does: a failed check calls `console.warn('mse-fail ...')`
+(`forbid_log`), the end of the script `console.warn('mse-ok NAME ...')` (`expect_log`), so a hang or a stop ends
+with `inactive`. Cases with `media_only` need a media build and a decoder or `SourceBuffer`s (a default build
+skips them); the others run in both. All of them run with `--js --virtual-time --settle-ms 60000` (appends and
+events take no virtual time). Peak memory is from three runs of the media build (equal within 3 %), time from the
+same. The step also marked the M14 case `media-controls-click-flood` `media_only`: a default build logs
+`control clicks ok none 2` and the case failed with `inactive` in a full default run.
+- Appends (`media_only`). `mse-broken-test-segments` (`v-1-badsize`, `v-1-noise`, `v-1-truncated` between good
+  segments while the muted element plays, three rounds each, and a control: `badsize` is a `moof` that claims
+  16 MiB and holds the later bytes, no error; `noise` ends with `error` at its own append, the next append
+  throws `InvalidStateError`, `video.error` 3; `truncated` fails at the next append; 0.15 s, 107 MiB).
+  `mse-hostile-boxes` (a `moof` of 16 MiB + 1 and one of 4 GiB with 1 MiB after the header, a `trun` that counts
+  1,000,000 and 4,294,967,295 frames in a box of 10, 100,001 frames in a `moof`, a frame of 16 MiB + 1, an `avcC`
+  of 64 KiB + 1, a `moov` with a box nested 100,000 levels, 66 init segments with different `avcC`: the page
+  checks `error` for each, except the nested `moov`, whose unknown boxes the parser skips whole without
+  recursion (the reader has a fixed depth, section 8; the page accepts `update` or `error` there and checks
+  only that the append ends); the 65th configuration fails; 0.25 s, 180 MiB).
+  `mse-boxes-that-claim-more` (an `mdat` and a `free` box that claim 4 GiB, then 16 appends of 8 MiB each: all
+  succeed, `buffered` keeps the 10 frames of the `mdat`; 0.10 s, 119 MiB). `mse-segment-that-never-ends` (a
+  `moof` that claims 16 MiB and gets 1 MiB, then 5,000 appends of one byte, each of which must end `update`
+  (5 KB cannot reach the quota of a video buffer; only the audio part reaches a quota); in an audio buffer 1 MiB
+  appends throw `QuotaExceededError` after 11 MiB (the page checks 10 to 12 MiB accepted); 20 buffers that each
+  hold 16 MiB - 8 bytes, bounded by the RSS limit; 0.25 s, 340 MiB).
+  `mse-appends-past-the-quota` (4 MiB frames: 37 appends fit in 150 MiB and later ones throw; with a `remove()`
+  of the oldest 20 s at each error, 400 appends succeed; audio: 118 x 100 KB; 0.45 s, 460 MiB).
+  `mse-many-source-buffers` (the 33rd buffer of a source and the 4,097th of a document throw; 100 rounds of 32
+  removed and added; 129 sources; 0.05 s, 101 MiB). `mse-many-attached-sources` (66,000 sources attached in turn
+  with revoked URLs: all open, records are freed; 0.80 s, 203 MiB). `mse-tiny-frames` (two `moof` of 100,000
+  frames in one append, five of those appends fit, the sixth throws `QuotaExceededError` or ends with `error`
+  at 1,000,000 frames; the page checks that `buffered` counts exactly 1,000,000 frames; 1.1 s, 250 MiB). `mse-worst-overlap` (200,000 one-frame GOPs, then 100,000 key frames that each replace one:
+  the work limit of 1,000,000,000 steps fails the append after 5.6 to 6.0 s in total, `time_limit_s` 20; 210
+  MiB). `mse-time-extremes` (`timestampOffset` of NaN and +-Infinity throws `TypeError`; offsets of +-1e300 and
+  +-9007199255 s and a `tfdt` of 2^60 and 1e15 ticks fail the append; +-9007199254 s and a `tfdt` of 8e14 go in;
+  the append window at 0, NaN, negative, Infinity, 5e-324 and 1.8e308; `remove()` with bad arguments; 0.05 s, 128
+  MiB). `mse-remove-splits-ranges` (15,000 key frames, 5,000 awaited `remove()` of two frames in three: 5,000
+  ranges, no refusal; the next append that adds a range fails; 0.5 s, 117 MiB). `mse-lifecycle-loop` (350
+  rounds of seven kinds of calls while an append is in flight: `endOfStream()`, `abort()`,
+  `removeSourceBuffer()`, `removeAttribute('src')` with `load()`, a replaced `src`, `remove()` of the element, a
+  reopening append; only `InvalidStateError` comes; 0.7 s, 300 MiB). `mse-element-removed-while-playing` (the
+  element leaves the document in its `updateend`, `timeupdate` and `playing` listeners during 80 appends; 0.05
+  s, 100 MiB).
+- API objects (both builds). `mse-many-object-urls` (`createObjectURL` of `MediaSource` objects throws at 16,384
+  URLs and a revoked URL frees its place (the page checks both); 100,000 loose and 70,000 kept sources pass
+  the 65,536 records (the warning in the log proves the bound, the page checks no state: an unattached
+  source is `closed` anyway; the memory limit watches the rest); 0.85 s, 140 MiB).
+- Text tracks (`text_tracks.py`; both builds except the last). `vtt-file-limit` (a file of 4 MiB + 1 gives
+  `error` ("TooLarge"), one of exactly 4 MiB loads and keeps 100,000 of its 155,000 cues; the limit is 4 MiB since
+  step 4a, not the 16 MiB of section 9). `vtt-100001-cues` (one cue dropped with a warning; a cue text of 64 KiB
+  + 1 is cut; `getCueAsHTML()` of 100,000 nested tags gives 64 levels; 0.25 s, 165 MiB). `vtt-add-cue-limits`
+  (the 100,001st `addCue` and the 257th text track throw `QuotaExceededError`, 300 `track` elements list 256, a
+  cue that moves 10,000 times; 0.15 s, 160 MiB). `vtt-times-and-modes` (cue times of +-1e300, a negative
+  duration, NaN; 300,000 flips of `mode`: before step 7b1 each flip kept a `change` event, 8 million flips in 3 s
+  took 760 MiB, now at most 65,536 wait and the others are dropped with a warning; the engine test
+  `a_flood_of_mode_changes_queues_a_bounded_number_of_change_events` in `crates/engine/tests/vtt_tracks.rs`
+  has the count; 0.2 s, 100 MiB).
+  `vtt-list-events-flood` (review fix: 40,000 rounds of a `track` element that is appended, read and removed,
+  with `addtrack` and `removetrack` listeners; one event for each add and each remove, at most 65,536 of both
+  wait and the others are dropped with a warning; 1,191 MiB for 1 million rounds before the bound; the engine
+  test `a_flood_of_track_elements_queues_a_bounded_number_of_list_events` counts exactly 65,536).
+  `vtt-cue-retime-flood` (`media_only`, review fix: 70,000 moves of the start of an active cue over a playing
+  video in one task; one `enter` for each move, at most 65,536 plus two per cue (65,538) wait and the others
+  are dropped with a warning, `cuechange` still fires and the cue stays active; 1,408 MiB for 12 million moves
+  before the bound; the engine test `a_flood_of_cue_retimes_queues_a_bounded_number_of_enter_events`, media
+  build, counts exactly 65,538).
+  `vtt-1ms-cues-playing` (`media_only`: 2,000 back-to-back cues of 1 ms and a hidden track of 100,000 cues over a
+  looping video, 6 s of virtual time: 7,400 `cuechange` events, 6,000 `enter`; 2.0 s, 316 MiB).
+- Fullscreen (`fullscreen.py`; both builds; each lasts as long as its `--steps`, so `time_limit_s` 20).
+  `fullscreen-request-loop` (the handlers of `fullscreenchange` and `fullscreenerror` request again without end
+  after one click: about 240 rounds in 2.5 s, one for each rendering update; the page checks one successful
+  request, two `fullscreenchange` events and that its timer fires; the queue bounds (256 calls, 1,024 events) are
+  tested in `crates/engine/tests/fullscreen_hostile.rs`; 2.6 s, 80 MiB). `fullscreen-nested-frames` (30
+  `allowfullscreen` frames, requests from the innermost, a removal of the outermost `iframe` in a
+  `fullscreenchange` handler; the page checks only that the five clicks arrived and the timer fired, the state is
+  printed; 2.6 s, 110 MiB). `fullscreen-removed-in-handler` (200 clicks, each makes an element, requests
+  fullscreen and removes it in its `fullscreenchange` handler: 400 events; the page checks no element left, 20
+  clicks at least and at most two requests that never settled; 5.1 s, 80 MiB).
 
 The limits depend on the machine, so the set is not part of `just check`.
 Implementers run `just hostile` after a change to layout, style, paint or

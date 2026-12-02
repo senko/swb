@@ -373,3 +373,115 @@ fn objects_survive_collection_and_hostile_input() {
         assert_eq!(got, json!([3000, true, true, true, true, 1, 1000, 1]));
     });
 }
+
+/// A script that flips the mode of a track in a loop (M15 step 7b1, the
+/// hostile-page set's `vtt-times-and-modes`): each flip queues one `change`
+/// event of the track list, and at most 65,536 wait for their task; the
+/// listener sees them and the page keeps running.
+#[test]
+fn a_flood_of_mode_changes_queues_a_bounded_number_of_change_events() {
+    on_page_thread(|| {
+        let html = "<!DOCTYPE html><body><video id=v></video>";
+        let mut page = page(html, vec![]);
+        evaluate(
+            &mut page,
+            "(() => {
+              const v = document.getElementById('v');
+              const t = v.addTextTrack('subtitles');
+              window.changes = 0;
+              v.textTracks.addEventListener('change', () => window.changes++);
+              const modes = ['hidden', 'showing', 'disabled'];
+              for (let i = 0; i < 300000; i++) t.mode = modes[i % 3];
+              return 1;
+            })()",
+        );
+        page.run_event_loop(Duration::from_secs(20), Duration::from_secs(60));
+        let got = evaluate(&mut page, "window.changes");
+        assert_eq!(got, json!(65_536));
+        // The queue is free again: one more flip gives one more event.
+        evaluate(
+            &mut page,
+            "document.getElementById('v').textTracks[0].mode = 'hidden'",
+        );
+        page.run_event_loop(Duration::from_secs(1), Duration::from_secs(30));
+        assert_eq!(evaluate(&mut page, "window.changes"), json!(65_537));
+    });
+}
+
+/// A script that adds and removes `track` elements in one task (M15 step
+/// 7b1, review): each add and each remove queues one `addtrack` or
+/// `removetrack` event of the track list, and at most 65,536 of both kinds
+/// wait for their task; the listener sees them, the list stays right and the
+/// page keeps running.
+#[test]
+fn a_flood_of_track_elements_queues_a_bounded_number_of_list_events() {
+    on_page_thread(|| {
+        let html = "<!DOCTYPE html><body><video id=v></video>";
+        let mut page = page(html, vec![]);
+        evaluate(
+            &mut page,
+            "(() => {
+              const v = document.getElementById('v');
+              window.events = 0;
+              v.textTracks.addEventListener('addtrack', () => window.events++);
+              v.textTracks.addEventListener('removetrack', () => window.events++);
+              for (let i = 0; i < 40000; i++) {
+                const t = document.createElement('track');
+                v.append(t); void v.textTracks.length;
+                t.remove(); void v.textTracks.length;
+              }
+              return 1;
+            })()",
+        );
+        page.run_event_loop(Duration::from_secs(20), Duration::from_secs(60));
+        assert_eq!(evaluate(&mut page, "window.events"), json!(65_536));
+        // The queue is free again: one more `track` gives one more event.
+        let got = evaluate(
+            &mut page,
+            "(async () => {
+              const v = document.getElementById('v');
+              v.append(document.createElement('track')); void v.textTracks.length;
+              await new Promise((r) => setTimeout(r, 100));
+              return [window.events, v.textTracks.length];
+            })()",
+        );
+        assert_eq!(got, json!([65_537, 1]));
+    });
+}
+
+/// A script that moves the start of an active cue in a loop (M15 step 7b1,
+/// review): each move queues one `enter` event, and at most 65,536 plus two
+/// per cue (here one cue: 65,538) wait for their task; the listener sees
+/// them, `cuechange` still fires, the cue stays active and the page keeps
+/// running. (`vtt_cues.rs` `a_hundred_thousand_cues_with_one_start_enter_in_one_update`
+/// checks that a legitimate update past 65,536 keeps every event.)
+#[cfg(feature = "media")]
+#[test]
+fn a_flood_of_cue_retimes_queues_a_bounded_number_of_enter_events() {
+    on_page_thread(|| {
+        let mp4 =
+            std::fs::read(std::path::Path::new(&common::repo_root()).join(common::media_site::MP4))
+                .unwrap();
+        let html =
+            "<!DOCTYPE html><body><video id=v src=a.mp4 muted loop width=160 height=90></video>";
+        let mut page = page(html, vec![("a.mp4", mp4)]);
+        let got = evaluate(
+            &mut page,
+            "(async () => {
+              const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+              const v = document.getElementById('v');
+              const t = v.addTextTrack('metadata'); t.mode = 'hidden';
+              const cue = new VTTCue(0, 100000, 'x'); t.addCue(cue);
+              let enters = 0, changes = 0;
+              cue.addEventListener('enter', () => enters++);
+              t.addEventListener('cuechange', () => changes++);
+              await v.play(); await sleep(500);
+              const before = [enters, changes];
+              for (let i = 0; i < 100000; i++) cue.startTime = i % 2 ? 0 : 0.0001;
+              await sleep(1000);
+              return [enters - before[0], changes - before[1] >= 1, t.activeCues.length, v.paused];
+            })()",
+        );
+        assert_eq!(got, json!([65_538, true, 1, false]));
+    });
+}

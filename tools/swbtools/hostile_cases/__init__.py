@@ -54,6 +54,9 @@ MODULES = (
     "damage",
     "raster_cache",
     "media",
+    "mse",
+    "text_tracks",
+    "fullscreen",
 )
 for _module in MODULES:
     importlib.import_module(f"{__name__}.{_module}")

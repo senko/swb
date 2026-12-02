@@ -238,7 +238,8 @@ def media_1000_playing_videos_frame_loop() -> Page:
     rss_limit_mib=1536,
     swb_args=steps_args([{"click": [24, 192]}] * 2000 + [{"wait": 6000}]),
     expect_log="control clicks ok events",
-    media=True,
+    # The default build logs `control clicks ok none 2` (the load fails, the clicks do nothing).
+    media_only=True,
 )
 def media_controls_click_flood() -> Page:
     script = (

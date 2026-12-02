@@ -4,6 +4,24 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-02: M15 step 7b1, hostile streams and text tracks
+
+- The owner confirmed M15's list of 12 works items, with the misses of
+  steps 7a and 7c recorded as misses, and tested the player on the live
+  site by hand (a congested network): it works as the list says.
+- The hostile-page set has 24 new cases for the player's APIs: broken
+  and endless segments, boxes that lie about their size, appends past
+  the quota, thousands of buffers and ranges, extreme time stamps,
+  oversized WebVTT files, cue and track floods, fullscreen request
+  loops. All pass; the worst peak is 460 MiB.
+- Learned: three event queues of text tracks had no bound. A script
+  that flips a track's mode or retimes a cue in a loop held up to 1.4
+  GiB. Each queue now stops at 65,536 events per element.
+- The ADR's box nesting limit described a check that is not needed (the
+  reader does not recurse); the ADR now says so.
+- Next: step 7b2, each works item against its tests, the other targets
+  with JavaScript on and off, the build without media.
+
 ## 2026-12-02: M15 step 7c, the hero's main thread
 
 - Measured where the window's main thread spends its 98 % while the
