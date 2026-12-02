@@ -4,6 +4,27 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-02: M15 step 6b, slow replay, spinner and rendition switches
+
+- swb's replay has a slow mode, `--replay-slow RULE`, with the rule text
+  of the Chromium replay tool. A delay counts in page time: in tests the
+  virtual clock jumps over it, so a 6 s stall takes no real time and gives
+  the same result each run. No thread sleeps.
+- With the segment 1 answers 6 s late, the videojs.org hero stalls, shows
+  its spinner 500 ms later and hides it when the data comes, and hls.js
+  picks its renditions as in Chromium. The four choices of the quality
+  menu give Chromium's states too. Neither needed an engine change: the
+  missing part was the slow replay.
+- Learned: hls.js ends the stream only after its audio track switch
+  completes at a 100 ms tick. In Chromium the burst of appends after the
+  stall spans a tick; in swb's virtual time appends take no page time, so
+  `endOfStream()` comes 4 s earlier. Listed as a departure.
+- The 8 remaining entries of `videojs-departures.json` are outside M15's
+  works items; they stay, with backlog lines.
+- Next: step 7, the exit test, in two parts: 7a the hero in the GUI (the
+  budgets, the audio sync), 7b the hostile cases, each works item against
+  its tests, the other targets and the build without media.
+
 ## 2026-12-02: M15 step 6a, the player's input
 
 - Step 6 is split: 6a is the player's input (keys, auto-hide, seek by the

@@ -412,6 +412,34 @@ fn extending_fetches_only_missing_requests() {
     assert!(after.len() > before.len());
 }
 
+/// The slow rules of a `SlowFetcher` inside (M15 step 6b) reach the loader
+/// through the wrappers of the fixture, as the cookie jar does.
+#[test]
+fn the_recorders_pass_on_the_slow_rules_of_the_fetcher_inside() {
+    use crate::slow::{SlowFetcher, SlowRules};
+
+    let dir = TempDir::new();
+    let slow = || {
+        SlowFetcher::new(
+            Arc::new(site()),
+            SlowRules::parse_all(&["delay=100,match=/a"]).unwrap(),
+        )
+    };
+    let recorder = RecordingFetcher::new(slow(), dir.path()).unwrap();
+    assert!(recorder.slow_rules().is_some());
+    let extending = ExtendingFetcher::new(slow(), dir.path()).unwrap();
+    assert!(extending.slow_rules().is_some());
+    // Without rules inside, there are none.
+    let plain = ExtendingFetcher::new(site(), dir.path()).unwrap();
+    assert!(plain.slow_rules().is_none());
+    assert!(
+        RecordingFetcher::new(site(), dir.path())
+            .unwrap()
+            .slow_rules()
+            .is_none()
+    );
+}
+
 /// Recording keeps the cookies of the network fetcher; replay has a jar of
 /// its own, for scripts, that no request uses.
 #[test]

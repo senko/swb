@@ -2112,3 +2112,173 @@ key `i` is compared with Chromium's run without picture-in-picture (a plain run 
 a move behave as in the automation (the keys need the keyboard focus that a window manager gives
 the window: the script gives it with `XSetInputFocus`; Xvfb has none, so without it no key reaches
 the page).
+
+## Implementation notes (M15 step 6b)
+
+swb's slow replay, and with it the hero's buffering spinner and its rendition switches, compared
+with Chromium group by group ("The slow replay, the spinner and the quality menu (M15 step 6b)" in
+`docs/testing.md`; the diagnosis is `docs/player-diagnosis.md` 2, 3.8 and 3.9).
+
+**The slow replay (`--replay-slow RULE`, repeatable, needs `--replay`).** The rule text is the replay
+tool's `--slow`: `after=N,count=N,delay=MS,rate=BYTES,stall,match=REGEX`. Of the requests whose URL
+matches the pattern the first `after` are served at once, the next `count` (all the rest without it)
+are late by `delay` ms plus body size / `rate` seconds, or never with `stall`; the first rule that
+matches a request counts it and decides. `swb_net::slow` parses the text as `routing.parse_slow_rule`
+does (the same examples are read by both: `crates/net/tests/data/slow-rules.json`, read by
+`slow.rs` and by `tools/tests/test_slow_replay.py`). The edge cases are the same in both: a number
+is ASCII digits and at most a `u64` (anything else is an error), a `delay` above one hour is one
+hour (and so is `delay` plus the time of `rate`), `count=0` makes no request late, a key that repeats
+keeps its last value, `match=` is the first one in the text, and `stall=1` is an error. One
+difference stays: the replay tool counts only the requests that are in the fixture (not the hops
+of a redirect: it intercepts the answers it serves), swb counts every request that the page starts,
+at its start, so a request that is not in the fixture counts in swb. The pattern is a JavaScript regular expression
+(`swb-js-regexp`, no new dependency; the Python tool uses `re`: the patterns of both are plain
+here), searched in the URL without its fragment. Bounds: 32 rules, 1,024 bytes of pattern, the
+first 8,192 characters of a URL, 1,048,576 steps and 1 MiB of backtracking memory per match (a match
+that runs out counts as no match), a delay of at most one hour. Only `http:` and `https:` requests
+count, as the replay tool sees them. Only the command line gives rules.
+
+*Where the delay is.* The design of the diagnosis (a wrapper `Fetcher` that sleeps) was not used: a
+sleep blocks a loader thread, a delay of 6 s must count as 6 s of the page's clock in virtual time,
+and the page thread must not sleep. The delay is on the page's side, in page time:
+
+- `SlowFetcher` wraps the fetcher and carries the rules (`Fetcher::slow_rules`, default `None`;
+  the `Arc` and `Box` impls, `InitScriptFetcher`, `RecordingFetcher` and `ExtendingFetcher` pass it
+  on). It changes no answer.
+- `Loader::enqueue` asks the rules once per request, on the caller's thread, so that `after` and
+  `count` follow the order of the requests and not the order in which the threads end. The worker
+  fetches at once and marks the `Completion` (`late`: `After(duration)` once the size of the body is
+  known, or `Never`). The loader counts the requests whose completion is not in the channel yet
+  (`unsent_requests`).
+- The page holds a late completion (`page/late.rs`) until its clock has passed the delay, counted
+  from the completion's arrival, and then handles it as if it had just come (the held completions
+  of `completions.rs` follow). Its due time is part of `next_task_time`, so the loops of the GUI and
+  of the headless runs wake for it as for a timer, and `is_idle` is false while one waits.
+- In virtual time the clock jumps to the due time when nothing else can happen: `late_wait` reads
+  `unsent_requests` first (0: every completion that is still to come is in the channel), then drains
+  the channel (a completion that comes in between is handled and the loop runs again), and only
+  then, with only late completions pending and no media pipeline or frame busy, `run_until` and
+  `wait_until_loaded` treat the page as not loading and jump to the next task or due time. A frame
+  whose own request (its document, or a subresource of it) is in the late list is not busy (every
+  request of the loader has completed at that point, so a loading frame waits for something else
+  exactly when none of its requests is in the list): a late `<iframe src>` loads at its delay in page
+  time. In real time the loop waits for it. A delay of 6 s is 6 s of `performance.now()` and of the timers, and
+  the test takes no real time.
+- A `stall` completion is held for ever and is no work for idleness or for the jump; its request
+  stays pending, as in Chromium.
+
+The time counts from the arrival of the completion, not from the start of the request: in virtual
+time they are the same page time (the clock does not jump while a request is in flight, except to
+the frame that held completions wait for), in real time the fetch of a replay takes under a
+millisecond.
+
+*A request that the page no longer waits for* leaves the list at once and moves neither the clock
+nor the idleness (Chromium: the abort cancels the request, the page is idle at the time of the
+abort, not at the delay). `Loader` counts its calls of `cancel`, `cancel_client` and `cancel_all`
+(`cancellations`, one atomic counter); the page compares it with its last reading when it looks at
+the list (`release_due_late`, `late_wait`, `is_idle`, `hold_late`), and after a change it scans the list
+once and drops the completions that `handle_completion` would ignore: not the document's request, a
+frame's request or client, a call of `fetch()` or `XMLHttpRequest` that script still waits for, or a
+subresource of the document. This covers `xhr.abort()`, an `AbortController`, `Page::stop`, a
+navigation (the retirement of the old document cancels its client and clears its tables) and the removal of a frame. A dropped
+completion goes through `handle_completion`, which ignores it and frees its budget and its place in the
+queue of the document's fetches. A completion that arrives for a request cancelled before it came is not
+held (`hold_late`). A call of a frame document's script that script aborts stays held until its time
+(the frame's client counts as awaited): that case is in the backlog.
+
+*What it does not do.* The media byte source (`Loader::open_media`, the `Range` requests of
+`<video src>`) and CORS preflights are not delayed; the hero's `XMLHttpRequest` segments are. Chromium's
+tool delays the `Range` requests of a media element too (a file player; the M14 pipeline reads at its
+own pace).
+
+*Cost.* Page thread: one regex search per rule for each request that the page starts (bounded as
+above; a plain pattern takes microseconds), one list comparison per pump when nothing is late, an
+insert in a sorted list per late completion (at most the requests in flight, each holding its
+response body, which the page's budgets count), one atomic read per pump while the list is not empty,
+and one scan of the list (a few hash lookups per entry) after each cancel call while it is not empty. Net threads: none (one atomic counter per request).
+Without `--replay-slow` the added cost is one `None` check per request.
+
+Tests: `crates/net` (`slow.rs`: the rule text, the window of `after` and `count`, the first rule,
+the rate, `stall`, the fragment, non-http URLs, a runaway pattern, a long URL, the shared examples;
+`loader.rs`: a late request completes at once with its mark and `unsent_requests`),
+`crates/engine/tests/slow_replay.rs` (17 tests: 6 s late is 6 s of page time and no real time, the
+same page time in every run, the rate, `after` and `count`, a timer between request and answer, a
+stall that neither answers nor hangs the loop, a late script that delays `load` in page time, a real
+time run, no rule: no change; a late frame document and a late script of a frame delay `load` in page
+time; an `xhr.abort()`, an `AbortController`, a navigation and `Page::stop` leave no late completion
+that moves the clock; 12 waves of aborted stalled 4 MiB requests do not exhaust the budget), `crates/swb/src/main.rs` (the option).
+
+**The spinner (works item 7).** With `count=2,delay=6000,match=/1\.m4s` swb already equalled
+Chromium once the slow replay existed: `waiting` at the playhead 3.88 s (Chromium 3.899 to 3.901)
+with `readyState` 2, the spinner's `data-visible` 499 to 500 ms after `waiting` (Chromium 499 to 500),
+the data 6.0 s after the request, `playing`, `canplay` and the spinner's end in the same ms. After the
+data the appends are the same bytes in the same order on both buffers (the 720p init segment and
+segment 1, 360p segments 1 and 2 over the same range, 540p segment 3, 720p segments 4 to 8), and the
+`resize` events have Chromium's sizes at the playheads 3.96, 7.97, 11.97 and 15.97 s (Chromium 3.97,
+7.93 to 7.95, 11.94 to 11.95, 15.94 to 15.96). The six Chromium runs (three plain, three without
+picture-in-picture) agree in the calls and events and within 15 ms in the times. The scenario is
+`tools/player/steps/slow.json` (17 groups), the test `a_slow_replay_stalls_the_hero_and_shows_the_spinner`.
+Departures, each with its reason in the test:
+
+- the times: Chromium's media clock starts 70 to 90 ms after `playing` (the audio renderer: a
+  `timeupdate` at 250 ms reads 0.18 s), so its `waiting` is at +3976 to 3991 ms and swb's at +3879 ms
+  (the playheads are equal); Chromium's slow answer comes 48 to 59 ms after its `delay` (the replay
+  tool carries 1.9 MB through the DevTools protocol) and its pipeline resumes 17 to 28 ms after the
+  append, so `playing` is at +6070 to 6087 ms, swb's at +6000 ms. The test accepts swb's moments from
+  130 ms earlier to 20 ms later;
+- after the stall Chromium's `playing` reads the playhead 3.968 s and `resize` comes first (`resize`,
+  `canplay`, `playing`, `canplaythrough` within 6 ms); swb's reads 3.879 s and `resize` comes 83 ms
+  later, when the 720p frame is current. Chromium's clock resumes at the end of the audio that it had
+  given to the output (3.968 s), 69 ms past where `waiting` read; swb's headless clock has no output
+  latency and resumes where it stopped (the GUI has the real audio queue);
+- `endOfStream()`, `sourceended` and the `durationchange` to 35.925 s come 4 s after the data in
+  Chromium (at the playhead 8.1 s) and 200 ms after it in swb. hls.js's audio controller asks for the
+  end of the stream only when its audio track switch is complete; the switch completes at the first
+  tick (every 100 ms) that finds the playing fragment changed, and each switch of the video level
+  starts another. The 13 appends and four level switches after the data take 130 ms in Chromium and
+  no page time in virtual time (ADR 0048 section 4: an append finishes at the page time of its
+  call), so a tick falls inside the burst in Chromium: the last switch (to 720p) starts after it and
+  ends at the next change of the playing audio fragment; in swb the tick comes after the burst and
+  the switch ends at the first change. hls.js's own debug logs of both runs have the same messages in
+  the same order. The `checkFragmentChanged` and `_streamEnded` logs of a scratch copy of the adapter
+  (docs/testing.md) show the audio controller's `switchingTrack` still set after the first change of
+  the playing fragment in Chromium (it clears at the second change, playhead 8.05 s, and the end of
+  the stream follows) and cleared at the first in swb (playhead 3.98 s); a real-time run has the
+  burst too;
+- the Replay button's tooltip opens 628 to 639 ms after `ended` in five of Chromium's six runs (1,491 ms
+  in one) and 1,400 ms in swb: the controls
+  fade in by a transition, and swb finds the button under the still pointer at the next hover update
+  (DOM changes, scrolls, resizes, completions), not when the transition makes it visible (the backlog
+  item of step 6a).
+
+**Rendition switches by the quality menu (works item 8).** The four choices (1080p HD 8.6 Mbps, 360p,
+2160p, Auto) equalled Chromium's calls already (step 3c); the group test adds the state after each
+choice: the `remove()` ranges on each buffer, the reopening (`sourceopen`) and `duration`, the init
+segments and the segments after them, `endOfStream()`, `sourceended`, the size of the frame at the
+end of the group (1920 x 1080, 640 x 360, 3840 x 2160), the spinner (never on), no `waiting`, no error.
+The scenario `quality` runs with the clicks at Chromium's playheads: the steps of swb take no real time
+and Chromium's calls before the click on an item take 2 s per group, so `swb_run.py --extras` has a
+form `B/A` (seconds to wait before and after a group). Departures: the audio segment that Chromium
+appends after 360p (step 3c: its `remove()` of an ended source finishes 37 ms after the call); the
+controls' auto-hide state at the end of a group (Playwright's calls after the last Escape take 1.3 s
+against 0.6 s, so the hide at 2.0 s falls in different groups; the scenario `autohide` compares it);
+the playhead at the end of a group, 0.08 to 0.09 s ahead in swb (the clock start above). The test
+fails without the reopening of the ended source (shown once by disabling `reopen`) and without the
+delay (shown once by making the late completions due at once).
+
+*The reopening of an ended source.* The new probe case `reopen-ended` of `tools/probes/mse-lifecycle.json`
+(three equal Chromium runs, `crates/engine/tests/data/mse-lifecycle.json`) measures what reopens an
+ended source: `appendBuffer`, `remove`, `timestampOffset`, `mode` and `changeType` set `readyState` to
+`open` in the call and queue `sourceopen` before `updatestart`; `appendWindowStart` and
+`appendWindowEnd` do not reopen; `abort()` and `duration = x` throw `InvalidStateError` on an ended
+source; `remove(20, 30)` past the duration throws `TypeError`; after a `remove()` the page sets
+`duration` and calls `endOfStream()` again (hls.js's order), with `sourceended` and `durationchange`.
+swb equalled every row (`mse_lifecycle_matches_chromium`), so no engine change was needed.
+
+**GUI.** Xvfb `:77`, the release media binary with `--replay-slow` (real time) and no sound (`--remote-port`
+and `--no-audio-output`: no audio output), real X events: a click on play, the stall at 3.89 s with
+`readyState` 2, the spinner's `data-visible` and its rectangle (a ring at the center of the video, the
+screenshot `out/m15-f6b/gui-slow-2-stalled-spinner.png`) 0.5 s later, and the end of the stall with the
+data at 6.0 s (`readyState` 4, 1280 x 720); then Settings, Quality and 360p by real clicks at the
+playhead 12.2 s: the frame stays 960 x 540 until 15.96 s and is 640 x 360 from there (the choice
+flushes only the range ahead of the next segment, as in Chromium).

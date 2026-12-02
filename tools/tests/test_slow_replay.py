@@ -43,6 +43,34 @@ def test_bad_rules(text):
         parse_slow_rule(text)
 
 
+EXAMPLES = Path(__file__).resolve().parents[2] / "crates/net/tests/data/slow-rules.json"
+
+
+def test_the_examples_that_swbs_parser_reads_too():
+    """swb's `--replay-slow` (`swb_net::SlowRule::parse`, M15 step 6b) reads the same
+    text; its test `the_examples_of_the_replay_tool_read_the_same_way` reads this file."""
+    examples = json.loads(EXAMPLES.read_text())
+    assert len(examples) >= 8
+    for example in examples:
+        text = example["text"]
+        if "rule" not in example:
+            with pytest.raises(ValueError, match="--slow"):
+                parse_slow_rule(text)
+            continue
+        want = example["rule"]
+        rule = parse_slow_rule(text)
+        assert (rule.after, rule.count, rule.delay_ms, rule.rate, rule.stall) == (
+            want["after"],
+            want["count"],
+            want["delay"],
+            want["rate"],
+            want["stall"],
+        ), text
+        for probe in want["urls"]:
+            found = rule.match.search(probe["url"]) is not None
+            assert found == probe["matches"], (text, probe["url"])
+
+
 def test_the_delay_is_the_fixed_part_plus_the_size_over_the_rate():
     rule = SlowRule(parse_slow_rule("match=x").match, delay_ms=200, rate=1000)
     assert rule.delay_for(500) == pytest.approx(0.7)
@@ -58,6 +86,21 @@ def test_the_first_matching_rule_counts_the_request():
     assert replayer._slow_delay("https://a.test/seg2", 10) == (True, 0.1)
     # Not matched by the first rule: the second one applies from the start.
     assert replayer._slow_delay("https://a.test/other", 10) == (True, 0.9)
+
+
+def test_count_0_makes_no_answer_late():
+    replayer = Replayer(
+        Fixture(Path("/nonexistent")), (parse_slow_rule("count=0,delay=100,match=seg"),)
+    )
+    answers = [replayer._slow_delay(f"https://a.test/seg{n}", 10)[0] for n in range(1, 4)]
+    assert answers == [False, False, False]
+
+
+def test_no_answer_is_later_than_one_hour():
+    """As swb's parser: `delay` is clamped, and so is `delay` plus the time of `rate`."""
+    assert parse_slow_rule("delay=99999999999,match=a").delay_ms == 3_600_000
+    rule = parse_slow_rule("delay=3000000,rate=1,match=a")
+    assert rule.delay_for(100_000) == 3600.0
 
 
 def test_count_limits_the_late_answers():

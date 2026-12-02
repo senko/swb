@@ -9,11 +9,13 @@ after the load and after each group, the log at the end). The media build is nee
 
     python3 tools/player/swb_run.py run SCENARIO --out RUN.json [--real] [--extras A,B,...]
         [--fixture NAME] [--swb PATH] [--settle-ms N] [--rust-log SPEC] [--err-out FILE]
+        [--slow RULE]...
     python3 tools/player/swb_run.py steps SCENARIO [--extras A,B,...]
     python3 tools/player/swb_run.py steps-data --out FILE
     python3 tools/player/swb_run.py group-steps-data --out FILE
     python3 tools/player/swb_run.py extras SCENARIO CHROMIUM_RUN.json
-    ... run and steps also take --extras-after (the extras wait at the end of their group)
+    ... run and steps also take --extras-after (the extras wait at the end of their group); an
+    extra `B/A` waits B seconds before the group and A after it (M15 step 6b)
 
 `run` uses the virtual page clock (waits cost nothing) unless `--real` is given; the media
 pipelines run in real time in both modes. `steps` prints the flat list of steps that
@@ -71,35 +73,43 @@ def has_text_steps(css: str, text: str) -> list[dict[str, Any]]:
 
 def flatten(
     groups: list[dict[str, Any]],
-    extras: list[float] | None = None,
+    extras: "list[float | tuple[float, float]] | None" = None,
     record: bool = True,
     after: bool = False,
 ) -> list[dict[str, Any]]:
     """The flat list of steps of the step groups (see the module comment). With `record` a
     `record` step comes after the load and after each group. With `after` the extras (positive
     only) wait at the end of their group, before its record, not before the group: Chromium's
-    harness takes its real time after the steps of the key scenarios (M15 step 6a)."""
+    harness takes its real time after the steps of the key scenarios (M15 step 6a). An extra
+    that is a pair `(before, after)` (`--extras` text `B/A`, M15 step 6b) waits before the group
+    and after it: Playwright's calls before a click in the group take real time that moves the
+    click (the quality menu: the playhead at the click of the item), the calls after it move the
+    end of the group."""
     extras = extras or []
     out: list[dict[str, Any]] = [{"record": RECORD}] if record else []
     for number, group in enumerate(groups):
         extra = extras[number] if number < len(extras) else 0.0
-        if extra > 0 and not after:
-            out.append({"wait": round(extra * 1000)})
-        elif extra < 0 and after:
-            raise ValueError(f"group {number}: a negative extra cannot come after the group")
-        elif extra < 0:
-            longest = [s for s in out if s.get("wait", 0) >= abs(extra) * 1000 + 100]
+        if isinstance(extra, tuple):
+            early, late = extra
+        else:
+            early, late = (0.0, extra) if after else (extra, 0.0)
+        if early > 0:
+            out.append({"wait": round(early * 1000)})
+        elif early < 0:
+            longest = [s for s in out if s.get("wait", 0) >= abs(early) * 1000 + 100]
             if not longest:
-                raise ValueError(f"group {number}: no wait to shorten by {-extra} s")
-            longest[-1]["wait"] -= round(-extra * 1000)
+                raise ValueError(f"group {number}: no wait to shorten by {-early} s")
+            longest[-1]["wait"] -= round(-early * 1000)
+        if late < 0:
+            raise ValueError(f"group {number}: a negative extra cannot come after the group")
         for step in group["steps"]:
             match = HAS_TEXT.match(step["click"]) if isinstance(step.get("click"), str) else None
             if match:
                 out.extend(has_text_steps(*match.groups()))
             else:
                 out.append(dict(step))
-        if extra > 0 and after:
-            out.append({"wait": round(extra * 1000)})
+        if late > 0:
+            out.append({"wait": round(late * 1000)})
         if record:
             out.append({"record": RECORD})
     return out
@@ -137,9 +147,15 @@ def load_groups(scenario: str) -> list[dict[str, Any]]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def parse_extras(text: str | None) -> list[float]:
-    """`--extras 0,2.5,-1`."""
-    return [float(x) for x in text.split(",")] if text else []
+def parse_extras(text: str | None) -> "list[float | tuple[float, float]]":
+    """`--extras 0,2.5,-1,1.96/1.86` (`B/A`: seconds to wait before and after the group)."""
+    if not text:
+        return []
+    out: list[float | tuple[float, float]] = []
+    for item in text.split(","):
+        before, slash, late = item.partition("/")
+        out.append((float(before), float(late)) if slash else float(before))
+    return out
 
 
 def extras_of(groups: list[dict[str, Any]], records: list[dict[str, Any]]) -> list[float]:
@@ -176,6 +192,8 @@ def run(args: argparse.Namespace) -> int:
         "--steps",
         json.dumps(steps),
     ]
+    for rule in args.slow:
+        command.extend(["--replay-slow", rule])
     if not args.real:
         command.append("--virtual-time")
     command.append("https://videojs.org/")
@@ -221,10 +239,20 @@ GROUP_EXTRAS: dict[str, str] = {
     "autohide": "1.33,0.62,0.61,0.31,0.92,0.31,0.62,0.31,0.62,0.62,0.62,0.92",
     "seek": "1.31,0.62,3.1,0.62,0.62,0.62,1.53",
     "menus": "0.62,0.72,0.67,0.66,0.66,0.66,0.62,0.66,1.54",
+    # M15 step 6b (`out/m15-f6b/chromium-SCENARIO-nopip-1.json`). As for `keys`, the first group's
+    # value is set by hand: of the 1.3 s that `extras` gives, Playwright's calls before the click
+    # take about 0.7 s and the video does not play (the playhead at the end of the group was 2.53 s
+    # after a wait of 2 s in `slow`, 3.55 s after a wait of 3 s in `quality`). The groups of
+    # `quality` have the form `B/A`: before the group Playwright's calls up to the click on the
+    # item (the click on the item came 3.46 s into the group in Chromium, 1.5 s in the steps), after
+    # it the rest of `extras`' value. The `B` values come from `python3 tools/player/swb_run.py`
+    # `extras` and the click times of the run (`input` events with `click`).
+    "quality": "0.63,1.96/1.86,1.99/1.85,1.95/2.68,1.99/1.85,0.61",
+    "slow": "0.6,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.61",
 }
 
-#: The scenarios of the input tests.
-GROUP_SCENARIOS = ("keys", "autohide", "seek", "menus")
+#: The scenarios of the input tests, and of the slow replay and the quality menu (step 6b).
+GROUP_SCENARIOS = ("keys", "autohide", "seek", "menus", "slow", "quality")
 
 
 def group_steps() -> dict[str, list[dict[str, Any]]]:
@@ -261,6 +289,14 @@ def main(argv: list[str]) -> int:
     runner = commands.choices["run"]
     runner.add_argument("--out", required=True)
     runner.add_argument("--real", action="store_true", help="the page clock runs in real time")
+    runner.add_argument(
+        "--slow",
+        action="append",
+        default=[],
+        metavar="RULE",
+        help="a slow replay rule (swb `--replay-slow`, the text of `swbtools replay --slow`); "
+        "repeatable. The delays count in page time (virtual clock) or real time (--real)",
+    )
     runner.add_argument("--fixture", default="videojs-player")
     runner.add_argument("--swb", type=Path, default=ROOT / "target" / "release" / "swb")
     runner.add_argument("--settle-ms", type=int, default=2000)

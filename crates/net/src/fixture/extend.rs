@@ -8,6 +8,7 @@ use crate::error::NetError;
 use crate::fetch::{Fetcher, StreamResponse};
 use crate::request::Request;
 use crate::response::Response;
+use crate::slow::SlowRules;
 
 /// Answers requests from a fixture directory and fetches only the requests
 /// that it does not have, with another fetcher. Those responses are added
@@ -55,6 +56,10 @@ impl<F: Fetcher> Fetcher for ExtendingFetcher<F> {
 
     fn cookie_jar(&self) -> Option<&CookieJar> {
         self.recorder.cookie_jar()
+    }
+
+    fn slow_rules(&self) -> Option<&SlowRules> {
+        self.recorder.slow_rules()
     }
 }
 

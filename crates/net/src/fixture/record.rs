@@ -18,6 +18,7 @@ use crate::error::NetError;
 use crate::fetch::Fetcher;
 use crate::request::Request;
 use crate::response::Response;
+use crate::slow::SlowRules;
 
 /// Forwards requests to another fetcher and records each response in a
 /// fixture directory.
@@ -118,6 +119,10 @@ impl<F: Fetcher> Fetcher for RecordingFetcher<F> {
 
     fn cookie_jar(&self) -> Option<&CookieJar> {
         self.inner.cookie_jar()
+    }
+
+    fn slow_rules(&self) -> Option<&SlowRules> {
+        self.inner.slow_rules()
     }
 }
 

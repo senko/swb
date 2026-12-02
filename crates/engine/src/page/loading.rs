@@ -22,6 +22,7 @@ use encoding_rs::Encoding;
 use swb_dom::{Document, HtmlParser};
 use swb_net::{Response, Url, escape_html};
 
+use super::late::LateWait;
 use super::{LoadState, Page, about_blank};
 use crate::document::{DocumentInit, DocumentState, indicated};
 use crate::resources::{ImageState, Images, Pending};
@@ -71,6 +72,8 @@ impl Page {
         {
             changed |= self.accept_completion(completion);
         }
+        // The completions that a slow replay made late come at their time.
+        changed |= self.release_due_late();
         changed |= self.release_held_if_no_updates();
         if changed {
             // A loaded image or style sheet can move the content.
@@ -154,9 +157,31 @@ impl Page {
             if let Some(next) = self.next_task_instant() {
                 remaining = remaining.min(next.saturating_duration_since(now));
             }
-            if let Some(completion) = self.loader.recv_timeout(remaining) {
-                self.handle_completion(completion);
+            match self.late_wait() {
+                LateWait::Arrived => continue,
+                // Virtual time: the clock jumps to what is due next (a
+                // late completion or a task), as in the event loop.
+                LateWait::Only => {
+                    let due = self.late_next_due().unwrap_or(f64::INFINITY);
+                    let target = self.next_task_time().map_or(due, |time| time.min(due));
+                    if target.is_finite() {
+                        self.clock.advance_to(target);
+                        self.release_due_late();
+                        self.run_due_tasks();
+                        continue;
+                    }
+                }
+                LateWait::No => {}
             }
+            if let Some(completion) = self.loader.recv_timeout(remaining) {
+                match completion.late {
+                    Some(late) => self.hold_late(completion, late),
+                    None => {
+                        self.handle_completion(completion);
+                    }
+                }
+            }
+            self.release_due_late();
             self.run_due_tasks();
         }
         true

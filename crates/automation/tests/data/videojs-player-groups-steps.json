@@ -931,5 +931,472 @@
     }
    ]
   }
+ ],
+ "slow": [
+  {
+   "name": "play",
+   "steps": [
+    {
+     "hover": [
+      640,
+      300
+     ]
+    },
+    {
+     "wait": 300
+    },
+    {
+     "click": ".media-play-button:visible >> nth=0"
+    },
+    {
+     "wait": 2000
+    },
+    {
+     "wait": 600
+    }
+   ]
+  },
+  {
+   "name": "wait 3 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 6 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 9 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 12 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 15 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 18 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 21 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 24 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 27 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 30 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 33 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 36 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 39 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 42 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 45 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "wait 48 s",
+   "steps": [
+    {
+     "wait": 3000
+    },
+    {
+     "eval": "window.__finalDump = true"
+    },
+    {
+     "wait": 610
+    }
+   ]
+  }
+ ],
+ "quality": [
+  {
+   "name": "play",
+   "steps": [
+    {
+     "hover": [
+      640,
+      300
+     ]
+    },
+    {
+     "wait": 300
+    },
+    {
+     "click": ".media-play-button:visible >> nth=0"
+    },
+    {
+     "wait": 3000
+    },
+    {
+     "wait": 630
+    }
+   ]
+  },
+  {
+   "name": "choose 1080p HD 8.6 Mbps",
+   "steps": [
+    {
+     "wait": 1960
+    },
+    {
+     "hover": [
+      640,
+      400
+     ]
+    },
+    {
+     "wait": 300
+    },
+    {
+     "click": ".media-settings-menu-trigger"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "eval": "(() => { for (const e of document.querySelectorAll('[data-swbpick]')) e.removeAttribute('data-swbpick'); const t = \"Quality\"; const c = [...document.querySelectorAll(\".media-menu-trigger-item\")].filter(e => e.textContent.includes(t)); if (!c.length) throw new Error('no match for ' + t); c[0].setAttribute('data-swbpick', '1'); return c.length; })()"
+    },
+    {
+     "click": "[data-swbpick]"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "eval": "(() => { for (const e of document.querySelectorAll('[data-swbpick]')) e.removeAttribute('data-swbpick'); const t = \"8.6 Mbps\"; const c = [...document.querySelectorAll(\"[role='menuitemradio']\")].filter(e => e.textContent.includes(t)); if (!c.length) throw new Error('no match for ' + t); c[0].setAttribute('data-swbpick', '1'); return c.length; })()"
+    },
+    {
+     "click": "[data-swbpick]"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "wait": 1860
+    }
+   ]
+  },
+  {
+   "name": "choose 360p",
+   "steps": [
+    {
+     "wait": 1990
+    },
+    {
+     "hover": [
+      640,
+      400
+     ]
+    },
+    {
+     "wait": 300
+    },
+    {
+     "click": ".media-settings-menu-trigger"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "eval": "(() => { for (const e of document.querySelectorAll('[data-swbpick]')) e.removeAttribute('data-swbpick'); const t = \"Quality\"; const c = [...document.querySelectorAll(\".media-menu-trigger-item\")].filter(e => e.textContent.includes(t)); if (!c.length) throw new Error('no match for ' + t); c[0].setAttribute('data-swbpick', '1'); return c.length; })()"
+    },
+    {
+     "click": "[data-swbpick]"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "eval": "(() => { for (const e of document.querySelectorAll('[data-swbpick]')) e.removeAttribute('data-swbpick'); const t = \"360p\"; const c = [...document.querySelectorAll(\"[role='menuitemradio']\")].filter(e => e.textContent.includes(t)); if (!c.length) throw new Error('no match for ' + t); c[0].setAttribute('data-swbpick', '1'); return c.length; })()"
+    },
+    {
+     "click": "[data-swbpick]"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "wait": 1850
+    }
+   ]
+  },
+  {
+   "name": "choose 2160p",
+   "steps": [
+    {
+     "wait": 1950
+    },
+    {
+     "hover": [
+      640,
+      400
+     ]
+    },
+    {
+     "wait": 300
+    },
+    {
+     "click": ".media-settings-menu-trigger"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "eval": "(() => { for (const e of document.querySelectorAll('[data-swbpick]')) e.removeAttribute('data-swbpick'); const t = \"Quality\"; const c = [...document.querySelectorAll(\".media-menu-trigger-item\")].filter(e => e.textContent.includes(t)); if (!c.length) throw new Error('no match for ' + t); c[0].setAttribute('data-swbpick', '1'); return c.length; })()"
+    },
+    {
+     "click": "[data-swbpick]"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "eval": "(() => { for (const e of document.querySelectorAll('[data-swbpick]')) e.removeAttribute('data-swbpick'); const t = \"2160p\"; const c = [...document.querySelectorAll(\"[role='menuitemradio']\")].filter(e => e.textContent.includes(t)); if (!c.length) throw new Error('no match for ' + t); c[0].setAttribute('data-swbpick', '1'); return c.length; })()"
+    },
+    {
+     "click": "[data-swbpick]"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "wait": 2680
+    }
+   ]
+  },
+  {
+   "name": "choose Auto",
+   "steps": [
+    {
+     "wait": 1990
+    },
+    {
+     "hover": [
+      640,
+      400
+     ]
+    },
+    {
+     "wait": 300
+    },
+    {
+     "click": ".media-settings-menu-trigger"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "eval": "(() => { for (const e of document.querySelectorAll('[data-swbpick]')) e.removeAttribute('data-swbpick'); const t = \"Quality\"; const c = [...document.querySelectorAll(\".media-menu-trigger-item\")].filter(e => e.textContent.includes(t)); if (!c.length) throw new Error('no match for ' + t); c[0].setAttribute('data-swbpick', '1'); return c.length; })()"
+    },
+    {
+     "click": "[data-swbpick]"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "eval": "(() => { for (const e of document.querySelectorAll('[data-swbpick]')) e.removeAttribute('data-swbpick'); const t = \"Auto\"; const c = [...document.querySelectorAll(\"[role='menuitemradio']\")].filter(e => e.textContent.includes(t)); if (!c.length) throw new Error('no match for ' + t); c[0].setAttribute('data-swbpick', '1'); return c.length; })()"
+    },
+    {
+     "click": "[data-swbpick]"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "wait": 1850
+    }
+   ]
+  },
+  {
+   "name": "to the end",
+   "steps": [
+    {
+     "wait": 14000
+    },
+    {
+     "eval": "window.__finalDump = true"
+    },
+    {
+     "wait": 610
+    }
+   ]
+  }
  ]
 }

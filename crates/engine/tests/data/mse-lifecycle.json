@@ -400,6 +400,390 @@
       ]
     },
     {
+      "name": "reopen-ended",
+      "viewport": [
+        640,
+        400
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {\n// M15 step 6b: what reopens an ended source (MSE: appendBuffer, remove, timestampOffset, mode,\n// appendWindowStart and End, abort, changeType) and the events in order, as the quality menu of\n// the videojs.org hero needs (hls.js calls remove() on an ended source, then sets duration).\nconst out = {};\nconst seg2 = await fetchBytes('v-2.m4s');\nfor (const how of ['append', 'remove', 'remove-nothing', 'timestampOffset', 'mode', 'appendWindowStart', 'appendWindowEnd', 'abort', 'changeType', 'duration']) {\n  const {ms, v} = await open();\n  const sb = ms.addSourceBuffer(VT);\n  await feed(sb, ['v-init.mp4', 'v-0.m4s', 'v-1.m4s']);\n  ms.endOfStream(); await sleep(150);\n  const ev = [];\n  record(ms, 'ms', ['sourceopen', 'sourceended', 'sourceclose'], ev);\n  record(sb, 'sb', ['updatestart', 'update', 'updateend', 'abort', 'error'], ev);\n  record(v, 'v', ['durationchange', 'seeking', 'waiting', 'ended', 'emptied'], ev);\n  const r = {before: {ms: ms.readyState, d: R(ms.duration), b: ranges(sb.buffered)}};\n  const t0 = performance.now();\n  r.threw = tryIt(() => {\n    if (how === 'append') sb.appendBuffer(seg2);\n    else if (how === 'remove') sb.remove(0.5, 1.0);\n    else if (how === 'remove-nothing') sb.remove(20, 30);\n    else if (how === 'timestampOffset') sb.timestampOffset = 0;\n    else if (how === 'mode') sb.mode = 'segments';\n    else if (how === 'appendWindowStart') sb.appendWindowStart = 0;\n    else if (how === 'appendWindowEnd') sb.appendWindowEnd = Infinity;\n    else if (how === 'abort') sb.abort();\n    else if (how === 'changeType') sb.changeType(VT);\n    else if (how === 'duration') ms.duration = 5;\n    return 'ok';\n  });\n  r.sync = {ms: ms.readyState, ev: ev.slice(), updating: sb.updating};\n  await sleep(300);\n  r.after = {ms: ms.readyState, ev, d: R(ms.duration), b: ranges(sb.buffered), updating: sb.updating, ct: R(v.currentTime), ended: v.ended};\n  if (how === 'remove') {\n    // hls.js's order: remove(), then the duration (the source is open again), then endOfStream().\n    r.duration = tryIt(() => { ms.duration = 2.5; return R(ms.duration); });\n    r.again = tryIt(() => { ms.endOfStream(); return ms.readyState; });\n    await sleep(200);\n    r.final = {ms: ms.readyState, ev: ev.slice(), d: R(v.duration), b: ranges(v.buffered)};\n  }\n  out[how] = r;\n}\nreturn out;\n})()",
+          "value": {
+            "append": {
+              "before": {
+                "ms": "ended",
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ]
+              },
+              "threw": "ok",
+              "sync": {
+                "ms": "open",
+                "ev": [],
+                "updating": true
+              },
+              "after": {
+                "ms": "open",
+                "ev": [
+                  "ms.sourceopen",
+                  "sb.updatestart",
+                  "sb.update",
+                  "sb.updateend",
+                  "v.durationchange"
+                ],
+                "d": 3.08,
+                "b": [
+                  [
+                    0.08,
+                    3.08
+                  ]
+                ],
+                "updating": false,
+                "ct": 0,
+                "ended": false
+              }
+            },
+            "remove": {
+              "before": {
+                "ms": "ended",
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ]
+              },
+              "threw": "ok",
+              "sync": {
+                "ms": "open",
+                "ev": [],
+                "updating": true
+              },
+              "after": {
+                "ms": "open",
+                "ev": [
+                  "ms.sourceopen",
+                  "sb.updatestart",
+                  "sb.update",
+                  "sb.updateend",
+                  "v.durationchange",
+                  "ms.sourceended",
+                  "v.durationchange"
+                ],
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    0.44
+                  ],
+                  [
+                    1.08,
+                    2.08
+                  ]
+                ],
+                "updating": false,
+                "ct": 0,
+                "ended": false
+              },
+              "duration": 2.5,
+              "again": "ended",
+              "final": {
+                "ms": "ended",
+                "ev": [
+                  "ms.sourceopen",
+                  "sb.updatestart",
+                  "sb.update",
+                  "sb.updateend",
+                  "v.durationchange",
+                  "ms.sourceended",
+                  "v.durationchange"
+                ],
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    0.44
+                  ],
+                  [
+                    1.08,
+                    2.08
+                  ]
+                ]
+              }
+            },
+            "remove-nothing": {
+              "before": {
+                "ms": "ended",
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ]
+              },
+              "threw": "throws TypeError",
+              "sync": {
+                "ms": "ended",
+                "ev": [],
+                "updating": false
+              },
+              "after": {
+                "ms": "ended",
+                "ev": [],
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ],
+                "updating": false,
+                "ct": 0,
+                "ended": false
+              }
+            },
+            "timestampOffset": {
+              "before": {
+                "ms": "ended",
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ]
+              },
+              "threw": "ok",
+              "sync": {
+                "ms": "open",
+                "ev": [],
+                "updating": false
+              },
+              "after": {
+                "ms": "open",
+                "ev": [
+                  "ms.sourceopen"
+                ],
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ],
+                "updating": false,
+                "ct": 0,
+                "ended": false
+              }
+            },
+            "mode": {
+              "before": {
+                "ms": "ended",
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ]
+              },
+              "threw": "ok",
+              "sync": {
+                "ms": "open",
+                "ev": [],
+                "updating": false
+              },
+              "after": {
+                "ms": "open",
+                "ev": [
+                  "ms.sourceopen"
+                ],
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ],
+                "updating": false,
+                "ct": 0,
+                "ended": false
+              }
+            },
+            "appendWindowStart": {
+              "before": {
+                "ms": "ended",
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ]
+              },
+              "threw": "ok",
+              "sync": {
+                "ms": "ended",
+                "ev": [],
+                "updating": false
+              },
+              "after": {
+                "ms": "ended",
+                "ev": [],
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ],
+                "updating": false,
+                "ct": 0,
+                "ended": false
+              }
+            },
+            "appendWindowEnd": {
+              "before": {
+                "ms": "ended",
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ]
+              },
+              "threw": "ok",
+              "sync": {
+                "ms": "ended",
+                "ev": [],
+                "updating": false
+              },
+              "after": {
+                "ms": "ended",
+                "ev": [],
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ],
+                "updating": false,
+                "ct": 0,
+                "ended": false
+              }
+            },
+            "abort": {
+              "before": {
+                "ms": "ended",
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ]
+              },
+              "threw": "throws InvalidStateError",
+              "sync": {
+                "ms": "ended",
+                "ev": [],
+                "updating": false
+              },
+              "after": {
+                "ms": "ended",
+                "ev": [],
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ],
+                "updating": false,
+                "ct": 0,
+                "ended": false
+              }
+            },
+            "changeType": {
+              "before": {
+                "ms": "ended",
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ]
+              },
+              "threw": "ok",
+              "sync": {
+                "ms": "open",
+                "ev": [],
+                "updating": false
+              },
+              "after": {
+                "ms": "open",
+                "ev": [
+                  "ms.sourceopen"
+                ],
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ],
+                "updating": false,
+                "ct": 0,
+                "ended": false
+              }
+            },
+            "duration": {
+              "before": {
+                "ms": "ended",
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ]
+              },
+              "threw": "throws InvalidStateError",
+              "sync": {
+                "ms": "ended",
+                "ev": [],
+                "updating": false
+              },
+              "after": {
+                "ms": "ended",
+                "ev": [],
+                "d": 2.08,
+                "b": [
+                  [
+                    0.08,
+                    2.08
+                  ]
+                ],
+                "updating": false,
+                "ct": 0,
+                "ended": false
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "end-of-stream",
       "viewport": [
         640,

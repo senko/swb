@@ -313,6 +313,16 @@ impl DocumentState {
         self.api_fetches.running.contains_key(&loader_id)
     }
 
+    /// True if the loader request `loader_id` is a call that still waits for
+    /// its result (not one that script cancelled: [`Self::cancel_api_fetch`]
+    /// keeps the entry until the completion comes).
+    pub(crate) fn is_awaited_api_fetch(&self, loader_id: RequestId) -> bool {
+        self.api_fetches
+            .running
+            .get(&loader_id)
+            .is_some_and(|running| running.call.is_some())
+    }
+
     /// The loader's completion of the request `loader_id` of a call. The
     /// result of a cancelled call is dropped (with its memory); the next
     /// queued request starts.

@@ -200,3 +200,80 @@ def test_loose_same_ignores_cuechange_and_the_seek_targets():
     assert (
         plog.first_difference(plog.reduce(plog.log_of(a)), plog.reduce(plog.log_of(b))) is not None
     )
+
+
+def slow_run():
+    """A run with the click, a stall with a spinner, a late append and a rendition switch."""
+
+    def video_event(t, ev, ct, rs, w=960, h=540):
+        base = {"t": t, "k": "media-ev", "o": "video#1", "ev": ev}
+        return {**base, "ct": ct, "rs": rs, "vw": w, "vh": h}
+
+    def spinner(t, v):
+        return {
+            "t": t,
+            "k": "attr",
+            "el": "div.media-buffering-indicator",
+            "name": "data-visible",
+            "old": None,
+            "v": v,
+        }
+
+    log = [
+        {"t": 500.0, "k": "call", "o": "ms#1", "m": "addSourceBuffer", "a": ["video/mp4; c=x"]},
+        {"t": 500.0, "k": "call", "o": "ms#1", "m": "addSourceBuffer", "a": ["audio/mp4; c=y"]},
+        {"t": 600.0, "k": "call", "o": "sb#1", "m": "appendBuffer", "bytes": 675},
+        {"t": 1000.0, "k": "input", "ev": "click"},
+        video_event(1010.0, "playing", 0.0, 4),
+        video_event(4900.0, "waiting", 3.9, 2),
+        spinner(5400.0, ""),
+        {"t": 7000.0, "k": "call", "o": "sb#2", "m": "appendBuffer", "bytes": 97934},
+        {"t": 7000.0, "k": "call", "o": "sb#1", "m": "remove", "a": [1.0, 2.0]},
+        video_event(7001.0, "playing", 3.9, 4),
+        spinner(7001.0, None),
+        video_event(7100.0, "resize", 3.962, 4, 1280, 720),
+        {"t": 7200.0, "k": "call", "o": "ms#1", "m": "endOfStream", "a": []},
+    ]
+    resources = [{"u": "abc/1.m4s", "s": 1500, "re": 7000}, {"u": "x.js", "s": 1, "re": 2}]
+    state = {"t": 1.0, "video": {"ct": 0}, "skin": {}, "fsEl": None}
+    return [
+        {"state": state, "len": 0, "dump": None},
+        {"state": state, "len": len(log), "dump": {"log": log, "resources": resources}},
+    ]
+
+
+def test_moments_are_the_times_since_the_first_click():
+    m = plog.moments(slow_run())
+    assert m["events"][:3] == [
+        ["playing", 10, 0.0, 4, "960x540"],
+        ["waiting", 3900, 3.9, 2, "960x540"],
+        ["playing", 6001, 3.9, 4, "960x540"],
+    ]
+    assert m["spinner"] == [["on", 4400], ["off", 6001]]
+    assert m["appends"] == {"video": [[675, -400]], "audio": [[97934, 6000]]}
+    assert m["removes"] == [["video", 1.0, 2.0, 6000]]
+    assert m["resizes"] == [[1280, 720, 3.96]]
+    assert m["source"] == [["endOfStream", 6200]]
+    assert m["requests"] == [["abc/1.m4s", 500, 6000]]
+
+
+def test_a_run_without_a_click_has_no_moments():
+    empty = [{"state": {}, "len": 0, "dump": {"log": []}}]
+    with pytest.raises(ValueError, match="no click"):
+        plog.moments(empty)
+
+
+def test_media_groups_have_the_calls_the_spinner_and_the_size():
+    records = slow_run()
+    records[0]["state"] = state(1.0, 0.0)
+    records[1]["state"] = state(8000.0, 4.5, buffering={"op": "0", "vis": "hidden", "data": ""})
+    records[1]["state"]["video"].update({"vw": 1280, "vh": 720})
+    (group,) = plog.player_groups(records, media=True)
+    assert group["media"] == {
+        "video": ["append 675", "remove 1.000 2.000"],
+        "audio": ["append 97934"],
+        "source": ["endOfStream"],
+    }
+    assert group["buffering"] == ["", "0", "hidden"] and group["size"] == [1280, 720]
+    # Without the option the group is what it was before.
+    assert "media" not in plog.player_groups(records)[0]

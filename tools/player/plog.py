@@ -12,7 +12,8 @@ records; the last one has `dump` (the log) when the steps end with
     python3 tools/player/plog.py data DIR [--also DIR ...] --out FILE
     python3 tools/player/plog.py thumbs RUN.json
     python3 tools/player/plog.py fullscreen RUN.json
-    python3 tools/player/plog.py groups RUN.json [--out FILE]
+    python3 tools/player/plog.py groups RUN.json [--media] [--out FILE]
+    python3 tools/player/plog.py moments RUN.json [--out FILE]
 
 `show` prints the log in order (time in ms of the page, kind, fields); `states` the
 `__pstate()` record after the load and after each step group; `same` compares the
@@ -211,9 +212,12 @@ def _round(value: Any, digits: int) -> Any:
     return round(value, digits) if isinstance(value, float) else value
 
 
-def player_groups(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def player_groups(records: list[dict[str, Any]], media: bool = False) -> list[dict[str, Any]]:
     """What the exit tests of M15 step 6a compare of the scenarios `keys`, `autohide`, `seek` and
-    `menus` after each step group (the record after the load, the first, is not a group's):
+    `menus` after each step group (the record after the load, the first, is not a group's). With
+    `media` (the scenarios `slow` and `quality`, M15 step 6b) each group also has `media`, the
+    calls on the source and its buffers in the group (`media_calls`), and `buffering`, the
+    spinner's `data-visible` and opacity at the end of the group:
 
     - `video`: `paused`, `ended`, `muted`, `volume`, `rate`, `seeking` and `readyState` of the
       page's video at the end of the group;
@@ -271,8 +275,17 @@ def player_groups(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         was_at_input = was["ct"] + ((started - last["t"]) / 1000 if not was["paused"] else 0)
         controls = state["controls"] or {}
         slider = state["volSlider"]
+        extra: dict[str, Any] = {}
+        if media:
+            spinner = state["buffering"] or {}
+            extra = {
+                "media": media_calls(log, part),
+                "buffering": [spinner.get("data"), spinner.get("op"), spinner.get("vis")],
+                "size": [video["vw"], video["vh"]],
+            }
         out.append(
             {
+                **extra,
                 "video": {
                     "paused": video["paused"],
                     "ended": video["ended"],
@@ -304,6 +317,120 @@ def player_groups(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "fsEl": state["fsEl"],
             }
         )
+    return out
+
+
+#: The events of the page's video that `moments` keeps (the playback states).
+MOMENT_EVENTS = (
+    "playing",
+    "waiting",
+    "canplay",
+    "canplaythrough",
+    "seeking",
+    "seeked",
+    "pause",
+    "play",
+    "ended",
+    "resize",
+    "emptied",
+    "error",
+)
+
+
+def media_calls(log: list[dict[str, Any]], part: list[dict[str, Any]]) -> dict[str, list[str]]:
+    """The calls on the source and its buffers in `part` of `log` (a step group), in the form
+    that `expected` gives for a whole run (the same reduction, written twice: the reducers are not
+    merged, backlog): `video` and `audio` (`append BYTES`, `remove START END`) and `source`
+    (`duration N`, `endOfStream`, `sourceopen`, `sourceended`, `sourceclose`), each in its own
+    order. The kind of a buffer comes from the `addSourceBuffer` calls of the whole `log`."""
+    kinds: dict[str, str] = {}
+    for entry in log:
+        if entry["k"] == "call" and entry.get("m") == "addSourceBuffer":
+            kinds[f"sb#{len(kinds) + 1}"] = entry["a"][0].split("/")[0]
+    return expected_of(part, kinds)
+
+
+def expected_of(part: list[dict[str, Any]], kinds: dict[str, str]) -> dict[str, list[str]]:
+    """`media_calls` for `part` with the buffer kinds known."""
+    out: dict[str, list[str]] = {"video": [], "audio": [], "source": []}
+    for entry in part:
+        kind, name = entry["k"], entry.get("m") or entry.get("ev")
+        if kind == "call" and entry.get("o") in kinds:
+            if name == "appendBuffer":
+                out[kinds[entry["o"]]].append(f"append {entry['bytes']}")
+            elif name == "remove":
+                out[kinds[entry["o"]]].append(f"remove {entry['a'][0]:.3f} {entry['a'][1]:.3f}")
+        elif kind == "call" and name == "endOfStream":
+            out["source"].append("endOfStream")
+        elif kind == "set" and entry.get("p") == "duration":
+            out["source"].append(f"duration {entry['v']}")
+        elif kind == "ms-ev":
+            out["source"].append(name)
+    return out
+
+
+def moments(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """The timeline that the hero tests of the slow replay compare (M15 step 6b): the times in
+    ms of page time since the first click (the click on the play button: the load's real time
+    differs between the runs and between the browsers, the click does not), as `[dt, ...]`
+    lists in the order of the log.
+
+    - `events`: the page's video's playback events (`MOMENT_EVENTS`) as `[name, dt, ct,
+      readyState, "WxH"]`;
+    - `spinner`: the changes of `data-visible` of `div.media-buffering-indicator`, `["on" or
+      "off", dt]`;
+    - `appends`: for `video` and `audio`, `[bytes, dt]`; `removes`: `[buffer, start, end, dt]`;
+    - `source`: the source's calls and events, `[name, dt]`;
+    - `resizes`: `[width, height, ct]` of the `resize` events;
+    - `requests`: the media requests of the resource timing, `[url tail, start, end]` in ms since
+      the click (the delays of the slow replay)."""
+    log = log_of(records)
+    clicks = [e["t"] for e in log if e["k"] == "input" and e.get("ev") == "click"]
+    if not clicks:
+        raise ValueError("the run has no click")
+    click = clicks[0]
+    kinds: dict[str, str] = {}
+    out: dict[str, Any] = {
+        "events": [],
+        "spinner": [],
+        "appends": {"video": [], "audio": []},
+        "removes": [],
+        "source": [],
+        "resizes": [],
+        "requests": [],
+    }
+    for entry in log:
+        kind, name = entry["k"], entry.get("m") or entry.get("ev")
+        dt = round(entry["t"] - click)
+        if kind == "call" and name == "addSourceBuffer":
+            kinds[f"sb#{len(kinds) + 1}"] = entry["a"][0].split("/")[0]
+        elif kind == "call" and entry.get("o") in kinds:
+            if name == "appendBuffer":
+                out["appends"][kinds[entry["o"]]].append([entry["bytes"], dt])
+            elif name == "remove":
+                a, b = entry["a"][0], entry["a"][1]
+                out["removes"].append([kinds[entry["o"]], round(a, 3), round(b, 3), dt])
+        elif kind == "call" and name == "endOfStream":
+            out["source"].append(["endOfStream", dt])
+        elif kind == "set" and entry.get("p") == "duration":
+            out["source"].append([f"duration {entry['v']}", dt])
+        elif kind == "ms-ev":
+            out["source"].append([name, dt])
+        elif kind == "media-ev" and entry["o"] == "video#1" and name in MOMENT_EVENTS:
+            size = f"{entry['vw']}x{entry['vh']}"
+            out["events"].append([name, dt, round(entry["ct"], 3), entry["rs"], size])
+            if name == "resize":
+                out["resizes"].append([entry["vw"], entry["vh"], round(entry["ct"], 2)])
+        elif (
+            kind == "attr"
+            and entry["name"] == "data-visible"
+            and entry["el"] == "div.media-buffering-indicator"
+        ):
+            out["spinner"].append(["on" if entry["v"] is not None else "off", dt])
+    resources = (records[-1].get("dump") or {}).get("resources", [])
+    for r in resources:
+        if "m4s" in r["u"] or r["u"].endswith(".mp4"):
+            out["requests"].append([r["u"][-12:], round(r["s"] - click), round(r["re"] - click)])
     return out
 
 
@@ -369,6 +496,16 @@ def _parser() -> argparse.ArgumentParser:
     )
     groups.add_argument("run", type=Path)
     groups.add_argument("--out", type=Path, help="write the JSON here (a test's data file)")
+    groups.add_argument(
+        "--media",
+        action="store_true",
+        help="also the calls on the source, the spinner and the frame size (slow, quality)",
+    )
+    moment = commands.add_parser(
+        "moments", help="the timeline of a run since its first click, as JSON (slow replay)"
+    )
+    moment.add_argument("run", type=Path)
+    moment.add_argument("--out", type=Path, help="write the JSON here (a test's data file)")
     return parser
 
 
@@ -406,8 +543,12 @@ def main(argv: list[str]) -> int:
     if args.command == "fullscreen":
         print(json.dumps(fullscreen_groups(load(args.run)), indent=1))
         return 0
-    if args.command == "groups":
-        text = json.dumps(player_groups(load(args.run)), indent=1)
+    if args.command in ("groups", "moments"):
+        records = load(args.run)
+        result = (
+            player_groups(records, args.media) if args.command == "groups" else moments(records)
+        )
+        text = json.dumps(result, indent=1)
         if args.out:
             args.out.write_text(text + "\n", encoding="utf-8")
         else:

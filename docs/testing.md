@@ -2369,10 +2369,14 @@ seconds late, or never with `stall`; the first matching rule applies. An
 answer is one piece (`Fetch.fulfillRequest` cannot stream), so hls.js sees the
 whole time as the time to the first byte and measures a bandwidth from it.
 `-v` logs a `slow` line per late answer; `Replayer.served` has the times.
+The tool counts only the requests that are in the fixture (not the hops of a
+redirect), where swb counts every request that the page starts, at its
+start. A number is ASCII digits and at most a `u64`, and no answer is later
+than one hour (as in swb's parser).
 Test: `tools/tests/test_slow_replay.py`. For the spinner of the player:
 `--slow 'count=2,delay=6000,match=/1\.m4s'` (the two segments 1, video and
 audio, come 6 s late: playback stops at 3.9 s, the spinner shows 0.5 s later
-and goes when the data comes). A rate rule, `--slow 'rate=600000,match=\.m4s'`,
+and goes when the data comes; swb's side is `--replay-slow`, M15 step 6b, below). A rate rule, `--slow 'rate=600000,match=\.m4s'`,
 makes hls.js change the rendition by its own choice. Do not delay by number
 when a player aborts and asks again (`after=4,delay=7000` on every later `.m4s`
 left hls.js in a loop of aborted init segment requests).
@@ -2622,6 +2626,92 @@ button, then presses `k`, `m`, ArrowRight, `f` and Escape, and rests the pointer
 last move and come back (opacity 1) on a move (screenshots `out/m15-f6a/gui-player-*.png`). Xvfb has no
 window manager, so the window gets no keyboard focus: the script gives it the focus with
 `XSetInputFocus`, as a window manager does; without it no key reaches the page.
+
+**The slow replay, the spinner and the quality menu (M15 step 6b).** swb's slow replay is
+`swb --replay DIR --replay-slow RULE` (repeatable; the text of the Chromium tool's `--slow`, see "Slow
+replay" above; `swb_net::slow`, ADR 0048 "Implementation notes (M15 step 6b)"): the answers to the
+matching requests are late in page time, with the virtual clock (`--virtual-time`, the automation tests,
+`swb_run.py`) as well as in real time (the window). The delay is 6 s of the page's clock and no real time in
+virtual time; the page thread never sleeps. Media files (`<video src>`, `Loader::open_media`) and CORS
+preflights are not delayed. The rule parsers of the two tools read the same examples
+(`crates/net/tests/data/slow-rules.json`: the rule text and, for each example, what its pattern finds in
+some URLs, and the edge cases: non-ASCII digits, a number above `u64`, the clamp of `delay` to one hour,
+`count=0`, `stall=1`, a repeated key; `tools/tests/test_slow_replay.py` and `swb_net::slow`'s test read it).
+One difference stays: the Python tool counts only the requests that are in the fixture (not redirect hops),
+swb counts every request that the page starts, at its start. Tests:
+`crates/net/src/slow.rs` and `loader.rs` (the rules, the loader's mark and count, the count of cancel calls),
+`crates/net/src/fixture/tests.rs` (the recording wrappers pass the rules on),
+`crates/engine/tests/slow_replay.rs` (the delay in page time, in virtual and in real time, by `after`,
+`count`, `rate`, `stall`, with a timer between, with a late script that delays `load`, a late frame
+document and a late script of a frame; the late completion of a request that `xhr.abort()`, an
+`AbortController`, a navigation or `Page::stop` cancelled does not move the clock, and aborted stalled
+requests do not keep their responses: 12 waves of 6 x 4 MiB would exhaust the 256 MiB budget of the
+document's fetches). `window.stop()` is not implemented in swb's script runtime (backlog).
+
+The scenarios `slow` (the rule `count=2,delay=6000,match=/1\.m4s`: the two requests for segment 1 are 6 s
+late) and `quality` (the four choices of the Settings menu) of `tools/player/steps/` ran in Chromium three
+times without picture-in-picture and three times plain (`out/m15-f6b/chromium-SCENARIO[-nopip]-N.json`; the
+replay command of "Player log" with `--slow 'count=2,delay=6000,match=/1\.m4s'` for `slow`). The first
+page load of a `slow` run waits for the late request of the load (record 0 at 7.9 s of page time, not 1.9 s),
+so swb's test runs 7.8 s before its first step. `python3 tools/player/plog.py same --loose` compares runs
+(the order of an audio and a video call that fall in the same ms differs between Chromium's runs: use `expect`
+or `moments`), `groups --media RUN.json` adds to the group record of step 6a the calls on the source and its
+buffers in the group (`media`: `video`, `audio` and `source` lists), the spinner's `data-visible`,
+opacity and visibility (`buffering`) and the frame size (`size`), and `moments RUN.json` gives the timeline
+since the first click on play: the playback events with their times, playheads, `readyState` and sizes, the
+changes of the spinner, the appends and removals with their times, the source's calls, the `resize`
+playheads and the media requests of the resource timing (`requests`: the delays of the replay show here;
+swb has no resource timing for `XMLHttpRequest`). `swb_run.py --slow RULE` passes a rule to swb;
+`--extras` takes `B/A` for a group (seconds to wait before and after it: the quality menu's
+clicks wait 2 s before the click on an item for Playwright's calls in Chromium, and the end of a group
+waits for the calls after it). The extras come from `python3 tools/player/swb_run.py extras SCENARIO
+RUN.json` and the click times (`GROUP_EXTRAS`).
+
+Data (`crates/automation/tests/data/`), each from the first run without picture-in-picture:
+`videojs-player-slow.json` and `videojs-player-quality.json` are `plog.py groups --media` of
+`chromium-slow-nopip-1.json` and `chromium-quality-nopip-1.json`, `videojs-player-slow-moments.json` is
+`plog.py moments` of the first, `videojs-player-groups-steps.json` is `swb_run.py group-steps-data` (the
+steps of all six group scenarios), `mse-lifecycle.json` (the new case `reopen-ended`) is `swbtools probe
+--json tools/probes/mse-lifecycle.json`, three equal runs. Tests in `videojs_player.rs`:
+
+- `a_slow_replay_stalls_the_hero_and_shows_the_spinner`: the 17 groups of `slow` (the video, its events and
+  size, the attribute changes, the spinner, the calls on the source and its buffers) and the timeline
+  against `videojs-player-slow-moments.json`: `waiting` at the playhead 3.9 s with `readyState` 2, the spinner
+  0.5 s after it and off in the ms of `playing`, hls.js's own levels (720p, 360p over the same range, 540p,
+  720p) and the `resize` playheads (3.97, 7.95, 11.95, 15.95 s). Departures, each in the test with its
+  reason: the times of the events that depend on the media clock (Chromium's starts 70 to 90 ms after
+  `playing`) and on the answer (Chromium's comes 48 to 59 ms after the delay): swb's are 130 ms earlier to 20
+  ms later; the playhead and the place of `resize` after the stall; `endOfStream()` 4 s earlier in swb (hls.js's
+  audio track switch and the 100 ms ticks, see the ADR); the Replay button's tooltip 0.8 s later (in five
+  of Chromium's six runs; one has it at 1.5 s, as swb).
+- `without_a_slow_rule_the_same_scenario_does_not_stall`: the same steps without the rule: no `waiting`, no
+  spinner, 720p from segment 1.
+- `the_quality_menu_gives_chromiums_states_after_each_choice`: the 6 groups of `quality` with the clicks at
+  Chromium's playheads: the `remove()` calls, the reopening, `duration`, the init segments and segments,
+  `endOfStream()` and the frame size after each choice (1080p, 360p, 2160p, Auto), no `waiting`, no spinner.
+  Departures: the audio segment that Chromium appends after 360p; the auto-hide state at the end of the
+  groups of 1080p, 360p and 2160p, where only the skin's `data-controls-visible` and the controls'
+  opacity are left out (the rest of `skin` and the controls' `visibility` are compared: `Compare::
+  controls_faded_in`); the playhead 0.08 s ahead.
+
+Each of the first and the third fails when its feature goes: the slow test with late completions that are due
+at once (the first stall never comes), the quality test with `reopen` of the ended source disabled (no
+`sourceopen`, no `duration`, no `endOfStream()` after a choice).
+
+hls.js's own log of a scenario in both browsers (step 3c's method) with the end-of-stream checks: copy the
+fixture to `fixtures/js/videojs-player-dbg/` (links to the files, a real copy of the adapter script with `De(t.debug||!1,`
+changed to `De(!0,` and, for the debug of step 6b, two `console.log` lines in `_streamEnded` and
+`checkFragmentChanged`), run `swbtools replay videojs-player-dbg ... --console-out FILE` and `swb_run.py run
+SCENARIO --fixture videojs-player-dbg --rust-log 'warn,console=debug' --err-out FILE`. The audio
+controller's `switchingTrack` showed why Chromium's `endOfStream()` comes 4 s later (ADR 0048).
+
+**The GUI (M15 step 6b).** Xvfb `:77`, the release media binary with `--remote-port 0 --no-audio-output
+--js --replay fixtures/js/videojs-player --replay-slow 'count=2,delay=6000,match=/1\.m4s'` (the window with the
+automation port plays no sound), real X events through XTEST (the script is in the notes of the step): after the
+load and 8 s (the late request of the load) a click on play, the stall at 3.89 s (`readyState` 2), the
+spinner's `data-visible` and a ring at the middle of the video 0.5 s later (screenshot
+`out/m15-f6b/gui-slow-2-stalled-spinner.png`), the end of the stall at 6.0 s, then Settings, Quality and 360p
+by clicks at the playhead 12.2 s: 960 x 540 until 15.96 s, then 640 x 360.
 
 ## Hostile-page set
 

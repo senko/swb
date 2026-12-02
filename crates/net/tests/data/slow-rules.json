@@ -1,0 +1,99 @@
+[
+  {
+    "text": "count=2,delay=6000,match=/1\\.m4s",
+    "rule": {"after": 0, "count": 2, "delay": 6000, "rate": null, "stall": false,
+      "urls": [
+        {"url": "https://x.test/video/720p/1.m4s?sig=a", "matches": true},
+        {"url": "https://x.test/video/720p/11.m4s", "matches": false},
+        {"url": "https://x.test/video/720p/2.m4s", "matches": false}
+      ]}
+  },
+  {
+    "text": "rate=600000,match=\\.m4s",
+    "rule": {"after": 0, "count": null, "delay": 0, "rate": 600000, "stall": false,
+      "urls": [
+        {"url": "https://x.test/a/0.m4s", "matches": true},
+        {"url": "https://x.test/a/0_m4s", "matches": false},
+        {"url": "https://x.test/a/init.mp4", "matches": false}
+      ]}
+  },
+  {
+    "text": "after=4,delay=7000,match=\\.m4s",
+    "rule": {"after": 4, "count": null, "delay": 7000, "rate": null, "stall": false,
+      "urls": [{"url": "https://x.test/a/0.m4s", "matches": true}]}
+  },
+  {
+    "text": "stall,match=/never$",
+    "rule": {"after": 0, "count": null, "delay": 0, "rate": null, "stall": true,
+      "urls": [
+        {"url": "https://x.test/never", "matches": true},
+        {"url": "https://x.test/never?x=1", "matches": false}
+      ]}
+  },
+  {
+    "text": " after=1 , count=3 ,delay=250,rate=1000,match=a,b|c",
+    "rule": {"after": 1, "count": 3, "delay": 250, "rate": 1000, "stall": false,
+      "urls": [
+        {"url": "https://x.test/a,b", "matches": true},
+        {"url": "https://x.test/c", "matches": true},
+        {"url": "https://x.test/a", "matches": false}
+      ]}
+  },
+  {
+    "text": "delay=1,delay=2,match=x",
+    "rule": {"after": 0, "count": null, "delay": 2, "rate": null, "stall": false,
+      "urls": [{"url": "https://x.test/x", "matches": true}]}
+  },
+  {
+    "text": "match=[0-9]+\\.m4s\\?",
+    "rule": {"after": 0, "count": null, "delay": 0, "rate": null, "stall": false,
+      "urls": [
+        {"url": "https://x.test/12.m4s?a=1", "matches": true},
+        {"url": "https://x.test/.m4s?a=1", "matches": false}
+      ]}
+  },
+  {
+    "text": "count=0,delay=10,match=a",
+    "rule": {"after": 0, "count": 0, "delay": 10, "rate": null, "stall": false,
+      "urls": [{"url": "https://x.test/a", "matches": true}]}
+  },
+  {
+    "text": ",,,match=a",
+    "rule": {"after": 0, "count": null, "delay": 0, "rate": null, "stall": false,
+      "urls": [{"url": "https://x.test/a", "matches": true}]}
+  },
+  {
+    "text": "match=a,match=b",
+    "rule": {"after": 0, "count": null, "delay": 0, "rate": null, "stall": false,
+      "urls": [
+        {"url": "https://x.test/a,match=b", "matches": true},
+        {"url": "https://x.test/b", "matches": false}
+      ]}
+  },
+  {
+    "text": "delay=007,after=18446744073709551615,match=a",
+    "rule": {"after": 18446744073709551615, "count": null, "delay": 7, "rate": null, "stall": false,
+      "urls": [{"url": "https://x.test/a", "matches": true}]}
+  },
+  {
+    "text": "delay=99999999999,match=a",
+    "rule": {"after": 0, "count": null, "delay": 3600000, "rate": null, "stall": false,
+      "urls": [{"url": "https://x.test/a", "matches": true}]}
+  },
+  {"text": "delay=18446744073709551616,match=a"},
+  {"text": "after=99999999999999999999999999,match=a"},
+  {"text": "delay=٣,match=a"},
+  {"text": "delay=²,match=a"},
+  {"text": "delay=１０,match=a"},
+  {"text": "after= 1,match=a"},
+  {"text": "stall=1,match=a"},
+  {"text": "match="},
+  {"text": "delay=5"},
+  {"text": "delay=x,match=a"},
+  {"text": "delay=,match=a"},
+  {"text": "delay=-1,match=a"},
+  {"text": "speed=5,match=a"},
+  {"text": "delay,match=a"},
+  {"text": "rate=0,match=a"},
+  {"text": "match=("}
+]

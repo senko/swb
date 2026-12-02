@@ -2823,6 +2823,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "swb-js-regexp",
+ "swb-js-text",
  "thiserror 2.0.21",
  "ureq",
  "url",

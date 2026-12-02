@@ -49,6 +49,7 @@ mod fullscreen;
 mod history_api;
 mod idle;
 mod input;
+mod late;
 mod loading;
 mod media;
 mod pipeline;
@@ -467,6 +468,8 @@ pub struct Page {
     /// Completions that wait for a rendering update in virtual time
     /// (`completions.rs`).
     held: completions::HeldCompletions,
+    /// Completions that a slow replay rule made late (`late.rs`).
+    late: late::LateCompletions,
     /// The frame whose document `doc` holds: [`FrameId::TOP`], except while
     /// [`Page::in_frame`] runs the input code of a frame (ADR 0031 section
     /// 8).
@@ -582,6 +585,7 @@ impl Page {
             frame_navigations: Vec::new(),
             frame_destroyed: false,
             held: completions::HeldCompletions::default(),
+            late: late::LateCompletions::default(),
             active_frame: FrameId::TOP,
             frame_inputs: std::collections::HashMap::new(),
             deferred_navigations: Vec::new(),

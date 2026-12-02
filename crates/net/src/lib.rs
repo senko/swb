@@ -46,6 +46,7 @@ mod range;
 mod request;
 mod response;
 mod site;
+mod slow;
 #[cfg(any(test, feature = "test-server"))]
 pub mod test_server;
 #[cfg(test)]
@@ -70,4 +71,5 @@ pub use request::{
 };
 pub use response::{ContentType, Response};
 pub use site::{is_downgrade, is_top_level_domain, same_site, site_text};
+pub use slow::{Claim, Late, SlowFetcher, SlowRule, SlowRuleError, SlowRules};
 pub use url::{Origin, Url};

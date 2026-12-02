@@ -768,6 +768,11 @@ impl Frames {
         self.requests.remove(&request)
     }
 
+    /// The frame whose document request is `request` (the entry stays).
+    pub(crate) fn frame_of_request(&self, request: RequestId) -> Option<FrameId> {
+        self.requests.get(&request).copied()
+    }
+
     /// Forgets a request of a frame document (cancelled).
     pub(crate) fn forget_request(&mut self, request: RequestId) {
         self.requests.remove(&request);

@@ -49,6 +49,7 @@ use crate::fetch::Fetcher;
 use crate::media::{self, MediaOptions, MediaPool, MediaResource, PAGE_BUDGET_BYTES};
 use crate::request::Request;
 use crate::response::Response;
+use crate::slow::{Claim, Late};
 
 /// Identifies a request started with [`Loader::start`]. Ids start at 1 and
 /// are unique for one loader.
@@ -93,6 +94,12 @@ pub struct Completion {
     /// [`Request::reservation`] holds; the receiver drops it when the body
     /// has moved elsewhere. `None` for an error.
     pub reservation: Option<Arc<Reservation>>,
+    /// Set when a slow replay rule made the answer late (M15 step 6b,
+    /// [`crate::slow`]): the owner holds the completion for this long
+    /// after it started the request, on its own clock. The loader does not
+    /// wait: the completion is queued as soon as the fetch ends. `None`
+    /// for an error and for a request that no rule delays.
+    pub late: Option<Late>,
 }
 
 impl Completion {
@@ -103,6 +110,7 @@ impl Completion {
             result: Err(error),
             kind: ResponseKind::Basic,
             reservation: None,
+            late: None,
         }
     }
 }
@@ -123,6 +131,8 @@ struct Job {
     /// The value of [`Shared::generation`] when the job was queued.
     generation: u64,
     request: Request,
+    /// The slow replay rule that made the request late, if one did.
+    claim: Option<Claim>,
 }
 
 /// Where a started request is.
@@ -158,6 +168,13 @@ struct Shared {
     /// A wake-up completion of [`Loader::waker`] is queued and not read yet
     /// (a flood of wake-ups queues one).
     wake_pending: AtomicBool,
+    /// The requests that were started and whose completion is not in the
+    /// completion channel yet ([`Loader::unsent_requests`]).
+    unsent: AtomicUsize,
+    /// Incremented by every call of [`Loader::cancel`],
+    /// [`Loader::cancel_client`] and [`Loader::cancel_all`]
+    /// ([`Loader::cancellations`]).
+    cancellations: AtomicU64,
 }
 
 impl Shared {
@@ -182,6 +199,14 @@ impl Shared {
         }
         (self.notify)();
         true
+    }
+
+    /// [`Shared::complete`] for the completion of a started request: it is
+    /// in the channel afterwards, and no longer counts as unsent.
+    fn complete_request(&self, completion: Completion) -> bool {
+        let sent = self.complete(completion);
+        self.unsent.fetch_sub(1, Ordering::Release);
+        sent
     }
 }
 
@@ -280,6 +305,8 @@ impl Loader {
             preflights: PreflightCache::new(),
             detached: AtomicUsize::new(0),
             wake_pending: AtomicBool::new(false),
+            unsent: AtomicUsize::new(0),
+            cancellations: AtomicU64::new(0),
         });
         let page = Pool::new(PoolKind::Page);
         for index in 0..workers.max(1) {
@@ -342,12 +369,21 @@ impl Loader {
 
     fn enqueue(&self, pool: &Pool, client: ClientId, request: Request) -> RequestId {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        // The slow replay rules count the request here, on the caller's
+        // thread, so that `after` follows the order of the requests.
+        let claim = self
+            .shared
+            .fetcher
+            .slow_rules()
+            .and_then(|rules| rules.claim(&request.url));
         let job = Job {
             id,
             client,
             generation: self.shared.generation.load(Ordering::Relaxed),
             request,
+            claim,
         };
+        self.shared.unsent.fetch_add(1, Ordering::Relaxed);
         self.shared.states().insert(id, JobState::Queued);
         if client != NO_CLIENT {
             self.shared.clients().insert(id, client);
@@ -361,7 +397,7 @@ impl Loader {
             // No worker could start (or the loader is being dropped).
             warn!("no network worker thread is running");
             self.shared.finish(id);
-            self.shared.complete(Completion::failed(
+            self.shared.complete_request(Completion::failed(
                 id,
                 client,
                 NetError::Internal("no network worker thread is running".to_string()),
@@ -375,6 +411,7 @@ impl Loader {
     /// progress run to the end; their completions carry the client, and
     /// the caller ignores them. Returns the number of requests cancelled.
     pub fn cancel_client(&self, client: ClientId) -> usize {
+        self.shared.cancellations.fetch_add(1, Ordering::Relaxed);
         if client == NO_CLIENT {
             return 0;
         }
@@ -404,7 +441,17 @@ impl Loader {
     /// caller must ignore their ids. Requests started after this call are
     /// not affected.
     pub fn cancel_all(&self) {
+        self.shared.cancellations.fetch_add(1, Ordering::Relaxed);
         self.shared.generation.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The number of calls of [`Loader::cancel`], [`Loader::cancel_client`]
+    /// and [`Loader::cancel_all`] so far (whatever they cancelled). An owner
+    /// that keeps state for its requests (the page's late completions of a
+    /// slow replay) compares it with its last reading to find out that it
+    /// may have to drop some.
+    pub fn cancellations(&self) -> u64 {
+        self.shared.cancellations.load(Ordering::Relaxed)
     }
 
     /// Cancels the request `id`. A request that no worker has started
@@ -419,6 +466,7 @@ impl Loader {
     /// requests holds at most one entry per request that a worker has not
     /// finished.
     pub fn cancel(&self, id: RequestId) -> bool {
+        self.shared.cancellations.fetch_add(1, Ordering::Relaxed);
         let pool = {
             let mut states = self.shared.states();
             match states.get(&id).copied() {
@@ -458,6 +506,16 @@ impl Loader {
     /// and not finished by a worker).
     pub fn tracked_requests(&self) -> usize {
         self.shared.states().len()
+    }
+
+    /// The number of started requests whose completion is not in the
+    /// completion channel yet (queued, or being fetched). When it is 0,
+    /// every completion that the owner still waits for is in the channel
+    /// ([`Loader::try_recv`] returns it): read it before the channel, and
+    /// nothing arrives while the owner waits (M15 step 6b: the page jumps
+    /// its virtual clock to the time of a late completion).
+    pub fn unsent_requests(&self) -> usize {
+        self.shared.unsent.load(Ordering::Acquire)
     }
 
     /// Returns the next completion if one is ready. Does not block.
@@ -559,7 +617,13 @@ impl Worker {
     }
 
     /// Fetches `request`; the response keeps its [`Reservation`].
-    fn fetch(&self, id: RequestId, client: ClientId, request: Request) -> Completion {
+    fn fetch(
+        &self,
+        id: RequestId,
+        client: ClientId,
+        request: Request,
+        claim: Option<Claim>,
+    ) -> Completion {
         let reservation = request.reservation.clone();
         // A panic in a fetcher is a bug, but it must not leave the request
         // without a completion or kill the worker.
@@ -589,6 +653,7 @@ impl Worker {
             Ok(fetched) => Completion {
                 id,
                 client,
+                late: claim.and_then(|claim| claim.lateness(fetched.response.body.len())),
                 result: Ok(fetched.response),
                 kind: fetched.kind,
                 reservation,
@@ -609,6 +674,7 @@ impl Worker {
                 client,
                 generation,
                 request,
+                claim,
             }) = job
             else {
                 return;
@@ -619,17 +685,18 @@ impl Worker {
             if generation != self.shared.generation.load(Ordering::Relaxed) {
                 // Cancelled by `Loader::cancel_all` before it started.
                 self.shared.finish(id);
+                self.shared.unsent.fetch_sub(1, Ordering::Release);
                 continue;
             }
             let completion = if self.begin(id) {
-                self.fetch(id, client, request)
+                self.fetch(id, client, request, claim)
             } else {
                 // Cancelled by `Loader::cancel` or `Loader::cancel_client`
                 // before it started.
                 Completion::failed(id, client, NetError::Aborted)
             };
             let detached = self.shared.finish(id);
-            if !self.shared.complete(completion) {
+            if !self.shared.complete_request(completion) {
                 // The loader is gone.
                 return;
             }
@@ -1046,5 +1113,60 @@ mod tests {
         assert_eq!(completion.id, id);
         assert!(matches!(completion.result, Err(NetError::Internal(_))));
         assert_eq!(loader.tracked_requests(), 0);
+        assert_eq!(loader.unsent_requests(), 0);
+    }
+
+    /// A slow rule marks the completion; the loader does not wait (M15 step
+    /// 6b): the answers of the requests that the rule delays arrive at once,
+    /// in the order that the fetches end, with their lateness.
+    #[test]
+    fn a_slow_rule_marks_the_completion_without_waiting() {
+        use crate::slow::{Late, SlowFetcher, SlowRules};
+        let (fetcher, _release) = echo();
+        let rules = SlowRules::parse_all(&["after=1,count=2,delay=6000,match=/late"])
+            .expect("the rule parses");
+        let loader = Loader::new(Arc::new(SlowFetcher::new(fetcher, rules)), 1, no_notify());
+        let paths = ["/late/0", "/late/1", "/late/2", "/late/3", "/other"];
+        let ids: Vec<RequestId> = paths.iter().map(|p| loader.start(request(p))).collect();
+        let started = Instant::now();
+        let mut late = HashMap::new();
+        for _ in &ids {
+            let completion = loader.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert!(completion.result.is_ok());
+            late.insert(completion.id, completion.late);
+        }
+        assert!(started.elapsed() < Duration::from_secs(5), "no waiting");
+        let six_seconds = Some(Late::After(Duration::from_millis(6000)));
+        let want = [None, six_seconds, six_seconds, None, None];
+        for (id, want) in ids.iter().zip(want) {
+            assert_eq!(late[id], want, "request {id}");
+        }
+        wait_for("nothing is unsent", || loader.unsent_requests() == 0);
+    }
+
+    #[test]
+    fn every_cancel_call_is_counted() {
+        let (fetcher, _release) = echo();
+        let loader = Loader::new(fetcher, 1, no_notify());
+        assert_eq!(loader.cancellations(), 0);
+        loader.cancel(12345);
+        loader.cancel_client(NO_CLIENT);
+        loader.cancel_client(loader.new_client());
+        loader.cancel_all();
+        assert_eq!(loader.cancellations(), 4);
+    }
+
+    #[test]
+    fn the_unsent_count_covers_queued_and_running_requests() {
+        let (fetcher, release) = echo();
+        let loader = Loader::new(fetcher, 1, no_notify());
+        loader.start(request("/block"));
+        loader.start(request("/x"));
+        assert_eq!(loader.unsent_requests(), 2);
+        release.send(()).unwrap();
+        for _ in 0..2 {
+            loader.recv_timeout(Duration::from_secs(10)).unwrap();
+        }
+        wait_for("nothing is unsent", || loader.unsent_requests() == 0);
     }
 }

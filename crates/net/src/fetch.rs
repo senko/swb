@@ -10,6 +10,7 @@ use crate::cookies::CookieJar;
 use crate::error::NetError;
 use crate::request::{Method, Request};
 use crate::response::Response;
+use crate::slow::SlowRules;
 
 /// The maximum number of redirects for one request.
 ///
@@ -50,6 +51,14 @@ pub trait Fetcher: Send + Sync {
     fn cookie_jar(&self) -> Option<&CookieJar> {
         None
     }
+
+    /// Returns the slow replay rules that the [`Loader`](crate::Loader)
+    /// applies to the requests that it starts (M15 step 6b, [`crate::slow`]),
+    /// if the fetcher carries any. A fetcher that wraps another one passes
+    /// the rules of the inner fetcher, unless it is the one that has them.
+    fn slow_rules(&self) -> Option<&SlowRules> {
+        None
+    }
 }
 
 /// A response whose body is read incrementally ([`Fetcher::fetch_stream`]).
@@ -84,6 +93,10 @@ impl<F: Fetcher + ?Sized> Fetcher for Arc<F> {
     fn cookie_jar(&self) -> Option<&CookieJar> {
         (**self).cookie_jar()
     }
+
+    fn slow_rules(&self) -> Option<&SlowRules> {
+        (**self).slow_rules()
+    }
 }
 
 impl<F: Fetcher + ?Sized> Fetcher for Box<F> {
@@ -97,6 +110,10 @@ impl<F: Fetcher + ?Sized> Fetcher for Box<F> {
 
     fn cookie_jar(&self) -> Option<&CookieJar> {
         (**self).cookie_jar()
+    }
+
+    fn slow_rules(&self) -> Option<&SlowRules> {
+        (**self).slow_rules()
     }
 }
 

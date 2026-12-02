@@ -118,6 +118,17 @@ impl Page {
     /// next rendering update. Returns true if it was handled and changed
     /// something.
     pub(super) fn accept_completion(&mut self, completion: Completion) -> bool {
+        // A slow replay rule made it late: it waits for its time (`late.rs`).
+        if let Some(late) = completion.late {
+            self.hold_late(completion, late);
+            return false;
+        }
+        self.accept_ready_completion(completion)
+    }
+
+    /// [`Page::accept_completion`] for a completion that is on time: the
+    /// ones that came so, and the late ones that came due.
+    pub(super) fn accept_ready_completion(&mut self, completion: Completion) -> bool {
         if self.held.contains(completion.id) {
             self.held.waiting.push_back(completion);
             return false;

@@ -22,7 +22,10 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser};
 use swb_engine::{ClockMode, Size, check_scale, check_viewport_size};
-use swb_net::{ExtendingFetcher, Fetcher, NetworkFetcher, RecordingFetcher, ReplayFetcher};
+use swb_net::{
+    ExtendingFetcher, Fetcher, NetworkFetcher, RecordingFetcher, ReplayFetcher, SlowFetcher,
+    SlowRules,
+};
 use swb_text::FontContext;
 
 /// The global allocator (ADR 0029). Windows with MSVC keeps the system allocator.
@@ -86,6 +89,24 @@ struct Args {
     /// Serve all requests from this fixture directory (no network).
     #[arg(long, value_name = "DIR", conflicts_with_all = ["record", "record_missing"])]
     replay: Option<PathBuf>,
+
+    /// Slow replay (needs `--replay`; repeatable): the answers to the
+    /// requests that match a rule are late, in page time (virtual time:
+    /// the page's clock jumps, no real waiting). RULE is the text of the
+    /// replay tool's `--slow`:
+    /// `after=N,count=N,delay=MS,rate=BYTES,stall,match=REGEX`. Of the
+    /// requests whose URL matches REGEX the first `after` are served at
+    /// once, the next `count` (all the rest without it) are late by
+    /// `delay` ms plus body size / `rate` seconds, or never with `stall`;
+    /// the first matching rule applies. Only the requests that the page
+    /// starts count, not media files (docs/testing.md, "Slow replay").
+    #[arg(
+        long = "replay-slow",
+        value_name = "RULE",
+        requires = "replay",
+        allow_hyphen_values = true
+    )]
+    replay_slow: Vec<String>,
 
     /// Record all responses into this fixture directory.
     #[arg(long, value_name = "DIR", conflicts_with = "record_missing")]
@@ -303,6 +324,16 @@ fn eval_requests(matches: &ArgMatches, args: &Args) -> Vec<headless::EvalRequest
     requests
 }
 
+/// `fetcher` with the slow replay rules of `--replay-slow` (the fetcher
+/// itself without rules).
+fn slow_replay(fetcher: Arc<dyn Fetcher>, rules: &[String]) -> Result<Arc<dyn Fetcher>> {
+    if rules.is_empty() {
+        return Ok(fetcher);
+    }
+    let rules = SlowRules::parse_all(rules).context("bad --replay-slow rule")?;
+    Ok(Arc::new(SlowFetcher::new(fetcher, rules)))
+}
+
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let matches = Args::command()
@@ -342,6 +373,7 @@ fn main() -> Result<()> {
         .transpose()
         .map_err(anyhow::Error::msg)?;
     let fetcher = init_script::wrap(fetcher, args.init_script.as_deref(), url.as_ref())?;
+    let fetcher = slow_replay(fetcher, &args.replay_slow)?;
 
     let javascript = args.js || args.javascript == Some(true);
     let animations = args.animations.unwrap_or(true);
@@ -472,6 +504,27 @@ mod tests {
     fn the_help_names_the_audio_option() {
         let help = Args::command().render_long_help().to_string();
         assert!(help.contains("--no-audio-output"), "{help}");
+    }
+
+    #[test]
+    fn replay_slow_takes_rules_with_commas_and_needs_a_replay() {
+        let args = parse(&[
+            "swb",
+            "--replay",
+            "fixtures/x",
+            "--replay-slow",
+            "count=2,delay=6000,match=/1\\.m4s",
+            "--replay-slow=stall,match=/a,b",
+            "about:blank",
+        ]);
+        assert_eq!(args.replay_slow.len(), 2);
+        assert!(slow_replay(Arc::new(NetworkFetcher::new()), &args.replay_slow).is_ok());
+        assert!(slow_replay(Arc::new(NetworkFetcher::new()), &["delay=5".to_owned()]).is_err());
+        assert!(
+            Args::command()
+                .try_get_matches_from(["swb", "--replay-slow", "delay=1,match=a", "about:blank"])
+                .is_err()
+        );
     }
 
     #[test]

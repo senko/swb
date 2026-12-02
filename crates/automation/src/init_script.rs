@@ -44,6 +44,10 @@ impl<F: Fetcher> Fetcher for InitScriptFetcher<F> {
     fn cookie_jar(&self) -> Option<&CookieJar> {
         self.inner.cookie_jar()
     }
+
+    fn slow_rules(&self) -> Option<&swb_net::SlowRules> {
+        self.inner.slow_rules()
+    }
 }
 
 /// `html` with `<script>SCRIPT</script>` after its opening `head` tag (at the

@@ -41,6 +41,7 @@ use swb_web::{
 
 use super::Page;
 use super::frames::Initiator;
+use super::late::LateWait;
 use crate::document::{DocumentState, MAX_PENDING_TRAVERSALS, ScriptNavigation, ScriptRequests};
 use crate::frames::registry::RetiredElsewhere;
 use crate::frames::{AgentId, FrameId, FrameScript, FrameTarget};
@@ -955,10 +956,13 @@ impl Page {
     }
 
     /// The page time of the next task of the document.
-    fn next_task_time(&self) -> Option<f64> {
+    pub(super) fn next_task_time(&self) -> Option<f64> {
         if !self.traversals.is_empty() || !self.frame_navigations.is_empty() {
             return Some(self.clock.now());
         }
+        // A completion that a slow replay made late comes due like a timer
+        // (`late.rs`).
+        let late = self.late_next_due();
         // The declarative refreshes of frame documents (also with
         // JavaScript off).
         let refresh = self.next_frame_refresh();
@@ -967,7 +971,7 @@ impl Page {
         let media = self.media_next_due();
         if !self.agents.enabled {
             // The animations run without scripts (ADR 0044 section 2).
-            return [refresh, self.frame_time(), media]
+            return [refresh, self.frame_time(), media, late]
                 .into_iter()
                 .flatten()
                 .reduce(f64::min);
@@ -977,6 +981,7 @@ impl Page {
             self.idle_time(),
             refresh,
             media,
+            late,
             self.next_task_of_all(),
         ]
         .into_iter()
@@ -1012,12 +1017,15 @@ impl Page {
     /// time. A frame that only runs animation frame callbacks does not
     /// count: a page with a `requestAnimationFrame` loop can be idle.
     pub fn is_idle(&mut self, quiet: Duration) -> bool {
+        // A late completion of a cancelled request is no work.
+        self.purge_late();
         if self.is_loading()
             || !self.traversals.is_empty()
             || self.frames_busy()
             || self.has_held_requests()
             || self.has_media_held()
             || self.media_pending()
+            || self.has_late()
         {
             return false;
         }
@@ -1063,11 +1071,20 @@ impl Page {
             if self.pump().changed {
                 continue;
             }
+            // In virtual time, a page that waits for nothing but late
+            // completions (slow replay, `late.rs`) does not wait: the clock
+            // jumps to their time.
+            let late_only = match self.late_wait() {
+                LateWait::Arrived => continue,
+                LateWait::Only => true,
+                LateWait::No => false,
+            };
             let next = self.next_task_time();
-            let loading = self.is_loading()
-                || self.has_pending_api_fetches()
-                || self.frames_busy()
-                || self.media_pending();
+            let loading = !late_only
+                && (self.is_loading()
+                    || self.has_pending_api_fetches()
+                    || self.frames_busy()
+                    || self.media_pending());
             // A completion that waits for a rendering update (`completions.rs`)
             // is pending work that only the next frame ends: time may jump.
             let held = self.held_completions_ready();

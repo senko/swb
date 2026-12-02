@@ -55,6 +55,19 @@ def test_extras_after_wait_at_the_end_of_a_group_and_never_shorten():
         swb_run.flatten(GROUPS, [0, -0.5], record=False, after=True)
 
 
+def test_an_extra_pair_waits_before_and_after_the_group():
+    assert swb_run.parse_extras("0.5,1.96/1.86,2") == [0.5, (1.96, 1.86), 2.0]
+    steps = swb_run.flatten(GROUPS, [(0.5, 0.25), (1.0, 2.0)], record=False)
+    waits = [s["wait"] for s in steps if "wait" in s]
+    # Before the first group 500 ms and after it 250 ms; the second group's 1000 ms and 2000 ms.
+    assert waits[0] == 500 and 250 in waits and 1000 in waits and waits[-1] == 2000
+    # In the `after` mode a pair still puts its first number before the group.
+    steps = swb_run.flatten(GROUPS, [(0.5, 0.0), 1.5], record=False, after=True)
+    assert steps[0] == {"wait": 500} and steps[-1] == {"wait": 1500}
+    with pytest.raises(ValueError, match="cannot come after"):
+        swb_run.flatten(GROUPS, [(0.5, -0.5)], record=False)
+
+
 def test_the_extras_of_a_chromium_run_are_what_its_groups_took_beyond_their_waits():
     records = [{"state": {"t": 1000}}, {"state": {"t": 5000}}, {"state": {"t": 7300}}]
     assert swb_run.extras_of(GROUPS, records) == [1.0, 0.0]

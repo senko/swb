@@ -8021,11 +8021,73 @@ Steps:
        The review also found that the menus test ignored every highlight
        removal; it now ignores only the two measured ones.
    - 6b: swb's slow replay, the spinner, rendition switches under a slow
-     replay, and the other gaps on the page (works items 7 and 8).
-7. The exit test (`implementer`): each works item against Chromium on
-   the new fixture and the probe files of step 1, the budgets in the GUI
-   (`swbtools media-gui` with the hero), the hostile cases of ADR 0048
-   section 8.
+     replay, and the other gaps on the page (works items 7 and 8). Done
+     (2026-12-02; ADR 0048 "Implementation notes (M15 step 6b)"):
+     - swb's slow replay: `--replay-slow RULE` (repeatable) takes the text
+       of the replay tool's `--slow`. One example file,
+       `crates/net/tests/data/slow-rules.json`, is read by the tests of both
+       parsers. No thread sleeps: the loader marks a completion late, and
+       the page holds it until its clock has passed the delay. In virtual
+       time the clock jumps, so a 6 s delay is 6 s of page time and no real
+       time; in real time (the GUI) the page waits for it like a timer.
+       Media files and preflights are not delayed.
+     - Scenarios `slow` (rule `count=2,delay=6000,match=/1\.m4s`) and
+       `quality` (the four choices of the quality menu) ran three times in
+       Chromium plain and three times without picture-in-picture
+       (`out/m15-f6b/`). swb equals Chromium's state after each group: 17
+       and 6 groups, one hero test per scenario plus one that shows no
+       stall without the rule. Equal: the stall at 3.88 s with
+       `readyState` 2, the spinner 500 ms after `waiting` and off with
+       `playing`, the appended bytes of both buffers, hls.js's own
+       rendition choice (720p, 360p, 540p, 720p), the `remove()` ranges,
+       `sourceopen` of a reopened source, the sizes and the `resize`
+       playheads. `plog.py groups --media` and `plog.py moments` make the
+       test data from the first run without picture-in-picture.
+     - No engine change beyond the slow replay. A new probe case,
+       `reopen-ended` in `mse-lifecycle.json` (three equal Chromium runs),
+       shows which calls reopen an ended source; swb already equalled it.
+     - Departures, each listed in its test:
+       - the times: Chromium's media clock starts 70 to 90 ms after
+         `playing`, and its slow answer arrives 50 to 60 ms after the
+         delay; swb's moments are up to 130 ms earlier;
+       - after the stall, Chromium's playhead resumes at 3.968 s with
+         `resize` before `playing`, swb's at 3.879 s with `resize` 83 ms
+         after;
+       - `endOfStream()` 4 s earlier in swb: hls.js ends the stream after
+         its audio track switch, which completes at a 100 ms tick; in
+         Chromium the appends after the stall take 130 ms and the last
+         switch waits for the next fragment, in swb's virtual time the
+         appends take no page time;
+       - the Replay button's tooltip 0.8 s later (the 6a backlog item on
+         hover under a still pointer);
+       - for `quality`: Chromium's extra audio append after 360p (step
+         3c), the auto-hide state at the end of a group.
+     - The GUI on Xvfb `:77` with real X events and no audio output: the
+       spinner shows during the stall and goes when the data comes; the
+       360p choice changes the frame size at the next segment.
+     - The 8 entries left in `videojs-departures.json` (PostHog's bot
+       warning, the swatch transitions, `scrollbar-color`, and the M13
+       sequences on the old fixture) are not in M15's works items; they
+       stay, with backlog lines or ADR sections.
+     - The review found two bugs in the slow replay, now fixed with tests:
+       - a late request of an iframe stopped the virtual clock, so the
+         frame never loaded; it now loads at the delay;
+       - a late completion of an aborted request, or of a document the
+         page left, still moved the virtual clock and kept its body. The
+         page now drops it at the next cancel call of the loader.
+       The review also made the two rule parsers agree on edge cases (in
+       the shared example file) and narrowed the quality test's skips to
+       the auto-hide attributes.
+7. The exit test, in two parts (`implementer` each):
+   - 7a, the hero in the GUI: the hero as a case of `swbtools media-gui`,
+     the budgets of works item 10 against swb's and Chromium's runs, the
+     final limits, the audio sync over the stream, after seeks and after
+     quality switches (works item 9), and the playhead after a stall in
+     the GUI (step 6b backlog).
+   - 7b, the rest: the hostile streams and appends of ADR 0048 section 8,
+     each works item against its tests (Chromium on the new fixture and
+     the probe files of step 1), the other targets with JavaScript on and
+     off, and the build without media (works items 10 to 12).
 
 Then the maintenance review of M15.
 
@@ -8287,7 +8349,10 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   `player_groups` of `tools/player/plog.py` (the Rust side reduces swb's
   run, the Python side Chromium's). They agree today; a change in one is
   silent in the other. A test that runs both on one record would catch
-  it.
+  it. Step 6b added two more pairs (`media_calls` and `moments`, each
+  rebuilding the same `kinds` map), and the file is now about 2,000
+  lines: the M15 maintenance review should move the scenario helpers to
+  `tests/common` and give each language one reducer.
 - M15 step 6a: Chromium's own `keys` runs without picture-in-picture
   differ in the `readyState` that the `resize` of key `0` sees (1 or 4);
   `plog.py same --loose` lists it.
@@ -8295,6 +8360,50 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   window manager (Xvfb): the check script gives it with
   `XSetInputFocus`. Real window managers give the focus; nothing to do
   unless swb must run without one.
+- M15 step 6b: `--replay-slow` does not delay the media byte source
+  (`Loader::open_media`, `<video src>` files) or CORS preflights;
+  Chromium's replay tool delays every request. Add a delay before the
+  first read of a `MediaResource` if a target needs a slow file player.
+- M15 step 6b: a late completion counts its delay from its arrival at the
+  page, not from the start of the request (the same page time in virtual
+  time).
+- M15 step 6b review: the slow replay's parsers differ in what they
+  count: the Python replay tool counts only the requests that are in the
+  fixture, swb every request that the page starts. Equal for the hero's
+  rules; a rule whose pattern matches a request missing from the fixture
+  counts differently.
+- M15 step 6b review: a panic outside `catch_unwind` in `Worker::fetch`
+  (the reservation code) would leave `Loader::unsent_requests` one too
+  high, and virtual time would then wait in real time until the caller's
+  deadline. No such panic is known.
+- M15 step 6b review fixes: `window.stop()` does not exist in swb's
+  script runtime (the call throws); `Page::stop` covers the browser's own
+  stop.
+- M15 step 6b review fixes: a late completion of an aborted request of a
+  frame document stays in the late list until its time: every request of
+  a frame's client counts as awaited (`Page::is_awaited`). Ask the frame
+  document, as for the top document.
+- M15 step 6b: virtual time gives appends and decodes no page time, so
+  hls.js ends the stream 4 s earlier than in Chromium in the `slow`
+  scenario. If a page depends on it, give the append tasks a page-time
+  cost (ADR 0048 section 4).
+- M15 step 6b: after a stall, Chromium's playhead resumes at the end of
+  the audio given to the output (3.968 s; swb 3.879 s) and `resize` comes
+  before `playing`. Compare the GUI with Chromium's GUI in step 7, where
+  the audio output has latency.
+- M15 step 6b: swb has no `PerformanceResourceTiming` for
+  `XMLHttpRequest`, so `plog.py moments`' request times have no swb
+  counterpart.
+- M15 step 6b: `GROUP_EXTRAS` in `tools/player/swb_run.py` holds waits
+  derived by hand from the Chromium runs; a step kind that waits for a
+  playhead (backlog of 3c) would remove the numbers.
+- M15 step 6b: the "media" entries of `videojs-departures.json`: the M13
+  sequences run on the old fixture `fixtures/js/videojs` with media off,
+  so the video keeps its default size and the slider and the preview
+  differ. Re-record the sequences on `fixtures/js/videojs-player` with
+  media on. (The other entries, PostHog's bot warning, the swatch
+  transitions and `scrollbar-color`, have their own lines or ADR
+  sections; the step 6b verdict: none is in M15's works items.)
 - M15 step 4a review: `fetch('data:...')` fails in swb, and so does a
   `<track src="data:text/vtt,...">` (`error`; Chromium: `load`), which
   uses the same path. Answer `data:` URLs in `fetch::start_request` as
@@ -10082,7 +10191,14 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   idle machine.
 - Load-sensitive tests: `craigslist_posting` hit its 5 s task limit
   once in `just check` under load; `test_probe_reads_pixels_in_chromium`
-  failed once next to a cargo build; `ars_technica_works_with_javascript_on`
+  failed once next to a cargo build, and again in `just check` of M15
+  step 6b (`KeyError: 'pixels'`; passed alone at once);
+  `frame_outdated.rs` `images_and_lazy_images_arrive_later` failed once
+  in `just check` of M15 step 6b (the frame was outdated after the 50 ms
+  real-time run that follows the lazy image; passed alone 3 of 3 times;
+  the step's new paths are inert without a slow rule). The test waits in
+  real time; a wait for an idle page would remove the race;
+  `ars_technica_works_with_javascript_on`
   failed once in `just check` with "grid settings: active element
   differs" (feature 5 fix round; passed alone 4 of 4 times and in the
   next full run), and again in a `just check-media` run of M14 feature 7b

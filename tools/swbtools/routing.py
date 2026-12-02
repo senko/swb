@@ -191,6 +191,13 @@ class Interceptor:
         await self.send("Fetch.continueRequest", {"requestId": event["requestId"]})
 
 
+# The limits that swb's parser (`crates/net/src/slow.rs`) has too: a number
+# of a rule is at most a u64, and no answer is later than one hour (a longer
+# `delay`, or `delay` plus the time of `rate`, is one hour).
+MAX_SLOW_NUMBER = 2**64 - 1
+MAX_SLOW_DELAY_MS = 3_600_000
+
+
 @dataclass(frozen=True)
 class SlowRule:
     """A slow replay rule (`replay --slow`, M15 step 1a): the answers to the
@@ -218,7 +225,7 @@ class SlowRule:
         seconds = self.delay_ms / 1000
         if self.rate:
             seconds += body_length / self.rate
-        return seconds
+        return min(seconds, MAX_SLOW_DELAY_MS / 1000)
 
 
 def parse_slow_rule(text: str) -> SlowRule:
@@ -238,7 +245,16 @@ def parse_slow_rule(text: str) -> SlowRule:
             stall = True
             continue
         key, eq, value = item.partition("=")
-        if key not in ("after", "count", "delay", "rate") or not eq or not value.isdigit():
+        # ASCII digits only and at most a u64, as swb's parser reads them
+        # (`isdigit` also takes other scripts' digits and superscripts).
+        if (
+            key not in ("after", "count", "delay", "rate")
+            or not eq
+            or not (value.isascii() and value.isdigit())
+            # The length test keeps `int` from a text of thousands of digits.
+            or len(value.lstrip("0")) > len(str(MAX_SLOW_NUMBER))
+            or int(value) > MAX_SLOW_NUMBER
+        ):
             raise ValueError(
                 f"--slow {text!r}: bad item {item!r} "
                 "(after=N, count=N, delay=MS, rate=BYTES, stall)"
@@ -253,7 +269,7 @@ def parse_slow_rule(text: str) -> SlowRule:
     return SlowRule(
         regex,
         values.get("after", 0),
-        values.get("delay", 0),
+        min(values.get("delay", 0), MAX_SLOW_DELAY_MS),
         values.get("rate"),
         stall,
         values.get("count"),
