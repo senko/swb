@@ -220,6 +220,133 @@ fn a_single_image_is_scaled_into_its_pixel_snapped_rectangle() {
     assert!((i32::from(gray) - 102).abs() <= 8, "gray {gray}");
 }
 
+/// An image source that says its image is a video frame (`rounds_size`).
+struct VideoFrame(DecodedImage);
+
+impl ImageSource for VideoFrame {
+    fn image(&self, _image: &ImageRef) -> Option<&DecodedImage> {
+        Some(&self.0)
+    }
+
+    fn vector_cache(&self) -> Option<&VectorCache> {
+        None
+    }
+
+    fn rounds_size(&self, _image: &ImageRef) -> bool {
+        true
+    }
+}
+
+/// M15 step 7c1: an opaque video frame is drawn with the Source blend (no read of the
+/// destination). Its pixels equal those of the image draw (`SourceOver`) at a whole-pixel
+/// rectangle, scaled down, up and 1:1, over a colored background and inside a clip.
+#[test]
+fn a_video_frame_draws_the_same_pixels_as_an_opaque_image() {
+    for (w, h, rect) in [
+        (64, 48, Rect::new(10.0, 10.0, 40.0, 30.0)),
+        (16, 12, Rect::new(10.0, 10.0, 80.0, 60.0)),
+        (40, 30, Rect::new(10.0, 10.0, 40.0, 30.0)),
+    ] {
+        let frame = noise(w, h);
+        let clip = Rect::new(0.0, 0.0, 60.0, 100.0);
+        let items = vec![
+            DisplayItem::Rect {
+                rect: Rect::new(0.0, 0.0, 100.0, 100.0),
+                radii: [(0.0, 0.0); 4],
+                color: RED,
+            },
+            DisplayItem::Image {
+                image: ImageRef::Url("x".into()),
+                rect,
+                tile: rect,
+                clip,
+            },
+        ];
+        let image = DecodedImage::from_pixmap(frame.clone());
+        let plain = render_with(items.clone(), 1.0, &OneImage(image, None));
+        let video = render_with(items, 1.0, &VideoFrame(DecodedImage::from_pixmap(frame)));
+        assert_eq!(plain.data(), video.data(), "{w}x{h} into {rect:?}");
+    }
+}
+
+/// Renders a red page with one `frame`-sized image item in `rect`, as a video frame and as a
+/// plain image, inside an open `PushClip(wrap)` when `wrap` is set, at `scale`.
+fn render_video_and_plain(
+    frame: &Pixmap,
+    rect: Rect,
+    clip: Rect,
+    wrap: Option<Rect>,
+    scale: f32,
+) -> (Pixmap, Pixmap) {
+    let mut items = vec![DisplayItem::Rect {
+        rect: Rect::new(0.0, 0.0, 100.0, 100.0),
+        radii: [(0.0, 0.0); 4],
+        color: RED,
+    }];
+    if let Some(push) = wrap {
+        items.push(DisplayItem::PushClip(push));
+    }
+    items.push(DisplayItem::Image {
+        image: ImageRef::Url("x".into()),
+        rect,
+        tile: rect,
+        clip,
+    });
+    if wrap.is_some() {
+        items.push(DisplayItem::PopClip);
+    }
+    let image = DecodedImage::from_pixmap(frame.clone());
+    let plain = render_with(items.clone(), scale, &OneImage(image, None));
+    let video = render_with(
+        items,
+        scale,
+        &VideoFrame(DecodedImage::from_pixmap(frame.clone())),
+    );
+    (plain, video)
+}
+
+/// M15 step 7c1 review: an open `PushClip` that cuts the frame builds a clip mask. The Source
+/// blend would erase the page where the mask coverage is below 1, so the video draw uses
+/// `SourceOver` there: the pixels equal those of the image draw, and the page stays red outside
+/// the clip.
+#[test]
+fn a_video_frame_under_a_cutting_clip_keeps_the_page_around_it() {
+    let frame = noise(64, 48);
+    let rect = Rect::new(10.0, 10.0, 40.0, 30.0);
+    let push = Rect::new(13.3, 14.4, 50.5, 44.7);
+    for scale in [1.0f32, 1.5, 2.0] {
+        let (plain, video) = render_video_and_plain(&frame, rect, rect, Some(push), scale);
+        assert_eq!(plain.data(), video.data(), "scale {scale}");
+        // A pixel inside the frame's rectangle and outside the clip.
+        let (x, y) = ((10.0 * scale) as u32, (14.0 * scale) as u32);
+        assert_eq!(rgb(&video, x, y), (255, 0, 0), "scale {scale}");
+    }
+}
+
+/// M15 step 7c1 review: at an anti-aliased edge of a fractional rectangle the Source and
+/// `SourceOver` blends can differ by one level in a channel (rounding in the pipelines).
+#[test]
+fn a_video_frame_at_a_fractional_rectangle_is_within_one_level() {
+    let cases = [
+        ((3, 5), Rect::new(-20.5, -10.5, 150.0, 120.0), 1.5f32),
+        ((64, 48), Rect::new(10.0, 10.0, 41.0, 31.0), 1.5),
+    ];
+    for ((w, h), rect, scale) in cases {
+        let clip = Rect::new(0.0, 0.0, 100.0, 100.0);
+        let (plain, video) = render_video_and_plain(&noise(w, h), rect, clip, None, scale);
+        let worst = plain
+            .data()
+            .iter()
+            .zip(video.data())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max();
+        assert!(
+            worst <= Some(1),
+            "{w}x{h} into {rect:?} at {scale}: {worst:?}"
+        );
+    }
+}
+
 /// A `width` x `height` image of pseudo-random opaque colors (a linear
 /// congruential generator), the worst case for averages.
 fn noise(width: u32, height: u32) -> Pixmap {

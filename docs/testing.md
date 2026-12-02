@@ -2342,8 +2342,14 @@ poll is quiet. The tool maps `Date.now()` to the clock of the frame log by the m
 A console line is a mark only with swb's console prefix (`[... WARN  console] swbmark ...`); a malformed
 mark line is counted in the run's problems. The rectangle poll (`querySelectorAll` and
 `getBoundingClientRect` every 250 ms, a forced layout) costs CPU in every phase: it cancels in the
-`*_above_page` numbers and is part of the absolute CPU numbers. It is not measured yet; step 7c measures it
-with an A/B run. A scenario that fails (a control that does not appear, an X error) fails its run with a
+`*_above_page` numbers and is part of the absolute CPU numbers. Step 7c1 measured it (docs/performance.md
+"The hero's main thread"): 0.55 to 0.7 points of a core with the page idle, none while the hero plays.
+`--poll tool` (for silent runs only: with `--audio pw-private` there is no automation server, and the tool
+exits with 2 before any run) stops the page's timer after `canplay` and polls through the automation server
+(`window.__swbPoll()`) only while the tool waits for a control; the default is `--poll page`. Diagnosis
+options: `--marks-script FILE` (another init script instead of `gui-marks.js`) and `--rust-log-extra
+DIRECTIVES` (added to the tool's `RUST_LOG`, for example `task-time=debug,swb_engine::document::pipeline=debug,
+swb_engine::document::frame_damage=debug`; the log costs time, so the budgets do not apply). A scenario that fails (a control that does not appear, an X error) fails its run with a
 problem, and the suite goes on with the other runs; a recording that does not finish is a problem and its
 WAV file is not read.
 
@@ -2379,7 +2385,9 @@ Budgets (`--check`; `HERO_LIMITS` in `media_gui.py`, numbers in ADR 0048 "Implem
 frames to 5), never looser than the works limit of M15 works items 9 and 10 unless it is a known miss. The
 works limits and the known misses are one table, `HERO_WORKS`: the known misses are `quality.dropped` (works
 0), `quality.rss_peak_above_idle_mib` (600 MiB) and the three raw sync maxima (one frame period of the file,
-41.7 ms); their budgets stay at swb's level as regression guards until step 7c. The tests check the rule, that
+41.7 ms); their budgets stay at swb's level as regression guards (there is no second part of step 7c: the
+known misses stay listed in `HERO_WORKS` and in the backlog, and the causes are in docs/performance.md "The
+hero's main thread"). The tests check the rule, that
 no other budget is above its works limit, and that each miss has a budget above its limit. Run the two
 suites on an idle machine and say what else ran: `--suite hero --runs 3 --check`, and `--suite hero-audio
 --audio pw-private --runs 3 --check --record-dir DIR`.

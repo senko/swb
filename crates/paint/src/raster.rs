@@ -1437,9 +1437,16 @@ impl Rasterizer<'_> {
         } else {
             SpreadMode::Pad
         };
-        let (blend_mode, opacity) = self
-            .image_blend
-            .unwrap_or((tiny_skia::BlendMode::SourceOver, 1.0));
+        // A video frame (`rounds_size`) is opaque (the pipeline converts it to RGBA with alpha
+        // 255): Source gives the pixels of SourceOver (within 1 level per channel at an
+        // anti-aliased edge of a fractional rectangle) and skips the read of the destination.
+        // Under a clip mask (an open `PushClip` that cuts the piece) Source would write
+        // transparent pixels where the coverage is below 1, so the draw uses SourceOver there.
+        let (blend_mode, opacity) = self.image_blend.unwrap_or(if rounds_size {
+            (tiny_skia::BlendMode::Source, 1.0)
+        } else {
+            (tiny_skia::BlendMode::SourceOver, 1.0)
+        });
         let paint = Paint {
             shader: Pattern::new(
                 pixmap.as_ref(),
@@ -1456,7 +1463,15 @@ impl Rasterizer<'_> {
             let Some(r) = skia_rect(piece) else {
                 continue;
             };
-            self.draw(piece, |p, t, m| p.fill_rect(r, &paint, t, m));
+            self.draw(piece, |p, t, m| {
+                if m.is_some() && paint.blend_mode == tiny_skia::BlendMode::Source {
+                    let mut over = paint.clone();
+                    over.blend_mode = tiny_skia::BlendMode::SourceOver;
+                    p.fill_rect(r, &over, t, m);
+                } else {
+                    p.fill_rect(r, &paint, t, m);
+                }
+            });
         }
     }
 

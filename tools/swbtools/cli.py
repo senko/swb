@@ -309,6 +309,9 @@ def cmd_media_gui(args: argparse.Namespace) -> int:
         daemon_dir=Path(args.dir) if args.dir else None,
         log_dir=args.log_dir,
         record_dir=args.record_dir,
+        rust_log_extra=args.rust_log_extra,
+        marks_script=args.marks_script,
+        poll=args.poll,
         hero_runner=media_gui_hero,
     )
     return media_gui(cases, options, args.check, args.json)
@@ -843,6 +846,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", type=Path, metavar="FILE", help="write the results as JSON")
     p.add_argument("--swb", type=Path, help="path of the swb binary (a release build with media)")
     p.add_argument("--log-dir", type=Path, help="write the frame log of each run to a file here")
+    p.add_argument(
+        "--poll",
+        choices=["page", "tool"],
+        default="page",
+        help="the hero's control rectangles: polled by the page's timer (250 ms) or by the tool "
+        "while it waits for a control (silent runs only)",
+    )
+    p.add_argument(
+        "--marks-script",
+        type=Path,
+        help="the hero's init script instead of tools/player/gui-marks.js (a diagnosis variant)",
+    )
+    p.add_argument(
+        "--rust-log-extra",
+        metavar="DIRECTIVES",
+        help="log directives that follow the tool's own RUST_LOG (a diagnosis: "
+        "`task-time=trace,swb_engine::document::pipeline=debug`; it costs time, "
+        "so the budgets do not apply)",
+    )
     p.add_argument(
         "--record-dir",
         type=Path,

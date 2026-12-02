@@ -902,6 +902,7 @@ impl ScriptRuntime {
             .set_deadline(started.checked_add(self.time_limit.min(remaining)));
         let scope = self.rt.heap_mut().open_scope();
         let result = body(&mut self.rt);
+        let body_done = started.elapsed();
         if let Err(error @ (ScriptError::Terminated(_) | ScriptError::Internal(_))) = &result {
             report_line(&self.rt, name, &error.to_string());
             self.count_termination(error);
@@ -910,6 +911,7 @@ impl ScriptRuntime {
             report_line(&self.rt, name, &error.to_string());
             self.count_termination(&error);
         }
+        let microtasks_done = started.elapsed();
         if let Err(error) = self.rt.heap_mut().close_scope(scope) {
             log::warn!("the handle scope of a task was not the last one: {error:?}");
         }
@@ -935,6 +937,19 @@ impl ScriptRuntime {
             log::Level::Trace
         };
         log::log!(target: "task-time", level, "{name}: {:.3} ms", elapsed.as_secs_f64() * 1e3);
+        if level == log::Level::Debug {
+            // Where a long task spent it: the body, the microtask checkpoint, the rest
+            // (the collection between tasks, the cleanup tasks). `elapsed` excludes the message
+            // cost, the body and microtask times include it: with messages in the task the
+            // parts can add up to more than `elapsed`, and the rest saturates at 0.
+            log::debug!(
+                target: "task-time",
+                "  the body {:.3} ms, the microtasks {:.3} ms, the rest {:.3} ms",
+                body_done.as_secs_f64() * 1e3,
+                microtasks_done.saturating_sub(body_done).as_secs_f64() * 1e3,
+                elapsed.saturating_sub(microtasks_done).as_secs_f64() * 1e3
+            );
+        }
         let stats = self.rt.heap().stats();
         if stats.collections != collections {
             log::debug!(

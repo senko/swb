@@ -169,6 +169,11 @@ impl DocumentState {
             }
         };
         self.timings.raster = started.elapsed();
+        log::debug!(
+            "raster: {:?} (damage {:?})",
+            self.timings.raster,
+            self.timings.damage
+        );
         match &damage {
             Damage::None => {}
             Damage::Full => self.draw_indicators(target, None, fonts),

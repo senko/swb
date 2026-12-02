@@ -1183,7 +1183,11 @@ impl ApplicationHandler<UserEvent> for App {
         self.flush_move();
         self.apply_wheel();
         // The page's event loop: the timers and other tasks that are due.
+        let pump_started = self.frame_log.enabled().then(Instant::now);
         let pump = self.page.pump();
+        if let Some(started) = pump_started {
+            self.frame_log.add_pump(started.elapsed());
+        }
         if pump.changed {
             // Tasks may have settled what a waiting request waits for.
             self.process_automation(event_loop);

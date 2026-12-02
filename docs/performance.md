@@ -229,6 +229,17 @@ media at=100.500000 wakeups=640 shown=300 dropped=0 decoded=306 converted=300
   core for an AAC file; the demux thread wakes about twice a second per
   playing audio element (the timed wait for room in the ring).
 
+- `thread at=T wakeups=N busy=S pump=S redraw=S` (M15 step 7c1): at most
+  twice a second, when the thread was busy: the seconds that the main
+  thread's batches took since the last such line (`new_events` to the end of
+  `about_to_wait`), of which the page's `pump` (tasks, the rendering update
+  with the animation frame callbacks and the style and layout that they
+  force, the media steps) and the redraws (render, composition, present);
+  the rest is the handling of window events. `RUST_LOG=task-time=debug`
+  adds, for each task of 1 ms or more, the split into the script body, the
+  microtask checkpoint and the rest; `swb_engine::document::frame_damage=debug`
+  adds a `raster: D (damage D)` line to each render that rasterized.
+
 The log costs a few counters per event; the clock reads and the lines exist
 only at the debug level. `swbtools gui-latency` (docs/testing.md) reads
 these lines. Together with `RUST_LOG=swb_engine::document::pipeline=debug`
@@ -333,6 +344,306 @@ the video thread (conversion) 8.5 to 8.9 %, eight decode threads 0.7 to
 video capture) at 10 % of a core: CPU 8 to 17 % higher, within the limits;
 the one line of the sync over a frame period was in a run with that
 process. ADR 0047 "Implementation notes (M14 feature 10b)".
+
+## The hero's main thread (M15 step 7c1)
+
+Release build with media, GUI on a private Xvfb, window 1280 x 720 (the
+viewport is 1280 x 720 for the hero and 1280 x 680 for the plain page),
+silent. The hero is `hero:session:full` (the replay of
+`fixtures/js/videojs-player`), the plain page is `1080p:playing:full` (M14).
+The owner's desktop ran: Chrome's GPU process at 70 % of a core, Firefox at
+20 %, load average 2.0 to 2.5. Runs, logs and the scripts: `out/m15-f7c/`.
+Chromium was not run in this step. No `perf` is installed, so the stages
+come from the logs: `swbtools media-gui --rust-log-extra
+task-time=debug,swb_engine::document::pipeline=debug,swb_engine::document::frame_damage=debug`
+(the log costs a few percent of the thread; the numbers below are from one
+such run of 10 s, 433 presents, and agree with two more) and a new `thread`
+line of the frame log ("The frame log of the GUI (M11)").
+
+### Where the time goes, hero `playing`
+
+43.3 presents a second; 24 carry a new video frame, 19 do not. The main
+thread is 98 % busy (the share of step 7a's runs without the debug log; all
+threads 107 %). In the logged run of the table below it is 102 % (the log
+itself costs some), by the `thread` line: the page's pump 45 %, the redraws
+56 %. Milliseconds per present:
+
+| Stage | Median | p90 | ms per second | Share of the thread |
+|---|---|---|---|---|
+| script: the animation frame callback task (the callback 0.2, the microtask checkpoint 2.8) | 2.98 | 3.15 | 134 | 13 % |
+| style: a full restyle of the document, and the targeted restyle of the animated elements | 4.00 | 4.21 | 174 | 17 % |
+| layout of the whole document | 1.61 | 1.68 | 70 | 7 % |
+| display list | 0.72 | 0.78 | 28 | 3 % |
+| raster, all presents (with a new video frame 14.55, without 7.83) | 13.96 | 14.87 | 500 | 50 % |
+| composition into the window buffer | 0.35 | 0.49 | 13 | 1 % |
+| present | 0.01 | 0.01 | 0.2 | 0 % |
+| the rest: timers, observers, media events, the loop | | | about 80 | 8 % |
+
+The video's conversion to RGBA and its upload are not on this thread: the
+video thread takes 1.4 % of a core and the eight decode threads about 1 %
+each. The pump's share (script, style, layout) is the page's own work.
+
+### Why 43 presents a second, and what each changes
+
+The page's `requestAnimationFrame` callbacks come from one place: the
+`time` store of Video.js 10 (`volume.Cnpbkj37.js`): while the video plays,
+it calls `requestAnimationFrame` again after each frame and sets the
+store's `currentTime` when it changed (in swb, `currentTime` moves on every
+page frame). Each set makes the subscribers render: React updates the time
+slider (its fill and thumb) and, twice a second, the time text. One
+callback runs per frame (`pf` of the trace: 1). What the DOM changes per
+frame: the `style` attribute of `.media-time-slider-chapter` and of
+`.media-slider`, and `aria-valuenow` of `.media-slider-thumb`; every 0.5 s
+also the text and `datetime` of the two `time` elements, `aria-label` and
+`aria-valuetext`. Nothing is inserted or removed.
+
+Why 43 and not 60: the data does not measure a cause. A present costs about
+23 ms of the thread (the table's ms per second add up to about 1000, over
+43.3 presents: the stages 21 ms and the rest 2 ms), so a thread that is busy
+all the time cannot run more than about 43 presents a second. This is a
+derivation from the numbers, not a measured cause.
+
+| Present | Per second | What changed | Style | Layout | Raster |
+|---|---|---|---|---|---|
+| with a new video frame | 24 | the frame (generation of its image) and the slider | full restyle 4.0 ms | 1.6 ms | full, 14.55 ms (the damage is 8 rectangles, more than half of the viewport) |
+| the page only | 19 | the slider | full restyle 4.0 ms | 1.6 ms | one rectangle of 1280 x 187 px, 7.83 ms |
+
+The restyle is a full one every time (`full restyle after DOM changes
+(Containers)`, 434 of 434): the skin's rules are `@container media-root
+(...)` and `@container not style(...)`, the slider's elements read a query
+container, and the targeted restyle gives up when a restyled element read
+one (ADR 0041 section 4, item 5). A frame whose callbacks change nothing
+does less: the frames of the paused phase (4.3 a second with the init
+script's poll, 0.3 without it) cost about 1 ms: the targeted restyle of the
+9 elements of the page's CSS animations (0.2 to 0.4 ms), the paint-only
+refresh and the display list (0.35 to 0.6 ms); no layout, and no raster
+(the damage is none). A new video frame alone, in the plain page,
+rasterizes the video's rectangle, which is the whole viewport there
+(`damage: full raster (2 rectangles cover more than half of the
+viewport)`, 720 of 722 presents); in a box on a page (M14) the region
+raster draws only the box.
+
+### Against the plain page
+
+`1080p:playing:full:20`, three runs (before the fixes): CPU 46.05, 45.9,
+48.7 %, the main thread 29.5, 29.7, 30.7 %, 30 presents a second, no
+dropped frame; the pump is 0.2 % of the thread and the redraw 29 %: the
+raster is 9.0 ms per present (the video, 1920 x 1080 into 1280 x 680). The
+hero's 43 presents cost 14.6 ms (with a video frame: 9 ms of video and 5.6
+ms of the page's overlays) or 7.8 ms (without), and the pump adds 10 ms per
+present (the script, style and layout above). So the video itself is about
+a fifth of the hero's thread (9 ms for 24 frames a second); the page around
+it is the rest: its overlays (5.6 ms for each frame, 7.8 ms for each
+page-only present), and the pump (10 ms for each present).
+
+### The peak memory at 2160p
+
+`hero:quality:full`, three runs with a sampler of `/proc` every 0.1 s
+(`rss_sampler.py`, in the notes of the step; at each new maximum it adds up
+the mappings of `smaps` by kind). The harness number is `VmHWM` above the
+page before play: 640.1, 645.6, 635.6 MiB (limit 600). RSS of run 1 against
+the actions (seconds from the click on play):
+
+| Time | Event | RSS, MiB |
+|---|---|---|
+| before | the page loaded | 458 |
+| 6 s | 720p playing | 613 |
+| 16 s | 360p chosen and playing; 2160p chosen at 16.7 s | 654 |
+| 18.1 s | the 2160p segments are loaded, the video is still 360p | 809 |
+| 20.1 s | the video is 3840 x 2160 | 1063 |
+| 20.4 s | peak | 1097 |
+| 20 to 32 s | 2160p playing | 1060 to 1080 |
+| 32 s | Auto: 720p again; the 2160p pipeline closes | 765 |
+| 36 s | | 730 |
+
+Shares of the +639 MiB at the peak: +196 while the page plays at 720p and
+360p (page growth, the first pipelines); +155 while the 2160p segments
+arrive (page side: the response body, the `ArrayBuffer` copy of `response`,
+the `appendBuffer` snapshot and the frames' own `Arc`s, until the next
+collection: ADR 0048 "the cost table"); +254 when the 2160p pipeline opens,
+and +34 above that for a moment. The 295 MiB that go at the switch back are
+the pipeline: a queue of 2 frames and the 3 extra pixmaps (ADR 0047 section
+6) are 5 x 33.2 MB = 166 MB, and the decoder's frame threads probably hold
+the rest. Measured: the RSS before and after the switch, and the sums by
+kind below. Not measured: the size of FFmpeg's own frames (the "130 MB" of
+the notes is an estimate from the frame size and the thread count). The 116
+MiB that stay are the 2160p data in the source buffers and the page's heap.
+
+By kind of mapping at the sampled maximum, from the `.cats` files of the
+runs (KiB there, MiB here). The sampler sorts the mappings by address
+alignment, not by owner, so the names are the likely owners. The kinds,
+fixed: glibc arenas are the mappings that start at a 64 MiB boundary
+(`arena64-full`, which also end at one, plus `arena64-start`; FFmpeg's
+frames and its thread arenas); jemalloc is `anon-2M` (anonymous mappings
+that start at a 2 MiB boundary) plus `anon-other` (the other anonymous
+mappings of 8 KiB and more); file is the mapped files; the rest is
+`anon-small` (under 8 KiB), `heap-brk` and the stacks. The sample of a
+run is the RSS at its own maximum, so it differs from the harness's
+`VmHWM`.
+
+| Run | RSS | glibc arenas | jemalloc | file | rest |
+|---|---|---|---|---|---|
+| `mem-hero-decay0` (jemalloc decay 0) | 972.8 | 288.9 | 605.1 | 43.3 | 36.3 |
+| `fix-hero-1` (after the fixes) | 1081.9 | 516.9 | 469.3 | 44.0 | 54.8 |
+| `fix-hero-2` (after the fixes) | 1069.1 | 329.9 | 657.7 | 43.8 | 42.3 |
+| `fix-hero-3` (after the fixes) | 1018.6 | 319.9 | 607.5 | 43.9 | 47.3 |
+| `fix-hero-d1000` (decay 1000 ms) | 1075.9 | 84.2 | 897.1 | 43.3 | 50.3 |
+| `mem-4k` (plain 4K file) | 498.1 | 194.4 | 258.8 | 37.7 | 7.3 |
+| `fix-4k` (plain 4K file) | 502.5 | 208.4 | 252.0 | 38.6 | 3.5 |
+
+The split between the two allocators moves by 200 MiB from run to run at
+the same total (glibc arenas 320 to 517, jemalloc 469 to 658 in the three
+default runs): which one holds the freed memory when the pipeline opens
+varies. The plain 4K file (`4k:playing:full:20`) peaks at 515 MiB (85
+idle). jemalloc's decay
+(`_RJEM_MALLOC_CONF=dirty_decay_ms:0,muzzy_decay_ms:0`) took the peak to
+991 MiB (548 above the page) and the settled value after the switch to 632
+to 648 (726 to 730), with 42 frames dropped instead of 33 to 35 (one run:
+the purge of each reduction level may cost page faults); with
+`dirty_decay_ms:1000,muzzy_decay_ms:0` the peak stayed at 1083 MiB (629.8
+above). The peak is bounded: by the queue and the budgets of ADR 0047 (2
+GiB of frames in all), by the eight decode threads, and by the 36 s of the
+stream in the source buffers; it does not grow with the time played (flat
+from 20 to 32 s). One of the runs after the fixes made its first quality
+choice at 15.8 s instead of 3.8 s (the tool's retry), so 2160p came at 32 s
+and the peak was 575 MiB above the page: the peak depends on how much freed
+memory the allocators hold when the pipeline opens, and varies by 60 MiB
+between runs.
+
+### The init script's rectangle poll
+
+`hero:session:full`, 20 s phases, three runs of each, alternating
+(`--poll page`: the 250 ms timer of `tools/player/gui-marks.js`; `--poll
+tool`: the timer stops after `canplay` and the tool calls
+`window.__swbPoll()` through the automation server only while it waits for
+a control). CPU % of the process:
+
+| Phase | Page poll | Tool poll | Difference |
+|---|---|---|---|
+| loaded (before play) | 2.1, 2.15, 2.1 | 1.4, 1.55, 1.35 | 0.7 |
+| playing | 107.4, 108.1, 107.85 | 107.2, 107.9, 108.3 | 0 |
+| paused | 1.05, 1.2, 1.2 | 0.5, 0.6, 0.6 | 0.6 |
+| ended | 1.1, 1.25, 1.2 | 0.55, 0.55, 0.6 | 0.6 |
+
+The poll costs 0.55 to 0.7 points of a core while the page is idle and
+nothing while the hero plays (its forced layout runs the work that the next
+frame would do). That is under the limit of 1 point, so the budgets stay as
+they are; `--poll tool` is in the tool for a run that wants the page
+without it (the paused page presents 0.3 frames a second instead of 4.3).
+It is for silent runs only: a sound run (`--audio pw-private`) has no
+automation server, and the tool rejects the combination.
+
+### Fixes made
+
+Two changes in the paint crate, both local, each with a test; the other
+causes above are too large for this step (see "Proposals for later").
+
+1. **A video frame is drawn with the `Source` blend** (`Rasterizer::image`,
+   for `rounds_size`, which only video frames have): the frame is opaque
+   (the pipeline converts to RGBA with alpha 255), so `Source` gives the
+   pixels of `SourceOver` (within 1 level per channel at the anti-aliased
+   edge of a fractional rectangle; equal for whole-pixel rectangles) and
+   skips the read of the destination. It applies only to frames that no
+   clip cuts: with a clip mask (an open `PushClip` that cuts the frame, for
+   example a video half scrolled out of an `overflow: hidden` box) `Source`
+   would write transparent pixels where the mask coverage is below 1, so
+   the draw keeps `SourceOver` there. Tests:
+   `a_video_frame_draws_the_same_pixels_as_an_opaque_image` (equal bytes,
+   scaled down, up and 1:1, over a colored background and in a clip),
+   `a_video_frame_under_a_cutting_clip_keeps_the_page_around_it` (a cutting
+   `PushClip`, scales 1, 1.5 and 2) and
+   `a_video_frame_at_a_fractional_rectangle_is_within_one_level`. Plain
+   1080p page, three runs: CPU 46.05, 45.9, 48.7 % to 42.35, 43.75, 43.55
+   %; main thread 29.5, 29.7, 30.7 % to 26.5, 27.1, 26.7 % (the raster 9.0
+   ms a frame to about 8); these runs are from before the mask fallback.
+2. **The halving of a 2160p frame takes half the time** (`reduce::halve_both`:
+   the four channels of a pixel in one `u32`, whole rows; the same bytes as
+   the loop before, test `halving_both_axes_equals_the_pixel_loop`). A frame
+   drawn at a scale under 0.5 (3840 x 2160 into 1280 x 720) is drawn from a
+   halved copy that paint makes on the page thread: 12 ms before, 6 ms now
+   (the halving alone). Plain 4K file, CPU 114.4 % (one run before the
+   fixes) to 96.6, 95.5, 107.7 % (three runs after), main thread 52.3 % to
+   32.5, 32.1, 38.0 %: these numbers include both fixes (the halving and
+   the Source blend), the baseline is a single run, and the third run after
+   is noisy (video thread 13 %). The peak RSS does not change (514.7 to
+   519.7, 513.6, 516.1 MiB). In the hero the full raster of a present at
+   2160p goes from 27.7 ms (median, 70 presents) to 17.7 and 19.9 ms (two
+   runs), and at 720p from 15.7 to 14.2 and 15.1 ms (the Source blend).
+
+The hero's budgets (`--suite hero --runs 3 --check` after the fixes, 7a's
+worst of three in brackets): `session` playing CPU 108.7, 107.5, 107.9 %
+in the first set and 107.7 to 107.95 % in the repeat (107.85); `quality`
+CPU 125.57, 124.33, 126.31 % (125.73), settled memory above the page
+272.2, 275.1, 259.8 MiB (270.8), peak 630.6, 637.3, 639.1 MiB (643.2),
+dropped frames 29, 34, 31 (30). The numbers did not move beyond the noise,
+so `HERO_LIMITS` stay as step 7a set them (`worst` fields and limits
+unchanged), and every known miss stays: the dropped frames fall where the
+menu opens and closes and at the switches (14 to 18 s, 25 to 28 s), not at
+2160p itself, and the page's pump (script, style, layout: 10 ms a present)
+and its overlays are untouched. The first set of three `session` runs had
+one outlier (a paused seek to `seeked` in 79 ms, limit 55; the other two 35
+and 30), and a repeat of the case passed all 12 budgets (35 ms at most).
+The check output is in `out/m15-f7c/hero-check.out` and
+`hero-check-session2.out`. The sound suite (`hero-audio`) was not rerun as
+a check: the fixes cannot make the page draw later. Three runs of
+`hero:sync:full` with sound on the private daemon (no problems, no gap
+longer than in 7a) gave `media - video` maxima of 79.1, 72.0, 79.7 ms over
+the stream (limit 100), 84.7, 84.0, 86.3 ms after the seeks (105) and
+127.5, 121.6, 94.6 ms after the quality choices (150), and the diagnostic
+excess over a period plus the draw time of 58.9, 53.2, 28.1 ms after the
+choices, where the limit is 55 (7a's worst of three: 43.6). So the limits
+of 7a stay, and one run is over the diagnostic limit of the switches; the
+cause is not known (the load of the machine, or the spread of these
+numbers, which 7a measured with three runs only).
+
+### Proposals for later
+
+Each is a backlog line (cause, numbers, the fix, its size); none is
+started.
+
+1. **Style and layout on every page frame** (24 % of the hero's thread,
+   5.6 ms a present). The slider's `style` and `aria-valuenow` writes make
+   a full restyle (4.0 ms) and a layout (1.6 ms) at each of the 43 frames,
+   because the targeted restyle gives up with `FullReason::Containers` when
+   a restyled element read a query container. Fix: let the targeted pass
+   restyle such an element when the container log holds the current sizes:
+   evaluate its conditions against the logged sizes, add its new reads to
+   the log and the set of readers (ADR 0041 section 4 item 5, ADR 0038
+   section 6). The oracle tests compare the log entry by entry and need
+   "the same results, no fewer reads". Size: medium (style crate, ADR 0041
+   update). Saving: about 4 to 5 ms a present, 20 points of the thread.
+2. **The video draw on the page thread** (8 ms a frame at 1080p into 1280 x
+   720 after fix 1; 6 ms more for a 2160p frame after fix 2). Fix: scale on
+   the video thread to the device size of the box (swscale), only for an
+   axis-aligned box without a mask, so that paint copies 1:1; headless and
+   screenshots keep the native frame. Size: large (media API for a target
+   size per element, engine sync with the layout, a paint path for an
+   exact-size frame, the pixel tests against Chromium). Saving: about 7 ms
+   a video frame.
+3. **The overlay raster** (the 19 presents a second without a new frame
+   redraw the 1280 x 187 px of the control bar in 7.8 ms, because the video
+   under it is drawn again; a new frame rasterizes everything: 8
+   rectangles, more than half of the viewport). Fix: draw the video in a
+   layer of its own under the page's overlay, so that a page-only present
+   redraws the overlay and a new frame redraws the video and blends the
+   overlay. Size: large (paint: layers across a video item; damage).
+   Saving: about 6 ms on those presents.
+4. **React in the engine** (2.8 ms of microtasks in each animation frame
+   task, 13 % of the thread; the callback is 0.2 ms): the store update and
+   the render of the slider and the time display. Fix: engine speed (a
+   profile of the render, then the hot natives). Size: open.
+5. **The raster on its own thread**: it is half of the hero's thread.
+6. **The 2160p peak memory** (634 to 646 MiB above the page, limit 600).
+   The parts are above; each fix is small to medium: four decode threads
+   above 1080p (about 50 MB; needs a throughput check at 24 fps); the bytes
+   of an XHR body moved into the `ArrayBuffer` with a collection after a
+   large charge (128 MB, ADR 0048 notes); a way to set glibc's arena
+   options for FFmpeg's threads (the arenas hold 289 to 517 MiB at the
+   sampled maximum; no safe way is in the code today). jemalloc's decay at
+   0 takes 106 MiB off the peak and costs frames in one run; at 1000 ms it
+   does nothing.
+7. **Page thread collections** of 20 to 24 ms (two in 12 s while the hero
+   plays, with 76 and 106 MiB live).
 
 ## Baseline
 

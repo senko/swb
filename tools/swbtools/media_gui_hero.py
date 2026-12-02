@@ -58,6 +58,7 @@ import struct
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -112,6 +113,11 @@ SYNC_SWITCH_S = 7.5
 """The seconds that the `sync` case plays after a seek and after a quality
 choice before the next action."""
 QUALITY_CHOICES = ("q360", "q2160", "qauto")
+POLL_JS = "window.__swbPoll && (window.__swbPoll(), true)"
+POLL_STOP_JS = "window.__swbPollStop && (window.__swbPollStop(), true)"
+POKE_EVERY_S = 0.25
+"""The time between two polls of the page's rectangles that the tool runs itself (`--poll tool`):
+the period of the page's own timer."""
 
 
 # ----- Marks -----
@@ -181,6 +187,32 @@ class MarkLog:
         self.malformed = 0
         """The number of console lines that began a mark and were malformed."""
         self.offset = 0.0
+        self.poke: Callable[[], None] | None = None
+        """Runs one poll of the page's rectangles (`window.__swbPoll()`, through the automation
+        server); set when the page's timer is off (`--poll tool`). The waits call it."""
+        self.poked = 0.0
+        self.stop_poll: Callable[[], None] | None = None
+        """Stops the page's own timer (`window.__swbPollStop()`); set with `poke`."""
+
+    def tool_polls(self) -> None:
+        """Hands the poll to the tool: the page's timer stops, and the waits call
+        `poll_now`. A failure leaves the page's timer on (the waits still work)."""
+        if self.stop_poll is None:
+            return
+        try:
+            self.stop_poll()
+        except Exception as error:
+            log.warning("cannot stop the page's poll: %s", error)
+
+    def poll_now(self) -> None:
+        """Runs one poll of the page (at most every `POKE_EVERY_S`) when the tool polls."""
+        if self.poke is None or monotonic() - self.poked < POKE_EVERY_S:
+            return
+        self.poked = monotonic()
+        try:
+            self.poke()
+        except Exception as error:  # the page may be busy or gone; the wait times out then
+            log.warning("cannot poll the page: %s", error)
 
     def refresh(self) -> None:
         """Reads the lines that arrived since the last call."""
@@ -246,6 +278,7 @@ class MarkLog:
         a timeout."""
         end = time.monotonic() + timeout_s
         while time.monotonic() < end:
+            self.poll_now()
             self.refresh()
             rect, since = self.rects.get(name, (None, 0.0))
             if rect is not None and since >= after and monotonic() - since >= stable_s:
@@ -258,6 +291,7 @@ class MarkLog:
         RuntimeError on a timeout."""
         end = time.monotonic() + timeout_s
         while time.monotonic() < end:
+            self.poll_now()
             self.refresh()
             if self.popovers == count:
                 return
@@ -656,6 +690,7 @@ class Hero:
         """Waits for `canplay`, then the page settles."""
         if self.marks.wait_mark("canplay", 0.0, 30.0) is None:
             raise RuntimeError("the hero did not reach canplay in 30 s")
+        self.marks.tool_polls()
         time.sleep(settle_s)
 
 
@@ -938,13 +973,14 @@ def analyze(case: Case, hero: Hero, log_data: Log, page: dict[str, Any] | None) 
 # ----- The process -----
 
 
-def hero_page_args(case: Case) -> list[str]:
-    """The page's arguments: JavaScript, the marks, the replay of the fixture
+def hero_page_args(case: Case, marks_script: Path | None = None) -> list[str]:
+    """The page's arguments: JavaScript, the marks (`marks_script` replaces
+    `tools/player/gui-marks.js`: a diagnosis variant), the replay of the fixture
     and, for `stall`, the slow rule; then the URL."""
     args = [
         "--js",
         "--init-script",
-        str(paths.repo_root() / MARKS_SCRIPT),
+        str(marks_script or paths.repo_root() / MARKS_SCRIPT),
         "--replay",
         str(paths.js_fixture_dir(FIXTURE)),
     ]
@@ -973,7 +1009,9 @@ def run_hero(case: Case, options: Options) -> dict[str, Any]:
     reader_problem: str | None = None
     try:
         display = XDisplay(display_name)
-        gui = start_swb(options, display_name, work, HERO_URL, hero_page_args(case))
+        gui = start_swb(
+            options, display_name, work, HERO_URL, hero_page_args(case, options.marks_script)
+        )
         reader = LogReader(gui.stderr)
         reader.start()
         browser = None if sound else automation.Browser(automation.read_address(gui), gui)
@@ -985,6 +1023,13 @@ def run_hero(case: Case, options: Options) -> dict[str, Any]:
         if sound and options.record_dir is not None and options.daemon_dir is not None:
             recorder = _start_recorder(options, case)
         hero = Hero(display, MarkLog(reader), gui.pid)
+        if browser is not None and options.poll == "tool":
+            hero.marks.poke = lambda: browser.call(
+                "page.evaluate", expression=POLL_JS, timeoutMs=5_000
+            )
+            hero.marks.stop_poll = lambda: browser.call(
+                "page.evaluate", expression=POLL_STOP_JS, timeoutMs=5_000
+            )
         scenario_error = run_scenario(case, hero, seconds)
         page_state = _page_state(browser)
         gui_status = gui.poll()

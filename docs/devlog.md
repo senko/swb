@@ -4,6 +4,31 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-02: M15 step 7c, the hero's main thread
+
+- Measured where the window's main thread spends its 98 % while the
+  videojs.org hero plays: raster 50 %, a full restyle 17 %, the page's
+  animation frame script 13 % (mostly React), layout 7 %. The video
+  itself is about a fifth; the page around it is the rest.
+- Learned: the page asks for 43 frames a second because Video.js 10
+  writes the slider's position on every animation frame, and each write
+  restyles the whole document, because the skin's `@container` rules stop
+  swb's targeted restyle. The init script's rectangle poll costs under 1
+  point of a core, so the budgets keep it.
+- The 2160p memory peak is bounded: the page's copies of the 2160p
+  segments, the 2160p pipeline (frame queue and decoder threads), and
+  the allocators' freed pages.
+- Two small fixes in paint: video frames are drawn without reading the
+  page under them, and 2160p frames are halved twice as fast (plain 4K
+  page: main thread 52 % to about 34 %). The hero's numbers did not move
+  beyond the noise; the known misses stay.
+- Owner decision: there is no second part of 7c. The large causes (the
+  restyle on each frame, a layer for the video, scaling on the video
+  thread, raster on its own thread, script speed) are backlog lines and
+  do not extend M15.
+- Next: step 7b (hostile streams, each works item against its tests, the
+  other targets, the build without media), then the maintenance review.
+
 ## 2026-12-02: M15 step 7a, the hero in the GUI
 
 - `swbtools media-gui` runs the videojs.org hero in the window (release

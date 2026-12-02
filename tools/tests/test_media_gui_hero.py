@@ -126,6 +126,51 @@ def test_a_rectangle_must_be_stable_and_newer_than_the_action() -> None:
         marks.wait_popovers(0, timeout_s=0.1)
 
 
+def test_the_tool_polls_the_page_while_it_waits_for_a_control() -> None:
+    now = monotonic()
+    lines = [("[x WARN  console] swbrect play 1 2 3 4", now - 5.0)]
+    marks = mh.MarkLog(FakeReader(lines))  # type: ignore[arg-type]
+    calls: list[str] = []
+    # Without `poke` (the page's own timer polls) a wait calls nothing.
+    assert marks.wait_rect("play") == [1.0, 2.0, 3.0, 4.0]
+    marks.poke = lambda: calls.append("poll")
+    marks.stop_poll = lambda: calls.append("stop")
+    marks.tool_polls()
+    assert marks.wait_rect("play") == [1.0, 2.0, 3.0, 4.0]
+    assert calls == ["stop", "poll"]
+    # At most one poll in `POKE_EVERY_S`; a failing poll is a warning, the wait goes on.
+    marks.wait_rect("play")
+    assert calls == ["stop", "poll"]
+
+    def broken() -> None:
+        raise OSError("gone")
+
+    marks.poked = 0.0
+    marks.poke = broken
+    assert marks.wait_rect("play") == [1.0, 2.0, 3.0, 4.0]
+
+
+def test_the_diagnosis_options_reach_swb(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    script = tmp_path / "marks.js"
+    args = mh.hero_page_args(Case("hero", "session", "full"), script)
+    assert args[args.index("--init-script") + 1] == str(script)
+    binary = tmp_path / "swb"
+    binary.write_text('#!/bin/sh\necho "LOG:$RUST_LOG"\n', encoding="utf-8")
+    binary.chmod(0o755)
+    monkeypatch.setattr(mg, "have_systemd_scope", lambda: False)
+    work = tmp_path / "work"
+    work.mkdir()
+    for extra, expected in (
+        (None, mg.RUST_LOG),
+        ("task-time=debug", mg.RUST_LOG + ",task-time=debug"),
+    ):
+        options = mg.Options(binary=binary, audio="none", tmp=tmp_path, rust_log_extra=extra)
+        out, _ = mg.start_swb(options, ":99", work, mh.HERO_URL, args).communicate(timeout=30)
+        assert out.strip() == f"LOG:{expected}"
+        work = tmp_path / ("work" + str(extra))
+        work.mkdir()
+
+
 def sync(at: float, video: float, media: float | None = None, audio: bool = True) -> SyncLine:
     return SyncLine(at, video, video + 0.01 if media is None else media, audio)
 

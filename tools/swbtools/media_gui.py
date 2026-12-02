@@ -421,7 +421,7 @@ def parse_log(lines: list[str]) -> Log:
             )
         elif _STREAMING.search(line):
             result.streaming += 1
-        elif " batch start=" not in line:
+        elif " batch start=" not in line and "swb::gui] thread at=" not in line:
             result.other.append(line.rstrip())
     return result
 
@@ -696,6 +696,13 @@ class Options:
     record_dir: Path | None = None
     """With `--audio pw-private`, the hero's sound cases record the null sink's
     monitor here (a WAV file per run) and check it for gaps."""
+    poll: str = "page"
+    """Who polls the hero's control rectangles: `page` (the init script's 250 ms timer) or
+    `tool` (the tool, while it waits for a control; silent runs only)."""
+    marks_script: Path | None = None
+    """The hero's init script instead of `tools/player/gui-marks.js` (a diagnosis variant)."""
+    rust_log_extra: str | None = None
+    """Log directives added after the tool's own `RUST_LOG` (a diagnosis)."""
     hero_runner: Callable[["Case", "Options"], dict[str, Any]] | None = None
     """Runs one hero case (`media_gui_hero.run_hero`; `cli.py` passes it, so
     that this module does not import the hero's)."""
@@ -797,9 +804,10 @@ def start_swb(
     hero's `--replay`, `--init-script` and URL. The silent mode adds
     `--no-audio-output` and `--remote-port 0` to them."""
     set_env = {"DISPLAY": display, "XDG_SESSION_TYPE": "x11"}
+    extra = f",{options.rust_log_extra}" if options.rust_log_extra else ""
     if options.audio == "pw-private":
         assert options.daemon_dir is not None
-        set_env["RUST_LOG"] = AUDIO_RUST_LOG
+        set_env["RUST_LOG"] = AUDIO_RUST_LOG + extra
         for line in pw_private.env_lines(options.daemon_dir):
             name, _, value = line.partition("=")
             set_env[name] = value
@@ -810,7 +818,9 @@ def start_swb(
         runtime = work / "empty-runtime"
         runtime.mkdir(mode=0o700)
         set_env.update(
-            RUST_LOG=RUST_LOG, PIPEWIRE_RUNTIME_DIR=str(runtime), XDG_RUNTIME_DIR=str(runtime)
+            RUST_LOG=RUST_LOG + extra,
+            PIPEWIRE_RUNTIME_DIR=str(runtime),
+            XDG_RUNTIME_DIR=str(runtime),
         )
         args = ["--no-audio-output", "--remote-port", "0"]
         args += page_args if page_args is not None else ["--js", "about:blank"]
@@ -1083,8 +1093,9 @@ FRAME_PERIOD_24_MS = 1000 / 24
 """One frame period of the hero's 24 fps video: M14 works item 4's bound for `media - video`."""
 
 _SYNC_MISS = (
-    "the audio clock leads the frame by up to 118 ms: the page draws late while it animates "
-    "(the main thread is full); the fix is less page work per frame (step 7c)"
+    "the audio clock leads the frame by up to 128 ms: the page draws late while it animates "
+    "(the main thread is full); the fix is less page work per frame (docs/performance.md "
+    '"The hero\'s main thread", proposals for later)'
 )
 HERO_WORKS: list[WorksLimit] = [
     WorksLimit(SESSION, "playing.cpu_pct", "max", 200.0, 10),
@@ -1106,8 +1117,8 @@ HERO_WORKS: list[WorksLimit] = [
         "max",
         600.0,
         10,
-        "2160p: the peak resident memory (VmHWM) is 637 to 643 MiB above the page; the settled "
-        "value is 260 to 271",
+        "2160p: the peak resident memory (VmHWM) is 634 to 646 MiB above the page; the settled "
+        'value is 260 to 275 (the parts: docs/performance.md "The hero\'s main thread")',
     ),
     WorksLimit(QUALITY, "quality.waiting_marks", "max", 0, 8),
     WorksLimit(
@@ -1116,8 +1127,8 @@ HERO_WORKS: list[WorksLimit] = [
         "max",
         0,
         10,
-        "25 to 30 frames drop in 28 s while the menu opens and closes: the page thread is full "
-        "(98 % busy while the hero plays)",
+        "25 to 35 frames drop in 28 s while the menu opens and closes: the page thread is full "
+        '(98 % busy while the hero plays; docs/performance.md "The hero\'s main thread")',
     ),
     WorksLimit(SYNC, "sync_long.max_ms", "max", FRAME_PERIOD_24_MS, 9, _SYNC_MISS),
     WorksLimit(SYNC, "sync_seeks.max_ms", "max", FRAME_PERIOD_24_MS, 9, _SYNC_MISS),
@@ -1365,6 +1376,10 @@ def media_gui(
         cases = [parse_case(name, files) for name in case_names]
     except ValueError as error:
         log.error("%s", error)
+        return 2
+    if options.poll == "tool" and options.audio == "pw-private":
+        # A sound run has no automation server (nothing for the tool to poll through).
+        log.error("--poll tool is for silent runs only (it needs the automation server)")
         return 2
     used = {c.file for c in cases}
     missing = [str(files[u].path) for u in used if files[u].path and not files[u].path.is_file()]

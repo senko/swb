@@ -29,6 +29,7 @@ LOG = """\
 [2026-11-27T10:26:30Z DEBUG swb::gui] frame at=100.300000 render=0.000096 compose=0.000003 present=0.000001
 [2026-11-27T10:26:30Z DEBUG swb::gui] media at=100.500000 wakeups=640 shown=300 dropped=0 decoded=306 converted=300
 [2026-11-27T10:26:30Z DEBUG swb::gui] sync at=100.600000 video=1.040000 media=1.052345 audio=1
+[2026-11-27T10:26:30Z DEBUG swb::gui] thread at=100.700000 wakeups=640 busy=0.480000 pump=0.120000 redraw=0.300000
 [2026-11-27T10:26:30Z WARN  console] page.html: Uncaught TypeError: x
 [2026-11-27T10:26:30Z DEBUG swb_media::output] streaming 120 ms after the connect
 """
@@ -198,6 +199,17 @@ def test_cases_are_parsed() -> None:
             mg.parse_case(bad, FILES)
     with pytest.raises(ValueError):
         mg.parse_case("1080p:idle:full", FILES)
+
+
+def test_poll_tool_is_rejected_in_a_sound_run(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    options = mg.Options(
+        binary=tmp_path / "swb", audio="pw-private", poll="tool", tmp=tmp_path / "tmp"
+    )
+    assert mg.media_gui(["hero:session:full"], options, False, None) == 2
+    assert "--poll tool is for silent runs only" in caplog.text
+    assert not (tmp_path / "tmp").exists()
 
 
 def test_every_suite_case_parses_and_every_budget_names_a_state() -> None:

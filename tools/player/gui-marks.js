@@ -18,7 +18,9 @@
 //       the viewport rectangle (CSS px) of a control that the tool clicks (the first visible
 //       element of the selector with the text), written when it changes; `none` after the
 //       name when the element is gone or hidden. The poll runs every 250 ms: a menu item
-//       exists only while its menu is open.
+//       exists only while its menu is open. With the automation server the tool stops the
+//       timer (`window.__swbPollStop()`) and runs one poll (`window.__swbPoll()`) at a time,
+//       only while it waits for a control.
 (() => {
   const line = (name, extra) => {
     const v = document.querySelector('video');
@@ -79,5 +81,10 @@
       }
     }
   };
-  setInterval(poll, 250);
+  const timer = setInterval(poll, 250);
+  // A run with the automation server (the silent runs) stops the timer after the load and
+  // calls `__swbPoll()` itself while it waits for a control: the poll is a forced layout, and
+  // the budgets must not include it (docs/performance.md "The hero's main thread").
+  window.__swbPoll = poll;
+  window.__swbPollStop = () => clearInterval(timer);
 })();

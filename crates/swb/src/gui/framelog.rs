@@ -34,6 +34,17 @@
 //!   The sync trace of ADR 0047 section 7 (works item 4): `media - video`
 //!   is at most a frame period plus the time that the page took to draw.
 //!
+//! - `thread at=T wakeups=N busy=D pump=D redraw=D` (M15 step 7c1): at
+//!   most twice per second, when the thread was busy: the time of the
+//!   main thread's batches (`new_events` to the end of `about_to_wait`)
+//!   since the last `thread` line, of which the page's `pump` (tasks, the
+//!   rendering update with the animation frame callbacks, style and layout
+//!   that they force, the media steps) and the redraws (page render,
+//!   composition, present); seconds, six decimals. The rest of `busy` is
+//!   the handling of window events. `swbtools media-gui` does not read it;
+//!   it is for the diagnosis of the main thread (docs/performance.md "The
+//!   hero's main thread").
+//!
 //! The cost without the debug level is a few counters per event and three
 //! `Instant` reads per frame (the start, the end of the page render and the
 //! end of the composition). The log lines and the clock reads of batches
@@ -78,6 +89,20 @@ pub(crate) struct FrameLog {
     wakeups: u64,
     /// What the last `media` line said: its time and the numbers.
     media_logged: (f64, u64, MediaCounters),
+    /// The start of the current batch (debug level only).
+    batch_instant: Option<Instant>,
+    /// The time of the thread since the last `thread` line.
+    busy: ThreadTime,
+    /// The time of the last `thread` line.
+    thread_logged: f64,
+}
+
+/// What the main thread did since the last `thread` line.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct ThreadTime {
+    busy: Duration,
+    pump: Duration,
+    redraw: Duration,
 }
 
 /// The least time between two `media` lines, in seconds.
@@ -92,6 +117,9 @@ impl FrameLog {
             batch_start: 0.0,
             wakeups: 0,
             media_logged: (0.0, 0, MediaCounters::default()),
+            batch_instant: None,
+            busy: ThreadTime::default(),
+            thread_logged: 0.0,
         }
     }
 
@@ -101,7 +129,18 @@ impl FrameLog {
         self.wakeups += 1;
         if self.enabled {
             self.batch_start = monotonic_seconds();
+            self.batch_instant = Some(Instant::now());
         }
+    }
+
+    /// True at the debug level: the caller times the page's pump only then.
+    pub(crate) fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// The page's pump of this batch took `elapsed`.
+    pub(crate) fn add_pump(&mut self, elapsed: Duration) {
+        self.busy.pump += elapsed;
     }
 
     /// Counts input events of the batch.
@@ -118,6 +157,17 @@ impl FrameLog {
             return;
         }
         let now = monotonic_seconds();
+        if let Some(started) = self.batch_instant.take() {
+            self.busy.busy += started.elapsed();
+        }
+        if now - self.thread_logged >= MEDIA_LINE_EVERY {
+            if self.busy != ThreadTime::default() {
+                let line = thread_line(now, self.wakeups, &self.busy);
+                log::debug!(target: TARGET, "{line}");
+            }
+            self.busy = ThreadTime::default();
+            self.thread_logged = now;
+        }
         if now - self.media_logged.0 >= MEDIA_LINE_EVERY {
             let counters = media();
             if (self.wakeups, counters) != (self.media_logged.1, self.media_logged.2) {
@@ -139,7 +189,7 @@ impl FrameLog {
     /// composition at `composed`, and `present` ended now. `damage` is what
     /// the page raster drew (`None`: the page was not drawn).
     pub(crate) fn frame(
-        &self,
+        &mut self,
         started: Instant,
         rendered: Instant,
         composed: Instant,
@@ -149,6 +199,7 @@ impl FrameLog {
             return;
         }
         let presented = Instant::now();
+        self.busy.redraw += presented.duration_since(started);
         let line = frame_line(
             monotonic_seconds(),
             rendered.duration_since(started),
@@ -220,6 +271,17 @@ pub(crate) fn frame_line(
         compose.as_secs_f64(),
         present.as_secs_f64(),
         u8::from(full)
+    )
+}
+
+/// The text of a thread line: the main thread's time since the last one
+/// (see the module documentation).
+fn thread_line(at: f64, wakeups: u64, time: &ThreadTime) -> String {
+    format!(
+        "thread at={at:.6} wakeups={wakeups} busy={:.6} pump={:.6} redraw={:.6}",
+        time.busy.as_secs_f64(),
+        time.pump.as_secs_f64(),
+        time.redraw.as_secs_f64()
     )
 }
 
@@ -312,6 +374,20 @@ mod tests {
         let a = monotonic_seconds();
         let b = monotonic_seconds();
         assert!(a > 0.0 && b >= a);
+    }
+
+    #[test]
+    fn thread_line_format() {
+        let ms = Duration::from_millis;
+        let time = ThreadTime {
+            busy: ms(480),
+            pump: ms(120),
+            redraw: ms(300),
+        };
+        assert_eq!(
+            thread_line(7.5, 40, &time),
+            "thread at=7.500000 wakeups=40 busy=0.480000 pump=0.120000 redraw=0.300000"
+        );
     }
 
     #[test]

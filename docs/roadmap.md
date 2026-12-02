@@ -8129,17 +8129,56 @@ Steps:
        memory; the fixes set every limit by one rule, list the known
        misses in code with a test, and add an engine test of Escape's
        return value.
-   - 7c, the main thread's load while the hero plays (7c1, the diagnosis
-     and the small fixes, by an `implementer`; 7c2, the fix by
-     `implementer-hard` if it needs a new design): where the 12 to 25 ms
-     per present go (the page's 60 Hz frame
+   - 7c, the main thread's load while the hero plays (`implementer`):
+     where the 12 to 25 ms per present go (the page's 60 Hz frame
      callbacks, style, layout, paint, raster, composition), against M14's
      plain video page, which meets its budgets; the cost of the init
-     script's rectangle poll (an A/B run); then the fix, for example a
-     video frame that needs no new page raster, or less work for a frame
-     that changes nothing. Also where the 2160p peak memory comes from.
-     Then all hero suites again with `--check`, the final limits, and the
-     known misses closed or reported to the owner.
+     script's rectangle poll (an A/B run); where the 2160p peak memory
+     comes from. The step fixes the small and clear causes, with the hero
+     suites again under `--check` and the limits by the rule if the
+     numbers change. Owner decision (2026-12-02): the large causes (a new
+     design, for example a video frame that needs no new page raster) go
+     to the backlog and do not extend M15; the known misses that remain
+     stay listed in `HERO_WORKS` and in the backlog.
+
+     Done (2026-12-02; `docs/performance.md` "The hero's main thread
+     (M15 step 7c1)"):
+     - Where the time goes while the hero plays (43 presents a second, 24
+       of them with a new video frame): raster 14 ms per present (50 % of
+       the thread), a full restyle 4.0 ms (17 %), the animation frame task
+       3.0 ms (13 %; almost all of it is the React render in the microtask
+       checkpoint), layout 1.6 ms (7 %). The 43 presents come from Video.js
+       10's `time` store, which writes the slider's `style` and
+       `aria-valuenow` on every animation frame; each write makes a full
+       restyle, because the skin's `@container` rules stop the targeted
+       restyle. The video is about a fifth of the thread (M14's plain
+       page: 30 %); the page around it is the rest.
+     - The init script's rectangle poll costs 0.6 to 0.7 points of a core
+       with the page idle and nothing while it plays: under 1 point, so
+       the budgets keep it. `--poll tool` runs without it.
+     - The 2160p peak (+636 to +646 MiB) has three parts: the page while
+       the 2160p segments arrive (+155), the 2160p pipeline (+254 to +295:
+       the frame queue and pixmaps 166 MB, probably FFmpeg's frame threads
+       for the rest), and the growth while it plays at 720p and 360p
+       (+196). It is bounded by constants and does not grow with the time
+       played.
+     - Two small fixes in paint: a video frame that no clip cuts is drawn
+       without a read of the page under it (plain 1080p page: CPU 46 to
+       49 % to 42 to 44 %), and a 2160p frame is halved twice as fast
+       (plain 4K page, both fixes: main thread 52 % in one run before, 32
+       to 38 % in three after). New diagnosis logs: the `thread` line of
+       the frame log, the `raster:` line, the body and microtask split of
+       the `task-time` log; `swbtools media-gui` options `--poll` (silent
+       runs only), `--marks-script`, `--rust-log-extra`.
+     - The hero's numbers did not move beyond the noise: `HERO_LIMITS`
+       stay, and the known misses of step 7a stay (dropped frames, audio
+       sync, the 2160p peak; works items 8 to 10). Their causes are
+       backlog lines ("Backlog from M15", step 7c1).
+     - The review found that the cheaper blend erased the page under a
+       video that a clip cuts (a video half scrolled out of an `overflow:
+       hidden` box); the fix keeps the old blend under a clip mask, with a
+       test. It also corrected the memory figures, which mixed runs and
+       definitions.
    - 7b, the rest (`implementer`): the hostile streams and appends of ADR
      0048 section 8, each works item against its tests (Chromium on the
      new fixture and the probe files of step 1), the other targets with
@@ -8185,6 +8224,60 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   `workers-hls.json`; the members of the worker global that hls.js and
   Sentry use are in `docs/player-diagnosis.md` section 9.11. Media Source
   Extensions in workers (`MediaSourceHandle`) come with them.
+- M15 step 7c1, the hero's main thread (owner, 2026-12-02: the large
+  causes do not extend M15). The window's main thread is 98 % busy while
+  the hero plays; this causes the known misses of works items 8 and 9 (25
+  to 35 dropped frames while the quality menu opens and closes; the sound
+  up to 128 ms ahead of the picture). Numbers and method:
+  `docs/performance.md` "The hero's main thread (M15 step 7c1)",
+  "Proposals for later". In the order of the saving:
+  - Style and layout on every page frame: the slider's `style` and
+    `aria-valuenow` writes (43 a second) make a full restyle (4.0 ms) and
+    a layout (1.6 ms), 24 % of the thread, because the targeted restyle
+    gives up with `FullReason::Containers` when a restyled element read a
+    query container (the skin's `@container media-root (...)` and
+    `@container not style(...)` rules). Fix: restyle such an element in
+    the targeted pass when the container log holds the current sizes
+    (evaluate its conditions against the logged sizes, add its reads to
+    the log and the readers; ADR 0041 section 4 item 5, ADR 0038 section
+    6); the oracle tests then need "the same results, no fewer reads".
+    Medium (style crate, an ADR 0041 update); about 4 to 5 ms a present.
+  - The video's draw on the page thread: 8 ms for a 1080p frame into
+    1280 x 720 (after step 7c1's Source blend), 6 ms more for the halving
+    of a 2160p frame. Fix: scale on the video thread to the device size
+    of the box (only an axis-aligned box without a mask), so that paint
+    copies 1:1; headless and screenshots keep the native frame. Large
+    (media API for a target size per element, engine sync with layout, a
+    paint path, pixel tests against Chromium); about 7 ms a video frame.
+  - The overlay raster: the 19 presents a second without a new video
+    frame redraw the control bar (1280 x 187 px, 7.8 ms), because the
+    video under it is drawn again. Fix: a layer for the video under the
+    page's overlay. Large (paint layers across a video item, damage);
+    about 6 ms on those presents.
+  - The React render of the slider and the time display in the microtask
+    checkpoint of each animation frame task: 2.8 ms, 13 % of the thread.
+    Fix: engine speed (profile the render, then the hot natives). Size
+    open.
+  - The raster on a thread of its own: the raster is half of the hero's
+    main thread (14 ms a present). Large (an ADR first).
+  - Collections on the page thread of 20 to 24 ms (two in 12 s while the
+    hero plays, 76 and 106 MiB live).
+- M15 step 7c1, the 2160p peak memory (works item 10 known miss: +634 to
+  +646 MiB above the page, limit 600). Bounded by constants; the parts
+  are in `docs/performance.md` "The hero's main thread". Fixes to try,
+  each small to medium: four decode threads above 1080p instead of eight
+  (about 50 MB; check the throughput at 24 fps); move the bytes of an XHR
+  body into its `ArrayBuffer` and collect after a large charge (about
+  128 MB, ADR 0048 notes); a safe way to set glibc's arena options for
+  FFmpeg's threads (the mappings that are likely glibc arenas hold 320 to
+  517 MiB at the peak).
+  jemalloc's decay at 0 took 106 MiB off the peak but cost more dropped
+  frames in one run; at 1000 ms it changed nothing.
+- M15 step 7c1: the switches' diagnostic excess of `hero:sync` (period
+  plus draw time) was 58.9, 53.2 and 28.1 ms in three runs after the
+  step, against its limit of 55 (step 7a's worst of three: 43.6). The
+  limit stays; rerun `--suite hero-audio --runs 3 --check` on an idle
+  machine before the limit changes.
 - M15 step 1: for a `<video src="*.m3u8">`, swb requests the master
   playlist twice and a rendition playlist once (the media loader's probe
   and the open?); Chromium asks once.
@@ -10263,6 +10356,9 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   the colour after a real-time `wait(100)` was rgb(74, 74, 74), expected
   rgb(72, 72, 72); passed alone 3 of 3 times; the step changed no style
   or animation code);
+  `script_location.rs` `at_most_sixty_four_traversals_wait_and_reloads_are_one`
+  (item "Tests (found in feature 12b2)" above) failed once in the media
+  tests of M15 step 7c1 (passed alone 3 of 3 times);
   `ars_technica_works_with_javascript_on`
   failed once in `just check` with "grid settings: active element
   differs" (feature 5 fix round; passed alone 4 of 4 times and in the
