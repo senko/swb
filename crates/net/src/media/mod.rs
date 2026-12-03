@@ -55,7 +55,7 @@ use std::io;
 use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use log::debug;
 use url::Url;
@@ -89,6 +89,9 @@ pub(crate) const FAR_BLOCKS: u64 = (1 << 20) / BLOCK_U64;
 /// The least read-ahead target: a smaller one would open a request for each
 /// block.
 const MIN_READ_AHEAD: u64 = 1 << 20;
+
+/// A `read` that waits this long for a block is logged (debug; M16 step 1a).
+const READ_WAIT_LOG: Duration = Duration::from_millis(100);
 
 /// The bit rate that turns seconds of read-ahead into bytes when the size
 /// or the duration is not known (ADR 0047 section 5).
@@ -466,6 +469,8 @@ impl Inner {
             return Ok(0);
         }
         let mut st = self.lock();
+        // When this read began to wait for a block (debug log, M16 step 1a).
+        let mut waiting_since: Option<Instant> = None;
         loop {
             if st.cancelled {
                 return Err(cancelled());
@@ -479,6 +484,16 @@ impl Inner {
             }
             let (index, offset) = (*pos / BLOCK_U64, (*pos % BLOCK_U64) as usize);
             if let Some(block) = st.cache.get(index) {
+                if let Some(since) = waiting_since
+                    && since.elapsed() >= READ_WAIT_LOG
+                {
+                    debug!(
+                        "media read waited {} ms for the block at {} (cache {} B)",
+                        since.elapsed().as_millis(),
+                        index * BLOCK_U64,
+                        st.cache.reserved(),
+                    );
+                }
                 let Some(rest) = block.get(offset..).filter(|rest| !rest.is_empty()) else {
                     // A block shorter than `BLOCK` is the last one.
                     let end = index * BLOCK_U64 + block.len() as u64;
@@ -499,6 +514,7 @@ impl Inner {
             }
             st.pos = *pos;
             st = self.kick(st);
+            waiting_since.get_or_insert_with(Instant::now);
             st = self
                 .reader_cv
                 .wait(st)
@@ -858,10 +874,10 @@ impl MediaHandle {
         let Kind::Net(inner) = &self.control.kind else {
             return self.error().is_none();
         };
-        let deadline = std::time::Instant::now() + timeout;
+        let deadline = Instant::now() + timeout;
         let mut st = inner.lock();
         while matches!(st.status, Status::Opening) && !st.cancelled {
-            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return false;
             }

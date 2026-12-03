@@ -1,0 +1,217 @@
+"""Measures swb's playback of a live audio stream (M16 step 1a, docs/testing.md "Live
+streams"): the page that does what the 1.fm page does, the headless run against the
+local live server, and the analysis of the page's marks.
+
+The page (`page_html`) makes `new Audio(url)`, sets `volume`, calls `play()` (as the
+1.fm bundle does), listens to every media event and samples the element every
+`SAMPLE_MS`. `analyze` turns the marks into numbers: when `playing` came, the media
+time against the wall clock, the stalls (the media time stands still while the
+element plays), `waiting` and `readyState` over time, the buffered end ahead of the
+media time. Headless runs go in real time (`--settle-ms` waits on the real clock; a
+test of the tool checked this), with the silent output: they separate the byte source
+and the pipeline from the audio output.
+"""
+
+import json
+import logging
+import subprocess
+import time
+from pathlib import Path
+from typing import Any
+
+from swbtools.live_stream import LiveServer, Plan, Recording
+
+log = logging.getLogger(__name__)
+
+SAMPLE_MS = 250
+EVENTS = [
+    *("loadstart", "durationchange", "loadedmetadata", "loadeddata", "canplay"),
+    *("canplaythrough", "playing", "waiting", "stalled", "suspend", "progress", "pause"),
+    *("ended", "error", "emptied", "abort", "seeking", "seeked", "ratechange"),
+    *("volumechange", "timeupdate"),
+]
+QUIET_IN_CONSOLE = ("timeupdate", "progress")
+"""The events that the console does not get (the console log keeps 1000 lines)."""
+STALL_MIN_MS = 400.0
+"""A sample interval in which the media time moved less than this share of the wall
+time counts toward a stall; a run of such intervals longer than this is a stall."""
+
+
+def page_html(
+    url: str, sample_ms: int = SAMPLE_MS, click: bool = False, console: bool = False
+) -> str:
+    """The page of a live run: `new Audio(url)`, `volume`, `play()` at the load (or at
+    a click: `click`, for the GUI's user activation), every media event and a sample
+    of the element every `sample_ms`, in `window.__m`. With `console`, each mark is
+    also written to the console as `livemark JSON`, so a run without the automation
+    server (the GUI with sound) has them in its log."""
+    events = json.dumps(EVENTS)
+    return (
+        "<!doctype html><meta charset=utf-8><title>live</title>"
+        "<body><button id=b>play</button><script>\n"
+        "const m=window.__m={ev:[],s:[],play:null};\n"
+        "const T0=Date.now();const now=()=>Date.now()-T0;\n"
+        f"const CONSOLE={json.dumps(console)};\n"
+        f"const QUIET={json.dumps(QUIET_IN_CONSOLE)};\n"
+        "const out=(k,o)=>{o.t=now();o.k=k;"
+        "if(CONSOLE&&!QUIET.includes(o.e2))console.warn('livemark '+JSON.stringify(o))};\n"
+        "let a=null;\n"
+        "const state=()=>({ct:a.currentTime,rs:a.readyState,ns:a.networkState,p:a.paused,"
+        "e:a.ended,d:String(a.duration),"
+        "b:Array.from({length:a.buffered.length},(_,i)=>[a.buffered.start(i),a.buffered.end(i)]),"
+        "sk:Array.from({length:a.seekable.length},(_,i)=>[a.seekable.start(i),a.seekable.end(i)])});\n"
+        "function start(){\n"
+        f"  a=new Audio({json.dumps(url)});a.volume=0.8;\n"
+        f"  for(const e of {events})a.addEventListener(e,()=>{{"
+        "const o=state();o.e2=e;m.ev.push(o);out('ev',o);o.t=now()});\n"
+        "  out('click',{});m.t0=now();\n"
+        "  a.play().then(()=>{m.play='resolved';out('play',{r:'resolved'})},"
+        "e=>{m.play='rejected '+e;out('play',{r:'rejected '+e})});\n"
+        "  setInterval(()=>{const o=state();m.s.push(o);o.t=now();out('s',o)},"
+        f"{sample_ms});\n"
+        "}\n"
+        + ("document.addEventListener('click',start,{once:true});\n" if click else "start();\n")
+        + "</script>\n"
+    )
+
+
+def read_marks(value: Any) -> dict[str, Any]:
+    """The marks of `window.__m` from the `--eval` answer (a JSON line)."""
+    if isinstance(value, str):
+        value = json.loads(value)
+    return value if isinstance(value, dict) else {}
+
+
+def analyze(marks: dict[str, Any], seconds: float) -> dict[str, Any]:
+    """The numbers of a run from its marks: the events with times, the media time
+    against the wall clock, the stalls and the buffered end."""
+    samples = marks.get("s") or []
+    events = marks.get("ev") or []
+    t0 = marks.get("t0") or 0
+    first = {}
+    counts: dict[str, int] = {}
+    for e in events:
+        name = e.get("e2", "?")
+        counts[name] = counts.get(name, 0) + 1
+        first.setdefault(name, round(e["t"] - t0))
+    out: dict[str, Any] = {
+        "play_promise": marks.get("play"),
+        "event_counts": counts,
+        "first_event_ms": first,
+        "waiting_at_ms": [round(e["t"] - t0) for e in events if e.get("e2") == "waiting"][:40],
+    }
+    if len(samples) >= 2:
+        out.update(media_time(samples, t0))
+    return out
+
+
+def media_time(samples: list[dict[str, Any]], t0: float) -> dict[str, Any]:
+    """The media time against the wall clock over the samples after the first
+    `playing` sample: the rate, the stalls (runs where it stood still), the largest
+    lag, the readyState and the buffered end ahead of the media time."""
+    playing = [s for s in samples if not s["p"] and s["ct"] > 0]
+    if len(playing) < 2:
+        return {"playing_samples": len(playing)}
+    start = playing[0]
+    stalls: list[tuple[float, float]] = []
+    run_start: dict[str, Any] | None = None
+    last_moved = start
+    for s in playing[1:]:
+        if s["ct"] > last_moved["ct"] + 1e-6:
+            if run_start is not None and s["t"] - run_start["t"] >= STALL_MIN_MS:
+                stalls.append((round(run_start["t"] - t0), round(s["t"] - run_start["t"])))
+            run_start = None
+            last_moved = s
+        elif run_start is None:
+            run_start = last_moved
+    if run_start is not None and playing[-1]["t"] - run_start["t"] >= STALL_MIN_MS:
+        stalls.append((round(run_start["t"] - t0), round(playing[-1]["t"] - run_start["t"])))
+    end = playing[-1]
+    wall = (end["t"] - start["t"]) / 1000
+    lag = max(abs((s["ct"] - start["ct"]) - (s["t"] - start["t"]) / 1000) for s in playing)
+    ahead = [
+        round(s["b"][-1][1] - s["ct"], 2) for s in playing if s["b"] and s["b"][-1][1] >= s["ct"]
+    ]
+    return {
+        "playing_samples": len(playing),
+        "first_playing_sample_ms": round(start["t"] - t0),
+        "ct_start": round(start["ct"], 3),
+        "ct_end": round(end["ct"], 3),
+        "wall_s": round(wall, 2),
+        "ct_rate": round((end["ct"] - start["ct"]) / wall, 4) if wall > 0 else None,
+        "max_lag_s": round(lag, 3),
+        "stalls": stalls[:40],
+        "stall_count": len(stalls),
+        "stall_total_ms": sum(length for _, length in stalls),
+        "ready_states": sorted({s["rs"] for s in samples}),
+        "network_states": sorted({s["ns"] for s in samples}),
+        "buffered_ahead_s": {
+            "min": min(ahead) if ahead else None,
+            "max": max(ahead) if ahead else None,
+            "last": ahead[-1] if ahead else None,
+        },
+        "duration": end["d"],
+        "seekable_last": end["sk"],
+        "ended": end["e"],
+    }
+
+
+def run_headless(
+    binary: Path,
+    recording: Recording,
+    plan: Plan,
+    seconds: float,
+    work: Path,
+    name: str,
+    url: str | None = None,
+) -> dict[str, Any]:
+    """One headless run (real time, `--js`, the silent output) of the page against the
+    local live server for `seconds`; the result is the analysis, the server's view
+    and the swb log's warnings. `url` replaces the local server (the real stream:
+    network; only when the notes allow it)."""
+    work.mkdir(parents=True, exist_ok=True)
+    server = None if url is not None else LiveServer(recording, plan)
+    result: dict[str, Any] = {"name": name, "seconds": seconds, "plan": plan.__dict__}
+    if server is not None:
+        server.start()
+    try:
+        stream = url if url is not None else server.url  # type: ignore[union-attr]
+        page = work / f"{name}.html"
+        page.write_text(page_html(stream, click=True), encoding="utf-8")
+        # The click is the user activation (no autoplay in swb headless, as in Chromium);
+        # the wait step runs the page's clock in real time.
+        steps = json.dumps([{"click": "#b"}, {"wait": int(seconds * 1000)}])
+        command = [
+            str(binary), "--headless", "--js", "--timeout", "60", "--steps", steps,
+            "--eval", "JSON.stringify(window.__m)", f"file://{page}",
+        ]  # fmt: skip
+        env = {"RUST_LOG": "warn,swb_media=debug,swb_net=debug", "PATH": "/usr/bin:/bin"}
+        started = time.monotonic()
+        done = subprocess.run(
+            command, capture_output=True, text=True, timeout=seconds + 90, check=False, env=env
+        )
+        result["wall_s"] = round(time.monotonic() - started, 1)
+        (work / f"{name}.log").write_text(done.stderr, encoding="utf-8")
+    finally:
+        if server is not None:
+            server.stop()
+    result["exit"] = done.returncode
+    value = None
+    for line in done.stdout.splitlines():
+        if line.startswith('{"value"'):
+            value = json.loads(line).get("value")
+    marks = read_marks(value)
+    (work / f"{name}.marks.json").write_text(json.dumps(marks), encoding="utf-8")
+    result.update(analyze(marks, seconds))
+    if server is not None and server.connections:
+        result["server"] = [
+            {
+                "request": c.request.splitlines()[0] if c.request else "",
+                "sent_bytes": c.sent[-1][1] if c.sent else 0,
+                "sends": len(c.sent),
+                "late": c.late[:20],
+                "closed_by": c.closed_by,
+            }
+            for c in server.connections
+        ]
+    return result

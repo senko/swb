@@ -66,6 +66,16 @@ impl AudioBacklog {
         self.items.is_empty()
     }
 
+    /// The number of items (for the debug log of the levels).
+    pub(super) fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    /// The bytes that the items hold (for the debug log of the levels).
+    pub(super) fn bytes(&self) -> usize {
+        self.bytes
+    }
+
     /// The newest configuration in the backlog.
     pub(super) fn newest_config(&self) -> Option<Arc<TrackConfig>> {
         self.items.iter().rev().find_map(|item| match item {
@@ -84,11 +94,6 @@ impl AudioBacklog {
     /// byte limit.
     pub(super) fn is_full(&self) -> bool {
         self.items.len() >= MAX_PACKETS || self.bytes >= self.max_bytes
-    }
-
-    #[cfg(test)]
-    fn bytes(&self) -> usize {
-        self.bytes
     }
 }
 

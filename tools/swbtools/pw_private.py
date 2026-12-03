@@ -75,9 +75,9 @@ context.properties = {
     link.max-buffers = 16
     default.clock.rate = 48000
     default.clock.allowed-rates = [ 48000 ]
-    default.clock.quantum = 512
-    default.clock.min-quantum = 512
-    default.clock.max-quantum = 512
+    default.clock.quantum = %(quantum)d
+    default.clock.min-quantum = %(quantum)d
+    default.clock.max-quantum = %(quantum)d
     log.level = 2
 }
 
@@ -141,9 +141,15 @@ class IsolationError(RuntimeError):
     """The private daemon is not isolated from the owner's: nothing starts."""
 
 
-def config_text() -> str:
-    """The configuration file of the private daemon."""
-    return _CONFIG % {"socket": SOCKET_NAME, "sink": SINK_NAME}
+QUANTUM = 512
+"""The cycle size (frames) of the private daemon; a device with a larger cycle (a
+Bluetooth sink) is measured with `start(directory, quantum=N)` (M16 step 1a)."""
+
+
+def config_text(quantum: int = QUANTUM) -> str:
+    """The configuration file of the private daemon, with a fixed cycle of `quantum`
+    frames."""
+    return _CONFIG % {"socket": SOCKET_NAME, "sink": SINK_NAME, "quantum": quantum}
 
 
 # The configuration of the clients. Without a session manager nothing gives a
@@ -334,10 +340,11 @@ def _wait_ready(directory: Path, process: subprocess.Popen[bytes], seconds: floa
     raise RuntimeError("the daemon did not answer in time; see pipewire.log")
 
 
-def start(directory: Path) -> dict[str, Any]:
-    """Proves (a), starts the private daemon, proves (b). Returns the report:
-    the pid, the proof messages and the node names. On a failed proof it stops
-    the daemon that it started and raises `IsolationError`."""
+def start(directory: Path, quantum: int = QUANTUM) -> dict[str, Any]:
+    """Proves (a), starts the private daemon (a fixed cycle of `quantum` frames),
+    proves (b). Returns the report: the pid, the proof messages and the node
+    names. On a failed proof it stops the daemon that it started and raises
+    `IsolationError`."""
     directory = check_dir(directory)
     if is_running(directory):
         raise RuntimeError(f"the private daemon already runs (see {directory / STATE_NAME})")
@@ -350,7 +357,7 @@ def start(directory: Path) -> dict[str, Any]:
         leftover.unlink(missing_ok=True)
     proof_a = prove_no_fallback(directory)
     config = directory / CONFIG_NAME
-    config.write_text(config_text())
+    config.write_text(config_text(quantum))
     log_file = (directory / "pipewire.log").open("wb")
     process = subprocess.Popen(
         ["pipewire", "-c", str(config)],

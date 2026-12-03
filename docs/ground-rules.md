@@ -222,3 +222,11 @@ Details and reasons are in [ADR 0025](adr/0025-javascript-approach.md).
   Workers go to the backlog; when swb implements them, the rule of
   2026-11-20 holds (their scripts run in their own runtime on another
   thread). The `Worker` stand-in of M12 stays until then.
+
+## Decisions from 2026-12-03: live audio streams (M16)
+
+- M16 is live audio streams. The target is the station page
+  https://www.1.fm/station/chilloutlounge (target 10). The owner hears
+  the audio stutter in swb there and on other sites with live audio
+  (tunein.com and others).
+- The owner accepted target 9 (videojs.org) after M15.

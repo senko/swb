@@ -22,6 +22,7 @@
 use std::io;
 use std::sync::{Arc, PoisonError};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 use super::backlog::{AudioBacklog, AudioItem};
 use super::opener::InputSpec;
@@ -39,7 +40,12 @@ use crate::mse::{TrackConfig, TrackKind};
 use crate::origin::{Timeline, timeline};
 use crate::ring::{RingBase, SampleRing, frames_to_us, us_to_frames};
 use crate::seek::seek_demux;
-use crate::{ByteSource, MediaError, MediaInfo, OUTPUT_CHANNELS};
+use crate::{ByteSource, MediaError, MediaInfo, OUTPUT_CHANNELS, OUTPUT_RATE};
+
+/// The debug log of the levels (`log_levels`) comes at most this often.
+const LEVELS_INTERVAL: Duration = Duration::from_secs(1);
+/// A read of the demuxer that waits this long for data is logged (debug).
+const READ_WAIT_LOG: Duration = Duration::from_millis(100);
 
 /// A gap or overlap of the audio timestamps up to this size is filled with
 /// silence or cut; a larger one starts a new timeline base (a broken file).
@@ -282,6 +288,8 @@ struct DemuxWorker {
     audio_finishing: bool,
     /// The audio decoder drained (until the next seek).
     audio_done: bool,
+    /// When the levels were last logged (debug log).
+    last_levels: Instant,
 }
 
 /// Is `run` still the current run (and no seek waiting)?
@@ -379,6 +387,7 @@ impl DemuxWorker {
             audio_eof: false,
             audio_finishing: false,
             audio_done: false,
+            last_levels: Instant::now(),
         })
     }
 
@@ -425,13 +434,16 @@ impl DemuxWorker {
     /// Writes the audio that fits in the ring, then reads and handles one
     /// packet.
     fn step(&mut self) -> Result<(), MediaError> {
+        self.log_levels();
         if let Flow::Interrupted = self.pump_audio(Pump::Free)? {
             return Ok(());
         }
+        let read_started = Instant::now();
         let read = match &mut self.input {
             Input::Demux(demux) => demux.read(),
             Input::Feed(_) => return self.step_feed(),
         };
+        self.log_read_wait(read_started);
         let packet = match read {
             Ok(p) => p,
             Err(e) => {
@@ -456,6 +468,49 @@ impl DemuxWorker {
             self.queue_audio(packet, None)?;
         }
         Ok(())
+    }
+
+    /// The audio of the ring in milliseconds (for the debug log).
+    fn ring_ms(&self) -> u64 {
+        self.ring
+            .as_ref()
+            .map_or(0, |r| r.available() * 1000 / u64::from(OUTPUT_RATE))
+    }
+
+    /// Debug log of the levels at most once a second (M16 step 1a, so that a
+    /// live stream's stutter is visible): the audio in the ring, the packets
+    /// in the backlog, and where the decoded audio ends.
+    fn log_levels(&mut self) {
+        if self.last_levels.elapsed() < LEVELS_INTERVAL {
+            return;
+        }
+        self.last_levels = Instant::now();
+        if !log::log_enabled!(log::Level::Debug) || self.audio_stream.is_none() {
+            return;
+        }
+        let audio_end = self.shared.lock().audio_end_us;
+        log::debug!(
+            "media levels: ring {} ms, backlog {} packets {} B, decoded to {:?} us",
+            self.ring_ms(),
+            self.backlog.len(),
+            self.backlog.bytes(),
+            audio_end,
+        );
+    }
+
+    /// Debug log of a read of the demuxer that waited for data (M16 step 1a):
+    /// while the thread waits, nothing refills the ring.
+    fn log_read_wait(&self, started: Instant) {
+        let waited = started.elapsed();
+        if waited >= READ_WAIT_LOG && log::log_enabled!(log::Level::Debug) {
+            log::debug!(
+                "media pipeline: the demuxer waited {} ms for data (ring {} ms, backlog {} packets {} B)",
+                waited.as_millis(),
+                self.ring_ms(),
+                self.backlog.len(),
+                self.backlog.bytes(),
+            );
+        }
     }
 
     /// Queues an audio packet for its decoder and decodes what fits.

@@ -2408,6 +2408,54 @@ no other budget is above its works limit, and that each miss has a budget above 
 suites on an idle machine and say what else ran: `--suite hero --runs 3 --check`, and `--suite hero-audio
 --audio pw-private --runs 3 --check --record-dir DIR`.
 
+### Live streams (M16 step 1a)
+
+Report: docs/live-audio-diagnosis.md. The tools make a live audio stream a test
+input: a recording of a real station, a local server that serves it as the station
+did, a page that does what the 1.fm page does, and a check of the sound that came
+out. Code: `tools/swbtools/live_stream.py` (recorder, plan, server),
+`live_audio.py` (the page, the headless run, the analysis of the marks), `live_gui.py`
+(the GUI case), `audio_gaps.py` (the gap finder); tests `tools/tests/test_live_stream.py`,
+`test_live_audio.py`, `test_audio_gaps.py` (localhost only, no network).
+
+| Command | Use |
+|---|---|
+| `swbtools live-record URL --seconds 600 --out DIR` | Records a live HTTP(S) stream: `head.json` (status line and headers as received: `HTTP/1.0 200 OK`, no `Content-Length`), `body.bin`, `timeline.json` (seconds since the head and bytes received, per read). The request is `GET` with `Range: bytes=0-` as swb's. Prints the facts: the head, bytes received by 0.5, 1, 1.5, 2, 3, 5 and 10 s, the burst (bytes and seconds of audio), the steady rate, the pauses over 1 s, and `ffprobe` (codec, rate, channels, bit rate, packet count). The default `DIR` is `fixtures/js/onefm-live/` (git-ignored; never commit a recording). |
+| `swbtools live-describe DIR` | The same facts of an existing recording. |
+| `swbtools live-serve DIR [plan options]` | A local HTTP server on `127.0.0.1` (a free port; the URL is printed) that serves the recording as the station did: the recorded head, the recorded burst and timeline, then the end by close; the same answer to a `Range` request. Plan options: `--no-burst` (the bit rate from the start, with `--initial-s` seconds at time 0, else one 16 KiB chunk), `--rate F` (every time divided by F: a slow link), `--pause AT:SECONDS` (repeatable; from time AT nothing is sent for SECONDS and every later time moves by it: a source that stalls), `--catch-up` (the delayed data is sent at the end of the pause at once, later data keeps its time: a network that stalls), `--loop` (the body again from its first MP3 frame, at the steady rate). |
+| `swbtools live-headless DIR --seconds 120 [plan options]` | The release media binary `--headless --js` in real time (headless waits on the real clock; the `wait` step runs the page's timers) against the local server, on the page of `live_audio.page_html` (`new Audio(url)`, `volume`, `play()` after a click; every media event; a sample of the element every 250 ms). Prints the events with times, the media time against the wall clock (`ct_rate`, the stalls, `max_lag_s`), `readyState` and `networkState` values, the buffered end ahead of the media time, `duration`, `seekable`, and the server's view (bytes sent, sends that were late because the client did not read). The output is silent. Files in `--out-dir`: page, swb log (`RUST_LOG=warn,swb_media=debug,swb_net=debug`), marks JSON. |
+| `swbtools media-gui live:playing:full:SECONDS --audio pw-private --live-dir DIR [plan options] [--quantum N]` | The same page in the GUI with sound on the private PipeWire daemon (its isolation proof first): a click starts it; the null sink's monitor is recorded (`--record-dir`); the marks come through the console into the log (no automation server in a run with sound); the gap finder compares the record with the recording decoded by `ffmpeg`. `--live-url URL` plays another stream (the real station: network) and `--live-page URL --live-click X,Y` runs a real page and clicks at a point of its viewport; both have no reference, so the result lists the silent runs only. `--quantum N` starts the daemon with a fixed cycle of N frames (512 default; Bluetooth sinks run 1024 to 8192). `--rust-log-extra swb_media=debug,swb_net::media=debug` adds the levels (below). |
+| `swbtools audio-gaps RECORD REFERENCE [--repeat N] [--json]` | The gap finder: `RECORD` is the WAV of `pw-private record` (32-bit float), `REFERENCE` the stream's bytes (or any file `ffmpeg` reads), decoded to 48 kHz stereo. Exit 1 when the record is not clean. |
+
+**The gap finder** cuts the record into segments of sound at its runs of digital
+silence (every channel below 1e-4 for at least 2 ms) and aligns each segment with the
+reference by the normalized cross-correlation of its first second (the first segment
+searches the whole reference and takes the earliest of equal peaks; later ones start
+where the content should continue and widen the search 0.25, 4, 30 s and the whole
+reference; music repeats its loops exactly, so among peaks within 0.05 of the best the
+nearest to the prediction wins). The rest of a segment is checked in blocks of 0.5 s at
+the same alignment. It reports (a) **silent runs** that the stream does not have, with
+`content_ms`: 0 means that the content goes on where it stopped (the clock stood still: an
+underrun), negative that the run replaced that much of the stream (a dropped buffer),
+positive that it repeats; (b) **jumps** inside a segment (`skip`: samples of the stream are
+missing, `repeat`); (c) the segments and blocks that match nothing. The stream's own silence
+is not a gap. A synthetic record with an underrun of 300 ms, a dropout of 12 ms, a skip of
+200 ms and a repeat of 100 ms gives them with errors below 1 ms (the unit tests); a 45 s record of
+swb on the live stream takes 4 s (the reference decodes in 0.6 s).
+
+**The levels** (debug lines, `RUST_LOG=...swb_media=debug,swb_net::media=debug`; they
+change no behaviour): `swb_media::pipeline::demux` prints `media levels: ring N ms,
+backlog N packets N B, decoded to T us` once a second while an audio track plays, and
+`the demuxer waited N ms for data (ring ..., backlog ...)` when a read of the byte source
+waited 100 ms or more (while the thread waits nothing refills the ring);
+`swb_net::media` prints `media read waited N ms for the block at P (cache N B)` for the
+same wait seen from the byte source; `swb_media::pipeline::update` prints `underrun at T us
+(ring starved ..., ring N frames, decoded to T us)` and `resumed at ...`; the output prints
+`ran N ms, N frames (N a second), delay N frames, cycle N frames` when a stream stops.
+
+The live server serves one connection per request, with the recorded `Set-Cookie` of the
+station (swb rejects it: another domain; one `warn!` line a run).
+
 ### The videojs.org player (M15 step 1a)
 
 Report: docs/player-diagnosis.md. The tools are in `tools/player/` (own

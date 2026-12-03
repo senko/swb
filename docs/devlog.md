@@ -4,6 +4,31 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-03: M16 plan and step 1a, why live audio stutters
+
+- The owner accepted target 9 (videojs.org) and started M16, live audio
+  streams, with the 1.fm station (target 10). The plan and a draft of
+  what "works" means are in the roadmap.
+- The station's server sends 34 s of audio at once and then the bit
+  rate, so the guess of 2026-11-27 (the byte source's 64 KiB blocks)
+  could not be the whole cause.
+- Step 1a recorded 10 minutes of the stream (local only), made a local
+  server that replays it as the station sends it, and a gap finder for
+  the record of the private PipeWire daemon. The stutter reproduced in
+  every mode: 1 s of sound, about 1 s of silence, every 2 s. The owner
+  hears the same.
+- Cause: the demux thread reads the whole burst into its audio backlog
+  and then blocks in the byte source at the live edge, waiting for the
+  next 64 KiB block (2 s of audio), while the 1 s sample ring runs dry. A
+  one-line experiment (a small backlog for audio-only streams) removed
+  every gap. A second defect: a stream whose network pauses for 10 s
+  fails with a media error.
+- Learned: the levels of each queue in the log (ring, backlog, byte
+  source waits) found the cause at once; parallel GUI runs with sound
+  disturb the recorder, so timing runs go one at a time.
+- Next: step 1b (Chromium on live streams, tunein.com, budgets) and step
+  2a (the fix) at the same time.
+
 ## 2026-12-03: M15 maintenance; end of M15
 
 - Two read-only reviews (media, network, web bindings and ADR 0048; the

@@ -243,11 +243,21 @@ impl Pipeline {
                 }
                 self.clock.set(m);
                 self.underrun = true;
+                log::debug!(
+                    "media pipeline: underrun at {m} us (ring starved {starved}, ring {} frames, decoded to {:?} us)",
+                    st.ring.as_ref().map_or(0, |r| r.available()),
+                    st.audio_end_us,
+                );
                 out.push(Report::Underrun { media_us: m });
             }
         } else if self.underrun && self.playing && (stalled || self.can_resume(st, m)) {
             self.underrun = false;
             self.clock.start(now);
+            log::debug!(
+                "media pipeline: resumed at {m} us (ring {} frames, decoded to {:?} us)",
+                st.ring.as_ref().map_or(0, |r| r.available()),
+                st.audio_end_us,
+            );
             out.push(Report::Resumed { media_us: m });
         }
         self.take_frames(st, m);

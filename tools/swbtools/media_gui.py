@@ -102,6 +102,8 @@ def media_files() -> dict[str, MediaFile]:
         "idle": MediaFile(None, None, "none"),
         # The videojs.org hero (M15 step 7a): no file, the page of the fixture; 24 fps.
         HERO: MediaFile(None, 24.0, "hero"),
+        # M16 step 1a: a live audio stream (`live_gui`), no file.
+        LIVE: MediaFile(None, None, "live"),
         "1080p": MediaFile(real / "mux-1080p30-20s.mp4", 30.0, "video"),
         "wiki": MediaFile(real / "wikimedia-web-browser-demo.webm", 25.0, "video"),
         # avg_frame_rate 77490000/3225877; 47.95 is the time base.
@@ -134,6 +136,11 @@ LAYOUTS = ("full", "box")
 
 HERO = "hero"
 """The file name of the cases of the videojs.org hero (`media_gui_hero`)."""
+
+LIVE = "live"
+"""The file name of the cases of a live audio stream (`live_gui`): `live:playing:full:SECONDS`."""
+
+LIVE_STATES = ("playing",)
 
 HERO_STATES = ("session", "quality", "sync", "stall")
 """The states of the hero: `session` (the page before play, playing, a seek
@@ -202,13 +209,13 @@ def parse_case(text: str, files: dict[str, MediaFile] | None = None) -> Case:
     file, state, layout = parts[:3]
     if file not in files:
         raise ValueError(f"{text!r}: unknown file {file!r} (one of {', '.join(files)})")
-    states = HERO_STATES if file == HERO else STATES
+    states = {HERO: HERO_STATES, LIVE: LIVE_STATES}.get(file, STATES)
     if state not in states:
         raise ValueError(f"{text!r}: unknown state {state!r} (one of {', '.join(states)})")
     if layout not in LAYOUTS:
         raise ValueError(f"{text!r}: unknown layout {layout!r} (one of {', '.join(LAYOUTS)})")
-    if file == HERO and layout != "full":
-        raise ValueError(f"{text!r}: the hero has the layout `full` only")
+    if file in (HERO, LIVE) and layout != "full":
+        raise ValueError(f"{text!r}: the {file} cases have the layout `full` only")
     if (file == "idle") != (state == "idle"):
         raise ValueError(f"{text!r}: the file and the state `idle` go together")
     seconds = float(parts[3]) if len(parts) == 4 else None
@@ -665,11 +672,13 @@ class LinkWatcher(threading.Thread):
 
 
 @contextlib.contextmanager
-def private_daemon(directory: Path) -> Iterator[tuple[dict[str, Any], LinkWatcher]]:
-    """The private PipeWire daemon with its isolation proof, and the links;
-    stopped by its PID at the end. Raises `pw_private.IsolationError` when
-    the proof fails (nothing then runs)."""
-    report = pw_private.start(directory)
+def private_daemon(
+    directory: Path, quantum: int = pw_private.QUANTUM
+) -> Iterator[tuple[dict[str, Any], LinkWatcher]]:
+    """The private PipeWire daemon (a cycle of `quantum` frames) with its isolation
+    proof, and the links; stopped by its PID at the end. Raises
+    `pw_private.IsolationError` when the proof fails (nothing then runs)."""
+    report = pw_private.start(directory, quantum)
     watcher = LinkWatcher(directory)
     watcher.start()
     try:
@@ -706,6 +715,11 @@ class Options:
     hero_runner: Callable[["Case", "Options"], dict[str, Any]] | None = None
     """Runs one hero case (`media_gui_hero.run_hero`; `cli.py` passes it, so
     that this module does not import the hero's)."""
+    quantum: int = pw_private.QUANTUM
+    """The private daemon's cycle in frames (M16 step 1a: a larger cycle, as a
+    Bluetooth sink has)."""
+    live_runner: Callable[["Case", "Options"], dict[str, Any]] | None = None
+    """Runs one live case (`live_gui.live_runner(setup)`; `cli.py` passes it)."""
 
 
 def snapshot(pid: int) -> dict[str, Any]:
@@ -1394,7 +1408,7 @@ def media_gui(
     try:
         if options.audio == "pw-private":
             options.daemon_dir = options.daemon_dir or pw_private.default_dir()
-            with private_daemon(options.daemon_dir) as (report, watcher):
+            with private_daemon(options.daemon_dir, options.quantum) as (report, watcher):
                 log.info("private daemon: %s", json.dumps(report))
                 options.watcher = watcher
                 results = _run_all(cases, options, files)
@@ -1452,11 +1466,16 @@ def _run_all(
                 if options.hero_runner is None:
                     raise RuntimeError("no hero runner (Options.hero_runner)")
                 result = options.hero_runner(case, options)
+            elif case.file == LIVE:
+                if options.live_runner is None:
+                    raise RuntimeError("no live runner (Options.live_runner)")
+                result = options.live_runner(case, options)
             else:
                 result = run_case(case, options, files)
             result["run"] = run + 1
             results.append(result)
-            print(json.dumps({k: v for k, v in result.items() if k != "stderr_other"}), flush=True)
+            quiet = {"stderr_other", "media_log"}
+            print(json.dumps({k: v for k, v in result.items() if k not in quiet}), flush=True)
     return results
 
 

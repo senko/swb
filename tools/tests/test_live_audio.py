@@ -1,0 +1,177 @@
+"""Tests of the live audio measurement: the page, the analysis of its marks and the
+console parser of the GUI run (no swb, no network)."""
+
+import json
+import struct
+from pathlib import Path
+
+import pytest
+
+from swbtools import pw_private
+from swbtools.live_audio import EVENTS, analyze, media_time, page_html, read_marks, run_headless
+from swbtools.live_gui import _silent_report, media_log_lines, parse_marks
+from swbtools.live_stream import Plan, Recording
+from swbtools.media_gui import parse_case
+
+
+def sample(t: int, ct: float, rs: int = 4, paused: bool = False, end: float | None = None) -> dict:
+    return {
+        "t": t,
+        "ct": ct,
+        "rs": rs,
+        "ns": 2,
+        "p": paused,
+        "e": False,
+        "d": "NaN",
+        "b": [[0, end if end is not None else ct + 30]],
+        "sk": [],
+    }
+
+
+def steady(t0: int, ct0: float, seconds: float) -> list[dict]:
+    """Samples every 250 ms at the real time."""
+    return [sample(t0 + i * 250, ct0 + i * 0.25) for i in range(int(seconds * 4))]
+
+
+def test_a_steady_run_has_no_stall() -> None:
+    samples = steady(300, 0.01, 20)
+    out = media_time(samples, 0)
+    assert out["stall_count"] == 0
+    assert out["ct_rate"] == 1.0
+    assert out["max_lag_s"] < 0.01
+    assert out["buffered_ahead_s"]["min"] == 30
+
+
+def test_a_stall_is_a_run_where_the_media_time_stands_still() -> None:
+    samples = steady(300, 0.01, 4)  # to 4.3 s of wall time
+    stand = samples[-1]["ct"]
+    for _ in range(6):  # 1.5 s still
+        samples.append(sample(samples[-1]["t"] + 250, stand, rs=2))
+    last = samples[-1]
+    samples += [sample(last["t"] + 250 * i, stand + 0.25 * i) for i in range(1, 9)]
+    out = media_time(samples, 0)
+    assert out["stall_count"] == 1
+    start, length = out["stalls"][0]
+    assert 4000 <= start <= 4300
+    assert 1500 <= length <= 1800
+    assert out["ready_states"] == [2, 4]
+    assert out["ct_rate"] < 0.9
+
+
+def test_paused_samples_and_the_time_before_playing_do_not_count() -> None:
+    samples = [sample(i * 250, 0.0, rs=1) for i in range(8)] + steady(2000, 0.5, 3)
+    samples += [sample(2000 + 3000 + i * 250, 3.5, paused=True) for i in range(8)]
+    out = media_time(samples, 0)
+    assert out["stall_count"] == 0
+    assert out["first_playing_sample_ms"] == 2000
+    assert media_time(samples[:3], 0) == {"playing_samples": 0}
+
+
+def test_analyze_counts_the_events_and_the_waiting_times() -> None:
+    events = [
+        {"t": 10, "e2": "loadstart", "ct": 0},
+        {"t": 500, "e2": "playing", "ct": 0},
+        {"t": 2500, "e2": "waiting", "ct": 2.0},
+        {"t": 3500, "e2": "playing", "ct": 2.0},
+        {"t": 5500, "e2": "waiting", "ct": 4.0},
+    ]
+    out = analyze({"ev": events, "s": steady(0, 0.1, 3), "t0": 10, "play": "resolved"}, 60)
+    assert out["event_counts"] == {"loadstart": 1, "playing": 2, "waiting": 2}
+    assert out["first_event_ms"]["playing"] == 490
+    assert out["waiting_at_ms"] == [2490, 5490]
+    assert out["play_promise"] == "resolved"
+
+
+def test_the_page_names_the_stream_and_listens_to_every_event() -> None:
+    html = page_html("http://127.0.0.1:1234/stream", 500, click=True, console=True)
+    assert "http://127.0.0.1:1234/stream" in html
+    assert "new Audio(" in html and ".play()" in html and "a.volume=0.8" in html
+    assert "addEventListener('click',start" in html
+    assert "setInterval" in html and "500);" in html
+    for name in ("waiting", "stalled", "playing", "ended", "error", "progress"):
+        assert name in EVENTS and name in html
+    assert "console.warn('livemark '" in html
+    assert "start();" in page_html("x", click=False)  # no click: starts at the load
+
+
+def test_read_marks_takes_the_eval_answer() -> None:
+    assert read_marks(json.dumps({"s": [1]})) == {"s": [1]}
+    assert read_marks({"s": [2]}) == {"s": [2]}
+    assert read_marks(None) == {}
+
+
+def test_run_headless_runs_the_binary_with_a_click_and_a_wait_and_reads_the_marks(
+    tmp_path: Path,
+) -> None:
+    """A fake binary stands in for swb: the command line has the click step and the wait,
+    and the answer's marks are analyzed."""
+    marks = {"ev": [], "s": steady(0, 0.0, 3), "t0": 0, "play": "resolved"}
+    answer = json.dumps({"value": json.dumps(marks)})
+    binary = tmp_path / "swb"
+    binary.write_text(f"#!/bin/sh\necho \"$@\" > {tmp_path}/args\necho '{answer}'\n")
+    binary.chmod(0o755)
+    body = tmp_path / "rec"
+    body.mkdir()
+    (body / "body.bin").write_bytes(bytes(10_000))
+    recording = Recording(body, "u", "", "HTTP/1.0 200 OK", [], [(0.0, 5_000), (1.0, 10_000)])
+    result = run_headless(binary, recording, Plan(), 2.0, tmp_path / "out", "t")
+    assert result["exit"] == 0
+    assert result["play_promise"] == "resolved"
+    assert result["ct_rate"] == 1.0
+    args = (tmp_path / "args").read_text()
+    assert "--headless" in args and "--js" in args
+    assert '[{"click": "#b"}, {"wait": 2000}]' in args
+    assert "JSON.stringify(window.__m)" in args
+    assert (tmp_path / "out" / "t.html").read_text().count("new Audio(") == 1
+    assert json.loads((tmp_path / "out" / "t.marks.json").read_text())["play"] == "resolved"
+
+
+def test_the_live_case_and_the_daemon_cycle_are_accepted() -> None:
+    case = parse_case("live:playing:full:60")
+    assert (case.file, case.state, case.seconds) == ("live", "playing", 60.0)
+    for bad in ("live:paused:full", "live:playing:box"):
+        with pytest.raises(ValueError):
+            parse_case(bad)
+    config = pw_private.config_text(4096)
+    assert "default.clock.quantum = 4096" in config and "default.clock.max-quantum = 4096" in config
+    assert "default.clock.quantum = 512" in pw_private.config_text()
+
+
+def test_a_record_without_a_reference_lists_the_long_silent_runs(tmp_path: Path) -> None:
+    import numpy as np
+
+    rate = 48000
+    sound = np.full((rate, 2), 0.2, dtype=np.float32)
+    quiet = np.zeros((rate // 2, 2), dtype=np.float32)
+    short = np.zeros((rate // 100, 2), dtype=np.float32)  # 10 ms: the stream's own
+    samples = np.concatenate([sound, quiet, sound, short, sound])
+    data = samples.astype("<f4").tobytes()
+    fmt = struct.pack("<HHIIHH", 3, 2, rate, rate * 8, 8, 32)
+    chunks = (
+        b"WAVE" + b"fmt " + struct.pack("<I", 16) + fmt + b"data" + struct.pack("<I", len(data))
+    )
+    wav = tmp_path / "a.wav"
+    wav.write_bytes(b"RIFF" + struct.pack("<I", len(chunks) + len(data)) + chunks + data)
+    report = _silent_report(wav)
+    assert report["silent_runs_2ms"] == 2
+    assert report["silent_runs"] == 1
+    assert report["silent_ms_total"] == 500.0
+    assert report["silent"][0]["at_s"] == 1.0
+
+
+def test_the_console_marks_of_a_gui_run_are_parsed_from_the_log() -> None:
+    lines = [
+        '[2026-12-03T07:41:18Z WARN  console] livemark {"t":5,"k":"click"}\n',
+        '[2026-12-03T07:41:18Z WARN  console] livemark {"ct":0,"e2":"loadstart","t":6,"k":"ev"}\n',
+        '[2026-12-03T07:41:19Z WARN  console] livemark {"ct":0.5,"rs":4,"t":300,"k":"s"}\n',
+        '[2026-12-03T07:41:19Z WARN  console] livemark {"r":"resolved","t":9,"k":"play"}\n',
+        "[2026-12-03T07:41:19Z WARN  console] livemark {not json\n",
+        "[2026-12-03T07:41:19Z DEBUG swb_media::output] ran 2008 ms\n",
+        "[2026-12-03T07:41:19Z DEBUG swb_net::media] media read waited 1200 ms\n",
+    ]
+    marks = parse_marks(lines)
+    assert marks["t0"] == 5 and marks["play"] == "resolved"
+    assert [e["e2"] for e in marks["ev"]] == ["loadstart"]
+    assert [s["t"] for s in marks["s"]] == [300]
+    kept = media_log_lines(lines)
+    assert len(kept) == 2 and all("livemark" not in line for line in kept)

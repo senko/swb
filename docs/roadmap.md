@@ -8303,18 +8303,156 @@ Later (backlog): native HLS (`<video src="x.m3u8">`; libavformat's HLS
 demuxer through swb's loader has no adaptive switching), WebM in Media
 Source Extensions, AV1 (dav1d), YouTube.
 
-## After M15: live audio streams — planned
+## M16: Live audio streams (1.fm) — in progress
 
-Owner, 2026-11-27: live audio stutters in swb (target 10,
-https://www.1.fm/station/chilloutlounge, and other sites with live audio,
-for example tunein.com). The page's player starts a live MP3 stream (256
-kbit/s, a body without an end, no `Range`) on a click on play. Likely
-cause, not yet measured: the media byte source hands bytes to the demuxer
-only in complete 64 KiB blocks (backlog of M14 feature 4), which this
-stream fills every 2 s, while the audio queue holds at most 1 s. Plan it
-after M15: a recorded stretch of the stream that replay serves as a live
-stream (no end, no `Range`), the queue level over time on the private
-PipeWire daemon, and what Chromium buffers before and while it plays.
+Owner decisions (2026-11-27 and 2026-12-03, ground rules): M16 is live
+audio streams. The target is the station page
+https://www.1.fm/station/chilloutlounge (target 10). The owner hears the
+audio stutter in swb there and on other sites with live audio (tunein.com
+and others). The rules of M9 apply.
+
+What the page does (from the fixture `fixtures/js/onefm-chilloutlounge`
+and a fetch of the stream on 2026-12-03; step 1 measures the rest):
+
+- A click on play makes `new Audio(url)` (so `preload` is `auto`), sets
+  `volume` from the page's slider and calls `play()`; a spinner shows
+  until the promise resolves. Stop calls `pause()`, sets `src` to `""`
+  and drops the element; play again makes a new element. The page
+  listens to no media event. The volume slider and the mute button set
+  `volume`. The page fetches the list of the last songs every 30 s.
+- The stream (`https://strm112.1.fm/chilloutlounge_mobile_mp3`): MP3 at
+  256 kbit/s; `HTTP/1.0 200`, `Accept-Ranges: none`, `Connection:
+  close`, no `Content-Length`; the same answer to `Range: bytes=0-`. The
+  server sends about 1.1 MB (about 34 s of audio) within 1.5 s of the
+  response, then 16 KiB every 0.5 s (the bit rate).
+- So the guess of 2026-11-27 does not explain the stutter alone: with
+  34 s of data ahead from the start, the 64 KiB blocks of the byte source
+  cannot empty the audio queue of 1 s (the byte source reads a stream on
+  up to about 15 MiB ahead of the reader). Step 1a found the cause (below).
+
+What "works" means at the end of M16 (draft; the owner confirms it):
+
+1. The station page (JavaScript on, replay of the fixture and of a
+   recorded stretch of the stream, served as a live stream: the recorded
+   head, the burst, then the bit rate): the first view equals Chromium's
+   (now geometry 0.9911, pixels 0.9993); a click on play shows the
+   spinner and then the stop button; stop and play again work; as in
+   Chromium.
+2. No stutter: in the GUI (release build, on the private PipeWire daemon,
+   no audible sound) 10 minutes of the live replay play without a gap:
+   the record of the output has no underrun, and its samples follow the
+   decoded stream without a jump (the gap finder of step 1a checks it).
+   The same for a stream without the burst (the bit rate from the start)
+   and through a network pause of 5 s.
+3. The time from the click to the first sound is within a budget that
+   step 1 sets from Chromium's time.
+4. A network pause longer than the buffered audio (for example 40 s,
+   against the lead of 31.6 s that the burst gives): `waiting`, then
+   playback again when the data comes. Today swb fails such a stream
+   with a media error 10 s after its data stopped (step 1a). The end of
+   the stream and a lost connection: the states and events of Chromium.
+5. One hour of playback: memory stays bounded (the cache behind the
+   playback position goes), the CPU stays within a budget from step 1,
+   and `currentTime` follows the audio.
+6. The element on a live stream behaves like Chromium's on the probe
+   cases of step 1: `duration`, `seekable`, `buffered`, `currentTime`,
+   `readyState`, the events (`progress`, `suspend`, `stalled`,
+   `waiting`, `playing`), a seek, `volume` and `muted`.
+7. Live MP3 and AAC (ADTS) streams in the forms that Icecast and
+   Shoutcast servers send (the other sites, for example tunein.com) play
+   as in item 2.
+8. Hostile live streams (faster than real time without an end, a stop
+   after the head, garbage between frames, many streams at once) do not
+   crash or hang swb, and memory stays bounded.
+9. No script error that Chromium does not have (on the live page swb
+   logs `[Socket.IO] Connection error: timeout` about every 21 s; step 1b
+   checks whether Chromium connects). The other targets keep their scores
+   with JavaScript on and off. Without the `media` feature swb builds and
+   passes its tests.
+
+At the end the owner listens to the station and to tunein.com in the GUI.
+
+Not in M16: live HLS (a playlist without an end, through hls.js), unless
+step 1 shows that one of the owner's sites needs it; the ICY metadata in
+the stream (`Icy-MetaData: 1`; Chromium does not ask for it);
+`playbackRate` other than 1 (backlog of M14).
+
+Steps:
+
+1. Diagnosis and tools, two `implementer` sessions one after the other;
+   no change of swb's behaviour:
+   - 1a, swb: a recording of 10 minutes of the stream with the arrival
+     time of each chunk (local, as the JavaScript fixtures); a local
+     server that serves it as a live stream (the recorded head, no
+     `Range`, the burst and the arrival times; options for no burst,
+     network pauses, a slow link, a loop); a gap finder for the record
+     of the private PipeWire daemon's null sink. The stutter reproduced
+     in swb headless and in the GUI with sound, measured by numbers
+     (gaps, jumps; the levels over time: the cache ahead of the reader,
+     the packet queue, the sample ring, the mixer's underruns,
+     `waiting`). Candidates: the demuxer and the pipeline on a stream
+     that cannot seek and has no duration, the 64 KiB blocks, the
+     resampler, the clock and underrun rules of the mixer, the page
+     thread, PipeWire's cycle size.
+   - 1b, Chromium: from the click to `playing`, `buffered` and
+     `readyState` over time, the events, a pause longer than the buffer,
+     the end and a lost connection, `duration` and `seekable`, a seek;
+     CPU and memory over 5 minutes; probe cases with the live server;
+     what tunein.com's player plays (formats, HLS or not); the budgets.
+   - Result: `docs/live-audio-diagnosis.md` with the causes and the
+     numbers, the budgets, and the plan of steps 2 to 4.
+
+   1a done (2026-12-03): `docs/live-audio-diagnosis.md` sections 1 to 8.
+   - Tools (`docs/testing.md` "Live streams (M16 step 1a)"): `swbtools
+     live-record` (the local recording `fixtures/js/onefm-live/`: 10
+     minutes, 20.2 MB, MP3 44.1 kHz stereo; the burst is 1,073,151 bytes
+     in 0.73 s, then the stream stays 31.6 s ahead of real time),
+     `live-serve` (the recorded head, burst and timeline; no burst, a
+     slower link, pauses, a loop), `live-headless`, the `media-gui` case
+     `live:playing:full:N` with sound on the private daemon (also with a
+     cycle of 1024 to 8192 frames), `audio-gaps` (silent runs and jumps
+     of the null sink's record against the decoded recording), and
+     `debug!` lines for the levels of the demux thread, the ring and the
+     byte source.
+   - The stutter reproduced headless, in the GUI, on the real stream and
+     on the real page: 1 s of sound, about 1 s of silence, every 2 s (180
+     s in the GUI: 75 silent runs, 43 % silence, no skipped or repeated
+     sample). The owner hears the same pattern on built-in speakers.
+   - The cause: the demux thread reads the burst (33.5 s of audio in 0.7
+     s) into its audio backlog (bound 4,096 packets or 4 MiB, about 107 s
+     of this stream) and reaches the live edge. Then each read of the
+     demuxer waits for the next 64 KiB block of the byte source (2.05 s of
+     audio, one every 2 s), and while it waits nothing refills the sample
+     ring of 1 s. A one-line experiment (the audio backlog of a pipeline
+     without video bounded at 64 KiB) removes every gap: 180 s in the
+     GUI, 0 silent runs, 0 jumps.
+   - Amplifiers: the byte source hands out only complete 64 KiB blocks
+     (without a burst the first sound comes after 1.5 s, and two stalls
+     remain in the first 16 s with the experiment); the ring holds 1 s.
+     Not causes: the resampler, the mixer's rules, the unknown duration,
+     the page thread, PipeWire's cycle size.
+   - A second defect: a stream whose data stops for 10 s while the
+     element needs it fails with a media error (the no-progress limit of
+     ADR 0047 section 11).
+2. The fixes, with an update of ADR 0047:
+   - 2a (`implementer`): the audio backlog of a pipeline without a video
+     track bounded by time (about 2 s of packets), so that the demux
+     thread keeps the ring full instead of reading to the live edge. A
+     test with a byte source that gives 33 s at once and then a block
+     every 2 s (no underrun), and the gap finder in the GUI on 10 minutes
+     (0 silent runs, 0 jumps). It changes other files than step 1b and
+     can run beside it.
+   - 2b: a stream that waits for the network is not a hang: no media
+     error from the no-progress limit while the connection is open
+     (Chromium's rule from step 1b; ADR 0047 section 11).
+   - 2c, if step 1b or the gap check needs it: the byte source hands out
+     the bytes of a block as they arrive (a read at the live edge waits
+     for 16 KiB, not for 64 KiB); a longer ring for streams.
+3. The element on live streams (item 6; `buffered` of a stream is now the
+   demux thread's position, not the data of the byte source), swb's
+   replay of the fixture's stream as a live stream (item 1), the other
+   stream forms (item 7), hostile live streams (item 8).
+4. The exit test of M16, then the maintenance.
 
 ## Pending decisions
 
@@ -8946,8 +9084,9 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   its pool place for its whole life; 16 such streams take the pool.
 - Media byte source (feature 4): a block becomes readable only when its
   64 KiB are in, so a slow live-like server shows data up to 64 KiB late.
-  Likely the cause of the stutter of live audio that the owner reported
-  (target 10, "After M15: live audio streams").
+  Guessed on 2026-11-27 as the cause of the stutter of live audio that
+  the owner reported; not the cause alone for target 10, whose server
+  sends 34 s of audio at once (M16, 2026-12-03).
 - Media byte source (feature 4): the readers of one handle share the read
   position; one reader at a time is meant to read.
 - Media byte source (feature 4): media requests carry no `Referer` and

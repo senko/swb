@@ -1,14 +1,18 @@
 """Command line: `uv run swbtools <command>`. See docs/testing.md."""
 
 import argparse
+import contextlib
 import json
 import logging
 import os
+import signal
 import sys
+import threading
 from pathlib import Path
 
 from swbtools import paths, pw_private, swb
 from swbtools.animation_survey import animation_cpu, animation_survey
+from swbtools.audio_gaps import GapError, audio_gaps, format_report
 from swbtools.capture import DEFAULT_MAX_RESPONSES, capture, capture_missing, directory_size
 from swbtools.compare import Options, compare_fixture, update_scores
 from swbtools.cssom_cases import write_cssom_cases
@@ -25,6 +29,16 @@ from swbtools.layout_refs import layout_refs
 from swbtools.lazy_cases import write_lazy_cases
 from swbtools.linebreak_tables import write_tables
 from swbtools.linebreaks import linebreaks
+from swbtools.live_audio import run_headless
+from swbtools.live_gui import LiveSetup, live_runner
+from swbtools.live_stream import (
+    LiveServer,
+    Plan,
+    RecordError,
+    describe,
+    load_recording,
+    record_stream,
+)
 from swbtools.manifest import FILES_DIR, read_manifest
 from swbtools.measure import MEASUREMENTS, SLOW_MEASUREMENTS, measure
 from swbtools.media_cpu import media_cpu
@@ -309,12 +323,149 @@ def cmd_media_gui(args: argparse.Namespace) -> int:
         daemon_dir=Path(args.dir) if args.dir else None,
         log_dir=args.log_dir,
         record_dir=args.record_dir,
+        quantum=args.quantum,
         rust_log_extra=args.rust_log_extra,
         marks_script=args.marks_script,
         poll=args.poll,
         hero_runner=media_gui_hero,
     )
+    if any(case.startswith("live:") for case in cases):
+        click = None
+        if args.live_click:
+            x, _, y = args.live_click.partition(",")
+            click = (int(x), int(y))
+        setup = LiveSetup(
+            recording=Path(args.live_dir) if args.live_dir else None,
+            plan=plan_from_args(args),
+            url=args.live_url,
+            page=args.live_page,
+            click=click,
+        )
+        options.live_runner = live_runner(setup)
     return media_gui(cases, options, args.check, args.json)
+
+
+def cmd_live_record(args: argparse.Namespace) -> int:
+    out = Path(args.out)
+    try:
+        recording = record_stream(args.url, args.seconds, out)
+    except RecordError as error:
+        log.error("%s", error)
+        return 1
+    print(json.dumps(describe(recording), indent=2))
+    return 0
+
+
+def cmd_live_describe(args: argparse.Namespace) -> int:
+    try:
+        print(json.dumps(describe(load_recording(Path(args.recording))), indent=2))
+    except RecordError as error:
+        log.error("%s", error)
+        return 2
+    return 0
+
+
+def cmd_audio_gaps(args: argparse.Namespace) -> int:
+    try:
+        report = audio_gaps(Path(args.record), Path(args.reference), args.repeat)
+    except GapError as error:
+        log.error("%s", error)
+        return 2
+    print(json.dumps(report.as_dict(), indent=2) if args.json else format_report(report))
+    return 0 if report.clean else 1
+
+
+def parse_pause(text: str) -> tuple[float, float]:
+    """`AT:SECONDS` of `--pause`."""
+    at, _, length = text.partition(":")
+    try:
+        return float(at), float(length)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r}: expected AT:SECONDS") from None
+
+
+def add_plan_arguments(p: argparse.ArgumentParser) -> None:
+    """The options of a live delivery plan (`live_stream.Plan`)."""
+    p.add_argument(
+        "--no-burst",
+        action="store_true",
+        help="the bit rate from the start, not the recorded burst",
+    )
+    p.add_argument(
+        "--initial-s",
+        type=float,
+        default=0.0,
+        help="with --no-burst: seconds of audio sent at time 0 (default 0: one chunk)",
+    )
+    p.add_argument(
+        "--rate",
+        type=float,
+        default=1.0,
+        help="link speed factor: below 1 every time stretches (default 1)",
+    )
+    p.add_argument(
+        "--pause",
+        type=parse_pause,
+        action="append",
+        default=[],
+        metavar="AT:SECONDS",
+        help="from time AT (seconds after the head) nothing is sent for SECONDS (repeatable)",
+    )
+    p.add_argument(
+        "--catch-up",
+        action="store_true",
+        help="a pause sends the delayed data at its end at once and later data keeps its time "
+        "(a stalled network); else the later times move by the pause (a stalled source)",
+    )
+    p.add_argument(
+        "--loop", action="store_true", help="send the body again after its end (MP3: whole frames)"
+    )
+
+
+def plan_from_args(args: argparse.Namespace) -> Plan:
+    """The `Plan` of the options that `add_plan_arguments` added."""
+    return Plan(
+        burst=not args.no_burst,
+        initial_s=args.initial_s,
+        rate=args.rate,
+        pauses=tuple(args.pause),
+        catch_up=args.catch_up,
+        loop=args.loop,
+    )
+
+
+def cmd_live_headless(args: argparse.Namespace) -> int:
+    binary = media_gui_binary(args.swb)
+    if binary is None:
+        log.error("swb binary not found; build it (`just build-media`) or pass --swb PATH")
+        return 1
+    try:
+        recording = load_recording(Path(args.recording))
+    except RecordError as error:
+        log.error("%s", error)
+        return 2
+    result = run_headless(
+        binary, recording, plan_from_args(args), args.seconds, args.out_dir, args.name, args.url
+    )
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_live_serve(args: argparse.Namespace) -> int:
+    try:
+        recording = load_recording(Path(args.recording))
+    except RecordError as error:
+        log.error("%s", error)
+        return 2
+    plan = plan_from_args(args)
+    server = LiveServer(recording, plan, port=args.port)
+    done = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: done.set())
+    with server:
+        print(server.url, flush=True)
+        with contextlib.suppress(KeyboardInterrupt):
+            done.wait(args.seconds or None)
+    return 0
 
 
 def cmd_media_fixture(args: argparse.Namespace) -> int:
@@ -821,7 +972,9 @@ def build_parser() -> argparse.ArgumentParser:
             "FILE one of idle, 1080p, wiki, 4k, m4a, small, hero; STATE one of idle, playing, "
             "paused, ended, out, display-none, hidden, unmapped, seek, seek-playing, moving, "
             "still, controls-moving, controls-still, controls-paused, sync (the hero has "
-            "session, quality, sync, stall: the videojs.org player); LAYOUT full or box. Without "
+            "session, quality, sync, stall: the videojs.org player; `live:playing:full:SECONDS` is "
+            "a live audio stream with --audio pw-private, docs/testing.md 'Live streams'); "
+            "LAYOUT full or box. Without "
             "--audio the run is silent (--no-audio-output, empty runtime directories); with "
             "--audio pw-private it uses the private daemon of `pw-private` after its isolation "
             "proof. --check compares the worst of the runs with the budgets of the tool and "
@@ -872,6 +1025,29 @@ def build_parser() -> argparse.ArgumentParser:
         "and check it for gaps",
     )
     p.add_argument("--dir", help="the private daemon's runtime directory (default tmp/pw-private)")
+    p.add_argument(
+        "--live-dir",
+        help="the live cases (live:playing:full:SECONDS, with --audio pw-private): serve this "
+        "recording of `live-record` as a live stream (the plan options below apply)",
+    )
+    p.add_argument(
+        "--quantum",
+        type=int,
+        default=pw_private.QUANTUM,
+        help="with --audio pw-private: the daemon's cycle in frames (default 512; a Bluetooth "
+        "sink has 1024 to 8192)",
+    )
+    p.add_argument("--live-url", help="the live cases: play this stream URL (network)")
+    p.add_argument(
+        "--live-page",
+        help="the live cases: run this page with JavaScript (network) and click at --live-click",
+    )
+    p.add_argument(
+        "--live-click",
+        metavar="X,Y",
+        help="with --live-page: the viewport point of the play button",
+    )
+    add_plan_arguments(p)
     p.set_defaults(func=cmd_media_gui)
 
     p = commands.add_parser(
@@ -892,6 +1068,92 @@ def build_parser() -> argparse.ArgumentParser:
         "--content-type", default="video/mp4", help="the stored content type (default video/mp4)"
     )
     p.set_defaults(func=cmd_media_fixture)
+
+    p = commands.add_parser(
+        "live-record",
+        help="record a live HTTP stream: the head, the body and the arrival time of each read",
+        description=(
+            "Records SECONDS of a live HTTP(S) stream (an Icecast or Shoutcast station) into "
+            "the directory OUT: head.json (the status line and headers), body.bin and "
+            "timeline.json (the seconds since the head and the bytes received, per read), and "
+            "prints the facts (ffprobe, the burst). Never commit the recording "
+            "(docs/testing.md, 'Live streams')."
+        ),
+    )
+    p.add_argument("url", metavar="URL")
+    p.add_argument("--seconds", type=float, default=600.0, help="how long (default 600)")
+    p.add_argument(
+        "--out",
+        default=str(paths.js_fixtures_dir() / "onefm-live"),
+        help="the recording directory (default fixtures/js/onefm-live)",
+    )
+    p.set_defaults(func=cmd_live_record)
+
+    p = commands.add_parser(
+        "live-describe",
+        help="print the facts of a recording of live-record (ffprobe, the burst)",
+    )
+    p.add_argument("recording", metavar="DIR")
+    p.set_defaults(func=cmd_live_describe)
+
+    p = commands.add_parser(
+        "live-serve",
+        help="serve a recording as a live HTTP stream on 127.0.0.1",
+        description=(
+            "Serves the recording DIR as the server did: the recorded head (HTTP/1.0 200, no "
+            "Content-Length, the same answer to a Range request), the burst and the recorded "
+            "arrival times, then the end by close. Options change the delivery: no burst, a "
+            "slower link, network pauses, a loop. Prints the URL; runs until SIGTERM or "
+            "--seconds."
+        ),
+    )
+    p.add_argument("recording", metavar="DIR")
+    p.add_argument("--port", type=int, default=0, help="the port (default: a free one)")
+    p.add_argument("--seconds", type=float, default=0.0, help="stop after this long (0: never)")
+    add_plan_arguments(p)
+    p.set_defaults(func=cmd_live_serve)
+
+    p = commands.add_parser(
+        "live-headless",
+        help="play a recording as a live stream in swb headless (real time) and measure it",
+        description=(
+            "Starts the live server for the recording DIR (the plan options as for live-serve) "
+            "and runs the release media binary `--headless --js` in real time on a page that "
+            "does what the 1.fm page does (`new Audio(url)`, `volume`, `play()`), for SECONDS. "
+            "Prints the media events with times, the media time against the wall clock, the "
+            "stalls and the buffered end. The output is silent (headless never opens PipeWire)."
+        ),
+    )
+    p.add_argument("recording", metavar="DIR")
+    p.add_argument("--seconds", type=float, default=120.0, help="how long (default 120)")
+    p.add_argument("--swb", type=Path, help="path of the swb binary (a release build with media)")
+    p.add_argument(
+        "--out-dir",
+        type=Path,
+        default=paths.repo_root() / "out" / "live",
+        help="where the page, the log and the marks go (default out/live)",
+    )
+    p.add_argument("--name", default="live", help="the name of the run's files")
+    p.add_argument("--url", help="play this URL (the real stream: network) instead of the server")
+    add_plan_arguments(p)
+    p.set_defaults(func=cmd_live_headless)
+
+    p = commands.add_parser(
+        "audio-gaps",
+        help="find underruns and jumps in the record of the private daemon's null sink",
+        description=(
+            "Compares RECORD (the WAV of `pw-private record`) with REFERENCE (the stream's "
+            "bytes or a WAV: decoded by ffmpeg to 48 kHz stereo) and reports the silent runs "
+            "that the stream does not have (underruns) and the changes of the alignment "
+            "(jumps: later = silence or a repeat, earlier = skipped samples). Exit 1 when "
+            "the record is not clean (docs/testing.md, 'Live streams')."
+        ),
+    )
+    p.add_argument("record", metavar="RECORD")
+    p.add_argument("reference", metavar="REFERENCE")
+    p.add_argument("--repeat", type=int, default=1, help="the reference repeated (a looped stream)")
+    p.add_argument("--json", action="store_true", help="print the report as JSON")
+    p.set_defaults(func=cmd_audio_gaps)
 
     p = commands.add_parser(
         "replay",
