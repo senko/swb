@@ -1,6 +1,7 @@
 """Command line: `uv run swbtools <command>`. See docs/testing.md."""
 
 import argparse
+import asyncio
 import contextlib
 import json
 import logging
@@ -29,7 +30,8 @@ from swbtools.layout_refs import layout_refs
 from swbtools.lazy_cases import write_lazy_cases
 from swbtools.linebreak_tables import write_tables
 from swbtools.linebreaks import linebreaks
-from swbtools.live_audio import run_headless
+from swbtools.live_audio import QUIET_EVENTS, analyze, event_lines, probe_values, run_headless
+from swbtools.live_cpu import chromium_run
 from swbtools.live_gui import LiveSetup, live_runner
 from swbtools.live_stream import (
     LiveServer,
@@ -37,6 +39,7 @@ from swbtools.live_stream import (
     RecordError,
     describe,
     load_recording,
+    load_stream,
     record_stream,
 )
 from swbtools.manifest import FILES_DIR, read_manifest
@@ -336,6 +339,7 @@ def cmd_media_gui(args: argparse.Namespace) -> int:
             click = (int(x), int(y))
         setup = LiveSetup(
             recording=Path(args.live_dir) if args.live_dir else None,
+            burst_s=args.burst_s,
             plan=plan_from_args(args),
             url=args.live_url,
             page=args.live_page,
@@ -362,6 +366,41 @@ def cmd_live_describe(args: argparse.Namespace) -> int:
     except RecordError as error:
         log.error("%s", error)
         return 2
+    return 0
+
+
+def cmd_live_chromium(args: argparse.Namespace) -> int:
+    try:
+        recording = load_stream(Path(args.recording), args.burst_s)
+    except RecordError as error:
+        log.error("%s", error)
+        return 2
+    result = asyncio.run(
+        chromium_run(recording, plan_from_args(args), args.seconds, args.out_dir, args.idle_s)
+    )
+    print(json.dumps(result, indent=2))
+    return 0
+
+
+def cmd_live_analyze(args: argparse.Namespace) -> int:
+    try:
+        values = probe_values(Path(args.probe_json).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        log.error("%s: %s", args.probe_json, error)
+        return 2
+    names = args.case or list(values)
+    unknown = [name for name in names if name not in values]
+    if unknown:
+        log.error("no live marks for the case %r (known: %s)", unknown[0], ", ".join(values))
+        return 2
+    for name in names:
+        value = values[name]
+        marks = value["m"]
+        seconds = (value.get("end") or 0) / 1000
+        print(f"== {name}")
+        print(json.dumps({**analyze(marks, seconds), "server": value.get("log")}, indent=1))
+        if args.events:
+            print("\n".join(event_lines(marks, () if args.all_events else QUIET_EVENTS)))
     return 0
 
 
@@ -420,6 +459,24 @@ def add_plan_arguments(p: argparse.ArgumentParser) -> None:
     p.add_argument(
         "--loop", action="store_true", help="send the body again after its end (MP3: whole frames)"
     )
+    p.add_argument(
+        "--close-at",
+        type=float,
+        help="stop sending at this time and close the connection (the end of a stream)",
+    )
+    p.add_argument(
+        "--reset", action="store_true", help="with --close-at: close with a TCP reset (a lost link)"
+    )
+    p.add_argument(
+        "--silent", action="store_true", help="send the head and no body byte (a dead server)"
+    )
+    p.add_argument(
+        "--burst-s",
+        type=float,
+        default=20.0,
+        help="when the stream is a plain audio file, not a recording: the seconds of audio "
+        "in the burst (default 20); the bit rate comes from the file",
+    )
 
 
 def plan_from_args(args: argparse.Namespace) -> Plan:
@@ -431,6 +488,9 @@ def plan_from_args(args: argparse.Namespace) -> Plan:
         pauses=tuple(args.pause),
         catch_up=args.catch_up,
         loop=args.loop,
+        close_at=args.close_at,
+        reset=args.reset,
+        silent=args.silent,
     )
 
 
@@ -440,7 +500,7 @@ def cmd_live_headless(args: argparse.Namespace) -> int:
         log.error("swb binary not found; build it (`just build-media`) or pass --swb PATH")
         return 1
     try:
-        recording = load_recording(Path(args.recording))
+        recording = load_stream(Path(args.recording), args.burst_s)
     except RecordError as error:
         log.error("%s", error)
         return 2
@@ -453,7 +513,7 @@ def cmd_live_headless(args: argparse.Namespace) -> int:
 
 def cmd_live_serve(args: argparse.Namespace) -> int:
     try:
-        recording = load_recording(Path(args.recording))
+        recording = load_stream(Path(args.recording), args.burst_s)
     except RecordError as error:
         log.error("%s", error)
         return 2
@@ -491,6 +551,7 @@ def cmd_replay(args: argparse.Namespace) -> int:
         args.animations == "on",
         args.slow,
         args.init_eval,
+        args.live_route,
     )
 
 
@@ -1139,6 +1200,47 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_live_headless)
 
     p = commands.add_parser(
+        "live-chromium",
+        help="play a recording or an audio file as a live stream in Chromium and measure it",
+        description=(
+            "Starts the live server for RECORDING (a recording directory or a plain audio file; "
+            "the plan options as for live-serve) and plays it in Chromium (muted) on a page "
+            "that does what the 1.fm page does, for SECONDS after a click. Prints the time to "
+            "the first `playing`, the events, the media time against the wall clock, and the "
+            "CPU and the resident memory of Chromium's process tree: of the idle page before "
+            "the click and every few seconds during the run (docs/testing.md, 'Live streams')."
+        ),
+    )
+    p.add_argument("recording", metavar="RECORDING")
+    p.add_argument("--seconds", type=float, default=300.0, help="how long (default 300)")
+    p.add_argument("--idle-s", type=float, default=20.0, help="the idle page's seconds (20)")
+    p.add_argument(
+        "--out-dir",
+        type=Path,
+        default=paths.repo_root() / "out" / "live",
+        help="where the page and the marks go (default out/live)",
+    )
+    add_plan_arguments(p)
+    p.set_defaults(func=cmd_live_chromium)
+
+    p = commands.add_parser(
+        "live-analyze",
+        help="analyze the output of `probe --json tools/probes/live-audio.json`",
+        description=(
+            "Prints, for each live case of the probe output, the analysis of its marks "
+            "(the first time of each event, the media time against the wall clock, the "
+            "stalls, readyState, networkState, buffered, duration, seekable: the same "
+            "numbers as live-headless) and the server's view (bytes sent, late sends, how "
+            "the connection ended); with --events the events with their states."
+        ),
+    )
+    p.add_argument("probe_json", metavar="PROBE_JSON")
+    p.add_argument("--case", action="append", help="only this case (repeatable)")
+    p.add_argument("--events", action="store_true", help="list the events with their states")
+    p.add_argument("--all-events", action="store_true", help="with --events: `progress` too")
+    p.set_defaults(func=cmd_live_analyze)
+
+    p = commands.add_parser(
         "audio-gaps",
         help="find underruns and jumps in the record of the private daemon's null sink",
         description=(
@@ -1229,6 +1331,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="late answers: 'after=N,count=N,delay=MS,rate=BYTES,stall,match=REGEX' (repeatable; "
         "of the requests that match REGEX the first N are served at once, the next COUNT get "
         "their answer delay ms plus size/rate seconds late, or never with stall)",
+    )
+    p.add_argument(
+        "--live-route",
+        action="append",
+        default=[],
+        metavar="REGEX=URL",
+        help="requests whose URL matches REGEX go to URL instead (repeatable; for a live "
+        "stream: the URL of `live-serve`, printed when it starts; the fixture has no stream)",
     )
     p.add_argument(
         "--console-out",

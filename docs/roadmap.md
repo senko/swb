@@ -8342,38 +8342,55 @@ What "works" means at the end of M16 (draft; the owner confirms it):
    no audible sound) 10 minutes of the live replay play without a gap:
    the record of the output has no underrun, and its samples follow the
    decoded stream without a jump (the gap finder of step 1a checks it).
-   The same for a stream without the burst (the bit rate from the start)
-   and through a network pause of 5 s.
-3. The time from the click to the first sound is within a budget that
-   step 1 sets from Chromium's time.
+   The same for the recording without the burst (the bit rate from the
+   start; Chromium plays it without a stall) and through a network pause
+   of 5 s. On the committed test streams of lower bit rate (96 and 64
+   kbit/s) without a burst, no more stalls than Chromium has.
+3. From the click to `playing` at most 315 ms with the burst (Chromium
+   260 to 267 ms on the recording) and at most 1,920 ms without it
+   (Chromium 1,555 ms; step 1b).
 4. A network pause longer than the buffered audio (for example 40 s,
-   against the lead of 31.6 s that the burst gives): `waiting`, then
-   playback again when the data comes. Today swb fails such a stream
-   with a media error 10 s after its data stopped (step 1a). The end of
-   the stream and a lost connection: the states and events of Chromium.
-5. One hour of playback: memory stays bounded (the cache behind the
-   playback position goes), the CPU stays within a budget from step 1,
-   and `currentTime` follows the audio.
+   against the lead of 31.6 s that the burst gives): `waiting`, `stalled`
+   about 1.1 s later, no `error`, and playback again where it stopped
+   when the data comes (Chromium; swb fails such a stream with a media
+   error 10 s after its data stopped). The end of the stream by close:
+   `durationchange` and `ended`. A lost connection (a reset) is a wait,
+   never `ended` (Chromium reconnects; swb ends the stream).
+5. 30 minutes of playback (owner, 2026-12-03: 30 minutes against 10
+   show a leak): memory minus the byte source's cache is the same at 10
+   and 30 minutes (within a few MiB), and the cache stays within its cap
+   (64 MiB per element; it keeps played data for seeks back, as Chromium
+   does, and at 256 kbit/s fills in about 35 minutes); memory at most
+   about 120 MiB above the page (about 32 MiB of the pipeline at 5
+   minutes, the full cache, 25 %). The CPU within swb's own measurement
+   after the fixes plus 25 % and never above Chromium's process tree (1.9
+   %; swb 0.3 to 0.6 % with the stutter, which decoded three quarters of
+   the time). `currentTime` follows the audio (rate at least 0.999).
 6. The element on a live stream behaves like Chromium's on the probe
    cases of step 1: `duration`, `seekable`, `buffered`, `currentTime`,
    `readyState`, the events (`progress`, `suspend`, `stalled`,
    `waiting`, `playing`), a seek, `volume` and `muted`.
 7. Live MP3 and AAC (ADTS) streams in the forms that Icecast and
-   Shoutcast servers send (the other sites, for example tunein.com) play
-   as in item 2.
+   Shoutcast servers send play as in item 2 (synthetic test streams; the
+   fix of the cause is not specific to 1.fm).
 8. Hostile live streams (faster than real time without an end, a stop
    after the head, garbage between frames, many streams at once) do not
    crash or hang swb, and memory stays bounded.
-9. No script error that Chromium does not have (on the live page swb
-   logs `[Socket.IO] Connection error: timeout` about every 21 s; step 1b
-   checks whether Chromium connects). The other targets keep their scores
-   with JavaScript on and off. Without the `media` feature swb builds and
+9. No script error that Chromium does not have. The page's Socket.IO
+   client opens a WebSocket after the click for the "now playing" data;
+   swb has no `WebSocket` for pages, its fallback (HTTP long polling)
+   also fails, and it logs `[Socket.IO] Connection error: timeout` about
+   every 21 s. The audio does not depend on it. Owner, 2026-12-03: find
+   why the polling fails and fix it if the fix is small (then the page
+   gets its data by polling, and the error goes); `WebSocket` for pages
+   goes to the backlog. The other targets keep their scores with
+   JavaScript on and off. Without the `media` feature swb builds and
    passes its tests.
 
-At the end the owner listens to the station and to tunein.com in the GUI.
+At the end the owner listens to the station in the GUI.
 
-Not in M16: live HLS (a playlist without an end, through hls.js), unless
-step 1 shows that one of the owner's sites needs it; the ICY metadata in
+Not in M16: tunein.com and other sites (owner, 2026-12-03); live HLS (a
+playlist without an end, through hls.js); the ICY metadata in
 the stream (`Icy-MetaData: 1`; Chromium does not ask for it);
 `playbackRate` other than 1 (backlog of M14).
 
@@ -8398,7 +8415,7 @@ Steps:
      `readyState` over time, the events, a pause longer than the buffer,
      the end and a lost connection, `duration` and `seekable`, a seek;
      CPU and memory over 5 minutes; probe cases with the live server;
-     what tunein.com's player plays (formats, HLS or not); the budgets.
+     the budgets.
    - Result: `docs/live-audio-diagnosis.md` with the causes and the
      numbers, the budgets, and the plan of steps 2 to 4.
 
@@ -8434,6 +8451,38 @@ Steps:
    - A second defect: a stream whose data stops for 10 s while the
      element needs it fails with a media error (the no-progress limit of
      ADR 0047 section 11).
+
+   1b done (2026-12-03): `docs/live-audio-diagnosis.md` section 9,
+   "Chromium (step 1b)". tunein.com was dropped (owner).
+   - Tools (`docs/testing.md`): two committed test streams
+     (`fixtures/media/live-mp3.mp3`, 96 kbit/s, and `live-aac.aac`, 64
+     kbit/s, 60 s each, from `tools/media/generate.py`); the live server
+     for a plain file (a burst, then the bit rate) and with `close_at`,
+     `reset` and `silent`; a `live` route of the probe server and 22
+     probe cases (`tools/probes/live-audio.json`, six equal Chromium runs:
+     the event order equal, the times within 32 ms); `swbtools
+     live-chromium`, `live-analyze`, a process sampler for swb's runs,
+     `replay --live-route`.
+   - Chromium plays at once (no lead: 32 KiB, or 64 KiB of the
+     recording, then `playing`; 260 to 267 ms from the click with the
+     burst, 1,555 ms without), reads 2.3 s ahead and leaves the rest in
+     the socket, keeps `buffered` `[0, position + 2.3 s]`, reports
+     `duration` `Infinity` and `seekable` `[0, Infinity)`. A pause:
+     `waiting` at the end of the data, `stalled` 1.1 s later, never an
+     `error` while the connection is open, then playback from where it
+     stopped. The end by close: `durationchange`, `ended`. A reset:
+     `waiting`, `stalled`, reconnects, no `error`. It stalls at the bit
+     rate only below about 114 kbit/s (its 32 KiB block is then longer
+     than its 2.3 s window).
+   - Budgets (300 s of the recording): Chromium's process tree 1.9 % of
+     a core, 444 to 449 MiB (the idle page 333); swb with the stutter
+     0.3 to 0.6 %, 41 to 44 MiB above the page. Works items 3 and 5 have
+     the limits.
+   - The page's Socket.IO opens a WebSocket after the click (the "now
+     playing" data); swb has no `WebSocket` for pages (works item 9).
+   - Rule slip: four replays of the page reached the real Socket.IO
+     server over WebSocket (the replay tool intercepts HTTP only); later
+     runs blocked `WebSocket` with an init script.
 2. The fixes, with an update of ADR 0047:
    - 2a (`implementer`): the audio backlog of a pipeline without a video
      track bounded by time (about 2 s of packets), so that the demux
@@ -8442,16 +8491,46 @@ Steps:
      every 2 s (no underrun), and the gap finder in the GUI on 10 minutes
      (0 silent runs, 0 jumps). It changes other files than step 1b and
      can run beside it.
+
+     Done (2026-12-03): at most 2 s of packets for a pipeline without
+     video (`AUDIO_ONLY_BACKLOG_US`; a packet without a duration counts
+     50 ms); the byte and packet bounds stay as outer limits; a pipeline
+     with video is unchanged. Test `crates/media/tests/live_backlog.rs`
+     (fails without the fix). Headless, 120 s of the recording: the
+     burst at rate 1.000 without a stall, the pause of 5 s 1.000, no
+     burst 0.983 (two stalls in the first 5 s: the 64 KiB blocks, step
+     2c). In the GUI, 10 minutes on the private daemon: 0 silent runs, 0
+     jumps, the first sound 0.76 s after the click. The audio and sync
+     budgets of M14 and the 33 hostile media cases pass. A side effect:
+     `buffered` of an audio-only file now ends 2 to 3 s ahead (before:
+     up to 107 s); step 3 makes it Chromium's.
    - 2b: a stream that waits for the network is not a hang: no media
-     error from the no-progress limit while the connection is open
-     (Chromium's rule from step 1b; ADR 0047 section 11).
-   - 2c, if step 1b or the gap check needs it: the byte source hands out
-     the bytes of a block as they arrive (a read at the live edge waits
-     for 16 KiB, not for 64 KiB); a longer ring for streams.
-3. The element on live streams (item 6; `buffered` of a stream is now the
-   demux thread's position, not the data of the byte source), swb's
-   replay of the fixture's stream as a live stream (item 1), the other
-   stream forms (item 7), hostile live streams (item 8).
+     error from the no-progress limit while the connection is open (the
+     limit stays for a decoder that does not advance on bytes it has),
+     `stalled` about 1.1 s after `waiting`, a reset is a wait (and a
+     reconnect at the next byte if the server allows it), never `ended`
+     (ADR 0047 section 11).
+   - 2c: the byte source hands out the bytes of a block as they arrive
+     (a read at the live edge waits for the next read of the network, not
+     for 64 KiB): needed for works item 2 without the burst (swb stalls
+     twice in the first 5 s where Chromium plays through) and for the
+     test streams of lower bit rate. 2b and 2c change different crates
+     (`swb-media` and the engine; `swb-net`) and can run side by side.
+   - 2d (owner, 2026-12-03): why the page's Socket.IO polling fails in
+     swb, and the fix if it is small (works item 9); it changes neither
+     the media crates nor the media element and runs beside 2b and 2c.
+3. The element on live streams (item 6: `buffered`, `seekable`,
+   `durationchange` and `ended` at the end, `src = ""`, a `new Audio(url)`
+   that is not played reads about 2.25 s; the probe cases of step 1b run
+   on swb), swb's replay of the fixture's stream as a live stream (item
+   1), the other stream forms (item 7), hostile live streams (item 8).
+   From the review of
+   step 1b: a compact committed file of Chromium's answers to the 22
+   probe cases (now only in the local `out/m16-s1b/`); the cases with
+   `--with-swb` (their page waits with timers and compares the server's
+   clock: real time, not virtual time); the replay tool offline also for
+   WebSockets (a host resolver rule in Chromium's arguments, with a
+   test); the process sampler with `Pss` and per-process CPU deltas.
 4. The exit test of M16, then the maintenance.
 
 ## Pending decisions
@@ -8461,6 +8540,17 @@ Steps:
   sizing; sticky offsets; two float helpers), Skia data and Servo
   (`collapsed_margin.rs`, MPL-2.0); kept with attribution for now
   (ADR 0021).
+
+## Backlog from M16
+
+- `WebSocket` for pages (owner, 2026-12-03: not in M16). The 1.fm page's
+  Socket.IO client uses one in Chromium for its "now playing" data; swb
+  has none (only the automation server speaks the protocol), so the
+  client falls back to HTTP long polling (step 2d). An ADR first: the
+  handshake through the loader (cookies, CORS-free origin check,
+  proxies), frames and masking, `binaryType`, close codes, limits on
+  message size and count, the events in the event loop, and the replay
+  tool (which intercepts HTTP only; step 1b's review).
 
 ## Backlog from M15
 
@@ -9219,7 +9309,8 @@ Steps:
   a loaded `just check-media` run (4 document requests, the test allows
   3) and passed in the next 6 runs. Again in a `just check` of feature 8
   (4 requests; passed alone 5 of 5) and in the check of the next commit
-  (passed alone 3 of 3): the most frequent load-sensitive failure.
+  (passed alone 3 of 3): the most frequent load-sensitive failure. Again
+  in the media tests of M16 step 2a (alone: failed once, passed twice).
 - Media (feature 6a): MP3, WAV and Ogg served as a 200 without `Range`
   have no duration (`Infinity`); Chromium knows it from
   `Content-Length`. Give FFmpeg the length of a 200 as its size

@@ -12,6 +12,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from swbtools.live_stream import Connection, LiveServer, RecordError, file_recording
 from swbtools.probe_cases import Case, ProbeError, Resource
 
 log = logging.getLogger(__name__)
@@ -56,6 +57,12 @@ class CaseServer:
         self.answered: dict[str, int] = {}
         """Case folder to the number of media answers so far (for the lies
         that start at the second answer)."""
+        self.live: dict[str, LiveServer] = {}
+        """URL path to the live stream that it serves (a case's `live`, M16
+        step 1b)."""
+        self.live_entries: list[tuple[dict[str, Any], Connection]] = []
+        """The log entry of each live request and its connection: `__log` copies
+        what the server has seen so far (`_live_fields`) into the entry."""
         self._lock = threading.Lock()
         self._httpds = [self._listen(directory, name) for name in ("main", "other")]
         for httpd in self._httpds:
@@ -188,6 +195,22 @@ class CaseServer:
                         with server._lock:
                             entry.update(status=0 if serve == "stall" else 200, sent=sent)
 
+            def _send_live(self, live: LiveServer, entry: dict[str, Any] | None) -> None:
+                """Answers a request as a live stream (a case's `live`, M16 step
+                1b): the head, the burst and the bit rate through
+                `LiveServer.respond`, which keeps the connection to the end. The
+                log entry gets what the server saw: `sent` (the body bytes),
+                `sends`, `late` (sends that the client did not take on time),
+                `closed_by` and `seconds`."""
+                self.close_connection = True
+                request = f"{self.requestline}\r\n{self.headers}\r\n"
+                connection = Connection(request, time.monotonic())
+                if entry is not None:
+                    # `__log` shows the state of a running stream.
+                    with server._lock:
+                        server.live_entries.append((entry, connection))
+                live.respond(self.connection, request, connection)
+
             def _serve(self) -> None:
                 try:
                     self._answer()
@@ -202,6 +225,8 @@ class CaseServer:
                 folder = path.split("/")[1] if path.count("/") >= 2 else ""
                 if path.endswith("/__log"):
                     with server._lock:
+                        for logged, connection in server.live_entries:
+                            logged.update(_live_fields(connection))
                         text = json.dumps(server.requests.get(folder, [])).encode()
                     self._send(200, [("Content-Type", "application/json")], text, method == "HEAD")
                     return
@@ -211,6 +236,10 @@ class CaseServer:
                         server.requests[folder] = []
                 elif path != "/favicon.ico":
                     entry = server._log(folder, which, self, path, body)
+                live = server.live.get(path)
+                if live is not None and method == "GET":
+                    self._send_live(live, entry)
+                    return
                 route = server.routes.get(path)
                 if route is None:
                     if method in ("GET", "HEAD") and folder in server.media_folders:
@@ -320,9 +349,33 @@ class CaseServer:
         )
 
     def close(self) -> None:
+        for live in self.live.values():
+            live.stop()
         for httpd in self._httpds:
             httpd.shutdown()
             httpd.server_close()
+
+
+def _live_fields(connection: Connection) -> dict[str, Any]:
+    """What a live request's log entry shows: `status`, `sent` (the body bytes
+    sent so far), `sends`, `late` (the sends that the client did not take on time),
+    `blocked_s` (how long the send in progress has waited: a client that does not
+    read; 0 between sends), `closed_by` (empty while the stream runs), `seconds`
+    (from the request to its end, or to now while it runs) and `at_ms` (the wall
+    clock time of the request in ms since 1970, to place it on the page's clock)."""
+    now = time.monotonic()
+    end = connection.ended if connection.ended is not None else now
+    since = connection.sending_since
+    return {
+        "status": 200,
+        "sent": connection.sent[-1][1] if connection.sent else 0,
+        "sends": len(connection.sent),
+        "late": connection.late[:20],
+        "blocked_s": round(now - since, 2) if since is not None else 0.0,
+        "closed_by": connection.closed_by,
+        "seconds": round(end - connection.opened, 2),
+        "at_ms": round(connection.opened_wall * 1000),
+    }
 
 
 HOSTILE_HOLD_S = 60.0
@@ -398,6 +451,17 @@ def _serve_case(case: Case, number: int, directory: Path, server: CaseServer) ->
     if case.serve is not None:
         server.serve[folder] = case.serve
     server.answered.pop(folder, None)
+    for route in case.live:
+        try:
+            recording = file_recording(
+                route.file, route.burst_s, route.bit_rate, route.content_type
+            )
+        except RecordError as error:
+            raise ProbeError(f"case {case.name!r}: live route {route.name!r}: {error}") from error
+        path = f"/{folder}/{route.name}"
+        if path in server.live:
+            server.live[path].stop()
+        server.live[path] = LiveServer(recording, route.plan, listen=False)
     for resource in case.resources:
         text = server.substitute(resource.text, folder)
         (case_dir / resource.name).write_text(text, encoding="utf-8")

@@ -254,4 +254,455 @@ With the tools of this step (the live server, `live-headless`' page; Chromium th
 
 ## Chromium (step 1b)
 
-Written by step 1b.
+Written on 2026-12-03 for base 97839b4 plus the tools of this step. Chromium 148.0.7778.96 (the
+Playwright headless shell, with `--mute-audio`: no sound reaches a device), the local live server of
+step 1a with a plain file as the stream (docs/testing.md "Live streams in Chromium"). The cases are in
+`tools/probes/live-audio.json`; each ran six times (two sets of three, in parallel; the runs agree, see 9.10); the
+raw files and the logs are in `out/m16-s1b/` (local). The owner dropped tunein.com from M16 on
+2026-12-03: it was not visited, and live HLS stays out of M16.
+
+### 9.1 Summary
+
+- **Chromium plays a live stream at once and never waits for a lead.** With the burst the first
+  `playing` comes 37 to 61 ms after the click (MP3 56 to 61 ms, AAC 37 to 39 ms; `canplaythrough` at 79
+  to 82 ms), with 0.3 to 0.9 s of audio in `buffered`. On the recording of the 1.fm stream (the recorded
+  timeline: 32 KiB arrive at 0.12 s, 64 KiB at 0.24 s) it is 260 ms, swb's 241 ms. Without a burst the
+  first `playing` waits for the first **32 KiB** of the committed MP3 (`loadedmetadata` after 32,768 bytes, not
+  after 30,000) and for **64 KiB** of the 1.fm recording (`playing` at 1,555 ms, swb 1,536 ms: the third
+  send of 16 KiB), not for a number of seconds of audio.
+- **Chromium keeps `buffered` 2.3 s ahead of the media time and reads no further.** `buffered` is one
+  range from 0 (the data behind the position stays: it was `[0, 302.0]` at 299.7 s) to the position plus
+  2.30 to 2.36 s, at every sample of 5 minutes, also when the server sends 20 s at once or 50 times
+  real time. The rest stays in the socket: a sender at 50 times real time blocks after 9.5 MB (the
+  kernel's buffers) and then follows the playback. `duration` is `Infinity` and `seekable` is `[0,
+  Infinity)` while the stream runs.
+- **A pause of the data is a wait, not an error.** The element goes to `waiting` when the media time
+  reaches the end of `buffered` (27.3 s after the click in the 40 s pause: the end of the 10 whole 32 KiB blocks
+  that had arrived), fires `stalled` 1.1 s later, stays at `readyState` 2 and `networkState` 2 (LOADING) with the
+  connection open, and fires no `error`: not in 23 s of waiting in the 40 s pause, not in 75 s of a server
+  that sends the head and nothing else (`stalled` at 3.24 s, nothing after). When the data comes, `canplay`
+  and `playing` follow at once (0.68 s after the data in the shifted pause, 14 ms after it in the catch-up
+  pause) and the position goes on where it stopped: no jump to the live edge.
+- **The end by close is `ended`; a reset is a wait with reconnects.** When the server closes the
+  connection after the last byte, `durationchange` gives the real duration while 2.3 s of audio remain,
+  `ended` follows at the duration. When the server resets the connection Chromium plays the audio that it
+  has, goes to `waiting` and `stalled`, and **requests the stream again** with `Range: bytes=OFFSET-` (the
+  offset after every byte that it received), again after each reset (0.35 to 0.4 s after it); the station's
+  answer (200 from the live edge, as the real one: `Range` is ignored) does not help it, so it stays in
+  `waiting` for the last 30 s of the case, with no `error`. The partial 32 KiB block at the reset is lost.
+- **Chromium does not stall on the stream of a station without a burst, and stalls on a stream whose
+  block is longer than its window.** The 1.fm recording at the bit rate from the start (16 KiB every 0.5 s,
+  256 kbit/s: a 32 KiB block is 1.0 s of audio): no stall in 60 s (`ct_rate` 1.000, `buffered` 1.1 to 2.2 s
+  ahead). The committed 96 and 64 kbit/s streams at the bit rate (a 32 KiB block is 2.7 and 3.8 s, longer than
+  the window of 2.3 s): `waiting` about every 5.5 s (50 to 80 ms; once 2.5 s). A link at half the bit rate
+  stalls with a growing lead before `canplay`: 0.47, 0.99, 1.8, 3.16, 3.29 s of audio. swb's stalls at the bit
+  rate (step 1a, section 3) are of the same kind, with 64 KiB blocks (2.05 s of the 1.fm stream, 5.5 s of the
+  committed MP3) and a ring of 1 s.
+- **Stop and play again** (the 1.fm page's `pause()`, `src = ""`, a new `Audio`): the old connection is
+  closed by the client at once; `src = ""` fires `abort`, `emptied`, `loadstart` and `error` (code 4) with
+  `networkState` 3; the new element plays 33 to 51 ms after `play()`.
+- **CPU and memory (5 minutes, the 1.fm recording, muted, three runs): 1.9 to 2.0 % of one core and 420 to
+  449 MiB for the whole process tree** (renderer 1.2 %, audio service 0.6 to 0.7 %; the idle page: 0.0 to 0.07
+  % and 333 to 336 MiB). The memory grows by 0.09 MiB a second (the data behind the position stays). swb at
+  97839b4 (with the stutter): 0.3 % headless, 0.5 to 0.6 % in the GUI, 122 to 124 MiB, +0.06 MiB/s. The proposed
+  budgets are in 9.8.
+- **The 1.fm page in Chromium** (replay of its fixture with the stream routed to the live server, and one
+  live visit): the click shows the spinner (`loadingStation`, a progress bar) until `play()` resolves 270 ms
+  later (the replay's interception adds about 230 ms to the start of the request; locally the promise
+  resolves after 62 ms), then the stop button. The Socket.IO connection **works in Chromium: a WebSocket**
+  (`wss://www.1.fm/socket.io/?EIO=4&transport=websocket`, no polling) that the page opens when the user
+  clicks play; it joins the channel and receives the song data (`played_update`: the current song and the
+  last nine) for the page's display. swb has no connection (`Connection error: timeout` every 21 s).
+
+### 9.2 The events and the states (the cases `burst`, `burst-aac`, `no-burst*`)
+
+The page is the 1.fm page's sequence (`new Audio(url)`, `volume = 0.8`, `play()` after a click). Times are
+ms after the click; the range is the least and the greatest of three runs.
+
+| Case (the stream) | `loadstart` | `loadedmetadata` | `loadeddata` = `canplay` = `playing` | `canplaythrough` | what follows |
+|---|---|---|---|---|---|
+| `burst`, MP3 96 kbit/s, 20 s burst | 4 to 7 | 33 to 36 | 56 to 61 (`buffered` ends at 0.65, 0.81, 0.86 s) | 79 to 82 (2.27 s) | rs 4, ns 1, one `waiting` at the click only; no stall in 30 s |
+| `burst-aac`, AAC 64 kbit/s | 8 to 10 | 36 to 37 | 37 to 39 (0.33, 0.42, 0.49 s) | 80 to 81 (2.32 s) | the same |
+| `no-burst`, MP3, 6,000 B at 0, 6,000 B every 0.5 s | 2 to 9 | 2,504 to 2,513 | 2,505 to 2,514 (0.29, 0.39, 0.44 s) | never in 30 s | 4 more `waiting` at 7.9, 13.5, 19.0, 24.5 s |
+| `no-burst-aac`, 4,287 B per 0.5 s | 2 to 10 | 3,504 to 3,513 | 3,506 to 3,515 | never | 2 more `waiting` at 7.4 and 18.9 s |
+| `no-burst-lead-2s`, 24,000 B at 0, then 6,000 B per 0.5 s | 9 to 11 | 1,012 to 1,014 | 1,013 to 1,016 | never | 4 more `waiting` at 6.4, 12.0, 17.5, 23.0 s |
+| the 1.fm recording, no burst (16 KiB at 0, then 16 KiB every 0.51 s; `live-chromium --no-burst`, one run) | 2 | 1,537 | 1,555 (`buffered` 1.1 to 2.2 s ahead later) | never in 60 s | no other `waiting`; `ct_rate` 1.000 |
+
+- The first event after the click is `play`, then `waiting` (`readyState` 0, `networkState` 2), then
+  `loadstart`, in the same millisecond. `durationchange` (to `Infinity`) and `loadedmetadata` come together
+  (`readyState` 1), `loadeddata`, `canplay` and `playing` together (`readyState` 3), `canplaythrough`,
+  `progress` and `suspend` together (`readyState` 4, `networkState` 1).
+- `loadedmetadata` waits for data: 36,000 bytes in the MP3 case at 2.5 s (30,000 at 2.0 s are not enough),
+  34,296 in the AAC case at 3.5 s (30,009 at 3.0 s are not), 36,000 in the lead case at 1.0 s. The case
+  `loadedmetadata-threshold` (a stream that sends N bytes and then nothing, five at once): 30,000 bytes: no
+  event, `readyState` 0; 32,768 bytes: `loadedmetadata` at 28 to 29 ms and `loadeddata` and `canplay` 1 ms later
+  with `buffered` `[0, 2.2465]`; 33,500, 36,000 and 49,152 the same (three runs). So the first 32 KiB block starts the element. With the 1.fm
+  recording the first 32 KiB did not (the recorded stream starts inside a frame; `loadedmetadata` came with
+  the 64 KiB at 0.24 s with the burst and at 1.54 s without). After the first event the element plays at once
+  with 0.3 to 0.5 s decoded. Chromium does not wait for a lead before the first `playing`.
+- Per run the times differ by 1 to 3 ms for the events after the first, by up to 12 ms for the first
+  `loadstart`, and by up to 25 ms (one outlier of 60 ms) for the waits. A tolerance of 50 ms is enough for
+  the events of a case; the `waiting` and `canplay` times of the stalls of a stream without a lead also
+  agree to 30 ms.
+- `buffered` after the first `playing`: one range `[0, ct + 2.30 to 2.36]` (3 to 4 `progress` and
+  `suspend` events in 30 s: at 82 ms, at 3.2 s with 5.46 s and at 16.9 s with 19.1 s for the MP3; the range
+  itself follows the position in steps of the sampling interval). `readyState` 4 and `networkState` 1
+  (IDLE) between the `progress` events.
+
+### 9.3 `buffered`, `duration`, `seekable`, and how far ahead Chromium reads
+
+| Value | While the stream runs | After the end by close |
+|---|---|---|
+| `duration` | `NaN` until `loadedmetadata`, then `Infinity` | the real value (60.003265 s for the 60.03 s file) after `durationchange`, 2.3 s before the end |
+| `seekable` | `[0, Infinity)` (one range) | `[0, 0]` (one empty range, as swb's at every time) |
+| `buffered` | one range `[0, position + 2.3 s]` | `[0, duration]` |
+| `played` | the played range | |
+| `networkState` | 2 while the loader waits for data, 1 between reads | 1 |
+
+- `buffered` starts at 0 for the whole 5 minutes (`[0, 302.0]` at 299.7 s): Chromium keeps the data behind
+  the position, and a seek back to 0 or into the range works at once (9.6). The tree's memory grows by
+  0.085 MiB a second in the 5-minute run (9.8), about 2.7 times the data rate of 32 KB a second.
+- It reads 2.3 s ahead and no further. The case `read-ahead-fast` (the stream at 50 times the bit rate, a
+  loop): the server's send blocked after **9.5 MB** (9,574,589 bytes, the kernel's socket buffers: `tcp_rmem`
+  max 6 MB and `tcp_wmem` max 4 MB on this machine) and was blocked for the last 24.4 s of 40 s, while
+  `buffered` stayed 2.29 to 2.35 s ahead. Chromium does not read a burst into its own cache, it leaves it in the
+  socket: with the 1.fm recording (31.6 s ahead of real time on the wire) `buffered` was 2.30 to 2.35 s ahead
+  for 300 s. A server sees a client that takes the stream at about the bit rate once the kernel's buffers are
+  full (the recorded burst of 1 MB fits in them, so `late` stayed empty).
+- With `preload` `metadata` or `auto` an element that is not playing reads 2.25 s and then suspends; with
+  `none` it makes no request until `play()` (9.6).
+
+### 9.4 Stalls and rebuffering (the cases `no-burst*`, `slow-link`, `pause-*`, `silent-after-head`)
+
+- **Blocks.** Chromium hands the decoder whole blocks of 32 KiB. A stream that stops in the middle of a
+  block leaves the partial block unread: in the 40 s pause the server had sent 360,000 bytes (30.0 s) and
+  Chromium's `buffered` ended at 27.27 s (the 10 whole blocks, 327,680 bytes = 27.31 s): `waiting` at the media
+  time 27.23 s, 27.3 s after the click. In the reset case the
+  last 17,556 bytes of 378,004 were lost the same way. (swb's byte source has the same rule with 64 KiB, step
+  1a section 5.)
+- **Stalls at the bit rate.** The committed MP3 (96 kbit/s) at exactly the playback rate in sends of 0.5 s makes
+  `waiting` every 5.5 s (about two blocks of 32 KiB): stalls of 78, 54, 50 ms, then 2,545 ms; `ct_rate` 0.90 to
+  0.91 over 25 s. The AAC stream (64 kbit/s) stalls twice in 30 s (`ct_rate` 0.993). With a lead of 2 s at the
+  start it is the same (`ct_rate` 0.906). The 1.fm recording (256 kbit/s) at the bit rate does not stall in 60
+  s. The reason that fits the numbers: a block of 32 KiB is 1.0 s of the 1.fm stream, less than the window of
+  2.3 s that Chromium keeps ahead, but 2.7 s of the MP3 and 3.8 s of the AAC stream, more than the window: the
+  window cannot cover the wait for the next whole block below about 114 kbit/s (32 KiB over 2.3 s).
+- **The lead before `canplay` grows with each stall.** The link at half the bit rate (`slow-link`) stalls
+  five times in 80 s, and the audio ahead of the media time at `canplay` is 0.47, 0.99, 1.80, 3.16 and 3.29
+  s; the stalls last 1.8, 2.3, 3.3, 8.3 and 7.8 s. The stream at the bit rate: 0.65, 1.21, 1.89, 3.06 s. The
+  first resume needs about half a second, each later one nearly twice the one before, up to about 3.3 s.
+- **A pause of 5 s** (shifted or caught up, after 10 s of a 20 s burst): no event at all; the buffer holds.
+- **A pause of 40 s** (`pause-40-shift`: the data stops at 10 s and comes again at 50 s; `pause-40-catchup`:
+  the 40 s of data arrive at once at 50 s): `waiting` at 27.3 s (`readyState` 2, `networkState` 2), `stalled` at
+  28.4 s, the same in all three runs (27.308 to 27.313 s and 28.421 to 28.434 s); `canplay` and `playing` at
+  50.677 to 50.682 s (shifted: 0.68 s after the data) and 50.013 to 50.014 s (caught up), the position 27.30 s
+  (it was 27.23 s).
+  One request in the log: Chromium does not reconnect, and it fires no `error`. `ct_rate` 0.707.
+- **A server that never sends a byte after the head** (`silent-after-head`): `stalled` at 3.237 to 3.246 s; no other
+  event, `readyState` 0, `networkState` 2, in 75 s: Chromium does not give up in that time.
+- `stalled` is 1.11 to 1.17 s after `waiting` in every run of the pause and reset cases.
+
+### 9.5 The end of the stream and a lost connection (`end-by-close`, `close-early`, `lost-connection`)
+
+| Case | Events (ms after the click, three runs) | States at the end |
+|---|---|---|
+| `end-by-close` (the server closes after the last byte; the 60 s file ends at 10 s of wall time) | `durationchange` at 57,746 to 57,772 (to 60.003265, `buffered` `[0, 60]`), then `pause` and `ended` together at 60,093 to 60,119 | `ended` true, `paused` true, `readyState` 4, position 60.00, `seekable` `[0, 0]` |
+| `close-early` (an orderly close at 12 s: 31.48 s of audio) | `durationchange` at 29,246 to 29,263 (31.477551), `pause` and `ended` at 31,593 to 31,610 | the same |
+| `lost-connection` (a reset at 12 s) | `waiting` at 30,032 to 30,051 (position 29.93, `buffered` `[0, 29.99]`), `stalled` at 31,196 to 31,205; nothing after, to 60 s | `readyState` 2, `networkState` 2, position 29.93 for the last 30 s, no `error` |
+
+- A lost connection is not the end: the last 1.5 s of data (the partial block, 17,556 bytes) never plays.
+  Chromium requests the stream again: four requests in 60 s, the first with `Range: bytes=0-` and the three later
+  ones with `Range: bytes=378004-` (the offset after every byte received), at 25.38 s (the first reconnect comes
+  late: the media time is then 4.7 s from the end of `buffered`), 37.74 s and 50.14 s (0.35 and 0.40 s after each
+  of the server's resets, which came 12 s after each request). The server's answer (200 from the start of its
+  stream, as a station answers a `Range` request) is not used; the position does not move.
+- The reset needs no special handling in the element: `waiting`, `stalled`, retries.
+
+### 9.6 Seek, stop and play again, volume, preload
+
+- **Seek** (the case `seek`, playing 5 s, `buffered` `[0, 7.26]`): `currentTime = 0` reads back 0 at once and
+  gives `seeking`, `waiting`, `seeked`, `canplay`, `playing` within 1 ms, and plays from 0 (2.93 s after 3 s).
+  A time inside `buffered` (3.63 s) the same. A time past the end of `buffered` (57.26 s) and 1e6: `seeking`
+  and `waiting`, no `seeked`, no new request, the position reads the target and the element stays in
+  `readyState` 1 until another seek (`-5` is clamped to 0 and works). `seekable` is `[0, Infinity)`, so no
+  `RangeError` or clamp. Nothing throws.
+- **Stop and play again** (the case `stop-and-play-again`): `pause()` and `src = ""` give, in 1 ms, `abort`
+  `emptied`, `loadstart` and `error` (code 4,
+  `MEDIA_ERR_SRC_NOT_SUPPORTED`), `readyState` 0, `networkState` 3 (NO_SOURCE), `paused` true; the server's
+  connection ends by the client's close in the same millisecond (`closed_by` `client`). A new
+  `Audio(url)` with `play()` gets `playing` 33 to 51 ms later (burst) and a new request with `Range: bytes=0-`;
+  it plays the stream from its start (the burst again).
+- **`volume` and `muted`** (the case `volume-muted`): the properties read back what was set (`volume` 0.8
+  after the page's own set, which fires one `volumechange` at the start); `volumechange` fires for a change
+  only (`volume = 0.5`, `muted = true`, `muted = false`, `volume = 0`, `volume = 1`: 5 more events; setting
+  `muted = true` or `volume = 0.5` again fires none); `volume = 1.5` and `-0.1` throw `IndexSizeError`, `NaN` throws `TypeError`; playback does not
+  change.
+- **`preload`** (the cases `preload-none`, `-metadata`, `-auto-before-click`; the element made 6 s before
+  the click): `none`: `loadstart` and `suspend` at the creation (`networkState` 1), no request until
+  `play()`, then `playing` 32 ms after it. `metadata` and `auto` are the same: a request at the creation,
+  `loadedmetadata` at 28 ms, `canplaythrough` at 75 ms with 2.25 s in `buffered`, then no more reading for
+  the 6 s (`buffered` stays `[0, 2.2465]`); `play()` then gives `play` and `playing` at once (9 ms) from
+  position 0, i.e. **the stale audio of 6 s ago, not the live edge**. (A `new Audio(url)` without `play()`
+  loads as `auto`: the 1.fm page's stop makes one.)
+- **The 1.fm page's stop** (9.7) creates `new Audio(url)` too, which loads 2.25 s in the background.
+
+### 9.7 The 1.fm page in Chromium
+
+Replay of `fixtures/js/onefm-chilloutlounge` (the stream URL routed to `swbtools live-serve` of the
+recording; the page's WebSocket blocked by an init script, see the note below) with `tools/player/player-log.js`.
+Steps: click `button[aria-label="Play Chillout Lounge"]`, wait, click `Stop Chillout Lounge`, play again, stop.
+
+| After | The hero button |
+|---|---|
+| load | `playStation` "Play Chillout Lounge" |
+| the click (10 and 110 ms) | `pauseStation loadingStation` "Stop Chillout Lounge" with `<div role="progressbar" aria-busy="true" aria-label="oval-loading">` (the spinner: an SVG with an `animateTransform`, 1 s a turn) |
+| 400 ms | `pauseStation show` (no spinner): `play()` resolved 277 ms after the click |
+| stop | `playStation` again at once |
+
+The sequence of the media element (page time; the click at 1,737 ms): `create audio` (the constructor with the
+URL), `volume = 1` (the page's slider), `play()`, then `play`, `waiting`, `loadstart` (+11 ms), `loadedmetadata`
+(+252 ms: the replay's interception), `loadeddata`, `canplay`, `playing` (+277 ms; the promise settles),
+`suspend` and `canplaythrough` (+375 ms, 2.38 s buffered), `suspend` at 0.73 s. **Stop**: `pause()`, `src = ""`,
+and within 1 ms a **new** `Audio(url)` with `volume` that loads as `auto` without `play()`: `loadstart`,
+`loadedmetadata`, `canplaythrough` with 2.25 s after 240 ms (the page's effect makes an element whenever the
+station's URL is set). **Play again**: `pause()`, `src = ""` on that element, a third `Audio(url)`, `play()`;
+`playing` 247 ms after the click. Each old element fires `abort`, `emptied`, `loadstart`, `error` after
+`src = ""`; the page listens to no media event.
+
+- **Socket.IO** (one live visit, muted, 45 s on the page, a click, 40 s of play; `out/m16-s1b/1fm-live-visit.json`):
+  the page makes **no Socket.IO request before the click**; after the click at 46.76 s it opens one
+  WebSocket, `wss://www.1.fm/socket.io/?EIO=4&transport=websocket` at 47.28 s (`upgrades: []`, ping interval
+  25 s, ping timeout 20 s), receives the open packet, sends `40`, receives `40{"sid":...}`, sends `42["join","chilloutlounge"]` and gets
+  `joined` and `played_update` (`currently_playing` {artist, title, album, year, timestamp} and `last_played` with 9
+  songs): the console shows `[Socket.IO] Connecting`, `Connected!`, `Joining channel: chilloutlounge`, `Joined channel`,
+  `Song update received` and `Song reaches the listener in 0.0s`. **It is for the "now playing" display**: the
+  page's script (`index-*.js`, a component of the player) sets the artist and title that it shows from
+  `played_update`, after the delay that the stream's lead gives (`Song reaches the listener in 120.0s` in the replay
+  run); the audio does not depend on it. The client is `io({transports: ["websocket", "polling"], reconnection: true,
+  reconnectionAttempts: 10, reconnectionDelay: 1000})`. The ping at 72.45 s was answered. The page also fetches
+  `https://www.1.fm/api/playhistory/chilloutlounge` every 30 s (at 1.9, 32.1, 62.2 s). The console had no error
+  in 87 s (only React Router's two warnings).
+- With the WebSocket blocked (an init script that throws from `new WebSocket`) and no network (the polling
+  requests are not in the fixture) the replay's console shows `[Socket.IO] Connecting` and `Cleaning up` in turns
+  and no `Connection error`. swb's `Connection error: timeout` every 21 s therefore comes from swb's side:
+  `new WebSocket` is missing or fails, and the polling fallback does not connect either (not investigated).
+- **The stream request** (live visit): `GET https://strm112.1.fm/chilloutlounge_mobile_mp3?aw_0_req.gdpr=true`,
+  `Range: bytes=0-`, 0.28 s after the click; answered `200`, `audio/mpeg`, `Server: DAS`, `icy-name`, `icy-br: 256`, `icy-url`,
+  `icy-description`, `icy-genre`, `icy-pub`. Chromium sent no `Icy-MetaData` header. `playing` 729 ms after `play()`, `canplaythrough` at
+  839 ms (2.377 s), `buffered` `[0, 30.72]` at 28.4 s of play.
+
+Note on the network: the replay tool does not see WebSockets (the CDP `Fetch` domain pauses HTTP requests only), so the
+first four replay runs (two to find the button, two with the stream route) reached the real Socket.IO server of 1.fm
+(`Connected!` in their console): four short WebSocket sessions of the page, no stream, besides the one live visit that
+the brief allowed. The later replay runs had the WebSocket blocked.
+
+### 9.8 Budgets (works items 3 and 5)
+
+Method. The 1.fm recording (`fixtures/js/onefm-live`, 256 kbit/s, 10 minutes) is served by the live server with its
+recorded burst; the page is the 1.fm page's sequence (`live_audio.page_html`: `new Audio`, `volume`, `play()` after
+a click); every run lasts 300 s after the click. Chromium: `swbtools live-chromium` (muted headless shell, a
+viewport of 400 x 200, the whole process tree: browser, renderer, GPU, network service and audio service;
+`SystemInfo.getProcessInfo` CPU time and `/proc/PID/status` `VmRSS` every 5 s). swb: the release media build of
+97839b4 (`cargo build --release -p swb --features media`, FFmpeg 9.0.2), `live-headless` (silent
+output, no window) and `media-gui live:playing:full:300 --audio pw-private` (a private Xvfb and the private
+PipeWire daemon's null sink: no sound; the process `swb` sampled every 5 s with `procsample.ProcessSampler`).
+CPU is a share of one core (100 is one core) from 15 s after the click to the end (285 s); memory is `VmRSS` of the
+process (tree). Three runs each (swb's GUI: three). What else ran on the machine: the other session's builds and GUI
+runs with sound, the owner's services (load average 3 to 8 on 20 cores); each tree was measured alone (not the
+machine).
+
+| Measure | Chromium (3 runs) | swb at 97839b4, headless (3 runs) | swb at 97839b4, GUI (3 runs) |
+|---|---|---|---|
+| click to first `playing`, with the recorded burst | 260, 267, 260 ms | 251, 241, 240 ms | 242, 244, 242 ms |
+| click to first `playing`, no burst (`--no-burst`) | 1,555 ms (1 run) | 1,536 ms (step 1a, 1 run) | not measured |
+| CPU over 285 s | 1.95, 1.88, 1.99 % (renderer 1.17 to 1.25, audio service 0.60 to 0.68, browser 0.07 to 0.08, network 0.02, GPU 0.00); the idle page 0.00 to 0.07 % | 0.33, 0.26, 0.27 % (`swb-media-demux` 0.15 to 0.18, `page` 0.09 to 0.14) | 0.49, 0.55, 0.56 % (`data-loop` 0.20 to 0.23, `swb-media-demux` 0.14 to 0.15, `swb` 0.13 to 0.15) |
+| memory: the page before the click | 333 to 336 MiB (tree) | not measured | 80, 80, 81 MiB (the process at the click) |
+| memory 15 s after the click | 420, 422, 421 MiB | 86, 85, 84 MiB | 105, 105, 108 MiB |
+| memory at 300 s (above the page before the click) | 444, 449, 447 MiB (+111 to +113) | 110, 109, 110 MiB | 124, 122, 124 MiB (+41 to +44) |
+| growth of memory in 285 s | 0.086, 0.095, 0.093 MiB/s | 0.087, 0.083, 0.093 MiB/s | 0.066, 0.058, 0.059 MiB/s |
+| media time against wall time (`ct_rate`), stalls of 400 ms or more | 1.0000, 1.0000, 1.0000; none | 0.737, 0.738, 0.738; 74 to 75 | 0.737 in all; 72; the record has 78 to 94 silent runs of 100 ms or more (78.5 s) |
+| `buffered` ahead of the media time | 2.30 to 2.35 s at every sample | 12 to 108 s | 3.9 to 108 s |
+
+- **Chromium's tree costs 1.9 to 2.0 % of a core and grows by 0.09 MiB a second** (a hypothesis, not measured:
+  the data behind the position stays, as `buffered` starts at 0 after 300 s; most of the +111 MiB comes in the
+  first 15 s, 342 to 420 MiB). Its idle page costs 333 MiB (the headless shell's GPU process with its software
+  renderer is 105 MiB of it). The tree's memory is the sum of `VmRSS` of its processes, so pages that they share
+  count more than once: it is not comparable with the one process of swb. Chromium ran with `--mute-audio`,
+  which may lower the CPU of its audio service.
+- **swb costs 0.3 % headless and about 0.5 % in the GUI, and its memory grows at the same 0.06 to 0.09 MiB a
+  second.** The server sent 10.1 MiB in 300 s (0.034 MiB/s); what else grows (the byte source's cache, the
+  packets of the demux backlog, the decoder's state) was not measured. Both numbers are low because the
+  pipeline stands still for about a quarter of the time (the stutter: 74 stalls): **measure again after step
+  2**; the decode work then rises by about 1.35 times.
+- Chromium keeps the data behind the position, so its growth is no reference for works item 5 (one hour, memory
+  bounded). Its cap is not known (a run of one hour was not made).
+
+**Proposed budgets** (M14's method: what swb reaches (the worst of three) plus 25 % rounded up to 5 ms or 10
+MiB, a floor of 1 % of a core for the CPU of a stream that plays; start times as in `docs/media-diagnosis.md`
+section 6 and `docs/performance.md` "M14 exit"; to be measured again at step 4 on the fixed code):
+
+| Budget | Limit | swb now | Chromium |
+|---|---|---|---|
+| click to first `playing`, the recorded burst, `live-headless` and the GUI | **at most 315 ms** | 251 ms | 267 ms |
+| click to first `playing`, no burst (the recording with `--no-burst`) | **at most 1,920 ms** (fix B can lower it to 0.5 s) | 1,536 ms | 1,555 ms |
+| click to first `playing`, the committed test streams with the burst | not set: one swb run (51 ms) and 4 ms above Chromium's worst; set at step 4 from three runs | 51 ms | 37 to 61 ms |
+| CPU of the swb process over 285 s of a live stream, GUI | **at most 1.0 %** of a core (the floor: swb's worst 0.56 % plus 25 % is 0.70 %; measured again after step 2) | 0.56 % | 1.99 % |
+| memory of the swb process above the page before the click, at 300 s and (works item 5) after one hour | **at most 60 MiB**, flat after the first 10 minutes (growth at most 0.01 MiB/s) | +44 MiB, 0.06 MiB/s | +113 MiB, 0.09 MiB/s |
+| media time follows the wall time over 300 s | `ct_rate` at least 0.999 and no stall of 400 ms or more with the burst | 0.737 and 72 stalls | 1.000 and none |
+| `buffered` ahead of the media time | 1 to 4 s after step 2a | 3.9 to 108 s | 2.30 to 2.35 s |
+
+The 1.0 % and the 60 MiB are limits for swb's own process; Chromium's numbers are for the whole tree of a headless
+shell (swb's window and its audio thread are in the process).
+
+### 9.9 Answers to sections 7 and 8
+
+Section 7 (what step 1b must measure):
+
+1. **The same plans in Chromium.** 9.2 to 9.5 and 9.10: the burst, no burst (three variants), pauses of 5 s
+   and 40 s (shifted and caught up), the link at 0.5, the end by close, a close at 12 s, a reset at 12 s and
+   a server without a body, with the events and the states.
+2. **From the click to `playing`.** With the burst: 37 to 61 ms (the 20 s burst of the test streams) and
+   260 ms on the recording of the 1.fm stream (its first 32 KiB arrive at 0.12 s, 64 KiB at 0.24 s); swb
+   240 to 251 ms on the recording (9.8). Without the burst: 1,555 ms on the recording (swb 1,536 ms: both wait for
+   the third send of 16 KiB, 64 KiB), 2.5 s for the committed MP3 and 3.5 s for the AAC stream (6,000 and
+   4,287 bytes every 0.5 s), 1.0 s when 2 s of audio come at once. Chromium does **not** wait for a lead: it needs
+   the first 32 KiB (30,000 bytes: nothing; 32,768: `loadedmetadata` at 28 to 29 ms and `canplay` at 29 to 30 ms, in the
+   case `loadedmetadata-threshold`) and then plays with 0.4 to 0.5 s decoded and `readyState` 3. After a
+   stall it waits for a lead that grows from 0.5 to 3.3 s (9.4).
+3. **A pause longer than the buffered audio.** `waiting` when the media time reaches the end of the whole
+   32 KiB blocks (27.3 s in the 40 s pause), `stalled` 1.1 s later, `readyState` 2, `networkState` 2, the
+   position still, no `error` (23 s of wait in the 40 s pause, 75 s without any byte), no reconnect while the
+   connection is open; when the data comes `canplay` and `playing` fire and the position goes on from where it
+   stopped (9.4).
+4. **The end of the stream and a lost connection.** The end by close: `durationchange` (the real duration),
+   then `pause` and `ended` at the duration; `networkState` 1. A reset: `waiting` and `stalled`, `readyState` 2,
+   `networkState` 2, reconnects with `Range: bytes=OFFSET-` (0.35 to 0.4 s after each reset), no `error`
+   in 36 s (9.5).
+5. **What `buffered` reports.** One range `[0, position + 2.3 s]` from 0, growing with the position: the data in
+   whole 32 KiB blocks that Chromium took from the connection, not the data that the server sent (34 s ahead with
+   the recording) and not the data behind a lost connection. `duration` `Infinity`, `seekable` `[0, Infinity)`
+   (9.3).
+6. **A seek.** `currentTime = 0` or into `buffered` works at once (the data behind the position stays); past the end
+   of `buffered`, `seeking` stays without `seeked` and without a request; `-5` clamps to 0 (9.6).
+7. **How far ahead Chromium reads.** 2.3 s; the rest of a faster stream waits in the socket. A sender at 50 times
+   real time blocked after 9.5 MB; with the recorded burst `late` stayed empty, because the burst fits in the
+   buffers of the kernel (9.3).
+8. **CPU and memory over 5 minutes:** 9.8. The cache behind the position: Chromium keeps it (`buffered` starts at
+   0 after 300 s) and its tree grows by 0.085 MiB a second.
+9. **tunein.com:** not measured (owner, 2026-12-03). The forms of live stream that Chromium plays are the same
+   whatever the site: an HTTP stream without a length, with or without `icy-*` headers (Chromium sends no
+   `Icy-MetaData`), MP3 or AAC in ADTS (the cases `burst`, `burst-aac`).
+
+Section 8 (open questions):
+
+- Chromium's `buffered`, `duration`, `seekable` and the events: 9.2, 9.3.
+- A lead before the first `playing`: Chromium has none. swb plays at once with the burst (251 ms) and need not
+  wait; without the burst the wait of 64 KiB is the amplifier of fix B (9.11).
+- The device's delay: not a Chromium question; not measured.
+- ICY metadata: Chromium's request to the 1.fm station has no `Icy-MetaData` header (live visit, 9.7): swb does not
+  ask either.
+- The station's `Set-Cookie`: not tested in Chromium (the local server replays no cookie in the test streams).
+
+### 9.10 Run to run, and the tolerances
+
+- The 22 cases ran six times, in two sets of three parallel processes (17 minutes each; the second set with the
+  committed page script, the first with an earlier one that set `volume` before the source, so that it had no
+  `volumechange` at the start: `new Audio(url)` and then `volume = 0.8` is the 1.fm order and fires one at +2 to
+  +9 ms). In all six runs of every case the events come in the same order with the same `readyState`,
+  `networkState`, `duration`, `seekable` and `buffered` at each event. The times of one event differ by 1 to
+  5 ms between the runs for the cases with the burst and by 10 to 32 ms (the largest: 32 ms, `no-burst-aac`) for the
+  cases with a stall or a wait; `ct_rate` differs by 0.0001 to 0.0021. `buffered` ahead is 2.28 to 2.37 s in every
+  sample of every case that plays. A comparison with swb needs a tolerance of **50 ms** for the times of the
+  events and **0.05 s** for `buffered` ahead.
+- Values that vary between the runs by design: the server's `seconds` and `at`.
+- The runs shared the machine with the other work of the session (builds, tests, the GUI runs of step 2a with
+  sound, the owner's services; load average 3 to 8 on 20 cores); no case shows a disturbance.
+
+### 9.11 What the numbers say for the next steps
+
+**swb and Chromium on the same streams** (swb: `live-headless` on `fixtures/media/live-mp3.mp3`, release media
+build of 97839b4, silent output, real time, one run each; Chromium: the probe cases; `out/m16-s1b/swb-cases/`):
+
+| Case | Chromium | swb at 97839b4 |
+|---|---|---|
+| `burst` (96 kbit/s, 20 s burst, 30 s) | `playing` at 53 ms, no stall, `ct_rate` 1.000, `buffered` 2.3 s ahead | `playing` at 51 ms, **6 stalls of 0.9 to 4.4 s** (24 s in 30 s), `ct_rate` 0.21, `buffered` 43 s ahead at 30 s: the cause of step 1a, much stronger here because a 64 KiB block is 5.46 s of this stream |
+| a close after 12 s (`close-early`) | `durationchange` (31.48), then `pause` and `ended` at 31.6 s | `pause` and `ended` at 40.4 s (the stalls), `duration` stays `Infinity` |
+| a reset after 12 s (`lost-connection`) | `waiting` and `stalled` at the end of the whole blocks, reconnects with `Range`, no end, no `error` | `ended` at 40.4 s as for a close: the byte source takes a reset for the end; no `stalled` |
+| the end by close (`end-by-close`) | `durationchange` to 60.003265, `ended` at 60.1 s | `ended` at 62.6 s, `duration` `Infinity`, `seekable` `[0, 0]` |
+| no byte after the head (`silent-after-head`) | `stalled` at 3.24 s; no `error` in 75 s | **`error` and `pause` at 10.0 s** (`readyState` 0, `networkState` 3): the no-progress limit |
+
+The 1.fm recording at 256 kbit/s (block of 2.05 s) hid the effect of the block size less than it shows here; the
+exit test must run the committed 96 kbit/s MP3 and the AAC stream as well as the recording.
+
+**Step 2a** (the audio backlog by time; in another session, not touched here): Chromium's own window is 2.3 s of
+`buffered` ahead of the position. A bound of about 2 s of packets (the plan of 2a) gives swb a `buffered` of the
+same size, which is also what 9.3 asks of step 3 (Fix E). Add the committed 96 kbit/s stream to its test: it
+stalls 4.4 s at a time today.
+
+**Step 2b** (the no-progress limit, ADR 0047 section 11). The rule of Chromium: an element that waits for data
+whose connection is open stays in `waiting` (`readyState` 2 with data behind it, 0 or 1 without) and
+`networkState` 2, fires `stalled` about 1.1 s after `waiting` (3.24 s after the request when the stream never
+starts), and fires **no `error` for lack of data**: not in 23 s of wait with data behind the position, not in 75 s
+without any byte. The limit for hostile files (a decoder that does not advance) stays for what it was made for:
+the limit applies when the byte source is *not* waiting for a connection that is open (a stalled demuxer on bytes
+that it has). A byte source that is waiting is not a hang. The reset: Chromium reconnects (with `Range:
+bytes=OFFSET-`); swb may do the same or not (the station answers 200 and the stream restarts at the live edge,
+which Chromium does not use). Keep `waiting` and `stalled` and no `error`; the `ended` of swb for a reset is wrong
+(9.5). `stalled` is new for swb: swb fired none in the cases above.
+
+**Step 2c** (the byte source). Chromium's block is 32 KiB (the stream starts at the first 32 KiB, the last partial
+block of a stalled stream is not delivered) and it stalls on a stream at exactly the bit rate every two blocks;
+the owner's page has the burst. So **2c is not needed for parity**: with 32 KiB blocks swb would equal Chromium; with
+the bytes of a block as they arrive it would be better than Chromium. 2c stays "if the gap check needs it"; the
+check for a stream without a burst must compare with Chromium's stalls, not with none (works item 2, below). A
+ring of 1 s (Fix D) needs no change for Chromium's behaviour (Chromium's window is 2.3 s ahead).
+
+**Step 3** (the element on live streams), the departures that the cases show, in the order of the page's use:
+
+1. `seekable`: `[0, Infinity)` in Chromium while the stream runs, `[0, 0]` in swb; `[0, 0]` in both after the end.
+   The 1.fm page never reads it; the seeks of 9.6 need the data behind the position (Chromium keeps it).
+2. `buffered`: `[0, position + 2.3 s]` (swb before 2a: 91 s ahead; after 2a 2 to 3 s: equal in kind).
+3. The end: `durationchange` to the real duration, then `pause` and `ended` (swb: `ended` with `duration` `Infinity`).
+4. `stalled` 1.1 s after `waiting`; no `error`; a reset is no end (2b).
+5. The first events: `play`, `waiting`, `loadstart` in one task, `volumechange` at +2 ms when `volume` is set
+   after `new Audio(url)` (the 1.fm order), `loadedmetadata` with `durationchange`, `loadeddata`, `canplay` and
+   `playing` together (swb: the same, at 51 ms on the test stream), `canplaythrough` 25 to 45 ms later (swb: at
+   the same time as `playing`).
+6. `src = ""` after `pause()`: `abort`, `emptied`, `loadstart`, `error` (code 4), `networkState` 3, `readyState` 0, the
+   connection closed at once.
+7. `preload`: a `new Audio(url)` that is not played reads 2.25 s and suspends (the 1.fm page makes one at
+   every stop); `play()` then starts at once from position 0 (stale audio). swb's byte source reads up to
+   15 MiB ahead of a reader: for a live stream it must not hold that for an element that does not play.
+8. `volume`, `muted`: Chromium's rules above (9.6) are those of the M14 probes; no new departure expected.
+9. **The page's Socket.IO** (works item 9): the 1.fm page opens `wss://www.1.fm/socket.io/` after the click and
+   shows the artist and title from it (9.7); its client allows `websocket` and `polling`. swb has no `WebSocket`
+   for pages (only the automation server has a WebSocket server), so the page logs `Connection error: timeout`
+   every 21 s and its polling does not connect either (why: not investigated). First find out why the polling
+   fails (it is the smaller fix: XHR long polls); a `WebSocket` client (RFC 6455, TLS, the API with its events and
+   `binaryType`, limits) is a feature of its own with an ADR. Decide at step 3: fix the polling, build the
+   WebSocket, or list the page's error as a known departure (the audio does not depend on it).
+
+**The works list (roadmap M16), proposed changes:**
+
+- Item 2: "the same for a stream without the burst" can stay "no gap" for the recording: Chromium does not stall on
+  it in 60 s. For the committed 96 and 64 kbit/s streams at the bit rate Chromium stalls (a 32 KiB block is longer
+  than its window of 2.3 s: every 5.5 s for the MP3, twice in 30 s for the AAC stream); there the clause is "no
+  more stalls and no longer total stall than Chromium on the same plan". "Through a network pause of 5 s":
+  Chromium has no event at all in it (the 20 s burst covers it), as the list says.
+- Item 3: the time from the click to the first `playing`: **at most 315 ms with the burst** (Chromium 260 to 267
+  ms on the recording, swb 240 to 251 ms) and at most 1,920 ms without it (Chromium 1,555 ms, swb 1,536 ms; 9.8).
+- Item 4: as written, with Chromium's events: `waiting`, then `stalled` about 1 s later, `playing` when the data
+  comes, the position goes on where it stopped; a lost connection (reset) the same, never `ended`; the end by
+  close is `durationchange` and `ended`.
+- Item 5: Chromium **keeps** the data behind the position (`buffered` starts at 0, 0.085 MiB a second in 5
+  minutes); swb's requirement ("the cache behind the playback position goes") is stricter than Chromium's. Keep it
+  and measure one hour in swb (Chromium's cap is not known: not measured).
+- Item 6: the members of 9.3 and the cases of 9.2 to 9.6 are the probe cases to run against swb (the file
+  `tools/probes/live-audio.json`, `--with-swb`) with `DEPARTURES` for what is left.
+- Item 7: MP3 and AAC (ADTS) in the forms of Icecast and Shoutcast: Chromium plays both (`burst`, `burst-aac`) from
+  `HTTP/1.0 200` streams without a length; no `Icy-MetaData` request. tunein.com is out of scope (owner), so no
+  other forms are known; **live HLS is not needed** for the owner's sites that were named.
+- Item 9: the Socket.IO decision above (the polling fallback, a `WebSocket`, or a listed departure).
+- New: the committed streams (`fixtures/media/live-mp3.mp3`, `live-aac.aac`) and the live server's file mode are
+  the inputs of the swb tests of steps 2 and 3 (a test that serves them through `swb-net`'s test server with a
+  burst, no burst and a pause).

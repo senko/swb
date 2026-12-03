@@ -18,9 +18,12 @@ import contextlib
 import dataclasses
 import itertools
 import json
+import math
+import select
 import socket
 import socketserver
 import ssl
+import struct
 import subprocess
 import threading
 import time
@@ -68,11 +71,19 @@ class Recording:
     headers: list[tuple[str, str]]
     timeline: list[tuple[float, int]]
     """`(seconds since the response head, bytes of the body received so far)` per read."""
+    body_file: Path | None = None
+    """The body file of a stream made from a plain file (`file_recording`); else the
+    recording's `body.bin`."""
+    steady: float = 0.0
+    """The steady rate in bytes per second of a stream made from a file (0: measure it
+    from the timeline)."""
+    chunk: int = 0
+    """The size of the sends of a stream made from a file (0: `CHUNK`)."""
 
     @property
     def body(self) -> Path:
         """The body file."""
-        return self.directory / BODY_FILE
+        return self.body_file or self.directory / BODY_FILE
 
     @property
     def size(self) -> int:
@@ -239,6 +250,91 @@ def load_recording(directory: Path) -> Recording:
     )
 
 
+BURST_RATE = 1_400_000
+"""The speed of the burst of a stream made from a file, bytes per second (the 1.fm
+server sent its burst at about 1.4 MB/s)."""
+
+FILE_TYPES = {".mp3": "audio/mpeg", ".aac": "audio/aac"}
+"""The `Content-Type` of the plain files that a station would send."""
+
+
+def audio_seconds(path: Path) -> float:
+    """The length of the audio of a file in seconds: the sum of the packet durations
+    from `ffprobe` (a bare ADTS file has no duration in its header). Raises
+    `RecordError` when `ffprobe` fails."""
+    command = [
+        "ffprobe", "-v", "error", "-select_streams", "a:0",
+        "-show_entries", "packet=duration_time", "-of", "csv=p=0", str(path),
+    ]  # fmt: skip
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=120, check=False)
+        seconds = sum(float(line.strip(",")) for line in done.stdout.split() if line.strip(","))
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+        raise RecordError(f"{path}: cannot measure the audio with ffprobe ({error})") from error
+    if seconds <= 0:
+        raise RecordError(f"{path}: no audio packets")
+    return seconds
+
+
+def file_recording(
+    path: Path,
+    burst_s: float = 20.0,
+    bit_rate: float | None = None,
+    content_type: str | None = None,
+    chunk: int | None = None,
+    burst_rate: float = BURST_RATE,
+) -> Recording:
+    """A live stream from a plain audio file, as a station sends it: `HTTP/1.0 200`
+    without `Content-Length`, a burst of `burst_s` seconds of audio at `burst_rate`
+    bytes a second, then the bit rate in sends of `chunk` bytes (default half a second
+    of audio, as the 1.fm server's 16 KiB at 256 kbit/s). `bit_rate` is in bytes per
+    second; by default the file's size over its audio seconds (`audio_seconds`). The
+    timeline is computed from the file, not recorded. Raises `RecordError` for an
+    unreadable or empty file."""
+    try:
+        size = path.stat().st_size
+    except OSError as error:
+        raise RecordError(f"{path}: {error.strerror or error}") from error
+    if size == 0:
+        raise RecordError(f"{path}: empty")
+    steady = bit_rate or size / audio_seconds(path)
+    send = chunk or max(1024, int(steady / 2))
+    burst_bytes = min(size, int(burst_s * steady)) if burst_s > 0 else 0
+    timeline: list[tuple[float, int]] = []
+    sent = 0
+    while sent < burst_bytes:
+        sent = min(burst_bytes, sent + send)
+        timeline.append((round(sent / burst_rate, 4), sent))
+    start = timeline[-1][0] if timeline else 0.0
+    while sent < size:
+        sent = min(size, sent + send)
+        timeline.append((round(start + (sent - burst_bytes) / steady, 4), sent))
+    kind = content_type or FILE_TYPES.get(path.suffix.lower(), "application/octet-stream")
+    headers = [
+        ("Content-Type", kind),
+        ("Cache-Control", "no-cache"),
+        ("Accept-Ranges", "none"),
+        ("Connection", "close"),
+    ]
+    return Recording(
+        path.parent,
+        f"file://{path}",
+        "GET /stream HTTP/1.1",
+        "HTTP/1.0 200 OK",
+        headers,
+        timeline,
+        body_file=path,
+        steady=steady,
+        chunk=send,
+    )
+
+
+def load_stream(path: Path, burst_s: float = 20.0) -> Recording:
+    """The stream that `path` names for a tool: a recording directory of `live-record`,
+    or a plain audio file (`file_recording` with `burst_s`)."""
+    return load_recording(path) if path.is_dir() else file_recording(path, burst_s)
+
+
 def lead_seconds(recording: Recording, at: float, bit_rate: float) -> float:
     """The audio ahead of a reader that plays from the start at the real time, at
     time `at`: the bytes received by then over the bit rate (bytes/s), minus `at`."""
@@ -347,9 +443,27 @@ class Plan:
     moves by the pause (a source that stalls)."""
     loop: bool = False
     """When the body ends, send it again from its first frame at the steady rate."""
-    chunk: int = CHUNK
+    chunk: int | None = None
+    """The size of the sends without the recorded timeline; None: the recording's
+    (a stream made from a file) or `CHUNK`."""
     steady: float | None = None
-    """The steady rate in bytes per second; None: measured from the timeline."""
+    """The steady rate in bytes per second; None: the recording's (a stream made from a
+    file) or measured from the timeline."""
+    close_at: float | None = None
+    """Stop sending at this output time and close the connection (a station that ends
+    the stream, or a lost connection with `reset`); None: at the end of the body."""
+    reset: bool = False
+    """The close at `close_at` is a TCP reset (a lost connection), not an orderly
+    close."""
+    silent: bool = False
+    """Send the head and then no byte at all (a server that accepts the request and
+    never answers with data); the connection stays open until `close_at` or the
+    client goes away."""
+
+
+def chunk_size(rec: Recording, plan: Plan) -> int:
+    """The size of the sends that a plan makes without the recorded timeline."""
+    return plan.chunk or rec.chunk or CHUNK
 
 
 def _base_events(rec: Recording, plan: Plan, steady: float) -> Iterator[tuple[float, int]]:
@@ -357,13 +471,14 @@ def _base_events(rec: Recording, plan: Plan, steady: float) -> Iterator[tuple[fl
     if plan.burst:
         yield from rec.timeline
         return
-    initial = max(int(plan.initial_s * steady), plan.chunk)  # at least one chunk at time 0
+    chunk = chunk_size(rec, plan)
+    initial = max(int(plan.initial_s * steady), chunk)  # at least one chunk at time 0
     size = rec.size
     end = min(size, initial)
     if end > 0:
         yield 0.0, end
     while end < size:
-        end = min(size, end + plan.chunk)
+        end = min(size, end + chunk)
         yield (end - initial) / steady, end
 
 
@@ -378,10 +493,11 @@ def _body_events(rec: Recording, plan: Plan, steady: float) -> Iterator[tuple[fl
         return
     size = rec.size
     offset = last_end
+    chunk = chunk_size(rec, plan)
     while True:
         end = 0
         while end < size:
-            end = min(size, end + plan.chunk)
+            end = min(size, end + chunk)
             yield last_t + (offset + end - last_end) / steady, offset + end
         offset += size
 
@@ -406,7 +522,11 @@ def schedule(rec: Recording, plan: Plan | None = None) -> Iterator[tuple[float, 
     plan = plan or Plan()
     if plan.rate <= 0:
         raise RecordError(f"the link speed must be above 0, not {plan.rate}")
-    steady = plan.steady if plan.steady is not None else steady_rate(rec.timeline)
+    if plan.silent:
+        return
+    steady = plan.steady
+    if steady is None:
+        steady = rec.steady or steady_rate(rec.timeline)
     if steady <= 0 and (not plan.burst or plan.loop):
         raise RecordError("the recording is too short to know its steady rate")
     start = 0
@@ -495,8 +615,18 @@ class Connection:
     """`(due time, seconds late)` of the sends that finished more than `LATE_S` after
     their due time: the client did not read and the socket's buffer was full."""
     closed_by: str = ""
-    """`end` (the server closed after the last byte), `client` (a failed send or a
-    close) or `stop`."""
+    """`end` (the server closed after the last byte or at `Plan.close_at`), `reset`
+    (it reset the connection), `client` (a failed send or a close) or `stop`."""
+    opened_wall: float = field(default_factory=time.time)
+    """The wall clock time of the request (`time.time()`), to place the connection on
+    another clock (the page's)."""
+    ended: float | None = None
+    """The monotonic time at which the answer ended (`respond` returned); None while it
+    runs."""
+    sending_since: float | None = None
+    """The monotonic time at which the send in progress began, or None between sends: a
+    send that does not end is a client that does not read (the entry of `late` comes
+    when the send ends)."""
 
 
 class LiveServer:
@@ -514,6 +644,7 @@ class LiveServer:
         host: str = "127.0.0.1",
         port: int = 0,
         loop_whole_frames: bool = True,
+        listen: bool = True,
     ) -> None:
         self.recording = recording
         self.plan = plan or Plan()
@@ -526,12 +657,12 @@ class LiveServer:
             data = data[start:end]
             self.recording = _trimmed(recording, start, end)
         self._data = data
-        self._server = _Server((host, port), _Handler, self)
+        self._server = _Server((host, port), _Handler, self) if listen else None
 
     @property
     def port(self) -> int:
-        """The port that the server listens on."""
-        return int(self._server.server_address[1])
+        """The port that the server listens on (0 without `listen`)."""
+        return int(self._server.server_address[1]) if self._server else 0
 
     @property
     def data(self) -> bytes:
@@ -544,15 +675,18 @@ class LiveServer:
         return f"http://127.0.0.1:{self.port}/stream"
 
     def start(self) -> "LiveServer":
-        """Starts serving in a thread."""
-        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        """Starts serving in a thread (a server without `listen` has nothing to start:
+        a caller gives it connections through `respond`)."""
+        if self._server is not None:
+            threading.Thread(target=self._server.serve_forever, daemon=True).start()
         return self
 
     def stop(self) -> None:
         """Stops the server and ends the connections."""
         self._stop.set()
-        self._server.shutdown()
-        self._server.server_close()
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
 
     def __enter__(self) -> "LiveServer":
         return self.start()
@@ -568,30 +702,86 @@ class LiveServer:
             request = _read_request(sock)
         except OSError:
             return
-        connection = Connection(request, time.monotonic())
+        self.respond(sock, request)
+
+    def respond(
+        self, sock: socket.socket, request: str, connection: Connection | None = None
+    ) -> Connection:
+        """Answers a request that is already read: sends the head and the deliveries
+        of the plan on their times, then closes (an orderly close at the end or at
+        `Plan.close_at`, a reset with `Plan.reset`; with `Plan.silent` no byte after
+        the head). The server notices a client that goes away during a wait. Returns
+        the connection's record (`connection`, when the caller made it to read it
+        while the answer runs). The probe tool's server calls it with the socket of
+        its own request handler."""
+        connection = connection or Connection(request, time.monotonic())
         with self._lock:
             self.connections.append(connection)
-        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        try:
+            return self._respond(sock, connection)
+        finally:
+            connection.ended = time.monotonic()
+
+    def _respond(self, sock: socket.socket, connection: Connection) -> Connection:
+        """The body of `respond`."""
+        with contextlib.suppress(OSError):
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         sock.settimeout(None)
+        plan = self.plan
         try:
             sock.sendall(self.recording.head_bytes())
             t0 = time.monotonic()
-            for due, start, end in schedule(self.recording, self.plan):
-                wait = t0 + due - time.monotonic()
-                if wait > 0 and self._stop.wait(wait):
-                    connection.closed_by = "stop"
-                    return
+            for due, start, end in schedule(self.recording, plan):
+                if plan.close_at is not None and due >= plan.close_at:
+                    break
+                if why := self._wait_until(sock, t0 + due):
+                    connection.closed_by = why
+                    return connection
+                connection.sending_since = time.monotonic()
                 sock.sendall(body_slice(self._data, start, end))
+                connection.sending_since = None
                 done = time.monotonic() - t0
                 connection.sent.append((round(done, 4), end))
                 if done - due > LATE_S:  # the client did not read: the socket's buffer is full
                     connection.late.append((round(due, 3), round(done - due, 3)))
-            connection.closed_by = "end"
+            if plan.close_at is not None or plan.silent:
+                until = t0 + plan.close_at if plan.close_at is not None else math.inf
+                if why := self._wait_until(sock, until):
+                    connection.closed_by = why
+                    return connection
+            connection.closed_by = "reset" if plan.reset else "end"
+            if plan.reset:
+                _reset(sock)
+                return connection
         except OSError:
             connection.closed_by = "client"
-        finally:
-            with contextlib.suppress(OSError):
-                sock.shutdown(socket.SHUT_RDWR)
+            connection.sending_since = None
+        with contextlib.suppress(OSError):
+            sock.shutdown(socket.SHUT_RDWR)
+        return connection
+
+    def _wait_until(self, sock: socket.socket, when: float) -> str:
+        """Waits until the monotonic time `when`. Returns `""` when it came, `stop`
+        when the server stopped and `client` when the client closed the connection or
+        it failed (what the client sends meanwhile is dropped)."""
+        while (remaining := when - time.monotonic()) > 0:
+            if self._stop.is_set():
+                return "stop"
+            try:
+                ready, _, _ = select.select([sock], [], [], min(remaining, 0.1))
+                if ready and not sock.recv(4096):
+                    return "client"
+            except OSError:
+                return "client"
+        return ""
+
+
+def _reset(sock: socket.socket) -> None:
+    """Closes the connection with a TCP reset (a linger time of 0): the client sees
+    `ECONNRESET`, not the end of the stream."""
+    with contextlib.suppress(OSError):
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+        sock.close()
 
 
 def _trimmed(recording: Recording, start: int, end: int) -> Recording:

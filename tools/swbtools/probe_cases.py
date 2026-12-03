@@ -4,11 +4,12 @@ the parser of the JSON format (see `probe.py` for the format)."""
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from swbtools import browser, paths
+from swbtools.live_stream import Plan
 
 DEFAULT_VIEWPORT = browser.LAYOUT_VIEWPORT
 QUERY_KINDS = ("boxes", "rects", "style", "js", "ink", "pixels")
@@ -95,6 +96,30 @@ class Case:
     serve: str | None = None
     """A hostile way to serve the media `files` (M14 feature 10a; see
     `SERVE_MODES` and `probe_server.py`)."""
+    live: tuple["LiveRoute", ...] = ()
+    """Files that the case server serves as live streams (M16 step 1b; needs
+    `http`)."""
+    js_timeout_s: int | None = None
+    """How long a `js` query may run in Chromium; `None`: `probe.JS_TIMEOUT_S`."""
+
+
+@dataclass(frozen=True)
+class LiveRoute:
+    """A plain audio file that the case server serves as a live stream
+    (`live_stream.LiveServer`: `HTTP/1.0 200` without a length, a burst, then the
+    bit rate, every request from the start)."""
+
+    name: str
+    """The published name (a plain file name; the page uses it as a relative URL)."""
+    file: Path
+    burst_s: float = 20.0
+    """The seconds of audio that the burst sends at once."""
+    bit_rate: float | None = None
+    """Bytes per second; `None`: the file's size over its audio seconds."""
+    content_type: str | None = None
+    """The `Content-Type`; `None`: from the extension."""
+    plan: Plan = field(default_factory=Plan)
+    """The delivery (`live_stream.Plan`)."""
 
 
 SERVE_MODES = ("stall", "endless", "endless-skip", "lie-range", "lie-total")
@@ -236,6 +261,14 @@ def _parse_case(
         raise ProbeError(f"{where}: serve must be one of {', '.join(SERVE_MODES)}")
     if serve is not None and not http:
         raise ProbeError(f"{where}: serve needs http")
+    live = _parse_live(item.get("live", {}), where)
+    if live and not http:
+        raise ProbeError(f"{where}: live needs http")
+    js_timeout = item.get("js_timeout_s")
+    if js_timeout is not None and (
+        not isinstance(js_timeout, int) or isinstance(js_timeout, bool) or js_timeout <= 0
+    ):
+        raise ProbeError(f"{where}: js_timeout_s must be a positive integer")
     return Case(
         name,
         html,
@@ -250,6 +283,8 @@ def _parse_case(
         http,
         ranges,
         serve,
+        live,
+        js_timeout,
     )
 
 
@@ -407,6 +442,81 @@ def _parse_options(value: Any, where: str) -> Any:
             raise ProbeError(f"{where}: max_age must be a non-negative integer")
         result["max_age"] = max_age
     return result
+
+
+_PLAN_KEYS = {
+    "burst": bool,
+    "initial_s": (int, float),
+    "rate": (int, float),
+    "catch_up": bool,
+    "loop": bool,
+    "close_at": (int, float),
+    "reset": bool,
+    "silent": bool,
+}
+
+
+def _parse_plan(value: Any, where: str) -> Plan:
+    """The `plan` of a live route: the options of `live_stream.Plan` by name;
+    `pauses` is a list of `[at, seconds]`."""
+    if not isinstance(value, dict):
+        raise ProbeError(f"{where}: plan must be an object")
+    extra = set(value) - {*_PLAN_KEYS, "pauses"}
+    if extra:
+        raise ProbeError(f"{where}: unknown plan option {sorted(extra)[0]!r}")
+    options: dict[str, Any] = {}
+    for key, kind in _PLAN_KEYS.items():
+        if key in value:
+            item = value[key]
+            if not isinstance(item, kind) or (kind is not bool and isinstance(item, bool)):
+                raise ProbeError(f"{where}: plan option {key!r} has the wrong type")
+            options[key] = item
+    pauses = value.get("pauses", [])
+    ok = isinstance(pauses, list) and all(
+        isinstance(p, list)
+        and len(p) == 2
+        and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in p)
+        for p in pauses
+    )
+    if not ok:
+        raise ProbeError(f"{where}: pauses must be a list of [at, seconds]")
+    if options.get("rate", 1.0) <= 0:
+        raise ProbeError(f"{where}: plan rate must be above 0")
+    return Plan(pauses=tuple((float(a), float(s)) for a, s in pauses), **options)
+
+
+def _parse_live(value: Any, where: str) -> tuple[LiveRoute, ...]:
+    """The `live` routes of a case: a published name to `{file, burst_s, bit_rate,
+    content_type, plan}`."""
+    if not isinstance(value, dict):
+        raise ProbeError(f"{where}: live must be an object of name to route")
+    routes = []
+    for name, item in value.items():
+        if not name or "/" in name or "\\" in name or name in (".", ".."):
+            raise ProbeError(f"{where}: live name {name!r} must be a plain file name")
+        if not isinstance(item, dict) or not isinstance(item.get("file"), str):
+            raise ProbeError(f"{where}: live route {name!r} needs a file path")
+        extra = set(item) - {"file", "burst_s", "bit_rate", "content_type", "plan"}
+        if extra:
+            raise ProbeError(f"{where}: unknown key {sorted(extra)[0]!r} in live route {name!r}")
+        burst_s = item.get("burst_s", 20.0)
+        bit_rate = item.get("bit_rate")
+        kind = item.get("content_type")
+        numbers_ok = all(
+            v is None or (isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0)
+            for v in (burst_s, bit_rate)
+        )
+        if not numbers_ok or burst_s is None or bit_rate == 0:
+            raise ProbeError(
+                f"{where}: burst_s of {name!r} must be a number from 0, bit_rate one above 0"
+            )
+        if kind is not None and not isinstance(kind, str):
+            raise ProbeError(f"{where}: content_type of {name!r} must be a string")
+        path = Path(item["file"])
+        plan = _parse_plan(item.get("plan", {}), f"{where}, live route {name!r}")
+        full = path if path.is_absolute() else paths.repo_root() / path
+        routes.append(LiveRoute(name, full, float(burst_s), bit_rate, kind, plan))
+    return tuple(routes)
 
 
 def _parse_files(value: Any, where: str) -> tuple[tuple[str, Path], ...]:

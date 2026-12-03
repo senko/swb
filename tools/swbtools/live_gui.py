@@ -31,7 +31,7 @@ from typing import Any
 
 from swbtools import audio_gaps, live_audio, pw_private
 from swbtools.gui_latency import monotonic, start_xvfb, stop
-from swbtools.live_stream import LiveServer, Plan, load_recording, steady_rate
+from swbtools.live_stream import LiveServer, Plan, load_stream, steady_rate
 from swbtools.media_gui import (
     CLICK,
     WINDOW,
@@ -43,6 +43,7 @@ from swbtools.media_gui import (
     start_swb,
 )
 from swbtools.media_gui_hero import read_wav, silent_runs
+from swbtools.procsample import ProcessSampler, summarize
 from swbtools.xinput import XDisplay
 
 log = logging.getLogger(__name__)
@@ -61,6 +62,8 @@ class LiveSetup:
     """What a live case plays."""
 
     recording: Path | None = None
+    """A recording directory of `live-record`, or a plain audio file (`burst_s`)."""
+    burst_s: float = 20.0
     plan: Plan = field(default_factory=Plan)
     url: str | None = None
     """Play this stream instead of the local server (the real stream: network)."""
@@ -123,7 +126,7 @@ def run_live(case: Case, options: Options, setup: LiveSetup) -> dict[str, Any]:
     work.chmod(0o700)
     result: dict[str, Any] = {"case": case.name, "audio": options.audio, "seconds": seconds}
     server: LiveServer | None = None
-    recording = load_recording(setup.recording) if setup.recording else None
+    recording = load_stream(setup.recording, setup.burst_s) if setup.recording else None
     stream_url = setup.url
     if stream_url is None and setup.page is None:
         if recording is None:
@@ -168,7 +171,12 @@ def run_live(case: Case, options: Options, setup: LiveSetup) -> dict[str, Any]:
         display.button(1, True)
         display.button(1, False)
         display.motion(0, 0)
-        time.sleep(seconds)
+        sampler = ProcessSampler(gui.pid).start()
+        try:
+            time.sleep(seconds)
+        finally:
+            sampler.stop()
+        result["process"] = summarize(sampler.samples)
         gui_status = gui.poll()
         result["alive"] = int(gui_status is None)
     finally:

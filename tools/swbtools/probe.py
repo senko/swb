@@ -78,6 +78,15 @@ A case file is JSON (committed ones are in `tools/probes/`):
   (206, `Content-Range`) and their `__log` entries have `status`, `sent` and
   `content_range`. `ranges: false` makes the server ignore `Range`. Used for
   media files (docs/testing.md, "Media: test files, real files and probes").
+- `live` (case, optional; M16 step 1b; needs `http`): `{"live.mp3": {"file":
+  "fixtures/media/live-mp3.mp3", "burst_s": 20, "plan": {...}}}` serves the file
+  as a live stream at the relative URL `live.mp3` (`HTTP/1.0 200` without a
+  length, a burst, then the bit rate; the plan options are those of
+  `live_stream.Plan`: `burst`, `initial_s`, `rate`, `pauses`, `catch_up`,
+  `loop`, `close_at`, `reset`, `silent`). The `__log` entry of the request
+  has `sent`, `sends`, `late`, `blocked_s`, `closed_by`, `seconds` and
+  `at_ms`. `js_timeout_s` (case, optional) changes how long a `js` query may
+  run (default `JS_TIMEOUT_S`). See `tools/probes/live-audio.json`.
 - A step `{"shot": "name"}` (Chromium only) saves a PNG of the viewport as
   `SHOTS/CASE-name.png` (`--shots-dir`, default `out/probe-shots/`).
 - `time_zone` (file and case, optional): the IANA name of the time zone of
@@ -450,18 +459,21 @@ async def _pixel_rows(
     return rows
 
 
-async def _run_query(page: Page, query: Query, animations: bool = False) -> list[Row]:
+async def _run_query(
+    page: Page, query: Query, animations: bool = False, js_timeout_s: float = JS_TIMEOUT_S
+) -> list[Row]:
     """Runs one query. A failing selector or expression gives an error row.
-    `animations` leaves the page's animations as they are in screenshots."""
+    `animations` leaves the page's animations as they are in screenshots;
+    `js_timeout_s` is how long a `js` query may run."""
     try:
         if query.kind == "pixels":
             return await _pixel_rows(page, query.target, query.points, animations)
         if query.kind == "js":
             scope = await frame_at(page, query.frame) if query.frame else page
             try:
-                value = await asyncio.wait_for(scope.evaluate(query.target), JS_TIMEOUT_S)
+                value = await asyncio.wait_for(scope.evaluate(query.target), js_timeout_s)
             except TimeoutError as error:
-                raise ProbeError(f"the expression did not finish in {JS_TIMEOUT_S} s") from error
+                raise ProbeError(f"the expression did not finish in {js_timeout_s} s") from error
             try:
                 json.dumps(value)
             except TypeError as error:
@@ -652,7 +664,9 @@ async def probe_case(
             raise ProbeError(f"case {case.name!r}: step failed: {message}") from error
     result = CaseResult(case.name, case.viewport)
     for query in case.queries:
-        result.rows.extend(await _run_query(page, query, case.animations))
+        result.rows.extend(
+            await _run_query(page, query, case.animations, case.js_timeout_s or JS_TIMEOUT_S)
+        )
     return result, path, url
 
 

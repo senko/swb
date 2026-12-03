@@ -4,6 +4,27 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-03: M16 steps 1b and 2a, live audio without stutter
+
+- Step 2a fixed the stutter: the demux thread of an audio-only pipeline
+  keeps at most 2 s of packets in its backlog, so it refills the sample
+  ring instead of reading to the live edge and blocking there. Ten
+  minutes of the 1.fm recording on the private PipeWire daemon: no gap,
+  no jump.
+- Step 1b measured Chromium on live streams: it plays after the first
+  32 or 64 KiB without a lead, reads 2.3 s ahead, never fails a stream
+  while the connection is open, treats a lost connection as a wait and
+  reconnects, and ends only when the server closes. swb differs in each
+  of the last three; steps 2b and 3 follow Chromium. The page's "now
+  playing" data comes over a WebSocket, which swb lacks (owner to
+  decide).
+- tunein.com is out of scope (owner).
+- Learned: the review found that the media file table test lists every
+  file of `fixtures/media`, which the step's tool checks did not run; a
+  step that adds a test file runs the media tests too.
+- Next: step 2b (a stream that waits is no error) and 2c (the byte
+  source hands out data as it arrives) side by side, then step 3.
+
 ## 2026-12-03: M16 plan and step 1a, why live audio stutters
 
 - The owner accepted target 9 (videojs.org) and started M16, live audio

@@ -281,11 +281,22 @@ class Replayer(Interceptor):
     served by a replay pattern of the fixture (`Fixture.lookup`) or fails; the
     failed URLs are in `missing`. With `slow` rules, some answers are late
     (`SlowRule`); `served` has one `(seconds since the replayer was made,
-    URL, delay in seconds or None)` per answer."""
+    URL, delay in seconds or None)` per answer. With `routes` (`replay
+    --live-route`, M16 step 1b), a request whose URL matches a pattern goes to
+    the target URL instead (a local live server; the page does not see it),
+    and the URL is in `routed`."""
 
-    def __init__(self, fixture: Fixture, slow: tuple[SlowRule, ...] = ()) -> None:
+    def __init__(
+        self,
+        fixture: Fixture,
+        slow: tuple[SlowRule, ...] = (),
+        routes: tuple[tuple[re.Pattern[str], str], ...] = (),
+    ) -> None:
         super().__init__(fixture)
         self.missing: list[str] = []
+        self.routes = routes
+        self.routed: list[tuple[float, str, str]] = []
+        """`(seconds since the replayer was made, URL, target)` per routed request."""
         self.slow = slow
         self.served: list[tuple[float, str, float | None]] = []
         self._matched = [0] * len(slow)
@@ -310,6 +321,14 @@ class Replayer(Interceptor):
         url, method = request["url"], request["method"]
         if not _is_http(url):
             await self.pass_through(event)
+            return
+        target = next((to for pattern, to in self.routes if pattern.search(url)), None)
+        if target is not None:
+            self.routed.append((round(time.monotonic() - self._start, 3), url, target))
+            log.info("routed %s %s to %s", method, url, target)
+            await self.send(
+                "Fetch.continueRequest", {"requestId": event["requestId"], "url": target}
+            )
             return
         entry = self.fixture.lookup(url, method, request_body_of(request))
         if entry is None:

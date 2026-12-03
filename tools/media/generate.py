@@ -96,6 +96,19 @@ def a_only(dur: float, rate: int = 44100) -> list[str]:
     return ["-filter_complex", audio_graph(dur, rate), "-map", "[a]"]
 
 
+def a_live(dur: float, rate: int = 44100) -> list[str]:
+    """Inputs for the live test streams (M16 step 1b): stereo sweeps (the left channel
+    from 300 Hz up by 20 Hz a second, the right one from 500 Hz up by 10 Hz a second) with
+    a pulse of 1 Hz, so that every second of the stream sounds different and a gap or
+    a repeat shows in a comparison with the decoded file (sines of one pitch do not)."""
+    left = "0.6*sin(2*PI*(300*t+10*t*t))*(0.6+0.4*sin(2*PI*t))"
+    right = "0.6*sin(2*PI*(500*t+5*t*t))*(0.6+0.4*sin(2*PI*t))"
+    return [
+        *["-f", "lavfi", "-i", f"aevalsrc='{left}|{right}':s={rate}:d={dur}"],
+        *["-map", "0:a"],
+    ]
+
+
 H264 = ["-c:v", "libx264", "-preset", "medium", "-crf", "30", "-pix_fmt", "yuv420p"]
 H264_HIGH = [*H264, "-profile:v", "high", "-level", "3.0", "-bf", "2", "-g", str(FPS)]
 H264_BASE = [*H264, "-profile:v", "baseline", "-level", "3.0", "-bf", "0", "-g", str(FPS)]
@@ -196,6 +209,14 @@ def entries() -> dict[str, list[str]]:
     e["flac.flac"] = [*a_only(2, 22050), "-c:a", "flac", "-ar", "22050"]
     e["wav-pcm-s16.wav"] = [*a_only(2, 22050), "-c:a", "pcm_s16le", "-ar", "22050"]
     e["aac-adts.aac"] = [*a_only(2), *AAC, "-f", "adts"]
+    # The live test streams (M16 step 1b): 60 s, as a station sends them: no tags, no
+    # Xing header, CBR (the 1.fm stream is MP3 at 256 kbit/s; these are smaller).
+    e["live-mp3.mp3"] = [
+        *a_live(60),
+        *["-c:a", "libmp3lame", "-b:a", "96k", "-ar", "44100", "-id3v2_version", "0"],
+        *["-write_xing", "0", "-f", "mp3"],
+    ]
+    e["live-aac.aac"] = [*a_live(60), "-c:a", "aac", "-b:a", "64k", "-ar", "44100", "-f", "adts"]
     # Video only.
     e["mp4-h264-video-only.mp4"] = [*video_src(2), *H264_HIGH, "-an", "-movflags", "+faststart"]
     e["webm-vp8-video-only.webm"] = [*video_src(2), *VP8, "-an"]

@@ -1,6 +1,7 @@
 """Tests of the live stream recorder and server (localhost only, no network)."""
 
 import itertools
+import shutil
 import socket
 import threading
 import time
@@ -14,11 +15,14 @@ from swbtools.live_stream import (
     RecordError,
     Recording,
     apply_pauses,
+    audio_seconds,
     body_slice,
     burst,
     describe,
+    file_recording,
     lead_seconds,
     load_recording,
+    load_stream,
     mp3_frame_length,
     mp3_trim,
     record_stream,
@@ -324,3 +328,179 @@ def test_describe_lists_the_facts(tmp_path: Path) -> None:
     assert facts["received_by"]["0.5s"] == 40 * KB
     assert facts["burst_bytes"] == 40 * KB
     assert isinstance(facts["ffprobe"], dict)
+
+
+# ----- Streams from plain files (M16 step 1b) -----
+
+MEDIA = Path(__file__).resolve().parents[2] / "fixtures" / "media"
+needs_ffprobe = pytest.mark.skipif(shutil.which("ffprobe") is None, reason="needs ffprobe")
+
+
+def test_the_live_test_streams_are_small_whole_frame_files() -> None:
+    mp3 = (MEDIA / "live-mp3.mp3").read_bytes()
+    aac = (MEDIA / "live-aac.aac").read_bytes()
+    assert len(mp3) < 1_000_000 and len(aac) < 1_000_000
+    assert mp3[:2] == b"\xff\xfb"  # no ID3 tag, no Xing frame: a station's stream
+    assert mp3_trim(mp3)[0] == 0
+    assert mp3_trim(mp3)[1] == len(mp3)  # the file ends at a frame boundary
+    assert aac[0] == 0xFF and aac[1] & 0xF0 == 0xF0  # an ADTS sync word
+
+
+def test_a_file_stream_has_a_burst_then_the_bit_rate() -> None:
+    rec = file_recording(MEDIA / "live-mp3.mp3", burst_s=20.0, bit_rate=12000)
+    assert rec.status_line == "HTTP/1.0 200 OK"
+    assert ("Content-Type", "audio/mpeg") in rec.headers
+    assert not any(name.lower() == "content-length" for name, _ in rec.headers)
+    assert rec.size == (MEDIA / "live-mp3.mp3").stat().st_size
+    assert rec.timeline[-1][1] == rec.size and rec.chunk == 6000  # half a second of audio
+    times = [t for t, _ in rec.timeline]
+    assert times == sorted(times)
+    facts = burst(rec.timeline, rec.steady)
+    assert facts["burst_bytes"] == 240_000 and facts["burst_arrival_s"] < 0.3
+    # After the burst: the bit rate. 20 s of audio ahead at 0.3 s, still 20 s at 30 s.
+    assert lead_seconds(rec, 0.3, 12000) == pytest.approx(20.0 - 0.3, abs=0.6)
+    assert lead_seconds(rec, 30.0, 12000) == pytest.approx(20.0, abs=0.6)
+    assert steady_rate(rec.timeline) == pytest.approx(12000, rel=0.02)
+
+
+def test_a_file_stream_without_a_burst_or_with_a_short_burst() -> None:
+    path = MEDIA / "live-mp3.mp3"
+    none = file_recording(path, burst_s=0.0, bit_rate=12000)
+    assert none.timeline[0] == (0.5, 6000)  # the first chunk after half a second
+    plan = list(schedule(none, Plan(burst=False, initial_s=2.0)))
+    assert plan[0][2] == 24000 and plan[0][0] == 0.0  # 2 s of audio at once
+    assert plan[1][0] == pytest.approx(0.5)  # then a chunk every half second
+    cut = file_recording(path, burst_s=1000.0, bit_rate=12000)
+    assert cut.timeline[-1][1] == cut.size  # a burst longer than the file: all of it at once
+    assert cut.timeline[-1][0] < 1.0
+
+
+@needs_ffprobe
+def test_the_bit_rate_comes_from_the_file() -> None:
+    mp3 = file_recording(MEDIA / "live-mp3.mp3")
+    assert mp3.steady == pytest.approx(12000, rel=0.01)  # 96 kbit/s
+    aac = file_recording(MEDIA / "live-aac.aac")
+    assert ("Content-Type", "audio/aac") in aac.headers
+    assert aac.steady == pytest.approx(8575, rel=0.02)  # 514,698 bytes in 60.02 s
+    assert audio_seconds(MEDIA / "live-mp3.mp3") == pytest.approx(60.03, abs=0.05)
+
+
+def test_file_recording_refuses_bad_files(tmp_path: Path) -> None:
+    with pytest.raises(RecordError):
+        file_recording(tmp_path / "missing.mp3", bit_rate=1000)
+    (tmp_path / "empty.mp3").write_bytes(b"")
+    with pytest.raises(RecordError):
+        file_recording(tmp_path / "empty.mp3", bit_rate=1000)
+
+
+def test_a_file_stream_plan_options_apply() -> None:
+    rec = file_recording(MEDIA / "live-aac.aac", burst_s=10.0, bit_rate=8575)
+    slow = list(schedule(rec, Plan(rate=0.5)))
+    base = list(schedule(rec))
+    assert [round(d, 3) for d, _, _ in slow] == [round(d * 2, 3) for d, _, _ in base]
+    paused = list(schedule(rec, Plan(pauses=((5.0, 40.0),))))
+    assert not any(5.0 < d < 45.0 for d, _, _ in paused)
+    assert list(schedule(rec, Plan(silent=True))) == []
+    looped = list(itertools.islice(schedule(rec, Plan(loop=True)), len(base) + 5))
+    assert looped[-1][2] > rec.size
+
+
+def test_the_tools_take_a_recording_directory_or_a_file(tmp_path: Path) -> None:
+    from swbtools.cli import build_parser, plan_from_args
+
+    rec = make_recording(tmp_path)
+    assert load_stream(tmp_path).timeline == rec.timeline
+    assert load_stream(MEDIA / "live-aac.aac", burst_s=5.0).body == MEDIA / "live-aac.aac"
+    parser = build_parser()
+    args = parser.parse_args(
+        ["live-serve", str(MEDIA / "live-mp3.mp3"), "--close-at", "12", "--reset", "--burst-s", "7"]
+    )
+    assert plan_from_args(args) == Plan(close_at=12.0, reset=True)
+    assert args.burst_s == 7.0
+    args = parser.parse_args(["live-headless", str(MEDIA / "live-mp3.mp3"), "--silent"])
+    assert plan_from_args(args).silent and args.burst_s == 20.0
+
+
+def serve_small(tmp_path: Path, plan: Plan) -> LiveServer:
+    return LiveServer(fast_recording(tmp_path), plan)
+
+
+def test_the_server_ends_the_stream_at_close_at(tmp_path: Path) -> None:
+    with serve_small(tmp_path, Plan(close_at=0.25)) as server:
+        data, elapsed = read_response(server.port)
+        connection = server.connections[0]
+    assert 0.2 < elapsed < 1.0
+    assert connection.closed_by == "end"
+    assert connection.sent[-1][0] < 0.25 and connection.sent[-1][1] < 20 * KB
+    assert len(data.partition(b"\r\n\r\n")[2]) == connection.sent[-1][1]
+
+
+def test_the_server_resets_the_connection(tmp_path: Path) -> None:
+    with serve_small(tmp_path, Plan(close_at=0.25, reset=True)) as server:
+        with socket.create_connection(("127.0.0.1", server.port), timeout=10) as sock:
+            sock.sendall(b"GET /x HTTP/1.1\r\n\r\n")
+            with pytest.raises(ConnectionResetError):
+                while sock.recv(65536):
+                    pass
+        connection = server.connections[0]
+    assert connection.closed_by == "reset"
+
+
+def test_a_silent_server_sends_the_head_and_nothing_else(tmp_path: Path) -> None:
+    with serve_small(tmp_path, Plan(silent=True)) as server:
+        with socket.create_connection(("127.0.0.1", server.port), timeout=10) as sock:
+            sock.sendall(b"GET /x HTTP/1.1\r\n\r\n")
+            head = sock.recv(4096)
+            assert head.endswith(b"\r\n\r\n") and head.startswith(b"HTTP/1.0 200 OK")
+            sock.settimeout(0.5)
+            with pytest.raises(TimeoutError):
+                sock.recv(4096)  # no body byte, no close
+        for _ in range(100):  # the client left: the server notices in a wait
+            if server.connections[0].closed_by:
+                break
+            threading.Event().wait(0.05)
+        assert server.connections[0].closed_by == "client"
+        assert server.connections[0].sent == []
+
+
+def test_a_client_that_does_not_read_shows_as_a_send_in_progress(tmp_path: Path) -> None:
+    """The send that waits for the client has no `late` entry until it ends; the
+    connection says that it is in progress (the probe's `blocked_s`)."""
+    server = LiveServer(fast_recording(tmp_path), Plan(loop=True, rate=1000), listen=False)
+    near, far = socket.socketpair()
+    near.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+    far.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    thread = threading.Thread(target=server.respond, args=(near, "GET /x HTTP/1.1\r\n\r\n"))
+    thread.start()
+    connection = None
+    for _ in range(100):
+        threading.Event().wait(0.05)
+        connection = server.connections[0] if server.connections else None
+        since = connection.sending_since if connection is not None else None
+        if since is not None and time.monotonic() - since > 0.3:
+            break
+    assert connection is not None and connection.sending_since is not None
+    assert time.monotonic() - connection.sending_since > 0.3 and connection.late == []
+    far.close()  # the client goes away: the blocked send fails and the answer ends
+    thread.join(10)
+    near.close()
+    assert connection.closed_by == "client" and connection.sending_since is None
+    assert connection.ended is not None
+    server.stop()
+
+
+def test_respond_answers_on_a_given_socket(tmp_path: Path) -> None:
+    """The probe tool's server hands over the socket of its own request handler."""
+    server = LiveServer(fast_recording(tmp_path), Plan(), listen=False)
+    assert server.port == 0
+    near, far = socket.socketpair()
+    with near, far:
+        thread = threading.Thread(target=server.respond, args=(near, "GET /x HTTP/1.1\r\n\r\n"))
+        thread.start()
+        data = b""
+        while chunk := far.recv(65536):
+            data += chunk
+        thread.join()
+    assert data.startswith(b"HTTP/1.0 200 OK") and len(data.partition(b"\r\n\r\n")[2]) == 20 * KB
+    assert server.connections[0].closed_by == "end"
+    server.stop()

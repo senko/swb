@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from swbtools.live_stream import LiveServer, Plan, Recording
+from swbtools.procsample import ProcessSampler, summarize
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +33,8 @@ EVENTS = [
 ]
 QUIET_IN_CONSOLE = ("timeupdate", "progress")
 """The events that the console does not get (the console log keeps 1000 lines)."""
+QUIET_EVENTS = ("progress", "suspend", "timeupdate")
+"""The events that `event_lines` leaves out by default (they come in numbers)."""
 STALL_MIN_MS = 400.0
 """A sample interval in which the media time moved less than this share of the wall
 time counts toward a stall; a run of such intervals longer than this is a stall."""
@@ -156,6 +159,49 @@ def media_time(samples: list[dict[str, Any]], t0: float) -> dict[str, Any]:
     }
 
 
+def probe_values(text: str) -> dict[str, dict[str, Any]]:
+    """The first `js` value of each case in the output of `swbtools probe --json` of
+    `tools/probes/live-audio.json` (`liveRun`: `{m: marks, log: the server's view,
+    end}` and the case's own fields), by case name. Cases without such a value are
+    left out."""
+    data = json.loads(text)
+    values: dict[str, dict[str, Any]] = {}
+    for case in data.get("cases", []):
+        for row in case.get("results", []):
+            value = row.get("value") if row.get("kind") == "js" else None
+            if isinstance(value, dict) and isinstance(value.get("m"), dict):
+                values[case["name"]] = value
+                break
+    return values
+
+
+def event_lines(marks: dict[str, Any], skip: tuple[str, ...] = QUIET_EVENTS) -> list[str]:
+    """The events of a run as text lines: the time since the click in ms, the event,
+    the media time, `readyState`, `networkState`, the buffered range, `duration` and
+    `seekable` at the event. `skip` names the events left out (the many `progress`
+    and `suspend`); a skipped event shows as a count in the next line."""
+    t0 = marks.get("t0") or 0
+    lines = []
+    skipped = 0
+    for e in marks.get("ev") or []:
+        if e.get("e2") in skip:
+            skipped += 1
+            continue
+        buffered = " ".join(f"{a:.2f}-{b:.2f}" for a, b in e.get("b", []))
+        seekable = " ".join(
+            f"{a:.2f}-{b if b is None else round(b, 2)}" for a, b in e.get("sk", [])
+        )
+        lines.append(
+            f"{round(e['t'] - t0):7d} ms {e.get('tag', ''):6s} {e.get('e2', '?'):14s} "
+            f"ct={e['ct']:.2f} rs={e['rs']} ns={e['ns']} buffered=[{buffered}] "
+            f"duration={e['d']} seekable=[{seekable}]"
+            + (f" error={e['er']}" if e.get("er") is not None else "")
+            + (f" (+{skipped} skipped)" if skipped else "")
+        )
+        skipped = 0
+    return lines
+
+
 def run_headless(
     binary: Path,
     recording: Recording,
@@ -187,17 +233,27 @@ def run_headless(
         ]  # fmt: skip
         env = {"RUST_LOG": "warn,swb_media=debug,swb_net=debug", "PATH": "/usr/bin:/bin"}
         started = time.monotonic()
-        done = subprocess.run(
-            command, capture_output=True, text=True, timeout=seconds + 90, check=False, env=env
+        process = subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env
         )
+        sampler = ProcessSampler(process.pid).start()
+        try:
+            stdout, stderr = process.communicate(timeout=seconds + 90)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate()
+            raise
+        finally:
+            sampler.stop()
         result["wall_s"] = round(time.monotonic() - started, 1)
-        (work / f"{name}.log").write_text(done.stderr, encoding="utf-8")
+        (work / f"{name}.log").write_text(stderr, encoding="utf-8")
     finally:
         if server is not None:
             server.stop()
-    result["exit"] = done.returncode
+    result["exit"] = process.returncode
+    result["process"] = summarize(sampler.samples)
     value = None
-    for line in done.stdout.splitlines():
+    for line in stdout.splitlines():
         if line.startswith('{"value"'):
             value = json.loads(line).get("value")
     marks = read_marks(value)

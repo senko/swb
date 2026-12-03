@@ -8,7 +8,16 @@ from pathlib import Path
 import pytest
 
 from swbtools import pw_private
-from swbtools.live_audio import EVENTS, analyze, media_time, page_html, read_marks, run_headless
+from swbtools.live_audio import (
+    EVENTS,
+    analyze,
+    event_lines,
+    media_time,
+    page_html,
+    probe_values,
+    read_marks,
+    run_headless,
+)
 from swbtools.live_gui import _silent_report, media_log_lines, parse_marks
 from swbtools.live_stream import Plan, Recording
 from swbtools.media_gui import parse_case
@@ -175,3 +184,49 @@ def test_the_console_marks_of_a_gui_run_are_parsed_from_the_log() -> None:
     assert [s["t"] for s in marks["s"]] == [300]
     kept = media_log_lines(lines)
     assert len(kept) == 2 and all("livemark" not in line for line in kept)
+
+
+def probe_output(value: dict) -> str:
+    """The shape of `swbtools probe --json` for one case with one `js` row."""
+    row = {"kind": "js", "label": "liveRun(30000)", "value": value}
+    other = {"name": "css", "results": [{"kind": "boxes", "label": "p", "boxes": []}]}
+    return json.dumps({"cases": [{"name": "burst", "results": [row]}, other]})
+
+
+def test_the_probe_output_gives_the_marks_of_each_live_case() -> None:
+    events = [
+        {**sample(40, 0.0, rs=1), "e2": "loadedmetadata", "d": "Infinity", "sk": [[0, None]]},
+        {**sample(90, 0.0, rs=3, end=0.5), "e2": "playing", "tag": "first", "er": None},
+        {**sample(95, 0.01), "e2": "progress"},
+    ]
+    marks = {"ev": events, "s": steady(100, 0.0, 5), "play": "resolved", "t0": 10}
+    values = probe_values(probe_output({"m": marks, "log": [{"sent": 5}], "end": 5100}))
+    assert list(values) == ["burst"]  # the case without a `js` value is left out
+    assert values["burst"]["log"] == [{"sent": 5}]
+    out = analyze(values["burst"]["m"], 5)  # the same analysis as swb's runs
+    assert out["first_event_ms"] == {"loadedmetadata": 30, "playing": 80, "progress": 85}
+    assert out["ct_rate"] == 1.0
+    lines = event_lines(values["burst"]["m"])
+    assert len(lines) == 2  # the `progress` event is skipped
+    assert lines[0].startswith("     30 ms ") and "duration=Infinity" in lines[0]
+    assert "seekable=[0.00-None]" in lines[0] and "rs=1" in lines[0]
+    assert probe_values(json.dumps({"cases": []})) == {}
+
+
+def test_live_analyze_prints_the_analysis_and_the_events(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from swbtools.cli import build_parser
+
+    events = [{**sample(40, 0.0, rs=1), "e2": "loadedmetadata", "d": "Infinity"}]
+    marks = {"ev": events, "s": steady(100, 0.0, 5), "play": "resolved", "t0": 10}
+    path = tmp_path / "probe.json"
+    path.write_text(probe_output({"m": marks, "log": [], "end": 5100}), encoding="utf-8")
+    args = build_parser().parse_args(["live-analyze", str(path), "--events"])
+    assert args.func(args) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("== burst") and '"ct_rate": 1.0' in out and "loadedmetadata" in out
+    args = build_parser().parse_args(["live-analyze", str(path), "--case", "nope"])
+    assert args.func(args) == 2
+    args = build_parser().parse_args(["live-analyze", str(tmp_path / "missing.json")])
+    assert args.func(args) == 2

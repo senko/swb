@@ -56,6 +56,9 @@ fn table() -> Vec<(&'static str, Expect)> {
         ("aac-adts.aac", ok(A, Complete, 0)),
         ("flac.flac", ok(A, Complete, 0)),
         ("garbage.mp4", Err(not_media)),
+        // M16 step 1b: the test streams that the live server serves.
+        ("live-aac.aac", ok(A, Complete, 0)),
+        ("live-mp3.mp3", ok(A, Complete, 0)),
         ("m4a-aac.m4a", ok(A, Complete, 0)),
         // 17 streams: the Matroska demuxer reads the first 16 (`max_streams`).
         ("mka-pcm-17-streams.mka", ok(A, Complete, HOSTILE)),

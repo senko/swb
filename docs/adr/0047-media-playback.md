@@ -492,7 +492,12 @@ selected tracks of HTML); the demuxer discards the others
   without a box go, then frames are kept as reduced copies at the size of
   their box, then frames go (the notes of feature 10a); a dropped frame comes
   back when the video is painted again, a reduced one when its box grows;
-- samples: a ring of 1 s per element (384 KB).
+- samples: a ring of 1 s per element (384 KB);
+- the audio backlog of the demux thread (the audio packets that were read
+  while the ring was full): at most 4 MiB, 4,096 packets, and, for a
+  pipeline without a video track, 2 s of media (M16 step 2a: see "Implementation
+  notes (M16 step 2a)"; a pipeline with video keeps the large bound, as its
+  audio can lie far ahead of its video in the file).
 
 **A bound on pipelines.** At most 16 open pipelines per process (an open
 demuxer and decoders). An element that needs one while 16 are open waits
@@ -3804,3 +3809,88 @@ ADR 0048 adds Media Source Extensions (M15). What changes in this ADR:
   10a for files whose frames change size).
 - **Section 3, without the feature**: `MediaSource` exists and supports no
   type (ADR 0048 section 1).
+
+## Implementation notes (M16 step 2a)
+
+Live audio without stutter (roadmap M16, works item 2; the diagnosis is
+`docs/live-audio-diagnosis.md`). The cause was in the demux thread: it read
+the burst of a station (33.5 s of audio in 0.7 s) into the audio backlog,
+which then held 107 s (4,096 packets), and reached the live edge. There each
+read of the demuxer waited in the byte source for the next 64 KiB block (2.05 s
+of audio), and while it waited nothing moved audio from the backlog into the
+ring of 1 s: 1 s of sound, 1 s of silence, every 2 s.
+
+- **The bound.** The backlog of a pipeline without a video track holds at
+  most 2 s of media time of packets (`AUDIO_ONLY_BACKLOG_US`,
+  `pipeline/backlog.rs`), besides the byte bound (4 MiB) and the packet bound
+  (4,096), which stay as the outer limits. When it is full, the demux thread
+  waits for room in the ring (`DemuxWait::Ring`: the timed wait of an
+  external consumer, 20 to 500 ms), so the ring is refilled from the backlog
+  while a read of the byte source would wait, and the thread does not read on
+  to the live edge. With the ring (1 s) the thread holds 3 s of audio ahead
+  of the output at the live edge; a block of 2.05 s arrives within that. The
+  rest of a burst stays in the byte source's cache. A pipeline with a video
+  track keeps the large backlog: its audio can lie far ahead of its video in
+  the file (section 6, "Tracks far apart in the file").
+- **Why time, not bytes.** The experiment of step 1a used 64 KiB, which is
+  2 s of this stream (256 kbit/s) but 16 s at 32 kbit/s and 0.4 s at 1
+  Mbit/s (a FLAC or a PCM stream). The lead that the thread needs is a time
+  (the longest wait of a read: a block of the station), so the bound is a
+  time. 2 s is the value of the experiment; a larger value only adds
+  memory, a smaller one has less than the 2.05 s of a block. Measured at the
+  live edge: the backlog holds 1.75 s (67 to 68 packets of 26 ms), the ring
+  1,000 ms, `buffered` 2.0 to 3.0 s ahead of the media time.
+- **No duration.** A packet without a duration (the demuxer gives none, or 0)
+  counts for 50 ms (`UNKNOWN_DURATION_US`), more than the frame of MP3
+  (26 ms), AAC (21 ms) and Opus (20 ms), so that the bound is then about 40
+  packets. A codec with longer packets and no durations (Vorbis up to 100 ms)
+  holds more than 2 s then; the byte and packet bounds still hold. The bytes of
+  a decoder configuration count for the byte bound only.
+- **Media Source Extensions.** An audio-only `SourceBuffer` (ADR 0048
+  section 6) takes the same bound, as its pipeline has no video track. The
+  packets are in the track buffers of the page, not in the byte source, so a
+  full backlog leaves them there and the feed is read later; an append does
+  not wait for the demux thread. (That the element's `buffered` comes from
+  the track buffers there, as ADR 0048 says, is not tested with the bound.)
+  A configuration item
+  in the backlog waits behind its packets as before (it has no media time; its
+  bytes count). A seek clears the backlog as before. The thread waits for
+  room in the ring in the same way, and a seek or the end of the run ends the
+  wait (`interrupted`). The tests of the feed (`feed.rs`, `feed_switch.rs`)
+  pass unchanged.
+- **Tests.** `crates/media/tests/live_backlog.rs`: a stream of 40 s of MP3
+  whose byte source gives 33 s at once and then waits at a gate, an external
+  consumer of the ring (the mixer's way) takes out 8 s: the ring is never
+  empty for 2 s, and the read has not reached the gate. Without the bound it
+  fails after 2 s ("the ring stays empty after 1000 ms of audio ... gate
+  reached: true"); with it the test runs in 4 s. The gate then opens and the
+  audio goes on. `pipeline/backlog.rs`: the time bound, the fallback, the
+  give-back of a packet's time, the bytes bound.
+- **`buffered`.** The element's `buffered` of an audio-only pipeline is the
+  range of the packets that the demux thread has read, so it ends 2 to 3 s
+  ahead of the media time now, not up to 107 s ahead. This holds for every
+  audio-only resource, also a downloaded audio file (a page that shows the
+  download progress from `buffered.end()` shows less than in Chromium,
+  where `buffered` is the data the browser holds). `HAVE_ENOUGH_DATA`,
+  `canplaythrough`, the suspend and the watchdog do not depend on it;
+  `progress` events follow it, so a paused audio file gets a few and then
+  none. `buffered` from the byte source's data, as Chromium's, for streams
+  and files, is step 3 (diagnosis fix E).
+- **Numbers** (release media build, the recording of the 1.fm stream, the
+  local live server; step 1a's numbers with the experiment in brackets).
+  `live-headless`, 120 s: burst `ct_rate` 1.000, 0 stalls, one `waiting` at the
+  start (1.000, 0); no burst 0.983 with 2 stalls (1,250 ms at 2.75 s and
+  1,000 ms at 4.75 s; 0.983, 2 stalls), `waiting` at 0, 2.75, 4.75, 9.7, 11.7
+  and 24.0 s and none later (5 underruns in the first 21 s of media time: the
+  lead of the burst is not there and a read waits for a whole block); a pause
+  of 5 s at 30 s 1.000, 0 stalls (1.000). The GUI on the private PipeWire
+  daemon, `live:playing:full:600`: 600.5 s recorded, 1,187 blocks matched, **0 silent runs, 0 jumps**, `ct_rate` 1.000, 1 `waiting`
+  event (at the start), no `underrun` line, first sound at 0.76 s, `buffered`
+  2.8 to 3.0 s ahead. Before the fix the same case had 75 silent runs in 180 s.
+  The no-burst plan's stalls at the start are the byte source's blocks (fix B
+  of the diagnosis, step 2c), not the backlog. The audio budgets of
+  `media-gui --suite audio --runs 3 --check` pass (the 1080p case 45 % CPU,
+  limit 55; the m4a case 0.4 %), the sync budgets pass (15.5 ms of 33.3; one
+  earlier run under the load of other measurements gave 55.6 ms: a video
+  pipeline does not have the time bound), and `swbtools hostile --media`
+  passes 33 of 33 cases.

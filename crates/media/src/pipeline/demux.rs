@@ -9,7 +9,10 @@
 //! audio packets wait in a bounded backlog and the thread reads on, so that
 //! the video packets behind them reach the video thread (a file whose audio
 //! lies far ahead of its video in the file); the backlog is decoded as the
-//! output frees room in the ring.
+//! output frees room in the ring. Without a video track the backlog holds 2 s
+//! of packets at most and the thread then waits for room in the ring (M16
+//! step 2a): a read that waits for a live stream's next block must not find
+//! the ring empty with the audio in the backlog.
 //!
 //! The input of a media source is the packet feed (`feed.rs`, ADR 0048
 //! section 6) instead of a demuxer: `DemuxWorker::step_feed` takes its
@@ -24,7 +27,7 @@ use std::sync::{Arc, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::backlog::{AudioBacklog, AudioItem};
+use super::backlog::{AUDIO_ONLY_BACKLOG_US, AudioBacklog, AudioItem};
 use super::opener::InputSpec;
 use super::shared::{
     Counters, DemuxWait, FrameShare, Progress, RING_FRAMES, SeekCmd, Shared, State, ThreadEvent,
@@ -381,7 +384,13 @@ impl DemuxWorker {
             read_any: false,
             eof: false,
             range: None,
-            backlog: AudioBacklog::new((max_packet_bytes / 4).max(1)),
+            // Without video the thread waits for room in the ring when the
+            // backlog holds 2 s of packets (M16 step 2a); with video the
+            // audio can lie far ahead of the video in the file.
+            backlog: AudioBacklog::new(
+                (max_packet_bytes / 4).max(1),
+                video_stream.is_none().then_some(AUDIO_ONLY_BACKLOG_US),
+            ),
             audio_next: None,
             rest: None,
             audio_eof: false,
@@ -490,10 +499,11 @@ impl DemuxWorker {
         }
         let audio_end = self.shared.lock().audio_end_us;
         log::debug!(
-            "media levels: ring {} ms, backlog {} packets {} B, decoded to {:?} us",
+            "media levels: ring {} ms, backlog {} packets {} B {} ms, decoded to {:?} us",
             self.ring_ms(),
             self.backlog.len(),
             self.backlog.bytes(),
+            self.backlog.media_us() / 1000,
             audio_end,
         );
     }

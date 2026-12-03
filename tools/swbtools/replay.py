@@ -214,6 +214,7 @@ async def replay(
     chromium_args: Sequence[str] = (),
     animations: bool = False,
     slow: Sequence[SlowRule] = (),
+    live_routes: Sequence[tuple[re.Pattern[str], str]] = (),
 ) -> tuple[list[Any], list[str], list[str]]:
     """Replays the fixture `name` and returns the records, the requested
     URLs that the fixture does not have, and the console errors and
@@ -227,10 +228,13 @@ async def replay(
     the page's animations and transitions stay on (the default injects the
     kill sheet of `browser.stop_animations` after the load); `observer`
     takes the screenshots accordingly. `slow` rules make some answers late
-    (`routing.SlowRule`)."""
+    (`routing.SlowRule`); `live_routes` send the requests that match a
+    pattern to a URL (`parse_live_route`)."""
     directory = paths.js_fixture_dir(name)
     meta = read_meta(directory)
-    replayer = Replayer(Fixture(directory), tuple(slow))
+    replayer = Replayer(Fixture(directory), tuple(slow), tuple(live_routes))
+    if live_routes:
+        chromium_args = [*chromium_args, browser.disable_features("LocalNetworkAccessChecks")]
     errors: list[str] = []
     records: list[Any] = []
     reported = 0
@@ -296,6 +300,18 @@ async def replay(
     return records, sorted(set(replayer.missing)), errors
 
 
+def parse_live_route(text: str) -> tuple[re.Pattern[str], str]:
+    """Parses `REGEX=URL` of `--live-route`: the URL starts at the first `=http`.
+    Raises `ValueError` for a text without it or a bad expression."""
+    pattern, sep, rest = text.partition("=http")
+    if not sep or not pattern:
+        raise ValueError(f"--live-route {text!r}: expected REGEX=http://HOST:PORT/PATH")
+    try:
+        return re.compile(pattern), "http" + rest
+    except re.error as error:
+        raise ValueError(f"--live-route {text!r}: bad regular expression: {error}") from error
+
+
 def join_init_scripts(init_eval: Sequence[str], init_text: str) -> str:
     """The texts of `--init-eval`, then the `--init-script` file, as one script.
 
@@ -323,6 +339,7 @@ def replay_command(
     animations: bool = False,
     slow: Sequence[str] = (),
     init_eval: Sequence[str] = (),
+    live_route: Sequence[str] = (),
 ) -> int:
     """Runs `replay` and writes the records (JSON, indent 1) to `out` or
     stdout. Logs the missing URLs and the page's errors. With `pixels` and
@@ -332,7 +349,8 @@ def replay_command(
     per record (`[{"label": "load", "missing": [...]}, ...]`); `chromium_args`
     are flags for Chromium's launch (`--chromium-arg`); `animations` is
     `--animations on` (see `replay`); `slow` are the texts of the `--slow`
-    rules and `init_eval` the scripts of `--init-eval`."""
+    rules, `init_eval` the scripts of `--init-eval` and `live_route` the texts
+    of the `--live-route` options."""
     named = read_step_groups(steps)
     groups = [group for _, group in named]
     names = [name for name, _ in named]
@@ -348,6 +366,7 @@ def replay_command(
     )
     try:
         slow_rules = [parse_slow_rule(text) for text in slow]
+        live_routes = [parse_live_route(text) for text in live_route]
     except ValueError as error:
         log.error("%s", error)
         return 2
@@ -386,6 +405,7 @@ def replay_command(
                     chromium_args,
                     animations,
                     slow_rules,
+                    live_routes,
                 ),
                 REPLAY_TIMEOUT_S,
             )

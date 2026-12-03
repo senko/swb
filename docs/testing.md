@@ -1797,7 +1797,8 @@ page's) or for a fixture scrolled to `Y`.
 
 ### Media: test files, real files and probes (M14)
 
-**Test media** (`fixtures/media/`, committed, about 3.5 MB, 75 files).
+**Test media** (`fixtures/media/`, committed, about 4.7 MB, 77 files; the two live streams of M16 step 1b,
+`live-mp3.mp3` and `live-aac.aac`, are in "Live streams in Chromium" below).
 `tools/media/generate.py` makes them with the static `ffmpeg` CLI of the
 development machine (`python3 tools/media/generate.py [--out DIR]
 [NAME...]`; the exact command of each file is printed; the files are made
@@ -1911,7 +1912,11 @@ use `javascript: true` and these probe features, added in M14 step 1:
   `SHOTS/CASE-name.png`; `--shots-dir DIR` (default `out/probe-shots/`).
 - `--chromium-arg=FLAG` (repeatable): flags for Chromium's launch, for
   example `--autoplay-policy=no-user-gesture-required`.
-- A `js` query that does not finish in 90 s is an error row, not a hang.
+- A `js` query that does not finish in 90 s is an error row, not a hang;
+  a case's `js_timeout_s` (M16 step 1b) changes the 90 s.
+- `live` (case, with `http: true`; M16 step 1b): plain audio files that the
+  server serves as live streams (`HTTP/1.0 200` without a length, a burst,
+  then the bit rate; "Live streams in Chromium" below).
 
 A `js` query waits for media events with a promise. The queries run
 through Playwright's `evaluate`, which carries **user activation**
@@ -2425,6 +2430,8 @@ out. Code: `tools/swbtools/live_stream.py` (recorder, plan, server),
 | `swbtools live-serve DIR [plan options]` | A local HTTP server on `127.0.0.1` (a free port; the URL is printed) that serves the recording as the station did: the recorded head, the recorded burst and timeline, then the end by close; the same answer to a `Range` request. Plan options: `--no-burst` (the bit rate from the start, with `--initial-s` seconds at time 0, else one 16 KiB chunk), `--rate F` (every time divided by F: a slow link), `--pause AT:SECONDS` (repeatable; from time AT nothing is sent for SECONDS and every later time moves by it: a source that stalls), `--catch-up` (the delayed data is sent at the end of the pause at once, later data keeps its time: a network that stalls), `--loop` (the body again from its first MP3 frame, at the steady rate). |
 | `swbtools live-headless DIR --seconds 120 [plan options]` | The release media binary `--headless --js` in real time (headless waits on the real clock; the `wait` step runs the page's timers) against the local server, on the page of `live_audio.page_html` (`new Audio(url)`, `volume`, `play()` after a click; every media event; a sample of the element every 250 ms). Prints the events with times, the media time against the wall clock (`ct_rate`, the stalls, `max_lag_s`), `readyState` and `networkState` values, the buffered end ahead of the media time, `duration`, `seekable`, and the server's view (bytes sent, sends that were late because the client did not read). The output is silent. Files in `--out-dir`: page, swb log (`RUST_LOG=warn,swb_media=debug,swb_net=debug`), marks JSON. |
 | `swbtools media-gui live:playing:full:SECONDS --audio pw-private --live-dir DIR [plan options] [--quantum N]` | The same page in the GUI with sound on the private PipeWire daemon (its isolation proof first): a click starts it; the null sink's monitor is recorded (`--record-dir`); the marks come through the console into the log (no automation server in a run with sound); the gap finder compares the record with the recording decoded by `ffmpeg`. `--live-url URL` plays another stream (the real station: network) and `--live-page URL --live-click X,Y` runs a real page and clicks at a point of its viewport; both have no reference, so the result lists the silent runs only. `--quantum N` starts the daemon with a fixed cycle of N frames (512 default; Bluetooth sinks run 1024 to 8192). `--rust-log-extra swb_media=debug,swb_net::media=debug` adds the levels (below). |
+| `swbtools live-chromium RECORDING --seconds 300 [plan options] [--idle-s 20]` | M16 step 1b: Chromium (muted) plays the stream on the same page; the time to `playing`, the events, the media time, and the CPU and the resident memory of the Chromium process tree (idle page, then every 5 s). `RECORDING` is a recording directory or a plain audio file ("Live streams in Chromium" below). |
+| `swbtools live-analyze PROBE_JSON [--case NAME] [--events]` | The analysis of the cases of `swbtools probe tools/probes/live-audio.json --json` output, with the same numbers as `live-headless`. |
 | `swbtools audio-gaps RECORD REFERENCE [--repeat N] [--json]` | The gap finder: `RECORD` is the WAV of `pw-private record` (32-bit float), `REFERENCE` the stream's bytes (or any file `ffmpeg` reads), decoded to 48 kHz stereo. Exit 1 when the record is not clean. |
 
 **The gap finder** cuts the record into segments of sound at its runs of digital
@@ -2455,6 +2462,82 @@ same wait seen from the byte source; `swb_media::pipeline::update` prints `under
 
 The live server serves one connection per request, with the recorded `Set-Cookie` of the
 station (swb rejects it: another domain; one `warn!` line a run).
+
+### Live streams in Chromium (M16 step 1b)
+
+Report: docs/live-audio-diagnosis.md, "Chromium (step 1b)". The same tools, with a stream from a
+plain file instead of a recording, a route in the probe server, the Chromium side of the budgets and
+the live route of the replay. Code: `tools/swbtools/live_stream.py` (`file_recording`, `Plan`),
+`probe_cases.py`, `probe_server.py`, `live_audio.py`, `live_cpu.py`, `procsample.py`; tests
+`tools/tests/test_live_stream.py`, `test_probe_live.py`, `test_live_audio.py`, `test_live_cpu.py`,
+`test_procsample.py`, `test_live_route.py` (localhost only, no network).
+
+**Test streams** (committed, `fixtures/media/`, made by `tools/media/generate.py live-mp3.mp3
+live-aac.aac` with the machine's `ffmpeg`, bit-exact): `live-mp3.mp3` (MPEG-1 Layer III, 44.1 kHz,
+stereo, CBR 96 kbit/s, 60.03 s, 720,353 bytes: no ID3 tag, no Xing frame, whole frames to the end) and
+`live-aac.aac` (AAC-LC in ADTS, 44.1 kHz, stereo, 64 kbit/s, 60.02 s, 514,698 bytes). The content is a
+stereo sweep with a pulse of 1 Hz (left 300 Hz up by 20 Hz a second, right 500 Hz up by 10 Hz a second),
+so that every second sounds different and a gap or a repeat shows against the decoded file.
+
+**A file as a live stream** (`live_stream.file_recording(path, burst_s, bit_rate, content_type, chunk)`):
+`HTTP/1.0 200 OK`, `Content-Type` (`audio/mpeg` or `audio/aac` by the extension), `Cache-Control:
+no-cache`, `Accept-Ranges: none`, `Connection: close`, no `Content-Length`; a burst of `burst_s`
+seconds of audio at 1.4 MB/s (as the 1.fm server), then the bit rate in sends of half a second of audio.
+The bit rate is the file's size over its audio seconds (`ffprobe` packet durations). The timeline is
+computed, so every `Plan` option works on it (a link speed, pauses that shift or catch up, a loop, no
+burst). Plan options added in this step: `close_at` (stop sending at that time and close the
+connection: the end of a stream), `reset` (the close at `close_at` is a TCP reset: a lost connection),
+`silent` (the head and then no byte). `swbtools live-serve`, `live-headless`, `live-chromium` and
+`media-gui live:...` take a recording directory or a plain file as the stream (`--burst-s N` for a
+file), and `--close-at`, `--reset` and `--silent`. The server notices a client that goes away while
+it waits (`closed_by` `client`).
+
+**The probe route.** A case of `tools/probes/*.json` can have `"live": {"live.mp3": {"file":
+"fixtures/media/live-mp3.mp3", "burst_s": 20, "bit_rate": null, "content_type": null, "plan": {...}}}`
+(needs `"http": true`): the case server serves the file at `/case-N/live.mp3` through
+`LiveServer.respond` (any `GET`, any `Range` header: the same stream from its start), and the page
+uses `live.mp3` as a relative URL. `plan` has `burst`, `initial_s`, `rate`, `pauses` (`[[at,
+seconds], ...]`), `catch_up`, `loop`, `close_at`, `reset`, `silent`. The `__log` entry of the request has
+`sent` (body bytes sent so far, also while the stream runs), `sends`, `late` (sends that the client
+did not take on time: the socket's buffer was full; the entry comes when the send ends), `blocked_s` (how long
+the send in progress has waited: a client that does not read; 0 between sends), `closed_by` (empty while it
+runs, then `end`, `reset`, `client` or `stop`), `seconds` (the length of the connection, to now while it runs)
+and `at_ms` (the wall clock time of the request, ms since 1970: `liveLog` of the page script gives it as `at`, ms
+after the click). `js_timeout_s` (case, optional) sets how long a `js` query may run (default 90 s).
+
+**The cases** (`tools/probes/live-audio.json`, the page script `tools/probes/live-audio.js`): every case
+is the 1.fm page's sequence, `new Audio(url)`, `volume = 0.8`, `play()` after a click (a `click` step), with
+every media event and a sample of the element every 250 ms in `window.__m` in the form of
+`live_audio.page_html`, so that `live_audio.analyze` reads both. `liveRun(ms)` waits until `ms` after the
+click and returns `{m: marks, log: the server's view, end}`. The cases: `burst`, `burst-aac`, `no-burst`,
+`no-burst-aac`, `no-burst-lead-2s`, `pause-5-shift`, `pause-5-catchup`, `pause-40-shift`,
+`pause-40-catchup`, `slow-link` (rate 0.5), `end-by-close` (rate 4: the file ends early),
+`close-early` (an orderly close at 12 s), `lost-connection` (a reset at 12 s), `silent-after-head`,
+`read-ahead` (a loop at 8 times the speed), `read-ahead-fast` (50 times: the server's send blocks when
+the client stops reading), `loadedmetadata-threshold` (five streams that send N bytes and then nothing; at most
+five, because Chromium opens six connections to a host and the log needs one), `seek`, `stop-and-play-again`,
+`volume-muted`, `preload-none`, `preload-metadata`, `preload-auto-before-click`. The whole file takes about 17 minutes
+(`swbtools probe tools/probes/live-audio.json --json > run1.json`; three runs in parallel are fine:
+the numbers do not depend on the load). `swbtools live-analyze run1.json [--case NAME] [--events]`
+prints the analysis of each case (first time of each event, `ct_rate`, stalls, buffered ahead,
+`readyState`, `networkState`, `duration`, `seekable`, the server's view) and the events with their
+states. The test `test_probe_live.py` runs a 4 s case in Chromium.
+
+**Budgets** (`swbtools live-chromium RECORDING [plan options] --seconds 300`): Chromium (muted: the
+headless shell runs with `--mute-audio`) plays the page of `live_audio.page_html` against the live
+server; the tool samples the CPU time and the resident memory of all Chromium processes by type
+(`SystemInfo.getProcessInfo`, `/proc/PID/status`) for `--idle-s` seconds before the click and every 5 s
+during the run, and prints the analysis of the marks (the time from the click to the first
+`playing`) and `idle` and `playing` summaries: `cpu_pct` (a share of one core, from 15 s after the
+click to the end), `rss_start_mib`, `rss_end_mib`, `rss_peak_mib`, the series. swb's side:
+`live-headless` and `media-gui live:playing:full:N` add `process` (`procsample.ProcessSampler`: the
+swb process every 5 s: `cpu_pct`, `rss_*`, the busiest threads).
+
+**The page in Chromium**: `swbtools replay onefm-chilloutlounge --live-route 'strm\d+\.1\.fm/=URL'`
+sends the requests of the stream (that the fixture lacks) to `URL`, the address that `swbtools
+live-serve DIR` prints. Chromium refuses a public page's request to the loopback address (local
+network access), so the replay turns `LocalNetworkAccessChecks` off then (`browser.disable_features`).
+With `--init-script tools/player/player-log.js` the log has every call and event of the element.
 
 ### The videojs.org player (M15 step 1a)
 

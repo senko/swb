@@ -1,0 +1,241 @@
+{
+  "javascript": true,
+  "viewport": [400, 200],
+  "cases": [
+    {
+      "name": "burst",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(30000)"}]
+    },
+    {
+      "name": "burst-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "burst_s": 20}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(30000)"}]
+    },
+    {
+      "name": "no-burst",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "plan": {"burst": false}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(30000)"}]
+    },
+    {
+      "name": "no-burst-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "plan": {"burst": false}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(30000)"}]
+    },
+    {
+      "name": "no-burst-lead-2s",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "plan": {"burst": false, "initial_s": 2}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(30000)"}]
+    },
+    {
+      "name": "pause-5-shift",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "plan": {"pauses": [[10, 5]]}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(35000)"}]
+    },
+    {
+      "name": "pause-5-catchup",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "plan": {"pauses": [[10, 5]], "catch_up": true}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(35000)"}]
+    },
+    {
+      "name": "pause-40-shift",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "plan": {"pauses": [[10, 40]]}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(80000)"}]
+    },
+    {
+      "name": "pause-40-catchup",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "plan": {"pauses": [[10, 40]], "catch_up": true}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(80000)"}]
+    },
+    {
+      "name": "slow-link",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "plan": {"rate": 0.5}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(80000)"}]
+    },
+    {
+      "name": "end-by-close",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "plan": {"rate": 4}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(70000)"}]
+    },
+    {
+      "name": "close-early",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "plan": {"close_at": 12}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(50000)"}]
+    },
+    {
+      "name": "lost-connection",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "plan": {"close_at": 12, "reset": true}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(60000)"}]
+    },
+    {
+      "name": "silent-after-head",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "plan": {"silent": true}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(75000)"}]
+    },
+    {
+      "name": "read-ahead",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "plan": {"loop": true, "rate": 8}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(60000)"}]
+    },
+    {
+      "name": "read-ahead-fast",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "plan": {"loop": true, "rate": 50}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(40000)"}]
+    },
+    {
+      "name": "loadedmetadata-threshold",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {
+        "n30000.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 2.5, "bit_rate": 12000, "plan": {"pauses": [[0.5, 60]]}},
+        "n32768.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 2.7306667, "bit_rate": 12000, "plan": {"pauses": [[0.5, 60]]}},
+        "n33500.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 2.7916667, "bit_rate": 12000, "plan": {"pauses": [[0.5, 60]]}},
+        "n36000.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 3.0, "bit_rate": 12000, "plan": {"pauses": [[0.5, 60]]}},
+        "n49152.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 4.096, "bit_rate": 12000, "plan": {"pauses": [[0.5, 60]]}}
+      },
+      "measure": [{"js": "(async () => { /* Five streams at most: Chromium opens six connections to a host, and the log needs one. */ const names = ['n30000.mp3', 'n32768.mp3', 'n33500.mp3', 'n36000.mp3', 'n49152.mp3']; const t0 = performance.now(); const items = names.map(n => { const e = new Audio(); e.preload = 'metadata'; const r = {n, loadedmetadata: null, loadeddata: null, canplay: null}; for (const k of ['loadedmetadata', 'loadeddata', 'canplay']) e.addEventListener(k, () => { r[k] = Math.round(performance.now() - t0); }); e.src = n; return [e, r]; }); await sleep(6000); const log = await liveLog(); return {items: items.map(([e, r]) => ({...r, rs: e.readyState, ns: e.networkState, buffered: rng(e.buffered), duration: String(e.duration)})), log}; })()"}]
+    },
+    {
+      "name": "seek",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "(async () => { await liveOnce('playing', 10000); await sleep(5000); const out = []; const at = async (label, t) => { const before = mark(label + ' before'); let threw = null; try { a.currentTime = t; } catch (e) { threw = e.name; } const set = mark(label + ' set'); await sleep(3000); out.push({label, to: t, threw, ct_after_set: set.ct, ct_after_3s: mark(label + ' after 3 s').ct}); }; await at('to 0', 0); const b = a.buffered; const end = b.length ? b.end(b.length - 1) : 0; const start = b.length ? b.start(0) : 0; await at('inside buffered', (start + end) / 2); await at('past buffered', end + 50); await at('far', 1e6); await at('negative', -5); const r = await liveRun(0); r.seeks = out; r.buffered_at_seeks = {start, end}; return r; })()"}]
+    },
+    {
+      "name": "stop-and-play-again",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3', {tag: 'first'})</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "(async () => { await liveOnce('playing', 10000); await sleep(4000); const first = a; mark('stop'); a.pause(); a.src = ''; mark('after pause and src=empty'); await sleep(1000); mark('1 s after stop'); const clicked = now(); liveCreate('live.mp3', {volume: 0.8, tag: 'second'}); livePlay(); const t = now(); await liveOnce('playing', 10000); const playing_ms = now() - clicked; await sleep(4000); mark('second plays'); const r = await liveRun(0); r.second_playing_ms = playing_ms; r.first_after = {src: first.src, networkState: first.networkState, readyState: first.readyState, err: first.error ? first.error.code : null}; return r; })()"}]
+    },
+    {
+      "name": "volume-muted",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "(async () => { await liveOnce('playing', 10000); await sleep(1000); const out = []; const step = async (label, f) => { let threw = null; try { f(); } catch (e) { threw = e.name; } await sleep(300); out.push({label, threw, volume: a.volume, muted: a.muted, defaultMuted: a.defaultMuted, ct: a.currentTime, paused: a.paused}); }; out.push({label: 'initial', volume: a.volume, muted: a.muted, defaultMuted: a.defaultMuted}); await step('volume = 0.5', () => { a.volume = 0.5; }); await step('muted = true', () => { a.muted = true; }); await step('muted = true again', () => { a.muted = true; }); await step('volume = 0.5 again', () => { a.volume = 0.5; }); await step('muted = false', () => { a.muted = false; }); await step('volume = 0', () => { a.volume = 0; }); await step('volume = 1.5', () => { a.volume = 1.5; }); await step('volume = -0.1', () => { a.volume = -0.1; }); await step('volume = NaN', () => { a.volume = NaN; }); await step('volume = 1', () => { a.volume = 1; }); await sleep(3000); const r = await liveRun(0); r.steps = out; r.volumechange = r.m.ev.filter(e => e.e2 === 'volumechange').length; return r; })()"}]
+    },
+    {
+      "name": "preload-none",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveCreate('live.mp3', {preload: 'none', tag: 'none'}); document.addEventListener('click', () => { mark('click'); livePlay(); }, {once: true});</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20}},
+      "steps": [{"wait": 6000}, {"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "preload-metadata",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveCreate('live.mp3', {preload: 'metadata', tag: 'metadata'}); document.addEventListener('click', () => { mark('click'); livePlay(); }, {once: true});</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20}},
+      "steps": [{"wait": 6000}, {"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "preload-auto-before-click",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveCreate('live.mp3', {preload: 'auto', tag: 'auto'}); document.addEventListener('click', () => { mark('click'); livePlay(); }, {once: true});</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20}},
+      "steps": [{"wait": 6000}, {"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    }
+  ]
+}

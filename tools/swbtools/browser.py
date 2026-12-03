@@ -54,6 +54,17 @@ CHROMIUM_ARGS = [
     "msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion",
 ]
 
+
+def disable_features(*extra: str) -> str:
+    """The `--disable-features` switch of the test settings with more features added (a
+    later switch replaces the earlier one, so a caller that needs another feature off
+    passes this). `replay --live-route` turns off `LocalNetworkAccessChecks`: Chromium
+    refuses a public page's request to the loopback address, where the local live
+    server listens (M16 step 1b)."""
+    base = next(arg for arg in CHROMIUM_ARGS if arg.startswith("--disable-features="))
+    return ",".join([base, *extra])
+
+
 # Rendering settings added to the bundled fonts.conf. fontconfig's default
 # is full hinting, which makes Chromium round glyph advances to whole pixels.
 # swb uses unhinted outlines and unrounded advances.

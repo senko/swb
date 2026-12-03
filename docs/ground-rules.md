@@ -229,4 +229,11 @@ Details and reasons are in [ADR 0025](adr/0025-javascript-approach.md).
   https://www.1.fm/station/chilloutlounge (target 10). The owner hears
   the audio stutter in swb there and on other sites with live audio
   (tunein.com and others).
+- tunein.com and the other sites are not in M16; the target is the 1.fm
+  station.
+- The page's "now playing" data comes over Socket.IO, which uses a
+  WebSocket in Chromium. swb has no `WebSocket` for pages, and the
+  client's fallback (HTTP long polling) fails in swb. M16 finds why the
+  polling fails and fixes it if the fix is small; `WebSocket` for pages
+  goes to the backlog.
 - The owner accepted target 9 (videojs.org) after M15.
