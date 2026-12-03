@@ -11,8 +11,8 @@ use swb_dom::NodeId;
 use super::backend::{Fetch, Meta, Note};
 use super::select::Cx;
 use super::{
-    Element, Entry, HAVE_ENOUGH_DATA, HAVE_METADATA, Media, NETWORK_IDLE, NETWORK_LOADING, Phase,
-    SUSPEND_AFTER_US,
+    Element, Entry, HAVE_ENOUGH_DATA, HAVE_FUTURE_DATA, HAVE_METADATA, Media, NETWORK_IDLE,
+    NETWORK_LOADING, Phase, SUSPEND_AFTER_US,
 };
 
 /// The start time of a media fragment (`#t=10`, `#t=npt:1:30.5,2:00`; Media
@@ -150,9 +150,13 @@ impl Media {
         if has_notes {
             return self.step_note(cx, node, strict);
         }
+        if self.step_live_edge(node) {
+            return true;
+        }
         let Some(element) = self.elements.get_mut(&node) else {
             return false;
         };
+        let live = element.is_live();
         let Some(fetch) = element.fetch.as_mut() else {
             return false;
         };
@@ -186,6 +190,7 @@ impl Media {
             && element.meta.is_some()
             && !element.suspend_sent
             && element.network_state == NETWORK_LOADING
+            && !live
             && fetch.net_idle()
         {
             element.suspend_sent = true;
@@ -219,6 +224,42 @@ impl Media {
             }
             _ => false,
         }
+    }
+
+    /// The byte source of a live stream stopped reading ahead (its window is
+    /// full): `readyState` 4, `progress` (the first time), `suspend` and
+    /// `canplaythrough`, with `networkState` idle (Chromium, M16 step 3a). It
+    /// happens at the first data, and again when the stream waited and fills
+    /// the window anew (a wait that ended at 3 and a stream that is slower
+    /// than the media never get here). True when it queued events.
+    fn step_live_edge(&mut self, node: NodeId) -> bool {
+        let Some(element) = self.elements.get_mut(&node) else {
+            return false;
+        };
+        if element.phase != Phase::Fetching
+            || !element.first_data
+            || element.network_state != NETWORK_LOADING
+            || element.ready_state < HAVE_FUTURE_DATA
+            || !element.is_live()
+            || !element.fetch.as_ref().is_some_and(Fetch::net_idle)
+        {
+            return false;
+        }
+        element.suspend_sent = true;
+        element.network_state = NETWORK_IDLE;
+        let progress = !std::mem::replace(&mut element.progress_sent, true);
+        let through = element.ready_state == HAVE_FUTURE_DATA && !element.seeking;
+        if through {
+            element.ready_state = HAVE_ENOUGH_DATA;
+        }
+        if progress {
+            self.queue(node, "progress");
+        }
+        self.queue(node, "suspend");
+        if through {
+            self.queue(node, "canplaythrough");
+        }
+        true
     }
 
     /// The network watch of `node` (M16 step 2b): data that came after a
@@ -322,9 +363,13 @@ impl Media {
             return;
         };
         let size = meta.size.filter(|_| element.video);
-        let progress = !std::mem::replace(&mut element.progress_sent, true);
+        // A live stream has no `progress` and `suspend` here: they come with
+        // the first data, when its byte source goes idle (`step_element`;
+        // Chromium, M16 step 3a).
+        let live = element.is_live_with(&meta);
+        let progress = !live && !std::mem::replace(&mut element.progress_sent, true);
         let net_idle = element.fetch.as_ref().is_some_and(Fetch::net_idle);
-        let suspend = net_idle && !std::mem::replace(&mut element.suspend_sent, true);
+        let suspend = net_idle && !live && !std::mem::replace(&mut element.suspend_sent, true);
         if suspend {
             element.network_state = NETWORK_IDLE;
         }

@@ -49,6 +49,14 @@ struct Gates {
     shutdown: AtomicBool,
 }
 
+/// What the bodies of the site did (M16 step 3a): the bytes that the client
+/// read, and the bodies that it dropped (a closed connection).
+#[derive(Default)]
+struct Counters {
+    bytes: AtomicUsize,
+    closed: AtomicUsize,
+}
+
 /// The server of one case.
 pub(crate) struct LiveSite {
     folder: String,
@@ -59,6 +67,7 @@ pub(crate) struct LiveSite {
     gates: Arc<Gates>,
     /// The requests of the stream so far.
     requests: AtomicUsize,
+    counters: Arc<Counters>,
 }
 
 /// The body of one response: the steps, played on.
@@ -71,10 +80,25 @@ struct Body {
     /// The pieces of the current `Trickle` step that were sent.
     trickled: usize,
     gates: Arc<Gates>,
+    counters: Arc<Counters>,
+}
+
+impl Drop for Body {
+    fn drop(&mut self) {
+        self.counters.closed.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 impl Read for Body {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.read_step(buf)?;
+        self.counters.bytes.fetch_add(n, Ordering::Relaxed);
+        Ok(n)
+    }
+}
+
+impl Body {
+    fn read_step(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         loop {
             match self.steps.get(self.at).cloned() {
                 None | Some(Step::Close) => return Ok(0),
@@ -174,12 +198,23 @@ impl LiveSite {
             content_type,
             gates: Arc::new(Gates::default()),
             requests: AtomicUsize::new(0),
+            counters: Arc::new(Counters::default()),
         }
     }
 
     /// The number of requests that the stream got.
     pub(crate) fn requests(&self) -> usize {
         self.requests.load(Ordering::Relaxed)
+    }
+
+    /// The bytes of the stream that the client has read so far.
+    pub(crate) fn bytes_read(&self) -> usize {
+        self.counters.bytes.load(Ordering::Relaxed)
+    }
+
+    /// The responses that the client has dropped (closed connections).
+    pub(crate) fn closed(&self) -> usize {
+        self.counters.closed.load(Ordering::Relaxed)
     }
 
     /// Opens the gate `name` from the test.
@@ -274,6 +309,7 @@ impl Fetcher for LiveSite {
                 left: 0,
                 trickled: 0,
                 gates: Arc::clone(&self.gates),
+                counters: Arc::clone(&self.counters),
             }),
         })
     }

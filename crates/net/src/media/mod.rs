@@ -36,6 +36,15 @@
 //! the page (512 MiB); a job that cannot reserve a block waits (`stalled`
 //! in [`MediaStats`]).
 //!
+//! **Live streams (M16 step 3a).** A resource without a size, ranges and
+//! duration is read only a *window* ahead of its reader
+//! ([`STREAM_WINDOW_SECONDS`] of media by the rate that the owner tells with
+//! [`MediaHandle::set_stream_rate`], at least 32 KiB): the job waits in its
+//! read loop (`Job::wait_for_window`) and the resource is idle meanwhile
+//! ([`MediaStats::idle`]). The rest of a burst stays in the socket, as in
+//! Chromium, and an element that does not play reads about that and stops.
+//! A finite duration ([`MediaHandle::set_duration`]) turns the window off.
+//!
 //! **Partial blocks (M16 step 2c).** The block that the job fills is
 //! readable up to the bytes that have arrived: a read at the live edge of a
 //! stream (or of a slow body) returns what is there instead of waiting for
@@ -107,6 +116,26 @@ const READ_WAIT_LOG: Duration = Duration::from_millis(100);
 /// The bit rate that turns seconds of read-ahead into bytes when the size
 /// or the duration is not known (ADR 0047 section 5).
 const DEFAULT_BYTES_PER_SECOND: f64 = (1 << 20) as f64;
+
+/// How far ahead of its reader the job of a stream of unknown duration (a
+/// live stream) reads, in seconds of media (M16 step 3a). Chromium reads
+/// about 2.25 s of such a stream, for every `preload`, and leaves the rest
+/// in the socket (measured, `docs/live-audio-diagnosis.md` 9.3 and 9.6).
+pub const STREAM_WINDOW_SECONDS: f64 = 2.25;
+
+/// The least window of a live stream, in bytes: a read of the demuxer is
+/// never smaller than a few of its packets (Chromium's block is 32 KiB).
+const STREAM_WINDOW_MIN: u64 = 32 << 10;
+
+/// The most window of a live stream, in bytes: the rate is from the stream's
+/// own packets, so a hostile stream (one huge packet, a rate that its headers
+/// claim) must not make a window larger than the read-ahead of a file
+/// (15 MiB; M16 step 3a fix).
+const STREAM_WINDOW_MAX: u64 = 15 << 20;
+
+/// The window of a live stream before the owner has measured its rate
+/// ([`MediaHandle::set_stream_rate`]): the demuxer opens the stream with it.
+const STREAM_WINDOW_UNKNOWN: u64 = 64 << 10;
 
 /// How much to read ahead of the playback position.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -251,6 +280,12 @@ pub(crate) struct State {
     /// The connection of a stream failed (not a clean end of the body): the
     /// reader waits as for a slow network until the load is cancelled.
     pub(crate) connection_lost: bool,
+    /// The bytes a second of a stream of unknown duration takes, as the
+    /// owner measured them ([`MediaHandle::set_stream_rate`]).
+    pub(crate) stream_rate: Option<f64>,
+    /// The job of a stream waits because the cache holds the window ahead of
+    /// the reader: the network is idle (`MediaStats::idle`).
+    pub(crate) window_full: bool,
 }
 
 /// The most bytes that a job may read and discard to reach the block that
@@ -268,6 +303,7 @@ impl State {
     /// ever read as a complete one, and a stale job never touches the cache.
     fn next_epoch(&mut self) {
         self.epoch += 1;
+        self.window_full = false;
         self.cache.drop_partial();
     }
 
@@ -308,6 +344,35 @@ impl State {
         };
         let most = self.cache.limit().saturating_sub(self.cache.keep_behind()) as u64;
         wanted.max(MIN_READ_AHEAD).min(most.max(BLOCK_U64))
+    }
+
+    /// How many bytes a job reads ahead of the reader when the resource is a
+    /// live stream: no size, no ranges, and no duration (the owner tells a
+    /// finite duration when the demuxer found one). `None` for the other
+    /// resources, which read ahead as [`ReadAhead`] says. The window is
+    /// [`STREAM_WINDOW_SECONDS`] of media by the measured rate, at least
+    /// [`STREAM_WINDOW_MIN`] bytes and at most [`STREAM_WINDOW_MAX`] (M16
+    /// step 3a).
+    pub(crate) fn stream_window(&self) -> Option<u64> {
+        if !self.is_live_stream() {
+            return None;
+        }
+        Some(match self.stream_rate {
+            Some(rate) if rate.is_finite() && rate > 0.0 => {
+                // (A cast of a float saturates.)
+                ((rate * STREAM_WINDOW_SECONDS) as u64).clamp(STREAM_WINDOW_MIN, STREAM_WINDOW_MAX)
+            }
+            _ => STREAM_WINDOW_UNKNOWN,
+        })
+    }
+
+    /// Whether the resource is a live stream for the byte source: no size,
+    /// no ranges, no duration (the owner tells a finite duration when the
+    /// demuxer found one). The element's `is_live` makes the same
+    /// distinction (`Element::is_live`: no duration, a source that cannot
+    /// seek, and no size).
+    pub(crate) fn is_live_stream(&self) -> bool {
+        !self.seekable && self.size.is_none() && self.duration.is_none()
     }
 
     /// The block where a request should run now, or `None` when the cache
@@ -669,8 +734,10 @@ impl Inner {
             stalled: st.stalled,
             seekable: st.seekable,
             size: st.size,
-            // A lost stream has no job but still waits (it is not idle).
-            idle: st.job.is_none() && !st.connection_lost,
+            // A lost stream has no job but still waits (it is not idle). The
+            // job of a live stream that holds the window waits for its
+            // reader: the network is idle.
+            idle: (st.job.is_none() || st.window_full) && !st.connection_lost,
             connection_lost: st.connection_lost,
         }
     }
@@ -797,6 +864,8 @@ impl MediaResource {
                 stalled: false,
                 discarded: 0,
                 connection_lost: false,
+                stream_rate: None,
+                window_full: false,
             }),
             reader_cv: Condvar::new(),
             job_cv: Condvar::new(),
@@ -959,10 +1028,37 @@ impl MediaHandle {
         }
     }
 
-    /// Tells the duration in seconds, for [`ReadAhead::Seconds`].
+    /// Tells the duration in seconds, for [`ReadAhead::Seconds`]. A resource
+    /// without a size and ranges that has a duration is no live stream: its
+    /// job reads ahead as the read-ahead says, not by the window.
     pub fn set_duration(&self, seconds: Option<f64>) {
         if let Kind::Net(inner) = &self.control.kind {
             inner.lock().duration = seconds.filter(|s| s.is_finite() && *s > 0.0);
+            inner.job_cv.notify_all();
+        }
+    }
+
+    /// Tells the bytes that a second of a live stream takes (the owner
+    /// measures it from the packets that the demuxer read). The window of the
+    /// job ([`STREAM_WINDOW_SECONDS`]) follows it.
+    pub fn set_stream_rate(&self, bytes_per_second: Option<f64>) {
+        if let Kind::Net(inner) = &self.control.kind {
+            let mut st = inner.lock();
+            if st.stream_rate != bytes_per_second {
+                st.stream_rate = bytes_per_second;
+                drop(st);
+                inner.job_cv.notify_all();
+            }
+        }
+    }
+
+    /// The runs of bytes that the cache holds, `(start, end)` in order
+    /// (`buffered` of a file, M16 step 3a). Empty for a resource without a
+    /// cache (a file or bytes in memory).
+    pub fn cached_ranges(&self) -> Vec<(u64, u64)> {
+        match &self.control.kind {
+            Kind::Net(inner) => inner.lock().cache.byte_ranges().to_vec(),
+            _ => Vec::new(),
         }
     }
 

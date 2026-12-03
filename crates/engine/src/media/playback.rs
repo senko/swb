@@ -42,13 +42,10 @@ use swb_web::{CueCause, MediaTask, PlayRejection, PlayStart};
 use super::backend::{Fetch, Note};
 use super::select::Cx;
 use super::{
-    Element, Emulation, HAVE_CURRENT_DATA, HAVE_ENOUGH_DATA, HAVE_METADATA, MAX_PENDING_PLAYS,
-    Media, NETWORK_EMPTY, NETWORK_NO_SOURCE, Phase,
+    Element, Emulation, HAVE_CURRENT_DATA, HAVE_ENOUGH_DATA, HAVE_FUTURE_DATA, HAVE_METADATA,
+    MAX_PENDING_PLAYS, Media, NETWORK_EMPTY, NETWORK_IDLE, NETWORK_LOADING, NETWORK_NO_SOURCE,
+    Phase,
 };
-
-/// `readyState` `HAVE_FUTURE_DATA`: the element can play on (swb shows it
-/// only as part of `HAVE_ENOUGH_DATA`).
-const HAVE_FUTURE_DATA: u16 = 3;
 
 /// The distance of the `timeupdate` points of a playback that the element
 /// counts itself (as the pipeline's, every 250 ms of media time).
@@ -345,6 +342,14 @@ impl Media {
         {
             target = target.min(end);
         }
+        let live = element.is_live();
+        // HTML "seek" step 10: the new position is clamped into `seekable`.
+        // A finite resource that cannot seek (also a stream after its end by
+        // close) has `seekable` `[0, 0]`: the position is its start, where
+        // the pipeline goes (M16 step 3a fix).
+        if !live && element.source.is_none() && !meta.seekable {
+            target = 0.0;
+        }
         let position = element.position(now_ms);
         element.commit_played(position);
         element.emulation = None;
@@ -357,10 +362,31 @@ impl Media {
         let was = element.ready_state;
         element.ready_state = element.ready_state.min(HAVE_METADATA);
         let paused = element.paused;
+        // A live stream seeks inside the data that it delivered. A target
+        // past it waits for data that the page cannot ask for: Chromium shows
+        // `seeking` and `waiting` and never `seeked` (no request, the
+        // position is the target, `readyState` 1) until the next seek. The
+        // pipeline stops, so that nothing plays meanwhile (M16 step 3a;
+        // `docs/live-audio-diagnosis.md` 9.6).
+        let beyond = live
+            && element.fetch.as_ref().is_some_and(|fetch| {
+                target > fetch.buffered(f64::INFINITY).last().map_or(0.0, |r| r.1)
+            });
+        if beyond {
+            element.frozen = Some(target);
+            if let Some(fetch) = &mut element.fetch {
+                fetch.pause(self.now_us);
+            }
+            self.queue(node, "seeking");
+            if was >= HAVE_FUTURE_DATA && !paused {
+                self.queue(node, "waiting");
+            }
+            return;
+        }
         let accepted = element
             .fetch
             .as_mut()
-            .is_some_and(|fetch| fetch.seek(to_us(target)));
+            .is_some_and(|fetch| fetch.seek(to_us(target), live));
         if !accepted {
             // The pipeline failed: nothing can seek. The seek ends at once.
             element.frozen = Some(target);
@@ -419,13 +445,23 @@ impl Media {
         let Some(element) = self.elements.get_mut(&node) else {
             return;
         };
-        element.ready_state = HAVE_ENOUGH_DATA;
+        // A live stream keeps `HAVE_FUTURE_DATA` after a seek and has no
+        // `canplaythrough` (Chromium, M16 step 3a: the byte source is idle
+        // already, so no edge brings a 4).
+        let live = element.is_live();
+        element.ready_state = if live {
+            HAVE_FUTURE_DATA
+        } else {
+            HAVE_ENOUGH_DATA
+        };
         let playing = !element.paused;
         self.queue(node, "canplay");
         if playing {
             self.notify_playing(node);
         }
-        self.queue(node, "canplaythrough");
+        if !live {
+            self.queue(node, "canplaythrough");
+        }
         self.release_progress(node);
     }
 
@@ -458,12 +494,17 @@ impl Media {
         let Some(element) = self.elements.get_mut(&node) else {
             return;
         };
-        if element.paused || element.seeking || element.ready_state < HAVE_ENOUGH_DATA {
+        if element.paused || element.seeking || element.ready_state < element.enough_state() {
             return;
         }
         element.ready_state = HAVE_CURRENT_DATA;
         // The wait for data that `stalled` counts from (M16 step 2b).
         element.net.wait_us = Some(self.now_us);
+        // The loader of a live stream fetches again (Chromium: `waiting`
+        // with `networkState` 2); the idle edge gives the `suspend` back.
+        if element.is_live() && element.network_state == NETWORK_IDLE {
+            element.network_state = NETWORK_LOADING;
+        }
         self.queue(node, "waiting");
     }
 
@@ -482,6 +523,19 @@ impl Media {
         };
         meta.duration = duration;
         self.queue(node, "durationchange");
+        // The stream ended: it is a file now (no live stream), and all of its
+        // data is there. A live stream that never filled its window (it ended
+        // first, or it is a small file served without a length) is at 3 and
+        // gets its 4 here, with `canplaythrough` (Chromium: `HAVE_ENOUGH_DATA`
+        // when the loader has everything). M16 step 3a.
+        if let Some(element) = self.elements.get_mut(&node)
+            && element.first_data
+            && !element.seeking
+            && element.ready_state == HAVE_FUTURE_DATA
+        {
+            element.ready_state = HAVE_ENOUGH_DATA;
+            self.queue(node, "canplaythrough");
+        }
     }
 
     /// Playback goes on after an underrun: `canplay`, `playing`; for a
@@ -494,15 +548,31 @@ impl Media {
         if element.ready_state != HAVE_CURRENT_DATA {
             return;
         }
-        element.ready_state = HAVE_ENOUGH_DATA;
+        // A live stream goes to 4 when its byte source is idle (its window
+        // is full): at once when the data that ended the wait filled it
+        // already (a pause that the server made up by sending everything at
+        // once: Chromium has `readyState` 4 and `networkState` 1 at `canplay`),
+        // else with the edge of the idle network (`step.rs`).
+        let live = element.is_live();
+        let idle = live && element.fetch.as_ref().is_some_and(Fetch::net_idle);
+        element.ready_state = if live && !idle {
+            HAVE_FUTURE_DATA
+        } else {
+            HAVE_ENOUGH_DATA
+        };
         element.net.wait_us = None;
         let playing = !element.paused;
         let source = element.source.is_some();
+        if idle {
+            element.suspend_sent = true;
+            element.network_state = NETWORK_IDLE;
+            self.queue(node, "suspend");
+        }
         self.queue(node, "canplay");
         if playing {
             self.notify_playing(node);
         }
-        if source {
+        if source || idle {
             self.queue(node, "canplaythrough");
             self.release_progress(node);
         }
@@ -582,7 +652,15 @@ impl Media {
             return;
         };
         element.first_data = true;
-        element.ready_state = HAVE_ENOUGH_DATA;
+        // A live stream has `HAVE_FUTURE_DATA` here: its 4 and its
+        // `canplaythrough` come when the byte source stops reading ahead
+        // (`step.rs`, M16 step 3a; Chromium).
+        let live = element.is_live();
+        element.ready_state = if live {
+            HAVE_FUTURE_DATA
+        } else {
+            HAVE_ENOUGH_DATA
+        };
         element.net.wait_us = None;
         element.idle_since = None;
         let autoplay = element.paused
@@ -594,7 +672,9 @@ impl Media {
             self.queue(node, "canplay");
             self.autoplay_start(node, false);
             self.notify_playing(node);
-            self.queue(node, "canplaythrough");
+            if !live {
+                self.queue(node, "canplaythrough");
+            }
             self.release_progress(node);
             return;
         }
@@ -603,7 +683,9 @@ impl Media {
         if playing {
             self.notify_playing(node);
         }
-        self.queue(node, "canplaythrough");
+        if !live {
+            self.queue(node, "canplaythrough");
+        }
         self.release_progress(node);
         if autoplay && let Some(element) = self.elements.get_mut(&node) {
             // The start is the next unit: the three events above are

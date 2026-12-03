@@ -331,6 +331,113 @@ fn a_stream_that_cannot_seek_plays_again_from_the_start() {
     assert_eq!(played.timeupdates.len(), 7);
 }
 
+/// M16 step 3a: a live audio stream (no size, no ranges, no duration) seeks
+/// inside the bytes that the byte source kept: the demuxer opens again over
+/// them, the audio before the target is dropped, and the position is the target
+/// (a stream with a duration, or with video, goes to the start: the test above).
+/// The seek to a time that the stream has not delivered yet waits at the end of
+/// its data and is the owner's to refuse (`Element::do_seek`).
+#[test]
+fn a_live_audio_stream_seeks_to_its_target_inside_its_bytes() {
+    let waker = Arc::new(TestWaker::default());
+    let mut p = Pipeline::open(
+        SourceOpener::memory(fixture_bytes("live-mp3.mp3"), false),
+        common::driver::options(&waker),
+    );
+    let played = play_virtual(&mut p, &waker, 0, 4_000_000);
+    let info = p.metadata().expect("metadata");
+    assert!(!info.info.seekable);
+    assert!(
+        info.timeline.duration_us.is_none(),
+        "a live stream: no duration"
+    );
+    p.pause(played.now);
+    // The element says that the stream is live (no duration for it yet).
+    p.set_live_stream(true);
+    let r = seek(&mut p, &waker, 1_500_000);
+    assert_eq!(
+        r,
+        [Report::SeekDone {
+            media_us: 1_500_000
+        }],
+        "{r:?}"
+    );
+    assert_eq!(p.position(), 1_500_000);
+    // It plays on from the target: the first due time is the next timeupdate
+    // after it, and the end is the stream's.
+    let played = play_virtual(&mut p, &waker, 5_000_000, i64::MAX);
+    let first = played.timeupdates.first().copied().expect("a timeupdate");
+    assert!(
+        (1_500_000..=1_800_000).contains(&first),
+        "{:?}",
+        played.timeupdates
+    );
+    let end = played.ended.expect("the end");
+    assert!((59_900_000..=60_100_000).contains(&end), "ended at {end}");
+    // Before the seek the media time was never above the target after it.
+    assert!(played.timeupdates.iter().all(|&t| t >= 1_500_000));
+}
+
+/// M16 step 3a fix: one gate decides where a seek of a live stream goes (the
+/// demuxer's), and the owner reports what it did. An element that plays only
+/// the audio of a live stream with a video track (an `audio` element) seeks to
+/// its target and reports the target; one that plays the video goes to the
+/// start; so does a stream that ended (its duration is known: a file that
+/// cannot seek).
+#[test]
+fn the_live_seek_gate_is_one_for_the_target_and_the_position() {
+    let name = "mp4-h264-high-aac.mp4";
+    for (video, expected) in [(false, 1_500_000), (true, 0)] {
+        let waker = Arc::new(TestWaker::default());
+        let mut options = common::driver::options(&waker);
+        options.video = video;
+        let mut p = Pipeline::open(SourceOpener::memory(fixture_bytes(name), false), options);
+        let played = play_virtual(&mut p, &waker, 0, 1_000_000);
+        p.pause(played.now);
+        p.set_live_stream(true);
+        let r = seek(&mut p, &waker, 1_500_000);
+        assert_eq!(
+            r,
+            [Report::SeekDone { media_us: expected }],
+            "video {video}: {r:?}"
+        );
+        assert_eq!(p.position(), expected, "video {video}");
+    }
+    // After the end by close the duration is known: the element is no live
+    // stream any more, and the seek goes to the start.
+    let waker = Arc::new(TestWaker::default());
+    let mut p = Pipeline::open(
+        SourceOpener::memory(fixture_bytes("live-mp3.mp3"), false),
+        common::driver::options(&waker),
+    );
+    p.set_live_stream(true);
+    let played = play_virtual(&mut p, &waker, 0, i64::MAX);
+    assert!(played.ended.is_some(), "the stream ends");
+    let r = seek(&mut p, &waker, 1_500_000);
+    assert_eq!(r, [Report::SeekDone { media_us: 0 }], "{r:?}");
+    assert_eq!(p.position(), 0);
+}
+
+/// M16 step 3a: the rate of a stream's media from its packets, which the byte
+/// source's window follows (`Pipeline::input_rate`): the committed streams are
+/// 96 and 64 kbit/s; the ADTS headers are not in the packets.
+#[test]
+fn the_rate_of_the_packets_is_measured() {
+    for (name, bytes_per_second) in [("live-mp3.mp3", 12_000.0), ("live-aac.aac", 8_000.0)] {
+        let waker = Arc::new(TestWaker::default());
+        let mut p = Pipeline::open(
+            SourceOpener::memory(fixture_bytes(name), false),
+            common::driver::options(&waker),
+        );
+        play_virtual(&mut p, &waker, 0, 3_000_000);
+        let rate = p.input_rate().expect("a rate after 3 s of media");
+        assert!(
+            (0.9 * bytes_per_second..=1.1 * bytes_per_second).contains(&rate),
+            "{name}: {rate} bytes a second, expected about {bytes_per_second}"
+        );
+    }
+}
+
 /// Plays `name` to 0.6 s, seeks to 1.3 s while playing, plays to the end;
 /// returns what both parts showed (without the `Buffered` reports).
 fn scenario(name: &str) -> Vec<Played> {

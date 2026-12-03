@@ -784,6 +784,28 @@ def attach_swb_values(result: CaseResult, answers: list[str]) -> None:
         row.swb_value = SwbValue(text, outside=text != chromium)
 
 
+def attach_live_comparison(result: CaseResult, name: str) -> None:
+    """For a live case (M16 step 3a): the swb value is compared with Chromium's run of the
+    same case by `live_compare` (the events, the times within 50 ms, the states, the end),
+    not as text: the numbers of two runs never are equal. The row's swb text is the report."""
+    from swbtools.live_compare import compact_value, compare_case, format_reports
+
+    for row in result.rows:
+        chromium, swb_row = row.data.get("value"), row.swb_value
+        if row.kind != "js" or swb_row is None or not isinstance(chromium, dict):
+            continue
+        try:
+            swb_value = json.loads(swb_row.text)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(swb_value, dict):
+            continue
+        report = compare_case(name, compact_value(chromium), swb_value)
+        row.swb_value = SwbValue(
+            format_reports([report]).replace("\n", " | "), outside=report.failed
+        )
+
+
 # --- Running ---------------------------------------------------------------
 
 
@@ -817,6 +839,11 @@ def _compare_with_swb(
     attaches its boxes, ink and values to the result. A JavaScript case
     runs with `--js` and `--eval` for its `js` queries."""
     extra = [JS_OPTION] if case.javascript else []
+    if case.live:
+        # The live cases wait with timers against the live server's clock for up to
+        # `js_timeout_s`: swb runs in real time (its default; never `--virtual-time`) and
+        # its `--eval` waits that long (M16 step 3a).
+        extra += ["--timeout", str(case.js_timeout_s or JS_TIMEOUT_S)]
     swb_steps = [step for step in case.steps if "shot" not in step]
     if swb_steps:
         extra.append(f"{STEPS_OPTION}={json.dumps(swb_steps)}")
@@ -830,6 +857,8 @@ def _compare_with_swb(
         attach_swb(result, run.dump, tolerance, run.image)
         if case.javascript:
             attach_swb_values(result, run.stdout)
+            if case.live:
+                attach_live_comparison(result, case.name)
     except ProbeError as error:
         result.swb_error = str(error)
 

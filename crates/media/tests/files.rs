@@ -59,6 +59,8 @@ fn table() -> Vec<(&'static str, Expect)> {
         // M16 step 1b: the test streams that the live server serves.
         ("live-aac.aac", ok(A, Complete, 0)),
         ("live-mp3.mp3", ok(A, Complete, 0)),
+        // M16 step 3a: WebM in live mode (no duration), 4 s at 25 fps.
+        ("live-webm-vp8-vorbis.webm", ok(AV, Complete, 100)),
         ("m4a-aac.m4a", ok(A, Complete, 0)),
         // 17 streams: the Matroska demuxer reads the first 16 (`max_streams`).
         ("mka-pcm-17-streams.mka", ok(A, Complete, HOSTILE)),

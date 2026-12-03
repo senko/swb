@@ -270,7 +270,7 @@ impl Job {
             }
             skip
         };
-        let Some((filled, read)) = self.fill(conn.body.as_mut(), skip, buf) else {
+        let Some((filled, read)) = self.fill(conn.body.as_mut(), skip, buf, index) else {
             return Ok(Step::Gone);
         };
         let mut st = inner.lock();
@@ -409,9 +409,18 @@ impl Job {
     /// when `skip`, discards them: no partial block exists). Returns how it
     /// ended and the bytes read, or `None` when the job is not current any
     /// more. `buf` is the job's read buffer.
-    fn fill(&self, body: &mut dyn Read, skip: bool, buf: &mut [u8]) -> Option<(Filled, usize)> {
+    fn fill(
+        &self,
+        body: &mut dyn Read,
+        skip: bool,
+        buf: &mut [u8],
+        index: u64,
+    ) -> Option<(Filled, usize)> {
         let mut total = 0;
         while total < BLOCK {
+            if !skip && !self.wait_for_window(index * BLOCK_U64 + total as u64) {
+                return None;
+            }
             let n = buf.len().min(BLOCK - total);
             match body.read(&mut buf[..n]) {
                 Ok(0) => return Some((Filled::End, total)),
@@ -432,6 +441,42 @@ impl Job {
             }
         }
         Some((Filled::Full, total))
+    }
+
+    /// The window of a live stream (M16 step 3a): while the cache holds
+    /// [`State::stream_window`] bytes ahead of the reader, the job does not
+    /// read the network (the rest stays in the socket, as in Chromium), and
+    /// the resource counts as idle (`MediaStats::idle`: the owner's
+    /// `suspend`). `at` is the byte position that the job has reached. Returns
+    /// true when the job may read, false when it is not current any more. A
+    /// resource that is no live stream never waits.
+    fn wait_for_window(&self, at: u64) -> bool {
+        let inner = &*self.inner;
+        let mut st = inner.lock();
+        loop {
+            if !self.current(&st) {
+                return false;
+            }
+            let full = st
+                .stream_window()
+                .is_some_and(|window| at.saturating_sub(st.pos) >= window);
+            if st.window_full != full {
+                st.window_full = full;
+                // The owner hears of the edge: it is its `suspend`.
+                drop(st);
+                inner.signal();
+                st = inner.lock();
+                continue;
+            }
+            if !full {
+                return true;
+            }
+            st = inner
+                .job_cv
+                .wait_timeout(st, WAIT)
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .0;
+        }
     }
 
     /// Adds bytes to the partial block and wakes the readers (not the

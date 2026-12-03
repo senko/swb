@@ -342,6 +342,10 @@ pub(crate) struct SeekCmd {
     pub(crate) epoch: u64,
     /// Media time.
     pub(crate) target_us: i64,
+    /// The element says that the resource is a live stream (it has no
+    /// duration yet, its byte source cannot seek): the demuxer then plays
+    /// from the target, when it reads no video ([`State::live_seek`]).
+    pub(crate) live: bool,
 }
 
 /// What a thread tells the owner.
@@ -454,6 +458,9 @@ pub(crate) struct State {
     /// The media time ranges that the demuxer read.
     pub(crate) buffered: Vec<(i64, i64)>,
     pub(crate) buffered_dirty: bool,
+    /// The bytes a second of the media takes in the packets that the
+    /// demuxer read (`None` before they cover enough time).
+    pub(crate) input_rate: Option<f64>,
     pub(crate) events: VecDeque<ThreadEvent>,
     /// The owner waits for data: the next thread that produces some calls
     /// the owner's notify.
@@ -496,6 +503,12 @@ pub(crate) struct State {
     /// set when the demuxer reaches the end of the byte source and not yet
     /// taken by the owner (M16 step 2b: the real duration, `durationchange`).
     pub(crate) eof_duration: Option<i64>,
+    /// The last seek of the demux thread went to its target in a stream that
+    /// cannot seek (a live audio stream: the demuxer opened over the cached
+    /// bytes and dropped the audio before the target), not to the start. The
+    /// one place that decides it is `DemuxWorker::seek`; the owner reads this
+    /// to know where the seek ended (M16 step 3a).
+    pub(crate) live_seek: bool,
 }
 
 /// Counters for tests and measurements.
@@ -757,6 +770,7 @@ impl Shared {
                 video_wait: None,
                 buffered: Vec::new(),
                 buffered_dirty: false,
+                input_rate: None,
                 events: VecDeque::new(),
                 wants_notify: false,
                 painted: settings.painted,
@@ -778,6 +792,7 @@ impl Shared {
                 feed_video_waits: false,
                 video_switching: false,
                 eof_duration: None,
+                live_seek: false,
             }),
             demux_cv,
             video_cv,
@@ -1436,6 +1451,7 @@ mod tests {
         st.seek = Some(SeekCmd {
             epoch: 1,
             target_us: 0,
+            live: false,
         });
         assert!(!st.demux_blocked());
         assert!(!st.stalled_on_owner());

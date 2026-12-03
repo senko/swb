@@ -62,7 +62,15 @@ pub(crate) struct Cache {
     closed: bool,
     /// The bytes that may pass the page budget ([`FLOOR_BYTES`]).
     floor: usize,
+    /// How many times a block entered or left the map.
+    changes: u64,
+    /// The runs of the last [`Cache::byte_ranges`] with the state that they
+    /// were built for: `changes`, and the partial block's index and bytes.
+    ranges: RangesCache,
 }
+
+/// The state of the cache that a run list was built for, and the list.
+type RangesCache = ((u64, Option<(u64, usize)>), Vec<(u64, u64)>);
 
 impl Cache {
     pub(crate) fn new(limit: usize, keep_behind: usize, budget: Arc<ByteBudget>) -> Cache {
@@ -76,6 +84,9 @@ impl Cache {
             budget,
             closed: false,
             floor: FLOOR_BYTES,
+            // (A `changes` of 0 with no partial block is the empty list.)
+            changes: 0,
+            ranges: ((0, None), Vec::new()),
         }
     }
 
@@ -91,6 +102,52 @@ impl Cache {
             .as_ref()
             .filter(|partial| partial.index == index)
             .map(|partial| (partial.data.as_slice(), false))
+    }
+
+    /// The runs of bytes in the cache, as `(start, end)` byte positions in
+    /// order: the complete blocks and the partial block up to what has
+    /// arrived, joined when they touch (`buffered` of an audio file). The
+    /// runs are built again only when a block came or went or the partial
+    /// block grew: a page that reads `buffered` often does not walk the
+    /// blocks of a long file each time.
+    pub(crate) fn byte_ranges(&mut self) -> &[(u64, u64)] {
+        let partial = self
+            .partial
+            .as_ref()
+            .map(|p| (p.index, p.data.len()))
+            .filter(|(_, len)| *len > 0);
+        let key = (self.changes, partial);
+        if self.ranges.0 != key {
+            let ranges = self.build_ranges(partial);
+            self.ranges = (key, ranges);
+        }
+        &self.ranges.1
+    }
+
+    /// The runs of [`Cache::byte_ranges`]; `partial` is the partial block's
+    /// index and bytes. The map is ordered by block index: the partial block
+    /// (never in the map) goes in at its place.
+    fn build_ranges(&self, partial: Option<(u64, usize)>) -> Vec<(u64, u64)> {
+        let mut ranges: Vec<(u64, u64)> = Vec::new();
+        let mut add = |index: u64, len: usize| {
+            let (start, end) = (index * BLOCK_U64, index * BLOCK_U64 + len as u64);
+            match ranges.last_mut() {
+                Some(last) if last.1 == start => last.1 = end,
+                _ => ranges.push((start, end)),
+            }
+        };
+        let mut partial = partial;
+        for (&index, block) in &self.blocks {
+            if let Some((at, len)) = partial.filter(|(at, _)| *at < index) {
+                add(at, len);
+                partial = None;
+            }
+            add(index, block.len());
+        }
+        if let Some((at, len)) = partial {
+            add(at, len);
+        }
+        ranges
     }
 
     /// True when the block `index` is complete in the cache (a partial
@@ -228,6 +285,7 @@ impl Cache {
     /// while a job thread still holds the cache.
     pub(crate) fn close(&mut self) {
         self.blocks.clear();
+        self.changes += 1;
         self.partial = None;
         self.budget.sub(self.reserved);
         self.reserved = 0;
@@ -246,6 +304,7 @@ impl Cache {
         let length = data.len().min(BLOCK);
         if let Entry::Vacant(slot) = self.blocks.entry(index) {
             slot.insert(data);
+            self.changes += 1;
         } else {
             self.unreserve(length);
         }
@@ -274,6 +333,7 @@ impl Cache {
             return false;
         };
         if let Some(data) = self.blocks.remove(&victim) {
+            self.changes += 1;
             self.reserved -= data.len().min(self.reserved);
             self.budget.sub(data.len());
         }
@@ -315,6 +375,50 @@ mod tests {
         assert_eq!(cache.first_missing(2), 5);
         assert_eq!(cache.first_missing(7), 8);
         assert!(cache.contains(3) && !cache.contains(5));
+    }
+
+    /// The runs of bytes: blocks that touch are one run, the partial block
+    /// goes in at its place (also between two blocks, and before the first),
+    /// and the list follows every change (M16 step 3a fix: it is built again
+    /// only after a change).
+    #[test]
+    fn the_byte_ranges_follow_the_blocks_and_the_partial_block() {
+        let b = BLOCK_U64;
+        let budget = ByteBudget::new(1 << 30);
+        let mut cache = Cache::new(1 << 30, 0, budget);
+        assert_eq!(cache.byte_ranges(), []);
+        fill(&mut cache, 0, &[2, 3, 7]);
+        assert_eq!(cache.byte_ranges(), [(2 * b, 4 * b), (7 * b, 8 * b)]);
+        // A partial block between the runs (not touching), then touching both.
+        assert!(cache.reserve(0, BLOCK));
+        cache.begin_partial(5);
+        assert_eq!(cache.byte_ranges(), [(2 * b, 4 * b), (7 * b, 8 * b)]);
+        cache.append_partial(&[1; 100]);
+        assert_eq!(
+            cache.byte_ranges(),
+            [(2 * b, 4 * b), (5 * b, 5 * b + 100), (7 * b, 8 * b)]
+        );
+        cache.append_partial(&[1; 50]);
+        assert_eq!(cache.byte_ranges()[1], (5 * b, 5 * b + 150));
+        // The partial block before the first block, and one that touches.
+        cache.drop_partial();
+        assert!(cache.reserve(0, BLOCK));
+        cache.begin_partial(0);
+        cache.append_partial(&[1; 10]);
+        assert_eq!(cache.byte_ranges()[0], (0, 10));
+        cache.drop_partial();
+        assert!(cache.reserve(0, BLOCK));
+        cache.begin_partial(4);
+        cache.append_partial(&[1; 10]);
+        assert_eq!(cache.byte_ranges(), [(2 * b, 4 * b + 10), (7 * b, 8 * b)]);
+        // A block that comes and one that goes change the list.
+        cache.finish_partial();
+        assert_eq!(cache.byte_ranges(), [(2 * b, 4 * b + 10), (7 * b, 8 * b)]);
+        fill(&mut cache, 0, &[5, 6]);
+        assert_eq!(cache.byte_ranges(), [(2 * b, 4 * b + 10), (5 * b, 8 * b)]);
+        // (The block farthest ahead of the reader goes first.)
+        assert!(cache.evict_one(0));
+        assert_eq!(cache.byte_ranges(), [(2 * b, 4 * b + 10), (5 * b, 7 * b)]);
     }
 
     #[test]

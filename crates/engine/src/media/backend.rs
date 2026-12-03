@@ -446,6 +446,11 @@ mod stub {
             true
         }
 
+        /// No byte source, no size.
+        pub(crate) fn has_size(&self) -> bool {
+            false
+        }
+
         /// Whether the pipeline still opens (it has pending work).
         pub(crate) fn pending(&self) -> bool {
             false
@@ -516,7 +521,7 @@ mod stub {
         pub(crate) fn pause(&mut self, _now_us: i64) {}
 
         /// Seeks; false when there is no pipeline to do it.
-        pub(crate) fn seek(&mut self, _target_us: i64) -> bool {
+        pub(crate) fn seek(&mut self, _target_us: i64, _live: bool) -> bool {
             false
         }
 
@@ -639,6 +644,10 @@ mod real {
     /// event, so the events do not depend on how fast the threads are.
     const SETTLE_BYTES: usize = 1 << 20;
 
+    /// Ranges of an audio file's `buffered` (bytes by the file's rate, and
+    /// what the demuxer read) that are this close are one range.
+    const JOIN_GAP_S: f64 = 0.1;
+
     /// A pipeline and the byte source under it (none for the packet feed
     /// of a `MediaSource`).
     pub(crate) struct Fetch {
@@ -681,6 +690,9 @@ mod real {
         quiet: QuietWatch,
         /// The pipeline's no-progress limit.
         stall_limit: std::time::Duration,
+        /// The rate of a live stream that the byte source was told last
+        /// ([`Fetch::sync_stream_rate`]).
+        stream_rate_sent: Option<f64>,
     }
 
     fn read_ahead(preload: Preload) -> ReadAhead {
@@ -768,6 +780,7 @@ mod real {
                 retry_output: false,
                 quiet: QuietWatch::default(),
                 stall_limit,
+                stream_rate_sent: None,
             }
         }
 
@@ -813,6 +826,7 @@ mod real {
                 quiet: QuietWatch::default(),
                 // No byte source: nothing is quiet.
                 stall_limit: std::time::Duration::ZERO,
+                stream_rate_sent: None,
             })
         }
 
@@ -925,7 +939,27 @@ mod real {
                 return;
             }
             self.poll_pipeline(now_us);
+            self.sync_stream_rate();
             self.sync_audio(now_us);
+        }
+
+        /// Tells the byte source the rate of the media that the demuxer
+        /// read, in steps of 1 KiB a second: a live stream's window is
+        /// [`swb_net::STREAM_WINDOW_SECONDS`] of media (M16 step 3a). A
+        /// resource that is no live stream ignores it.
+        fn sync_stream_rate(&mut self) {
+            let Some(handle) = &self.handle else {
+                return;
+            };
+            let rate = self
+                .pipeline
+                .input_rate()
+                .map(|r| (r / 1024.0).round() * 1024.0)
+                .filter(|r| *r > 0.0);
+            if rate != self.stream_rate_sent {
+                self.stream_rate_sent = rate;
+                handle.set_stream_rate(rate);
+            }
         }
 
         fn poll_pipeline(&mut self, now_us: i64) {
@@ -1130,6 +1164,15 @@ mod real {
             self.handle.as_ref().is_none_or(|h| h.stats().idle)
         }
 
+        /// Whether the byte source knows the size of the resource (it reads
+        /// ahead by the read-ahead, not by the window of a live stream:
+        /// `swb_net` `State::is_live_stream`).
+        pub(crate) fn has_size(&self) -> bool {
+            self.handle
+                .as_ref()
+                .is_some_and(|h| h.stats().size.is_some())
+        }
+
         /// The bytes that the network delivered so far (the count grows by
         /// each network read, not by whole blocks: a stream that trickles
         /// moves it; a media source has no network: 0).
@@ -1192,12 +1235,45 @@ mod real {
             {
                 return vec![(0.0, duration)];
             }
-            self.pipeline
+            let mut ranges: Vec<(f64, f64)> = self
+                .pipeline
                 .buffered()
                 .into_iter()
                 .map(|(a, b)| (us_to_seconds(a), us_to_seconds(b).min(duration)))
                 .filter(|(a, b)| a < b)
-                .collect()
+                .collect();
+            // An audio file's `buffered` is the data that the byte source
+            // holds, by the file's average rate (Chromium: the bytes that
+            // the loader read), not only what the demuxer read: step 2a cut
+            // the demuxer's backlog to 2 s (M16 step 3a). A video keeps the
+            // demuxer's ranges (its backlog is large).
+            if !self.video
+                && stats.seekable
+                && let Some(size) = stats.size.filter(|&s| s > 0)
+                && duration.is_finite()
+                && duration > 0.0
+            {
+                let scale = duration / size as f64;
+                ranges.extend(
+                    handle
+                        .cached_ranges()
+                        .into_iter()
+                        .map(|(a, b)| (a as f64 * scale, (b as f64 * scale).min(duration)))
+                        .filter(|(a, b)| a < b),
+                );
+                ranges.sort_by(|x, y| x.0.total_cmp(&y.0));
+                let mut joined: Vec<(f64, f64)> = Vec::new();
+                for range in ranges {
+                    match joined.last_mut() {
+                        Some(last) if range.0 <= last.1 + JOIN_GAP_S => {
+                            last.1 = last.1.max(range.1);
+                        }
+                        _ => joined.push(range),
+                    }
+                }
+                ranges = joined;
+            }
+            ranges
         }
 
         /// Whether the pipeline runs: it can suspend.
@@ -1243,7 +1319,11 @@ mod real {
             }
         }
 
-        /// Seeks to `target_us` (a suspended pipeline opens again). False
+        /// Seeks to `target_us` (a suspended pipeline opens again); `live`
+        /// says whether the element treats the resource as a live stream
+        /// ([`Element::is_live`](super::Element::is_live)): the pipeline then
+        /// plays from the target of a source that cannot seek (an element that
+        /// reads no video). False
         /// when the pipeline failed: it cannot seek. A seek that ended and
         /// that the element has not read is dropped: the new one replaces it.
         /// A note of the first data that the element has not read yet (the
@@ -1252,7 +1332,7 @@ mod real {
         /// end of the seek, where it is when the first frame comes after the
         /// seek; the order of the notes does not depend on which thread was
         /// faster (Chromium: `seeked` before `loadeddata`).
-        pub(crate) fn seek(&mut self, target_us: i64) -> bool {
+        pub(crate) fn seek(&mut self, target_us: i64, live: bool) -> bool {
             if self.pipeline.is_failed() {
                 return false;
             }
@@ -1262,6 +1342,7 @@ mod real {
                 self.notes.remove(at);
                 self.first_data_held = true;
             }
+            self.pipeline.set_live_stream(live);
             self.pipeline.seek(target_us);
             // The clock stops at the seek, and the ring is discarded: the
             // element leaves the mixer and joins again when the clock runs.

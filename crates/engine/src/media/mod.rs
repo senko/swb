@@ -39,7 +39,9 @@
 //! `canplay`, `canplaythrough` together when the data is enough (Chromium
 //! goes from `HAVE_METADATA` to `HAVE_ENOUGH_DATA` in one step), and
 //! `error` (at the element, or at a `source`). `HAVE_CURRENT_DATA` and
-//! `HAVE_FUTURE_DATA` show only after an underrun in real time. A load
+//! `HAVE_FUTURE_DATA` show only after an underrun in real time, and
+//! `HAVE_FUTURE_DATA` for a live stream (no duration) until its byte source
+//! stops reading ahead (M16 step 3a, `Element::is_live`). A load
 //! drops the tasks that are queued for its element (HTML "media element
 //! load algorithm", step 6): each entry carries the epoch of its element,
 //! which a load increases, and an entry of an older epoch is skipped at
@@ -88,6 +90,7 @@ pub(crate) const NETWORK_NO_SOURCE: u16 = 3;
 pub(crate) const HAVE_NOTHING: u16 = 0;
 pub(crate) const HAVE_METADATA: u16 = 1;
 pub(crate) const HAVE_CURRENT_DATA: u16 = 2;
+pub(crate) const HAVE_FUTURE_DATA: u16 = 3;
 pub(crate) const HAVE_ENOUGH_DATA: u16 = 4;
 
 /// An idle pipeline suspends after this many microseconds of page time (ADR
@@ -473,6 +476,47 @@ impl Element {
         }
     }
 
+    /// A live stream (M16 step 3a): a resource with no duration (`duration`
+    /// is `Infinity`) whose byte source cannot seek and has no size, that no
+    /// `MediaSource` feeds (the byte source's window reads such a resource
+    /// only a window ahead: `swb_net` `State::is_live_stream`; a resource
+    /// with a size reads ahead as for a file, and the element follows it).
+    /// After the end by close its duration is known and it is a file that
+    /// cannot seek. Chromium: `readyState` is 3 (`HAVE_FUTURE_DATA`) until
+    /// the loader stops (the window of the byte source is full: 4,
+    /// `suspend`, `canplaythrough`), `seekable` is `[0, Infinity)`, and
+    /// `buffered` is empty before the first data.
+    pub(crate) fn is_live(&self) -> bool {
+        self.meta.as_ref().is_some_and(|m| self.is_live_with(m))
+    }
+
+    /// [`Element::is_live`] for the metadata `meta` (which the element does
+    /// not hold yet when the metadata arrives): the one definition.
+    pub(crate) fn is_live_with(&self, meta: &backend::Meta) -> bool {
+        self.source.is_none()
+            && meta.duration.is_infinite()
+            && !meta.seekable
+            && !self.fetch.as_ref().is_some_and(Fetch::has_size)
+    }
+
+    /// A seek of a live stream past its `buffered` waits for data that no
+    /// request brings (Chromium: `seeking` for good, until the next seek):
+    /// it is no work that virtual time waits for.
+    pub(crate) fn waits_past_buffered(&self) -> bool {
+        self.seeking && self.frozen.is_some() && self.is_live()
+    }
+
+    /// The `readyState` at which the page need not wait for the load (virtual
+    /// time): 4, and for a live stream 3 (its 4 comes when the byte source
+    /// stops reading ahead, which a slow stream never does).
+    pub(crate) fn enough_state(&self) -> u16 {
+        if self.is_live() {
+            HAVE_FUTURE_DATA
+        } else {
+            HAVE_ENOUGH_DATA
+        }
+    }
+
     /// The silent state that the autoplay policy accepts for a `video`:
     /// muted, or a volume of 0.
     pub(crate) fn silent(&self) -> bool {
@@ -492,12 +536,19 @@ impl Element {
     /// What the element reports to scripts at page time `now_ms`.
     fn info(&self, now_ms: f64) -> MediaInfo {
         let meta = self.meta.as_ref();
+        let live = self.is_live();
         let buffered = match (&self.fetch, meta) {
+            // Before the first data a live stream has no range (Chromium:
+            // `buffered` is empty at `loadedmetadata`).
+            (Some(_), Some(_)) if live && !self.first_data => Vec::new(),
             (Some(fetch), Some(m)) => fetch.buffered(m.duration),
             _ => Vec::new(),
         };
         let seekable = match meta {
             Some(m) if m.seekable => vec![(0.0, m.duration)],
+            // A live stream seeks in the data that it delivered: the
+            // range is the whole timeline while the stream runs.
+            Some(_) if live => vec![(0.0, f64::INFINITY)],
             Some(_) => vec![(0.0, 0.0)],
             None => Vec::new(),
         };
@@ -550,8 +601,9 @@ impl Element {
                     || fetch.has_notes()
                     || fetch.pending()
                     || (self.meta.is_some()
-                        && self.ready_state < HAVE_ENOUGH_DATA
+                        && self.ready_state < self.enough_state()
                         && self.damage.is_none()
+                        && !self.waits_past_buffered()
                         && !starved)
                     || (self.meta.is_some()
                         && !self.suspend_sent
@@ -890,6 +942,7 @@ impl Media {
             return self.mse_element_buffered(id);
         }
         match (&element.fetch, &element.meta) {
+            (Some(_), Some(_)) if element.is_live() && !element.first_data => Vec::new(),
             (Some(fetch), Some(m)) => fetch.buffered(m.duration),
             _ => Vec::new(),
         }

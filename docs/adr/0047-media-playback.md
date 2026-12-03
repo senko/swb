@@ -414,7 +414,10 @@ server cannot serve ranges), and `cancel()` from any thread. Behind it:
   complete block is the end of the resource). A read outside the cached
   blocks that is more than 1 MiB ahead of the running request, or behind
   it, cancels that request and opens `bytes=N-` at the block boundary.
-  There is no 64 MiB limit on the size of a media resource.
+  There is no 64 MiB limit on the size of a media resource. A live stream (no
+  size, no ranges, no duration) is read only a window of 2.25 s of media ahead of
+  its reader (M16 step 3a, "Implementation notes (M16 step 3a)"); the other
+  resources read ahead as the next paragraphs say.
 - **Would a read wait?** (M16 step 2e.) `ByteSource::ready_probe(min_bytes)`
   returns, for a source that can say, a function that tells whether the next
   reads give `min_bytes` bytes without waiting for the network (or reach the
@@ -4247,3 +4250,210 @@ and `pause` (section 11), the end of a stream by close gave `ended` with
   (2.8 s later; Chromium 2.3 s), `seekable` `[0, 0]`. `swbtools hostile
   --media`: 33 of 33 pass (the two cases of the notes above included). The
   pause run used 0.33 % CPU and 83 to 89 MiB.
+
+## Implementation notes (M16 step 3a)
+
+The element on live streams (roadmap M16, works item 6; Chromium's answers:
+`docs/live-audio-diagnosis.md` 9.2 to 9.6). A *live stream* is a resource with
+no size, no ranges and no duration (`duration` is `Infinity`); `Element::is_live`
+(`engine/src/media/mod.rs`) is that, for a source that no `MediaSource` feeds and
+whose byte source has no size (the window of the byte source is off for a resource
+with a size, so the element does not treat it as live either).
+After the end by close the duration is known and the resource is a file that
+cannot seek. Chromium's answers to the 23 probe cases of step 1b are committed
+(`tools/probes/live-audio-chromium.json`), and `swbtools live-cases` runs the
+cases on swb in real time and compares (`docs/testing.md` "Live streams in
+swb"). Before this step swb differed from them in the `seekable` range
+(`[0, 0]`), `readyState` (4 at the first data), `canplaythrough` (with `playing`),
+`networkState` (2 for the whole run), the missing `suspend`, the seeks (to the
+start), and the data that the byte source read (up to 15 MiB ahead, for an
+element that is not played too).
+
+- **The window of the byte source** (`swb-net`, `media/job.rs` `wait_for_window`,
+  `State::stream_window`). The job of a live stream does not read the network
+  while the cache holds `STREAM_WINDOW_SECONDS` (2.25 s: Chromium's `buffered`
+  of an element that is not played, for every `preload`) of media ahead of the
+  reader, by the rate that the owner tells (`MediaHandle::set_stream_rate`),
+  at least 32 KiB and at most 15 MiB (the read-ahead of a file: the rate comes
+  from the stream's own packets, so a hostile stream, one huge packet or a rate
+  that its headers claim, cannot make a larger window; `STREAM_WINDOW_MAX`);
+  before the rate is known 64 KiB. The check is before each
+  network read (a read is at most 32 KiB), so the cache runs ahead of the reader
+  by the window and a read. The rest stays in the socket (Chromium: a server at
+  50 times the bit rate blocks after the kernel's 9.5 MB); the burst of a
+  station, which the cache held before, is in the kernel's buffers or the
+  server's. A reader that takes bytes wakes the job (`job_cv`); a reader at the
+  end of the bytes that arrived has no window ahead, so the job reads: no
+  deadlock. While the job waits for the reader the resource is idle
+  (`MediaStats::idle`), and the owner is woken at each change. The window is off
+  for a resource with a size (it reads ahead as `ReadAhead` says, unchanged) and
+  when the owner tells a finite duration (`MediaHandle::set_duration`: a file
+  served without ranges, which the demuxer knows). The cache keeps the played
+  data as before (seeks back).
+- **The rate** (`swb-media`, `pipeline/rate.rs` `RateWindow`, `pipeline/demux.rs`
+  `add_buffered`, `Pipeline::input_rate`). The bytes of the packets of the last 4 s
+  of media time that the demux thread read, over the media time that they cover,
+  once that is 0.5 s (FFmpeg's buffer would mislead a shorter span; 256 kbit/s:
+  32,000 B/s; 96 kbit/s: 12,000 B/s). A stream that changes its rate is followed
+  within 4 s (the first version averaged over the run since the last seek). The
+  bytes of a packet without a time count with the packet before it. A jump of the
+  timestamps of more than 4 s, either way, starts the stretch again and the old
+  rate stays until the new packets cover 0.5 s, so a bad timestamp does not make
+  the window tiny (or, with the cap, huge) for long. The element tells the byte
+  source in steps of 1 KiB/s (`Fetch::sync_stream_rate`).
+- **The states** (`engine/src/media/{playback,step}.rs`). The first data gives a
+  live stream `readyState` 3, `loadeddata`, `canplay` and `playing`, no
+  `canplaythrough`. When its byte source is idle (the window is full) and the
+  element is at 3 or more with `networkState` 2: `readyState` 4, `networkState` 1,
+  `progress` (the first time), `suspend`, `canplaythrough` (the edge,
+  `step_live_edge`), 25 ms after `playing` in the burst of the probe cases
+  (Chromium 24 to 25 ms); with the recording of the 1.fm stream 235 ms after it
+  (239 and 474 ms from the click), when the data past the first 64 KiB arrives
+  (the recorded timeline has a gap there; the window of 72 KB is not full before).
+  A stream that is slower than the media never fills its window: it stays at 3
+  and `networkState` 2 (Chromium: `waiting`, no `canplaythrough` in 30 s). An
+  underrun sets `networkState` 2 (`waiting` and the wait of `stalled`) and the
+  resume goes to 3, or to 4 at once when the data that ended the wait filled the
+  window (Chromium: a catch-up pause has 4 and 1 at `canplay`), else with the next
+  edge. A stream that ends before its window is full gets its 4 and
+  `canplaythrough` at `note_duration` (the demuxer knows the end: a small file
+  served without a length; before it hung virtual time at `readyState` 3). The
+  metadata has no `progress` and `suspend` for a live stream. `buffered` is empty
+  until the first data (Chromium: empty at `loadedmetadata`), then the demuxer's
+  range. `seekable` is `[0, Infinity)` while the stream runs and `[0, 0]` after
+  the end. Virtual time does not wait for a live element at 3
+  (`Element::enough_state`).
+- **Seeks** (`playback.rs` `do_seek`, `swb-media` `pipeline/demux.rs` `seek`,
+  `update.rs` `finish_seek`). A live audio stream seeks inside the bytes that the
+  cache kept: the demuxer is opened again over the cache from byte 0, and the
+  audio before the target is dropped (`start_at`), so the position is the target
+  (a seek to 1 s at 6 s plays from 1 s; seeking to 0 reads the stream again from
+  its first byte). A live stream whose video plays (a `video` element) and a
+  finite non-seekable file go to the start as before. One predicate decides, in
+  one place: the element tells the pipeline at each seek whether it is live
+  (`Element::is_live`: `Pipeline::set_live_stream`, in the seek command), and the
+  demux thread goes to the target when it is live and reads no video (`DemuxWorker::seek`;
+  an `audio` element on a stream with a video track reads none); it writes the
+  result (`State::live_seek`), which the owner reports as the position
+  (`finish_seek`). After the end by close the element is not live (the duration is
+  known) and the pipeline clears the flag when it takes the duration, so a seek
+  goes to the start, as for a finite file that cannot seek: `seekable` is `[0, 0]`
+  and the new position is clamped into it (HTML "seek"; `do_seek` sets the target
+  to 0). A target past the end of `buffered` shows `seeking` and
+  `waiting`, never `seeked`; no request; the position is the target;
+  `readyState` 1; the pipeline stops (`frozen`, `Fetch::pause`) until the next
+  seek (Chromium, 9.6). Virtual time does not wait for that state
+  (`Element::waits_past_buffered`). A seek that the cache cannot serve (the start
+  was evicted at the cap of 64 MiB, 35 minutes at 256 kbit/s) waits at the
+  missing block; backlog for step 3b (hostile streams).
+- **An element that is not played** (`new Audio(url)`, `preload` `metadata` or
+  `auto`; the 1.fm page's stop makes one): the same window. It reads what the
+  demuxer needs to open the stream, the window and the demuxer's backlog and ring
+  (the 96 kbit/s test stream behind a burst of 1.1 MB: 131,072 bytes read in all,
+  after 2 s of playing; `swbtools live-cases`, `preload-metadata`: `suspend` and
+  `canplaythrough` 25 ms after the metadata), then `readyState` 4, `networkState` 1
+  and no more bytes in 10 s of page time. `play()` then plays from position 0 at once
+  (the audio that it has: Chromium, 9.6). `preload=none` makes no request until
+  `play()` (unchanged). The 15 MiB read-ahead of before is for resources that have a
+  size.
+- **`src = ""` after `pause()`**: already as Chromium (`abort`, `emptied`,
+  `loadstart`, `error` 4, `networkState` 3, `readyState` 0) and the connection is
+  closed by the client at once (`closed_by` `client` in the probe case); the test
+  `src_empty_after_pause_ends_the_load_and_closes_the_connection` holds it.
+- **`volume` and `muted`**: the case `volume-muted` agrees with Chromium (the M14
+  rules: the same `volumechange` events, the same exceptions); no change.
+- **`buffered` of an audio file** (`Fetch::buffered`): the bytes that the byte
+  source holds, by the file's average rate (size over duration: Chromium's rule),
+  joined with the demuxer's ranges (ranges within 0.1 s are one); step 2a had cut
+  it to the demuxer's backlog (2 to 3 s ahead). A video keeps the demuxer's ranges
+  (its backlog is large). A resource that is cached whole is `[0, duration]` as
+  before. The end of an element that reads ahead 3 s (`preload` `metadata`) is a
+  block or two further than the read position, so two elements of the same file
+  differ by a block (`media_element.rs` compares within the time of one cache
+  block at the file's rate). The runs of cached bytes are built again only after a
+  block came or went or the partial block grew (`Cache::byte_ranges`).
+- **Departures that stay** (`live_compare.DEPARTURES`, each with its reason, printed
+  by `swbtools live-cases`):
+  - The lead of `buffered` ahead of the position, a **bounded departure** (no wildcard:
+    the structure of `buffered`, its emptiness, the number of ranges and their starts, is
+    compared strictly in every case): swb 2.78 to 2.99 s in the steady state, Chromium
+    2.28 to 2.36 s. The demuxer's backlog (2 s) and the ring (1 s) count as buffered; with
+    the window the byte source adds nothing to it. At the events where a case reads
+    `buffered` swb's lead is at most 0.78 s more (the check allows 0.85 s: `LEAD_MORE_S`);
+    at the first `canplaythrough` it is 0.3 to 1.33 s less (the backlog has not filled; the
+    check allows 1.4 s there, 0.05 s elsewhere: `LEAD_LESS_AT`, `LEAD_LESS_S`). Two cases
+    exceed it and have their own entries: `seek` (the case aims at the middle of
+    `buffered`: 1.15 s more after the seek) and `slow-link` and `lost-connection` (the
+    least lead 0.06 s and 0.07 s below Chromium's). To match, the lead of step 2a (3 s)
+    would have to shrink; not done.
+  - Streams slower than the media (the `no-burst` cases, `slow-link`): step 2c and 2e
+    (the bytes as they arrive, the resume lead): swb starts earlier and stalls less
+    than Chromium on the 96 and 64 kbit/s streams, and more on `slow-link` (12
+    against 5). `slow-link` is compared up to the first `playing` (`TRUNCATE_AFTER`:
+    order, times, states and `buffered` strict) and has departures for the count of
+    stalls (`stats`), the first `progress` (67 ms earlier) and the least lead only.
+  - Fields of `states` (`STATE_DEPARTURES`, a field of a case, the others still fail):
+    `networkState` and the target of the seek in `seek` (Chromium's loader fetches again
+    after a seek), `readyState` and `networkState` at the first events of `read-ahead*`,
+    `duration` and `currentTime` at `durationchange` of the end by close, `currentTime`
+    after a long pause.
+  - A pause longer than the buffer: `waiting` and `stalled` 2.2 s later than Chromium's
+    (it drops the partial 32 KiB block), the position 2.2 s further (step 2c).
+  - The end by close: `durationchange` 0.5 to 0.7 s earlier and the duration the end of
+    the last packet (step 2b).
+  - **A reset ends the stream** (`lost-connection`): ureq 3.4.2's `do_read` takes
+    `ConnectionReset`, `UnexpectedEof` and `ConnectionAborted` as the end of the body
+    (`remote_closed`), so a TCP reset after the last byte of a close-delimited body,
+    and a TLS stream cut without `close_notify`, give the byte source a clean end:
+    swb fires `durationchange`, `pause`, `ended` where Chromium waits and reconnects.
+    Step 2c's wait applies to the other errors of the connection (a timeout). This
+    contradicts works item 4 for a reset; the fix needs the transport (a connector
+    under ureq that records the reset, or a reader that sees the socket's error): backlog.
+  - Chromium's loader fetches again after a seek and after the `play()` of an element
+    that waited idle (`networkState` 2 for the rest of the run); swb's stays 1. When the
+    server is fast (`read-ahead` cases) Chromium's loader is idle before the first frame
+    (`loadeddata` at `readyState` 4); swb's edge follows the first data.
+  - `loadedmetadata-threshold`: swb opens a stream with 30,000 bytes; Chromium needs its
+    32 KiB block (step 2c).
+- **Tests.** `swb-net` (`media/tests.rs`): `a_live_stream_is_read_a_window_ahead_and_the_rate_sets_the_window`,
+  `a_duration_turns_the_window_of_a_stream_off`, `the_cached_ranges_are_the_runs_of_bytes_in_the_cache`;
+  the test of the endless stream changed (the window, not the 1 MiB target).
+  `swb-media` (`tests/pipeline.rs`): `a_live_audio_stream_seeks_to_its_target_inside_its_bytes`
+  (a non-seekable memory source of the 96 kbit/s stream: the seek to 1.5 s ends at 1.5
+  s and plays to the end of the stream; the MP4 test of the stream that goes to the
+  start passes unchanged), `the_rate_of_the_packets_is_measured` (12,000 and 8,000 B/s
+  within 10 %), `the_live_seek_gate_is_one_for_the_target_and_the_position` (fix round: an
+  element that plays only the audio of a stream with video seeks to the target and reports
+  it, one that plays the video and a stream after its end go to the start); unit tests of
+  `pipeline/rate.rs` (a steady rate, a change of the rate followed within the stretch, a
+  jump of the timestamps, packets without a time, hostile values). Fix round of `swb-net`:
+  `the_window_of_a_live_stream_has_an_upper_bound` (a rate of 1e12 B/s reads 15 MiB at
+  most), `a_rate_that_is_not_a_number_gives_the_unknown_window`, and the unit test
+  `the_byte_ranges_follow_the_blocks_and_the_partial_block` of the cache.
+  `crates/engine/tests/media_live.rs` (virtual time; `common/live_site.rs` counts the bytes
+  that the client read and the bodies that it dropped): the first events and their states and
+  `seekable`, an element that is not played (bytes read, `suspend`, `play()` from 0), the
+  seeks (inside, past, back, `1e6`), `src = ""` with the closed connection; fix round: a seek
+  after the end by close goes to the start (`seekable` `[0, 0]`, the position is clamped to 0),
+  an `audio` element on a live WebM stream with a video track
+  (`fixtures/media/live-webm-vp8-vorbis.webm`, `tools/media/generate.py`) seeks inside
+  `buffered` and reads the target;
+  `tools/tests/test_live_compare.py` (the comparison, the bounds of the lead, the strict
+  structure of `buffered`, the departures without wildcard, the truncation, the answers file
+  against the cases file, the command line of a live case). `media_fetch`,
+  `media_element` (`buffered` within the time of one cache block) and the other media tests
+  pass.
+- **Numbers** (release media build; `swbtools live-cases --jobs 6`: 23 of 23 cases pass,
+  each difference a listed departure; at 473576d 22 of 23 failed). The first events
+  agree with Chromium's in order and states; `playing` comes 14 to 41 ms before
+  Chromium's (swb 14 to 28 ms, Chromium 35 to 57 ms: swb needs fewer bytes), and
+  `canplaythrough` 23 to 30 ms after it (Chromium 24 to 45 ms). The `seek` and
+  `stop-and-play-again` cases agree (the offsets and distances of the seeks, the
+  `src` and states of the dropped element, the client's close), and so does
+  `volume-muted`. The 1.fm recording, `live-headless`: burst `playing` at 239 ms
+  (limit 315 ms), 40 s at `ct_rate` 1.000 without a stall, 0.24 % CPU, 82 MiB; no
+  burst `playing` at 1,024 ms (limit 1,920 ms), 30 s at 1.000, `readyState` 3 as
+  Chromium's (it never fires `canplaythrough` there either); a pause of 5 s at 30 s
+  1.000 without a stall; a pause of 40 s at 30 s: `waiting` at 61.76 s and 74.48 s,
+  `stalled` at 62.90 s, playing again at 70.48 s, no `error` (the numbers of step 2e
+  do not change). `swbtools hostile --media`: 33 of 33.

@@ -4,6 +4,24 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-03: M16 step 3a, the element on live streams
+
+- The 23 probe cases of step 1b now run on swb in real time against a
+  committed file of Chromium's answers (`swbtools live-cases`); 23 of 23
+  pass, with the departures listed per case and field.
+- swb reads a live stream only 2.25 s ahead of the decoder, as Chromium
+  does, so an element that is not played (the 1.fm page makes one at
+  each stop) reads about 130 KB and not up to 15 MiB. `seekable`,
+  `buffered`, the idle edge with `canplaythrough` and seeks follow
+  Chromium.
+- Found: ureq takes a TCP reset for the end of a body without a length,
+  so swb ends a live stream where Chromium waits and reconnects. Step 2c
+  covered only the errors that ureq reports. Moved to step 3b.
+- Learned: wide wildcards in a departure list hid a race (the review
+  asked to narrow them; the narrowing found it). A fix round that adds a
+  test file must also run the media file table test.
+- Next: step 3b (stream forms, hostile live streams, the reset).
+
 ## 2026-12-03: M16 steps 2b to 2e, a live stream that waits
 
 - A stream whose network pauses is no longer a media error: `waiting`,
@@ -29,6 +47,9 @@ in commit messages, ADRs and other docs.
   pause then ran dry three more times. The resume now waits for a lead
   that grows at each network underrun (0.25, 0.5, 1 s), as Chromium's
   does; one later `waiting`, as in Chromium.
+- Owner, after the commit: `WebSocket` for pages stays in the backlog
+  (the page's "now playing" data is a known miss of M16), and the works
+  list is confirmed with 30 minutes against 10 for the memory check.
 - Next: step 3 (the element's states on live streams, the probe cases on
   swb, the other stream forms, hostile live streams).
 

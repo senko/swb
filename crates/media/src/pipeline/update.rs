@@ -89,6 +89,9 @@ impl Pipeline {
         {
             m.timeline.duration_us = Some(duration_us);
             m.info.duration_us = Some(duration_us);
+            // A file now: a later seek of a source that cannot seek goes to
+            // the start.
+            self.live = false;
             out.push(Report::Duration { duration_us });
         }
         if self.phase != Phase::Running || self.metadata.is_none() {
@@ -181,11 +184,20 @@ impl Pipeline {
         if let Some(size) = self.resized.take() {
             out.push(Report::Resize { size });
         }
-        let seekable = self.metadata.as_ref().is_none_or(|m| m.info.seekable);
-        let position = if seekable {
-            s.target_us
-        } else {
-            self.metadata.as_ref().map_or(0, |m| m.timeline.start_us)
+        // A source that cannot seek goes to the start, but a live stream that
+        // reads no video plays from its target, from the bytes that the byte
+        // source kept: the demux thread decided (`State::live_seek`; M16
+        // step 3a).
+        let position = match &self.metadata {
+            Some(m) if !m.info.seekable => {
+                let start = m.timeline.start_us;
+                if st.live_seek {
+                    s.target_us.max(start)
+                } else {
+                    start
+                }
+            }
+            _ => s.target_us,
         };
         self.seeking = None;
         self.position = position;

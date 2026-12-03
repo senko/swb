@@ -64,7 +64,10 @@ pub use fetch::{Fetcher, StreamResponse, fetch_following_redirects};
 pub use fixture::{ExtendingFetcher, RecordingFetcher, ReplayFetcher};
 pub use headers::{Headers, is_token};
 pub use loader::{API_WORKERS, ClientId, Completion, Loader, NO_CLIENT, RequestId, WAKE_CLIENT};
-pub use media::{MediaHandle, MediaOptions, MediaResource, MediaStats, OwnerNotify, ReadAhead};
+pub use media::{
+    MediaHandle, MediaOptions, MediaResource, MediaStats, OwnerNotify, ReadAhead,
+    STREAM_WINDOW_SECONDS,
+};
 pub use network::{NetworkFetcher, USER_AGENT};
 pub use request::{
     CredentialsMode, Destination, Method, RedirectMode, Request, RequestMode, Tainting,

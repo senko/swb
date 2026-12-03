@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 
 use super::backlog::{AUDIO_ONLY_BACKLOG_US, AudioBacklog, AudioItem};
 use super::opener::InputSpec;
+use super::rate::RateWindow;
 use super::shared::{
     Counters, DemuxWait, FrameShare, Progress, RING_FRAMES, SeekCmd, Shared, State, ThreadEvent,
     VideoItem,
@@ -57,6 +58,7 @@ const READ_WAIT_LOG: Duration = Duration::from_millis(100);
 /// at once (or by the external consumer's timed wait), so a playing element
 /// does not wait for the look.
 const INPUT_POLL: Duration = Duration::from_millis(25);
+
 /// The longest wait of [`DemuxWorker::decode_while_input_is_late`].
 const INPUT_POLL_MAX: Duration = Duration::from_millis(200);
 
@@ -285,6 +287,9 @@ struct DemuxWorker {
     eof: bool,
     /// The current buffered range: its start and end (media time).
     range: Option<(i64, i64)>,
+    /// The packets of the last seconds (the rate of a stream,
+    /// `Pipeline::input_rate`).
+    rate: RateWindow,
     /// Audio packets read while the ring was full, and the new
     /// configurations of a media source between them; the bytes of the
     /// packets.
@@ -399,6 +404,7 @@ impl DemuxWorker {
             read_any: false,
             eof: false,
             range: None,
+            rate: RateWindow::default(),
             // Without video the thread waits for room in the ring when the
             // backlog holds 2 s of packets (M16 step 2a); with video the
             // audio can lie far ahead of the video in the file.
@@ -828,7 +834,11 @@ impl DemuxWorker {
     }
 
     fn add_buffered(&mut self, packet: &Packet) {
+        let size = packet.size() as u64;
         let Some(pts) = packet.pts_us() else {
+            // The bytes are in the stream all the same (the rate counts
+            // them).
+            self.rate.add_untimed(size);
             return;
         };
         // Media times start at 0 (an AAC priming packet has a negative
@@ -840,9 +850,17 @@ impl DemuxWorker {
             None => (start, end),
         };
         self.range = Some((s, e));
+        // The rate of the media in the packets: the bytes over the time that
+        // the last seconds of packets cover, once that is long enough to mean
+        // something (`rate.rs`).
+        self.rate.add(start, end, size);
+        let rate = self.rate.rate();
         let mut st = self.shared.lock();
         if st.run == self.run {
             st.add_buffered(s, e);
+            if rate.is_some() {
+                st.input_rate = rate;
+            }
         }
     }
 
@@ -1100,9 +1118,12 @@ impl DemuxWorker {
     /// Runs a seek: the demuxer goes to the key frame at or before the
     /// target, the queues and the ring are flushed, the decoders flush and
     /// drop what comes before the target. A source that cannot seek opens
-    /// again and plays from the start.
+    /// again and plays from the start; a live audio stream (no duration)
+    /// plays from the target instead, from the bytes that its byte source
+    /// kept (M16 step 3a).
     fn seek(&mut self, cmd: SeekCmd) -> Result<(), MediaError> {
         let mut target = cmd.target_us;
+        let mut live_seek = false;
         if let Input::Feed(feed) = &mut self.input {
             // The track buffers are seekable: each track looks up the GOP at
             // the target.
@@ -1125,8 +1146,20 @@ impl DemuxWorker {
                 Err(e) => log::warn!("media pipeline: the seek failed, decoding on: {e}"),
             }
         } else {
-            // A stream: from the start (ADR 0047 section 7; Chromium).
-            target = self.timeline.start_us;
+            // A stream: from the start (ADR 0047 section 7; Chromium). A live
+            // stream that reads no video goes to its target (M16 step 3a): the
+            // reopened demuxer reads the bytes that the cache keeps from the
+            // start, and the audio before the target is dropped. The element
+            // says that the stream is live (`cmd.live`: no duration yet, as
+            // the element sees it) and only asks for a target inside what the
+            // stream delivered. This is the one place that decides it; the
+            // owner reads `State::live_seek`.
+            live_seek = cmd.live && self.video_stream.is_none();
+            target = if live_seek {
+                target.max(self.timeline.start_us)
+            } else {
+                self.timeline.start_us
+            };
             if self.read_any {
                 self.reopen()?;
             }
@@ -1138,6 +1171,7 @@ impl DemuxWorker {
                 return Ok(());
             }
             st.demux_epoch = cmd.epoch;
+            st.live_seek = live_seek;
             st.ring_base = None;
             st.audio_end_us = None;
             if let Some(ring) = &self.ring {
@@ -1169,6 +1203,7 @@ impl DemuxWorker {
         }
         self.eof = false;
         self.range = None;
+        self.rate.clear();
         Ok(())
     }
 

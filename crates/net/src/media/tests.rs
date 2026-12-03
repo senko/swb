@@ -486,12 +486,13 @@ fn an_endless_stream_stays_within_its_memory_and_ends_with_the_reader() {
     let opts = options(8 * MIB, 2 * MIB, ReadAhead::Bytes(MIB as u64));
     let mut resource = loader.open_media_with(request(server.url("/v.mp4")), opts);
     let handle = resource.handle();
-    // Nothing reads: the job waits when the target is reached.
+    // Nothing reads: the job waits when the window of a live stream is full
+    // (M16 step 3a: 64 KiB before the owner has told the rate).
     assert!(is_pattern(0, &read_exact(&mut resource, 10)));
-    wait_for("the target", || handle.stats().cached_bytes >= MIB);
+    wait_for("the window", || handle.stats().idle);
     thread::sleep(Duration::from_millis(200));
     assert!(
-        handle.stats().cached_bytes <= MIB + 2 * BLOCK,
+        handle.stats().cached_bytes <= 64 * 1024 + 2 * BLOCK,
         "{:?}",
         handle.stats()
     );
@@ -510,6 +511,145 @@ fn an_endless_stream_stays_within_its_memory_and_ends_with_the_reader() {
     drop(resource);
     drop(handle);
     wait_for("the connection closed", || server.live_connections() == 0);
+}
+
+/// The bytes that the network delivered, once the count stood still for
+/// 300 ms (the job waits).
+fn settled_received(handle: &MediaHandle) -> u64 {
+    let mut last = handle.stats().received_bytes;
+    let mut since = Instant::now();
+    while since.elapsed() < Duration::from_millis(300) {
+        thread::sleep(Duration::from_millis(10));
+        let now = handle.stats().received_bytes;
+        if now != last {
+            last = now;
+            since = Instant::now();
+        }
+    }
+    last
+}
+
+/// M16 step 3a: the job of a live stream (no size, no ranges, no duration)
+/// reads a window ahead of the reader and leaves the rest in the socket, as
+/// Chromium does (the burst of a station, an element that does not play):
+/// `STREAM_WINDOW_SECONDS` of media by the rate that the owner tells, at least
+/// 32 KiB; the resource is idle while the window is full.
+#[test]
+fn a_live_stream_is_read_a_window_ahead_and_the_rate_sets_the_window() {
+    let server = TestServer::start(vec![("/live", Route::new(Body::Endless))]);
+    let loader = loader();
+    let mut resource = loader.open_media(request(server.url("/live")));
+    let handle = resource.handle();
+    // 96 kbit/s: 2.25 s are 27,000 bytes, so the least window of 32 KiB holds.
+    handle.set_stream_rate(Some(12_000.0));
+    assert!(is_pattern(0, &read_exact(&mut resource, 100)));
+    wait_for("the window", || handle.stats().idle);
+    let received = settled_received(&handle);
+    assert!(
+        (32 * 1024..=2 * 32 * 1024 + 100).contains(&received),
+        "received {received}"
+    );
+    assert!(handle.stats().idle);
+    // A higher rate makes a larger window: 256 kbit/s are 72,000 bytes.
+    handle.set_stream_rate(Some(32_000.0));
+    wait_for("the larger window", || {
+        handle.stats().received_bytes > 72_000
+    });
+    let received = settled_received(&handle);
+    assert!(
+        (72_000..=72_000 + 32 * 1024 + 100).contains(&received),
+        "received {received}"
+    );
+    // The reader that takes bytes lets the job read on: the cache stays a
+    // window ahead of it, to the end of 2 MiB.
+    let mut at = 100;
+    while at < 2 * MIB as u64 {
+        assert!(is_pattern(at, &read_exact(&mut resource, 50_000)));
+        at += 50_000;
+    }
+    let received = settled_received(&handle);
+    assert!(
+        received >= at + 72_000 && received <= at + 72_000 + 32 * 1024,
+        "received {received} at {at}"
+    );
+    assert!(handle.stats().idle);
+}
+
+/// The window has an upper bound (review of step 3a): a rate that a hostile
+/// stream makes huge (one packet of a megabyte in half a second, or a bit rate
+/// that its header claims) gives at most the read-ahead of a file, 15 MiB, and
+/// a rate that is NaN, infinite, zero or negative gives the window of an
+/// unknown rate.
+#[test]
+fn the_window_of_a_live_stream_has_an_upper_bound() {
+    let server = TestServer::start(vec![("/live", Route::new(Body::Endless))]);
+    let loader = loader();
+    let mut resource = loader.open_media(request(server.url("/live")));
+    let handle = resource.handle();
+    handle.set_stream_rate(Some(1e12));
+    assert!(is_pattern(0, &read_exact(&mut resource, 100)));
+    wait_for("the window", || handle.stats().idle);
+    let received = settled_received(&handle);
+    let cap = 15 * MIB as u64;
+    assert!(
+        (cap..=cap + 32 * 1024 + 100).contains(&received),
+        "received {received}, the cap is {cap}"
+    );
+    assert!(handle.stats().idle);
+}
+
+/// A rate that is not a finite number above zero is the window of an unknown
+/// rate (64 KiB, and a read of 32 KiB).
+#[test]
+fn a_rate_that_is_not_a_number_gives_the_unknown_window() {
+    for (rate, most) in [
+        (f64::NAN, 3 * 64 * 1024),
+        (0.0, 3 * 64 * 1024),
+        (-5.0, 3 * 64 * 1024),
+        (f64::INFINITY, 3 * 64 * 1024),
+    ] {
+        let server = TestServer::start(vec![("/live", Route::new(Body::Endless))]);
+        let loader = loader();
+        let mut resource = loader.open_media(request(server.url("/live")));
+        let handle = resource.handle();
+        handle.set_stream_rate(Some(rate));
+        assert!(is_pattern(0, &read_exact(&mut resource, 100)));
+        wait_for("the window", || handle.stats().idle);
+        let received = settled_received(&handle);
+        assert!(received <= most, "rate {rate}: received {received}");
+    }
+}
+
+/// A live stream that a duration is known for is no live stream: its job reads
+/// ahead as the read-ahead says (the window is off), and a stream whose
+/// duration the owner never tells stays within the window.
+#[test]
+fn a_duration_turns_the_window_of_a_stream_off() {
+    let server = TestServer::start(vec![("/s", Route::new(Body::Endless))]);
+    let loader = loader();
+    let opts = options(32 * MIB, 4 * MIB, ReadAhead::Bytes(4 * MIB as u64));
+    let mut resource = loader.open_media_with(request(server.url("/s")), opts);
+    let handle = resource.handle();
+    assert!(is_pattern(0, &read_exact(&mut resource, 10)));
+    wait_for("the window", || handle.stats().idle);
+    let held = settled_received(&handle);
+    assert!(held <= 3 * 64 * 1024, "received {held}");
+    handle.set_duration(Some(200.0));
+    wait_for("the read-ahead", || {
+        handle.stats().received_bytes >= 4 * MIB as u64
+    });
+}
+
+/// The runs of bytes that the cache holds (`buffered` of an audio file).
+#[test]
+fn the_cached_ranges_are_the_runs_of_bytes_in_the_cache() {
+    let server = TestServer::start(vec![("/v.mp3", Route::bytes(pattern(300_000)))]);
+    let loader = loader();
+    let mut resource = loader.open_media(request(server.url("/v.mp3")));
+    let handle = resource.handle();
+    assert_eq!(resource.size(), Some(300_000));
+    assert_eq!(read_to_end(&mut resource), pattern(300_000));
+    assert_eq!(handle.cached_ranges(), vec![(0, 300_000)]);
 }
 
 #[test]

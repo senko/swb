@@ -236,4 +236,10 @@ Details and reasons are in [ADR 0025](adr/0025-javascript-approach.md).
   client's fallback (HTTP long polling) fails in swb. M16 finds why the
   polling fails and fixes it if the fix is small; `WebSocket` for pages
   goes to the backlog.
+- After step 2d (the polling works in swb, but the page's client never
+  tries it; only `WebSocket` would fix it), `WebSocket` for pages stays
+  in the backlog. The page's "now playing" data and its Socket.IO
+  timeout messages are a known miss of M16.
+- The owner confirmed the works list of M16, with 30 minutes of
+  playback against 10 for the memory check (works item 5).
 - The owner accepted target 9 (videojs.org) after M15.

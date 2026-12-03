@@ -8330,7 +8330,8 @@ and a fetch of the stream on 2026-12-03; step 1 measures the rest):
   cannot empty the audio queue of 1 s (the byte source reads a stream on
   up to about 15 MiB ahead of the reader). Step 1a found the cause (below).
 
-What "works" means at the end of M16 (draft; the owner confirms it):
+What "works" means at the end of M16 (confirmed by the owner on
+2026-12-03):
 
 1. The station page (JavaScript on, replay of the fixture and of a
    recorded stretch of the stream, served as a live stream: the recorded
@@ -8383,7 +8384,10 @@ What "works" means at the end of M16 (draft; the owner confirms it):
    every 21 s. The audio does not depend on it. Owner, 2026-12-03: find
    why the polling fails and fix it if the fix is small (then the page
    gets its data by polling, and the error goes); `WebSocket` for pages
-   goes to the backlog. The other targets keep their scores with
+   goes to the backlog. Step 2d found that only `WebSocket` fixes it
+   (the page's client never tries polling); owner, 2026-12-03: it stays
+   in the backlog, and this message and the missing "now playing" data
+   are a known miss of M16. The other targets keep their scores with
    JavaScript on and off. Without the `media` feature swb builds and
    passes its tests.
 
@@ -8588,18 +8592,75 @@ Steps:
      - The hostile case `media-endless-body` now plays the whole 2 s
        (Chromium 0.88 s; a departure from the partial blocks of 2c and the
        backlog decode).
-3. The element on live streams (item 6: `buffered`, `seekable`,
-   `durationchange` and `ended` at the end, `src = ""`, a `new Audio(url)`
-   that is not played reads about 2.25 s; the probe cases of step 1b run
-   on swb), swb's replay of the fixture's stream as a live stream (item
-   1), the other stream forms (item 7), hostile live streams (item 8).
-   From the review of
-   step 1b: a compact committed file of Chromium's answers to the 22
-   probe cases (now only in the local `out/m16-s1b/`); the cases with
-   `--with-swb` (their page waits with timers and compares the server's
-   clock: real time, not virtual time); the replay tool offline also for
-   WebSockets (a host resolver rule in Chromium's arguments, with a
-   test); the process sampler with `Pss` and per-process CPU deltas.
+3. The element and the page, three `implementer` sessions one after the
+   other (each changes the media element or the tools of the one before):
+   - 3a, the element on live streams (item 6;
+     `docs/live-audio-diagnosis.md` 9.2 to 9.6 and 9.11 "Step 3"):
+     `seekable` `[0, Infinity)` while the stream runs; `buffered` from
+     the byte source (the data received, as Chromium; for a file too,
+     which step 2a cut to the backlog); `canplaythrough` after
+     `playing`; `src = ""` after `pause()` (`abort`, `emptied`,
+     `loadstart`, `error` code 4, the connection closed at once); a seek
+     inside and past `buffered`; `preload`: an element that does not play
+     reads about 2.25 s of a live stream and suspends (swb's byte source
+     reads up to 15 MiB ahead); `volume` and `muted`. A compact committed
+     file of Chromium's answers to the 22 probe cases (now only in the
+     local `out/m16-s1b/`) and the cases with `--with-swb` (their page
+     waits with timers and compares the server's clock: real time, not
+     virtual time), with `DEPARTURES` for what is left (from the review
+     of step 1b).
+
+     Done (2026-12-03), with one review fix round:
+     - Chromium's answers to the 23 cases are committed
+       (`tools/probes/live-audio-chromium.json`, three runs, `swbtools
+       live-answers`); `swbtools live-cases` runs them on swb in real time
+       and compares the events, their order and times (50 ms), the
+       states, `buffered` (its structure strict, its lead within bounds)
+       and the end; `live_compare.DEPARTURES` lists what is left, per case
+       and field, with reasons. 23 of 23 pass (22 of 23 failed before).
+     - The byte source reads a live stream (no size, no ranges, no
+       duration) only 2.25 s of media ahead of its reader (at most 15
+       MiB); the rate comes from the demuxer's packets of the last 4 s.
+       The rest of a burst stays in the socket, as in Chromium; an element
+       that is not played reads about 130 KB of a 1.1 MB burst and
+       suspends.
+     - `readyState` 3 at the first data; 4 with `progress`, `suspend`,
+       `canplaythrough` and `networkState` 1 when the window is full (25
+       ms after `playing`; Chromium 24 to 45 ms). `seekable` `[0,
+       Infinity)` while the stream runs. `buffered` empty before the first
+       data; for an audio file the cached bytes by the file's rate. A seek
+       inside `buffered` plays from the target, past it `seeking` and
+       `waiting` stay (no request); after the end by close a seek is
+       clamped into `seekable` (`[0, 0]`). `src = ""` and
+       `volume`/`muted` were equal already (tests added).
+     - Works item 3 holds: `playing` 239 ms with the burst, 1,024 ms
+       without, no stall in 40 s; the pauses as in step 2e. Hostile media
+       set 33 of 33.
+     - Departures left: `buffered` up to 0.8 s further ahead (the backlog
+       and the ring count); the slow streams (steps 2c and 2e: earlier
+       start, fewer stalls, but 12 against 5 on `slow-link`); `waiting`
+       2.2 s later at a long pause (swb plays the partial block);
+       `durationchange` 0.5 to 0.7 s early at the end; `networkState` 1
+       where Chromium has 2 after a seek; the stream opens at 30,000
+       bytes (Chromium 32 KiB).
+     - Found: a TCP reset ends a stream (to 3b).
+   - 3b, the other stream forms (item 7: the forms that Icecast and
+     Shoutcast servers send, first measured in Chromium with probe
+     cases; synthetic test streams) and hostile live streams (item 8, in
+     the hostile set). From step 3a: a TCP reset (and a TLS stream cut
+     without `close_notify`) is the end of a body without a length in
+     ureq 3.4.2, so swb ends a live stream where Chromium waits (works
+     item 4: a lost connection is a wait); the transport must tell a
+     reset from a close. A seek on a live stream after the cache evicted
+     the start (64 MiB, about 35 minutes at 256 kbit/s) waits at the
+     missing block: `buffered` and the seek start at the first cached
+     block.
+   - 3c, the page (item 1): swb's replay of the fixture with the
+     recording served as a live stream; the first view, the spinner and
+     the stop button, stop and play again. From the review of step 1b:
+     the replay tool offline also for WebSockets (a host resolver rule
+     in Chromium's arguments, with a test); the process sampler with
+     `Pss` and per-process CPU deltas (for item 5 in step 4).
 4. The exit test of M16, then the maintenance.
 
 ## Pending decisions
@@ -8619,12 +8680,14 @@ Steps:
   handshake through the loader (cookies, CORS-free origin check,
   proxies), frames and masking, `binaryType`, close codes, limits on
   message size and count, the events in the event loop, and the replay
-  tool (which intercepts HTTP only; step 1b's review).
-- Media (step 2c's review): the hostile case `media-endless-body` (a 55
-  KB file of 2 s, then an open connection) plays to about 1.0 s in swb
-  since step 2c (the case reports the position rounded to 0.1 s),
-  Chromium to 0.88 s, and both wait without an error (since step 2b).
-  Where each stops in the 2 s file is not explained.
+  tool (which intercepts HTTP only; step 1b's review). Owner, 2026-12-03,
+  after step 2d: still not in M16.
+- Media (step 3a's fix round): in the probe case `pause-40-catchup`,
+  `canplay` and `playing` after the stall have `readyState` 3 and
+  `networkState` 2 in some runs (1 of 3), where Chromium has 4 and 1:
+  the resume sees the window full only sometimes (a race between the
+  demux thread and the byte source; inferred). A departure in
+  `live_compare.py` (`_CATCH_UP`) for now.
 
 ## Backlog from M15
 
@@ -9270,7 +9333,8 @@ Steps:
   failed once in a loaded `just check-media` run (two module loads in the
   other order; a 900 ms timer) and passed in the next two runs. Again in
   the `just check-media` run of feature 7b (passed 3 of 3 alone), and in
-  the `just check-media-no-asan` run of M15 step 5 (passed alone).
+  the `just check-media-no-asan` run of M15 step 5 (passed alone), and in
+  the `just check` run of M16 step 3a (`im` before `is`; passed alone).
 - Media pipeline (feature 5): the time of `Report::Buffered` depends on
   the demuxer's read-ahead and is not deterministic in virtual time
   (like network progress).

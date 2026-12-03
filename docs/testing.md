@@ -1917,7 +1917,11 @@ use `javascript: true` and these probe features, added in M14 step 1:
   a case's `js_timeout_s` (M16 step 1b) changes the 90 s.
 - `live` (case, with `http: true`; M16 step 1b): plain audio files that the
   server serves as live streams (`HTTP/1.0 200` without a length, a burst,
-  then the bit rate; "Live streams in Chromium" below).
+  then the bit rate; "Live streams in Chromium" below). With `--with-swb`
+  a live case runs on swb in real time with the case's `js_timeout_s` as
+  swb's `--timeout`, and swb's value is compared with Chromium's run of the
+  case by `live_compare` (events, times, states; "Live streams in swb"
+  below), not as text.
 
 A `js` query waits for media events with a promise. The queries run
 through Playwright's `evaluate`, which carries **user activation**
@@ -2433,6 +2437,7 @@ out. Code: `tools/swbtools/live_stream.py` (recorder, plan, server),
 | `swbtools media-gui live:playing:full:SECONDS --audio pw-private --live-dir DIR [plan options] [--quantum N]` | The same page in the GUI with sound on the private PipeWire daemon (its isolation proof first): a click starts it; the null sink's monitor is recorded (`--record-dir`); the marks come through the console into the log (no automation server in a run with sound); the gap finder compares the record with the recording decoded by `ffmpeg`. `--live-url URL` plays another stream (the real station: network) and `--live-page URL --live-click X,Y` runs a real page and clicks at a point of its viewport; both have no reference, so the result lists the silent runs only. `--quantum N` starts the daemon with a fixed cycle of N frames (512 default; Bluetooth sinks run 1024 to 8192). `--rust-log-extra swb_media=debug,swb_net::media=debug` adds the levels (below). |
 | `swbtools live-chromium RECORDING --seconds 300 [plan options] [--idle-s 20]` | M16 step 1b: Chromium (muted) plays the stream on the same page; the time to `playing`, the events, the media time, and the CPU and the resident memory of the Chromium process tree (idle page, then every 5 s). `RECORDING` is a recording directory or a plain audio file ("Live streams in Chromium" below). |
 | `swbtools live-analyze PROBE_JSON [--case NAME] [--events]` | The analysis of the cases of `swbtools probe tools/probes/live-audio.json --json` output, with the same numbers as `live-headless`. |
+| `swbtools live-answers RUN.json...` / `swbtools live-cases [--case NAME] [--jobs N]` | M16 step 3a: the committed answers of Chromium to the 23 probe cases (`tools/probes/live-audio-chromium.json`) and swb's run of the cases against them, in real time ("Live streams in swb" below). |
 | `swbtools audio-gaps RECORD REFERENCE [--repeat N] [--json]` | The gap finder: `RECORD` is the WAV of `pw-private record` (32-bit float), `REFERENCE` the stream's bytes (or any file `ffmpeg` reads), decoded to 48 kHz stereo. Exit 1 when the record is not clean. |
 
 **The gap finder** cuts the record into segments of sound at its runs of digital
@@ -2486,7 +2491,10 @@ the live route of the replay. Code: `tools/swbtools/live_stream.py` (`file_recor
 `test_procsample.py`, `test_live_route.py` (localhost only, no network).
 
 **Test streams** (committed, `fixtures/media/`, made by `tools/media/generate.py live-mp3.mp3
-live-aac.aac` with the machine's `ffmpeg`, bit-exact): `live-mp3.mp3` (MPEG-1 Layer III, 44.1 kHz,
+live-aac.aac live-webm-vp8-vorbis.webm` with the machine's `ffmpeg`, bit-exact;
+`live-webm-vp8-vorbis.webm` is 4 s of VP8 and Vorbis in WebM live mode, 151,122 bytes, with no
+duration: the stream of the `audio` element that seeks in a live stream with a video track,
+`media_live.rs`): `live-mp3.mp3` (MPEG-1 Layer III, 44.1 kHz,
 stereo, CBR 96 kbit/s, 60.03 s, 720,353 bytes: no ID3 tag, no Xing frame, whole frames to the end) and
 `live-aac.aac` (AAC-LC in ADTS, 44.1 kHz, stereo, 64 kbit/s, 60.02 s, 514,698 bytes). The content is a
 stereo sweep with a pulse of 1 Hz (left 300 Hz up by 20 Hz a second, right 500 Hz up by 10 Hz a second),
@@ -2551,6 +2559,63 @@ sends the requests of the stream (that the fixture lacks) to `URL`, the address 
 live-serve DIR` prints. Chromium refuses a public page's request to the loopback address (local
 network access), so the replay turns `LocalNetworkAccessChecks` off then (`browser.disable_features`).
 With `--init-script tools/player/player-log.js` the log has every call and event of the element.
+
+### Live streams in swb (M16 step 3a)
+
+Chromium's answers to the live probe cases are committed, and swb runs the same cases and
+compares with them. Code: `tools/swbtools/live_compare.py` (the answers and the comparison),
+`live_cases.py` (the swb run), `probe.py` (`probe --with-swb` for a live case); tests
+`tools/tests/test_live_compare.py` (no swb, no Chromium).
+
+- **The answers** (`tools/probes/live-audio-chromium.json`, 65 KB): for each of the 23 cases of
+  `tools/probes/live-audio.json` the events in order, each with the time in ms after the click
+  (the median of three Chromium runs, `t_min` and `t_max`), `readyState`, `networkState`,
+  `duration`, `seekable`, `buffered` and `currentTime` at the event; `progress` and `suspend`
+  once with their count; the end state, the least and the greatest `buffered` ahead of the media
+  time while playing (from 1 s after the first `playing`), the rate of the media time and the
+  stalls, the values that the case measures itself (a seek is its offset from the target and the
+  distance moved in 3 s, so that it does not depend on the length of `buffered`), and the
+  server's view. `swbtools live-answers RUN.json...` makes the file from runs of `swbtools probe
+  tools/probes/live-audio.json --json` (it was made from `out/m16-s1b/chromium-b1..b3.json`,
+  the runs of step 1b). Chromium's runs have the same events in the same order; the times differ
+  by 1 to 32 ms.
+- **`swbtools live-cases [--case NAME]... [--jobs N] [--verbose] [--swb BIN] [--out DIR]`**: runs
+  the cases on the swb binary (the release build with media; `--headless --js` with the steps and
+  the `--eval` of the case, **in real time**: the cases wait with timers against the live
+  server's clock, so the swb run is not in virtual time (`--virtual-time` is never passed), and
+  its `--timeout` is the case's `js_timeout_s`, as the eval of a case waits up to 30 to 80 s) and
+  compares each with the answers; Chromium is not started. The cases run `--jobs` at a time (the
+  numbers do not depend on the load; the whole file takes 17 minutes in one job, 6 minutes
+  with 6). It prints, for each case, the checks that differ (all with `--verbose`) and exits 1
+  when a difference is not in `DEPARTURES`. `swbtools probe tools/probes/live-audio.json
+  --with-swb` does the same inside the probe run (swb's value compared with that run of
+  Chromium, not the committed file; it also starts Chromium).
+- **The checks** (`live_compare.compare_case`): `events` (the events without `progress` and
+  `suspend`, in the same order; the differences listed), `event-times` (every matched event
+  within 50 ms; 200 ms for an event before the click, the cases that make the element 6 s
+  before it, because Playwright adds 50 to 140 ms to the wait), `states` (`readyState`, `networkState`, `duration`, `seekable`, `error` equal
+  and `currentTime` within 0.15 s at every matched event), `buffered` (the structure: empty where
+  Chromium's is, the same number of ranges, the same starts within 0.05 s; strict in every case),
+  `buffered-lead` (where Chromium has 1.5 s or more ahead, swb's lead at most 0.85 s more
+  (`LEAD_MORE_S`) and 0.05 s less (`LEAD_LESS_S`), and 1.4 s less at `canplaythrough`
+  (`LEAD_LESS_AT`): the bounded departure of the demuxer's backlog of 2 s and the ring of 1 s,
+  which count as buffered in swb; the measured extremes are in the constants), `quiet` (`progress`
+  and `suspend` present as in Chromium, the first at the same time), `end` (the state after the
+  run: `readyState`, `networkState`, `duration`, `seekable`, `paused`, `ended`), `buffered-ahead`
+  (the range ahead of the position while playing: swb's least at most 0.05 s below Chromium's
+  least, its greatest at most 0.85 s above Chromium's greatest), `stats` (the rate of the media
+  time within 0.02, the number of stalls), `server` (the number of requests, each `Range` header,
+  who closed the connection) and `extra` (the case's own values).
+- **`DEPARTURES`** (`live_compare.py`): `(case, check)` to the reason that swb differs; there
+  is no wildcard. `STATE_DEPARTURES` does the same for one field of `states` (`(case, field)`:
+  `rs`, `ns`, `d`, `sk`, `er`, `ct`), so that the other fields of the case still fail on a
+  difference; `END_DEPARTURES` does it for one field of the end state (`slow-link`: the end
+  `readyState` is 2 or 3 as the run ends in or out of a stall). `TRUNCATE_AFTER` compares a case only up to its first event of a name (`slow-link`:
+  up to the first `playing`; what follows is the stalls of a link that is slower than the media,
+  compared as a count in `stats`). A listed difference is printed as `~` with its reason and does
+  not fail the run; a difference that is not listed fails (`!`). The list is in the notes of ADR
+  0047, "Implementation notes (M16 step 3a)". The committed answers are the median of three
+  runs of Chromium (the diagnosis, `docs/live-audio-diagnosis.md` 9.10, made six).
 
 ### The videojs.org player (M15 step 1a)
 

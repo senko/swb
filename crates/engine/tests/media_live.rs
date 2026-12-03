@@ -68,8 +68,18 @@ fn open_page(steps: Vec<Step>) -> (Page, Arc<LiveSite>) {
 
 /// [`open_page`] with the page clock in `mode`.
 fn open_page_in(mode: ClockMode, steps: Vec<Step>) -> (Page, Arc<LiveSite>) {
+    open_page_with(mode, MP3, 2, steps)
+}
+
+/// [`open_page_in`] for a stream of the file `file`, `repeat` times.
+fn open_page_with(
+    mode: ClockMode,
+    file: &str,
+    repeat: usize,
+    steps: Vec<Step>,
+) -> (Page, Arc<LiveSite>) {
     let html = format!("<!DOCTYPE html>{HELPERS}<body>");
-    let site = Arc::new(LiveSite::new(FOLDER, &html, MP3, 2, steps));
+    let site = Arc::new(LiveSite::new(FOLDER, &html, file, repeat, steps));
     let mut page = common::new_page(
         Arc::clone(&site) as Arc<dyn Fetcher>,
         2,
@@ -384,5 +394,357 @@ fn a_stream_that_trickles_underruns_but_is_not_stalled() {
         assert!(!order.contains(&"stalled".to_owned()), "{order:?}");
         assert_eq!(got["end"]["err"], Value::Null, "{got}");
         assert_eq!(got["end"]["ended"], false, "{got}");
+    });
+}
+
+/// The element on a live stream (M16 step 3a; Chromium, `docs/live-audio-
+/// diagnosis.md` 9.2 and 9.3): `canplay` and `playing` come at
+/// `HAVE_FUTURE_DATA`, and `canplaythrough` follows them with `progress` and
+/// `suspend`, `readyState` 4 and `networkState` idle, when the byte source stops
+/// reading ahead. `buffered` is empty at `loadedmetadata`, `seekable` is `[0,
+/// Infinity)` and `duration` `Infinity` while the stream runs.
+#[test]
+fn a_live_stream_is_at_future_data_until_the_byte_source_stops_reading() {
+    on_page_thread(|| {
+        let (mut page, site) = open_page(vec![Step::Send(BURST), Step::Gate("never")]);
+        let got = evaluate(
+            &mut page,
+            "(async () => {
+              t0 = performance.now();
+              const a = new Audio('live');
+              watch(a);
+              const at = [];
+              for (const n of ['loadedmetadata', 'canplay', 'playing', 'canplaythrough']) {
+                a.addEventListener(n, () => at.push([n, a.buffered.length, a.seekable.length ? a.seekable.end(0) : -1, a.readyState, a.networkState]));
+              }
+              await a.play();
+              await sleep(3000);
+              const b = a.buffered;
+              return {log, at, d: a.duration, sk: [a.seekable.length, a.seekable.start(0), a.seekable.end(0)],
+                      ct: a.currentTime, rs: a.readyState, ns: a.networkState, nb: b.length,
+                      b0: b.start(0), b1: b.end(b.length - 1)};
+            })()",
+        );
+        let order = names(&got["log"]);
+        assert_eq!(
+            order,
+            [
+                "waiting",
+                "loadstart",
+                "durationchange",
+                "loadedmetadata",
+                "canplay",
+                "playing",
+                "progress",
+                "suspend",
+                "canplaythrough"
+            ],
+            "{got}"
+        );
+        // The states at the events: no range before the data, `seekable`
+        // reads Infinity (null in JSON), 3 and then 4 with the network idle.
+        let at = got["at"].as_array().unwrap();
+        assert_eq!(
+            at[0],
+            serde_json::json!(["loadedmetadata", 0, null, 1, 2]),
+            "{got}"
+        );
+        assert_eq!(at[1][3], 3, "{got}");
+        assert_eq!(at[1][4], 2, "{got}");
+        assert_eq!(at[2][3], 3, "{got}");
+        assert_eq!(at[3][3], 4, "{got}");
+        assert_eq!(at[3][4], 1, "{got}");
+        assert_eq!(got["d"], Value::Null, "duration Infinity: {got}");
+        assert_eq!(got["sk"], serde_json::json!([1, 0, null]), "{got}");
+        assert_eq!(
+            (got["rs"].clone(), got["ns"].clone()),
+            (4.into(), 1.into()),
+            "{got}"
+        );
+        // One range from 0, ahead of the position by what the demuxer read
+        // (a few seconds in real time; in virtual time the pipeline decodes
+        // what the page needs), not the burst.
+        assert_eq!(got["nb"], 1, "{got}");
+        assert_eq!(got["b0"], 0, "{got}");
+        let ahead = got["b1"].as_f64().unwrap() - got["ct"].as_f64().unwrap();
+        assert!(
+            (0.0..=4.0).contains(&ahead),
+            "buffered {ahead} s ahead: {got}"
+        );
+        // The rest of the burst stays in the socket: the byte source read a
+        // window and what the demuxer used (3 s of playing: 36 KB), not the
+        // 1.1 MB.
+        assert!(
+            site.bytes_read() < 300_000,
+            "{} bytes read",
+            site.bytes_read()
+        );
+    });
+}
+
+/// An element that is not played reads about 2.25 s of a live stream and
+/// suspends (Chromium, `new Audio(url)`, `preload` `auto`, the 1.fm page's stop
+/// makes one): `suspend`, `canplaythrough`, `readyState` 4, no more bytes in
+/// 10 s of page time; `play()` then plays from position 0 (the audio that it
+/// has, not the live edge) at once. M16 step 3a.
+#[test]
+fn an_element_that_is_not_played_reads_a_window_of_a_live_stream_and_suspends() {
+    on_page_thread(|| {
+        let (mut page, site) = open_page(vec![Step::Send(BURST), Step::Gate("never")]);
+        let got = evaluate(
+            &mut page,
+            "(async () => {
+              t0 = performance.now();
+              const a = new Audio('live');
+              watch(a);
+              await sleep(500);
+              const early = state(a);
+              await fetch('__wait');
+              await sleep(10000);
+              const idle = state(a);
+              const idleLog = log.length;
+              const b = a.buffered;
+              const end = b.length ? b.end(b.length - 1) : -1;
+              await a.play();
+              const started = state(a);
+              await sleep(2000);
+              return {log, early, idle, idleLog, end, started, played: state(a)};
+            })()",
+        );
+        let order = names(&got["log"]);
+        assert_eq!(
+            order[..got["idleLog"].as_u64().unwrap() as usize],
+            [
+                "loadstart",
+                "durationchange",
+                "loadedmetadata",
+                "canplay",
+                "progress",
+                "suspend",
+                "canplaythrough"
+            ],
+            "{got}"
+        );
+        assert_eq!(
+            (got["idle"]["rs"].clone(), got["idle"]["ns"].clone()),
+            (4.into(), 1.into())
+        );
+        let end = got["end"].as_f64().unwrap();
+        assert!((1.0..=5.0).contains(&end), "buffered to {end}: {got}");
+        // Nothing but the window was read (the burst is 1.1 MB).
+        let read = site.bytes_read();
+        assert!(
+            read < 200_000,
+            "{read} bytes read by an element that does not play"
+        );
+        // `play()`: from the start, with the audio that it has.
+        assert!(got["started"]["ct"].as_f64().unwrap() < 0.5, "{got}");
+        let moved = got["played"]["ct"].as_f64().unwrap();
+        assert!(
+            (1.5..=2.5).contains(&moved),
+            "moved to {moved} after 2 s: {got}"
+        );
+        assert_eq!(got["played"]["err"], Value::Null, "{got}");
+        assert_eq!(site.requests(), 1, "one request: {got}");
+    });
+}
+
+/// A seek on a live stream (Chromium, 9.6): a time inside `buffered` plays
+/// from there at once (`seeking`, `waiting`, `seeked`, `canplay`, `playing`); a
+/// time past its end shows `seeking` and `waiting` and never `seeked`, with no
+/// new request: the position is the target, `readyState` 1 and nothing plays,
+/// until the next seek. `seekable` is `[0, Infinity)`, so no seek throws.
+#[test]
+fn a_seek_on_a_live_stream_plays_inside_buffered_and_waits_past_it() {
+    on_page_thread(|| {
+        let (mut page, site) = open_page(vec![Step::Send(BURST), Step::Gate("never")]);
+        let got = evaluate(
+            &mut page,
+            "(async () => {
+              t0 = performance.now();
+              const a = new Audio('live');
+              watch(a);
+              const ev = [];
+              for (const n of ['seeking', 'seeked', 'waiting', 'canplay', 'playing', 'canplaythrough', 'error']) {
+                a.addEventListener(n, () => ev.push(n));
+              }
+              await a.play();
+              await sleep(6000);
+              const out = {};
+              ev.length = 0;
+              a.currentTime = 1;
+              out.insideNow = a.currentTime;
+              await sleep(3000);
+              out.inside = {ct: a.currentTime, rs: a.readyState, ev: ev.slice(), paused: a.paused};
+              const end = a.buffered.end(a.buffered.length - 1);
+              ev.length = 0;
+              a.currentTime = end + 50;
+              await sleep(3000);
+              out.beyond = {ct: a.currentTime, target: end + 50, rs: a.readyState, ev: ev.slice(), seeking: a.seeking, paused: a.paused};
+              ev.length = 0;
+              a.currentTime = 1e6;
+              out.far = a.currentTime;
+              a.currentTime = 0;
+              await sleep(2000);
+              out.back = {ct: a.currentTime, rs: a.readyState, ev: ev.slice(), seeking: a.seeking, err: a.error && a.error.code};
+              return out;
+            })()",
+        );
+        assert_eq!(got["insideNow"], 1, "reads the target at once: {got}");
+        let inside = &got["inside"];
+        // From 1 s, 3 s later: about 4 s, playing.
+        let ct = inside["ct"].as_f64().unwrap();
+        assert!((3.6..=4.4).contains(&ct), "{got}");
+        assert_eq!(
+            inside["ev"],
+            serde_json::json!(["seeking", "waiting", "seeked", "canplay", "playing"]),
+            "{got}"
+        );
+        assert_eq!(inside["rs"], 3, "{got}");
+        let beyond = &got["beyond"];
+        assert_eq!(
+            beyond["ev"],
+            serde_json::json!(["seeking", "waiting"]),
+            "{got}"
+        );
+        assert_eq!(beyond["ct"], beyond["target"], "{got}");
+        assert_eq!(beyond["rs"], 1, "{got}");
+        assert_eq!(beyond["seeking"], true, "{got}");
+        assert_eq!(beyond["paused"], false, "{got}");
+        assert_eq!(got["far"], 1e6, "{got}");
+        let back = &got["back"];
+        assert_eq!(back["seeking"], false, "{got}");
+        assert!((1.5..=2.5).contains(&back["ct"].as_f64().unwrap()), "{got}");
+        assert_eq!(back["err"], Value::Null, "{got}");
+        assert_eq!(site.requests(), 1, "no new request: {got}");
+    });
+}
+
+/// Review of step 3a: the gate of a live seek is one for the demuxer and the
+/// owner. An `audio` element on a live stream that has a video track reads no
+/// video: it seeks inside `buffered` and reports the target as its position (the
+/// demuxer played from the target while the owner reported the start). The
+/// stream is `live-webm-vp8-vorbis.webm` (WebM in live mode: no duration; VP8
+/// and Vorbis, 4 s) that the server holds open after its last byte: it has no
+/// length and no ranges.
+#[test]
+fn an_audio_element_on_a_live_stream_with_video_seeks_inside_buffered() {
+    on_page_thread(|| {
+        let file = "fixtures/media/live-webm-vp8-vorbis.webm";
+        let size = std::fs::metadata(format!("{}/../../{file}", env!("CARGO_MANIFEST_DIR")))
+            .unwrap()
+            .len() as usize;
+        let (mut page, _site) = open_page_with(
+            ClockMode::Virtual,
+            file,
+            1,
+            vec![Step::Send(size), Step::Gate("never")],
+        );
+        let got = evaluate(
+            &mut page,
+            "(async () => {
+              const a = new Audio('live');
+              const ev = [];
+              for (const n of ['seeking', 'seeked', 'error']) a.addEventListener(n, () => ev.push(n));
+              await a.play();
+              await sleep(1500);
+              const out = {d: a.duration, seekable: a.seekable.length, buffered: a.buffered.length ? a.buffered.end(0) : null};
+              ev.length = 0;
+              a.pause();
+              a.currentTime = 1;
+              out.now = a.currentTime;
+              await sleep(1000);
+              out.after = state(a);
+              out.ev = ev.slice();
+              return out;
+            })()",
+        );
+        assert_eq!(got["d"], Value::Null, "Infinity: a live stream: {got}");
+        assert_eq!(got["now"], 1, "{got}");
+        assert_eq!(got["after"]["ct"], 1, "the target is the position: {got}");
+        assert_eq!(got["ev"], serde_json::json!(["seeking", "seeked"]), "{got}");
+    });
+}
+
+/// Review of step 3a: after the end by close the stream has a duration and
+/// `seekable` is `[0, 0]`: it is a file that cannot seek, and a seek clamps to
+/// its start (HTML "seek": the new position is clamped into `seekable`), as
+/// the pipeline does. Before the fix the demuxer (which had no duration)
+/// played from the target and the element reported the start.
+#[test]
+fn a_seek_after_the_end_by_close_goes_to_the_start() {
+    on_page_thread(|| {
+        let (mut page, _site) = open_page(vec![Step::Send(400_000), Step::Close]);
+        let got = evaluate(
+            &mut page,
+            "(async () => {
+              const a = new Audio('live');
+              const ev = [];
+              for (const n of ['seeking', 'seeked', 'waiting', 'playing', 'error', 'ended']) {
+                a.addEventListener(n, () => ev.push(n));
+              }
+              await a.play();
+              await sleep(60000);
+              const out = {end: state(a), seekable: [a.seekable.length, a.seekable.length ? a.seekable.end(0) : null]};
+              ev.length = 0;
+              a.currentTime = 10;
+              out.now = a.currentTime;
+              await sleep(2000);
+              out.after = state(a);
+              out.ev = ev.slice();
+              return out;
+            })()",
+        );
+        assert_eq!(got["end"]["ended"], true, "{got}");
+        assert_eq!(got["seekable"], serde_json::json!([1, 0]), "{got}");
+        assert_eq!(
+            got["now"], 0,
+            "the position is clamped into seekable: {got}"
+        );
+        assert_eq!(got["after"]["ct"], 0, "{got}");
+        assert_eq!(got["after"]["err"], Value::Null, "{got}");
+        assert_eq!(got["ev"], serde_json::json!(["seeking", "seeked"]), "{got}");
+    });
+}
+
+/// `pause()` and `src = ""` (the 1.fm page's stop): `abort`, `emptied`,
+/// `loadstart`, `error` with code 4, `networkState` 3, `readyState` 0, and the
+/// connection is closed at once (Chromium, 9.6). M16 step 3a.
+#[test]
+fn src_empty_after_pause_ends_the_load_and_closes_the_connection() {
+    on_page_thread(|| {
+        let (mut page, site) = open_page(vec![Step::Send(BURST), Step::Gate("never")]);
+        let got = evaluate(
+            &mut page,
+            "(async () => {
+              t0 = performance.now();
+              const a = new Audio('live');
+              watch(a);
+              await a.play();
+              await sleep(2000);
+              const before = log.length;
+              a.pause();
+              a.src = '';
+              const now = state(a);
+              for (let i = 0; i < 40; i++) await fetch('__wait');
+              return {log, before, now, after: state(a)};
+            })()",
+        );
+        let order = names(&got["log"]);
+        let after = &order[got["before"].as_u64().unwrap() as usize..];
+        assert_eq!(after, ["abort", "emptied", "loadstart", "error"], "{got}");
+        // (`error` is queued after the unit of `src = ""`: `now` has none yet.)
+        assert_eq!(got["after"]["err"], 4, "{got}");
+        for key in ["now", "after"] {
+            assert_eq!(got[key]["ns"], 3, "{got}");
+            assert_eq!(got[key]["rs"], 0, "{got}");
+            assert_eq!(got[key]["paused"], true, "{got}");
+        }
+        // The client closed its end: the body was dropped.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while site.closed() == 0 && std::time::Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(site.closed(), 1, "the connection was not closed: {got}");
     });
 }

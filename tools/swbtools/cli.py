@@ -31,6 +31,8 @@ from swbtools.lazy_cases import write_lazy_cases
 from swbtools.linebreak_tables import write_tables
 from swbtools.linebreaks import linebreaks
 from swbtools.live_audio import QUIET_EVENTS, analyze, event_lines, probe_values, run_headless
+from swbtools.live_cases import compare_cases
+from swbtools.live_compare import ANSWERS_FILE, build_answers, format_reports, write_answers
 from swbtools.live_cpu import chromium_run
 from swbtools.live_gui import LiveSetup, live_runner
 from swbtools.live_stream import (
@@ -402,6 +404,35 @@ def cmd_live_analyze(args: argparse.Namespace) -> int:
         if args.events:
             print("\n".join(event_lines(marks, () if args.all_events else QUIET_EVENTS)))
     return 0
+
+
+def cmd_live_answers(args: argparse.Namespace) -> int:
+    try:
+        texts = [Path(f).read_text(encoding="utf-8") for f in args.runs]
+        answers = build_answers(texts, args.source or "; ".join(Path(f).name for f in args.runs))
+    except (OSError, ValueError, KeyError) as error:
+        log.error("%s", error)
+        return 2
+    out = Path(args.out) if args.out else paths.repo_root() / ANSWERS_FILE
+    write_answers(out, answers)
+    print(f"{len(answers['cases'])} cases from {len(texts)} runs written to {out}")
+    return 0
+
+
+def cmd_live_cases(args: argparse.Namespace) -> int:
+    binary = swb.find_swb(args.swb)
+    if binary is None:
+        log.error("no swb binary: build one (release, with --features media) or give --swb")
+        return 2
+    try:
+        reports = compare_cases(
+            binary, args.case or [], args.answers, args.jobs, Path(args.out) if args.out else None
+        )
+    except (OSError, ValueError) as error:
+        log.error("%s", error)
+        return 2
+    print(format_reports(reports, args.verbose))
+    return 1 if any(r.failed for r in reports) else 0
 
 
 def cmd_audio_gaps(args: argparse.Namespace) -> int:
@@ -1239,6 +1270,44 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--events", action="store_true", help="list the events with their states")
     p.add_argument("--all-events", action="store_true", help="with --events: `progress` too")
     p.set_defaults(func=cmd_live_analyze)
+
+    p = commands.add_parser(
+        "live-answers",
+        help="make the committed answers of Chromium to the live probe cases from probe runs",
+        description=(
+            "Reads the outputs of `swbtools probe tools/probes/live-audio.json --json` (several "
+            "runs of the same cases) and writes tools/probes/live-audio-chromium.json: for each "
+            "case the events in order (the median time of the runs, the least and the greatest), "
+            "the states at each event, the end state, the buffered range ahead of the position, "
+            "the server's view and the values that the case measures itself."
+        ),
+    )
+    p.add_argument("runs", nargs="+", metavar="PROBE_JSON")
+    p.add_argument("--out", help=f"the answers file (default {ANSWERS_FILE})")
+    p.add_argument("--source", help="the text of the file's `source` field")
+    p.set_defaults(func=cmd_live_answers)
+
+    p = commands.add_parser(
+        "live-cases",
+        help="run the live probe cases on swb (real time) and compare with Chromium's answers",
+        description=(
+            "Runs the cases of tools/probes/live-audio.json on the swb binary (headless, "
+            "JavaScript, real time: the cases wait with timers against the live server's "
+            "clock; Chromium is not started) and compares each with the committed answers "
+            f"({ANSWERS_FILE}): the events and their order, the times (50 ms), readyState, "
+            "networkState, duration, seekable and buffered at each event (0.05 s), the end "
+            "state, the server's view and the case's own values. A difference that "
+            "live_compare.DEPARTURES lists does not fail the run. Exit 1 on an unlisted "
+            "difference. The whole file takes about 17 minutes in one job."
+        ),
+    )
+    p.add_argument("--case", action="append", default=[], help="only this case (repeatable)")
+    p.add_argument("--swb", type=Path, help="path of the swb binary (default: $SWB, target/)")
+    p.add_argument("--answers", type=Path, help=f"the answers file (default {ANSWERS_FILE})")
+    p.add_argument("--jobs", type=int, default=1, help="cases to run at a time (default 1)")
+    p.add_argument("--out", help="the directory of swb's raw values (default out/live-cases)")
+    p.add_argument("--verbose", action="store_true", help="also list the checks that agree")
+    p.set_defaults(func=cmd_live_cases)
 
     p = commands.add_parser(
         "audio-gaps",

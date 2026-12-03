@@ -217,6 +217,14 @@ def entries() -> dict[str, list[str]]:
         *["-write_xing", "0", "-f", "mp3"],
     ]
     e["live-aac.aac"] = [*a_live(60), "-c:a", "aac", "-b:a", "64k", "-ar", "44100", "-f", "adts"]
+    # A live stream with a video track (M16 step 3a fix, `media_live.rs`): WebM in live mode
+    # (no Cues, no duration), so the demuxer of a byte source that cannot seek has no duration.
+    e["live-webm-vp8-vorbis.webm"] = [
+        *av(4),
+        *VP8,
+        *["-c:a", "libvorbis", "-b:a", "64k", "-ar", "44100"],
+        *["-live", "1", "-f", "webm"],
+    ]
     # Video only.
     e["mp4-h264-video-only.mp4"] = [*video_src(2), *H264_HIGH, "-an", "-movflags", "+faststart"]
     e["webm-vp8-video-only.webm"] = [*video_src(2), *VP8, "-an"]

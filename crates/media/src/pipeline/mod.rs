@@ -67,6 +67,7 @@ mod demux;
 mod due;
 mod opener;
 mod pool;
+mod rate;
 mod shared;
 mod slots;
 mod update;
@@ -371,6 +372,10 @@ pub struct Pipeline {
     /// owner: until the audio covers the media time again, only the video
     /// can stop the clock.
     audio_gap: bool,
+    /// The element says that the resource is a live stream
+    /// ([`Pipeline::set_live_stream`]); it ends when the stream's duration
+    /// becomes known.
+    live: bool,
     ended: bool,
     output: AudioOutput,
     current: Option<CurrentFrame>,
@@ -509,6 +514,7 @@ impl Pipeline {
             resume_ahead_us: RESUME_AHEAD_US,
             calm_from_us: 0,
             audio_gap: false,
+            live: false,
             ended: false,
             output,
             current: None,
@@ -851,6 +857,14 @@ impl Pipeline {
         self.shared.lock().buffered.clone()
     }
 
+    /// The bytes a second of the media takes, from the packets that the
+    /// demuxer read (since the last seek); `None` before they cover half a
+    /// second. A live stream's byte source sizes its window with it (M16
+    /// step 3a).
+    pub fn input_rate(&self) -> Option<f64> {
+        self.shared.lock().input_rate
+    }
+
     /// The counters of the frames shown and dropped, also those that the
     /// video thread dropped because they were late.
     pub fn quality(&self) -> PlaybackQuality {
@@ -1015,6 +1029,16 @@ impl Pipeline {
         self.shared.lock().playing = false;
     }
 
+    /// Tells the pipeline whether the element treats the resource as a live
+    /// stream: no duration yet, a byte source that cannot seek. A seek of a
+    /// live stream that reads no video plays from the target, inside what
+    /// the byte source kept; any other source that cannot seek goes to the
+    /// start (M16 step 3a). The element sets it before each seek; the
+    /// pipeline clears it when the end of the stream gives the duration.
+    pub fn set_live_stream(&mut self, live: bool) {
+        self.live = live;
+    }
+
     /// Seeks to the media time `target_us`: the position is the target at
     /// once; `SeekDone` comes when the frame and the samples at the target
     /// are decoded. A seek replaces a seek that has not ended (only the last
@@ -1064,7 +1088,11 @@ impl Pipeline {
             let mut st = self.shared.lock();
             st.epoch += 1;
             let epoch = st.epoch;
-            st.seek = Some(SeekCmd { epoch, target_us });
+            st.seek = Some(SeekCmd {
+                epoch,
+                target_us,
+                live: self.live,
+            });
             // The video thread drops a frame as late when its successor is
             // due at `media_now` (M14 feature 7b): until the owner's next
             // update (which waits for the seek), the position is the target.
