@@ -57,7 +57,6 @@ mod item1_first_view {
     use crate::common::player::{group_steps, hero, run_groups, state};
 
     const FIRST_VIEW: &str = include_str!("data/m15-exit-first-view.json");
-    const GROUP_STEPS: &str = include_str!("data/videojs-player-groups-steps.json");
 
     /// After the load, 2 s of page time and the pointer in the player (the first group of
     /// `menus`), the player's state is Chromium's: the video (paused at 0, `readyState` 4,
@@ -70,7 +69,7 @@ mod item1_first_view {
             let Some(mut page) = hero(Duration::from_millis(2000)) else {
                 return;
             };
-            let groups = group_steps(GROUP_STEPS, "menus");
+            let groups = group_steps("menus");
             run_groups(&mut page, &groups[..1]);
             let got = state(&mut page);
             let want: Value = serde_json::from_str(FIRST_VIEW).unwrap();
@@ -125,7 +124,6 @@ mod item2_play_seek_volume {
 
     use crate::common::player::{group_steps, hero, run_groups, without_id};
 
-    const GROUP_STEPS: &str = include_str!("data/videojs-player-groups-steps.json");
     const VOLUME: &str = include_str!("data/videojs-player-volume.json");
     const TIMES: &str = include_str!("data/m15-exit-time.json");
 
@@ -140,7 +138,7 @@ mod item2_play_seek_volume {
             let Some(mut page) = hero(Duration::from_millis(2000)) else {
                 return;
             };
-            let groups = group_steps(GROUP_STEPS, "volume");
+            let groups = group_steps("volume");
             let want: Vec<Value> = serde_json::from_str(VOLUME).unwrap();
             assert_eq!(groups.len(), want.len());
             let got = run_groups(&mut page, &groups);
@@ -240,7 +238,7 @@ mod item2_play_seek_volume {
             let Some(mut page) = hero(Duration::from_millis(2000)) else {
                 return;
             };
-            let groups = group_steps(GROUP_STEPS, "time");
+            let groups = group_steps("time");
             let got = run_groups(&mut page, &groups);
             let data: Value = serde_json::from_str(TIMES).unwrap();
             // The data's first row is the state before the first group.
@@ -333,7 +331,6 @@ mod item4_fullscreen {
 
     use crate::common::player::{group_steps, hero, run_groups};
 
-    const GROUP_STEPS: &str = include_str!("data/videojs-player-groups-steps.json");
     const WANT: &str = include_str!("data/videojs-player-fullscreen-exit.json");
 
     /// The button enters, the button leaves, `f` enters, the button leaves again, the button
@@ -345,7 +342,7 @@ mod item4_fullscreen {
             let Some(mut page) = hero(Duration::from_millis(2000)) else {
                 return;
             };
-            let groups = group_steps(GROUP_STEPS, "fullscreen-exit");
+            let groups = group_steps("fullscreen-exit");
             let want: Vec<Value> = serde_json::from_str(WANT).unwrap();
             assert_eq!(groups.len(), want.len());
             let got = run_groups(&mut page, &groups);
@@ -399,7 +396,6 @@ mod item5_keys {
 
     use crate::common::player::{group_steps, hero, run_groups};
 
-    const GROUP_STEPS: &str = include_str!("data/videojs-player-groups-steps.json");
     const DIGITS: &str = include_str!("data/videojs-player-digits.json");
 
     /// The keys of the player (`docs/player-diagnosis.md` section 3.6): Space, `k`, `m`, the
@@ -428,7 +424,7 @@ mod item5_keys {
 
     /// The keys that the step groups of a scenario press.
     fn pressed(scenario: &str) -> Vec<String> {
-        group_steps(GROUP_STEPS, scenario)
+        group_steps(scenario)
             .iter()
             .flat_map(|g| g["steps"].as_array().unwrap().clone())
             .filter_map(|s| s["key"].as_str().map(str::to_owned))
@@ -460,7 +456,7 @@ mod item5_keys {
             let Some(mut page) = hero(Duration::from_millis(2000)) else {
                 return;
             };
-            let groups = group_steps(GROUP_STEPS, "digits");
+            let groups = group_steps("digits");
             let want: Vec<Value> = serde_json::from_str(DIGITS).unwrap();
             assert_eq!(groups.len(), want.len());
             let got = run_groups(&mut page, &groups);
@@ -1002,18 +998,14 @@ mod item12_errors_targets_no_media {
     //! list; `media_without_feature.rs`: a `src` fails with code 4 and no request).
     //! [`without_media_the_player_shows_its_error_dialog`] runs the hero in that build.
 
-    use std::sync::Arc;
     use std::time::Duration;
 
     use serde_json::{Value, json};
-    use swb_net::ReplayFetcher;
-
-    use swb_engine::Url;
 
     use crate::common::player::{group_steps, hero, player_log, run_groups};
-    use crate::common::{InitScript, console_errors, fixture, load_at_capture_animated, value};
-
-    const GROUP_STEPS: &str = include_str!("data/videojs-player-groups-steps.json");
+    use crate::common::{
+        console_errors, fixture, load_at_capture_animated, replay_with_init_script, value,
+    };
 
     /// The three new scenarios end with no console error and no error of the video, and no
     /// hook of the player log failed.
@@ -1024,7 +1016,7 @@ mod item12_errors_targets_no_media {
                 let Some(mut page) = hero(Duration::from_millis(2000)) else {
                     return;
                 };
-                run_groups(&mut page, &group_steps(GROUP_STEPS, scenario));
+                run_groups(&mut page, &group_steps(scenario));
                 assert_eq!(
                     console_errors(&page),
                     Vec::<String>::new(),
@@ -1090,16 +1082,10 @@ mod item12_errors_targets_no_media {
             return;
         };
         crate::common::on_page_thread(move || {
-            let meta: Value =
-                serde_json::from_str(&std::fs::read_to_string(dir.join("fixture.json")).unwrap())
-                    .unwrap();
             // The events of the element are recorded as in Chromium's run, but `MediaSource` is
             // not deleted: the page finds it, and `isTypeSupported` answers false.
-            let fetcher = Arc::new(InitScript::new(
-                Arc::new(ReplayFetcher::load(&dir).unwrap()),
-                Url::parse(meta["url"].as_str().unwrap()).unwrap(),
-                include_str!("data/m15-exit-events-init.js").to_owned(),
-            ));
+            let fetcher =
+                replay_with_init_script(&dir, include_str!("data/m15-exit-events-init.js"));
             let mut page =
                 load_at_capture_animated(&dir, Duration::from_millis(1500), fetcher, false);
             if value(

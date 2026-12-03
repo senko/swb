@@ -36,6 +36,7 @@
 //! passed its place (real time). A seek of such an element ends at once.
 
 use swb_dom::NodeId;
+use swb_media::mse::us_to_seconds;
 use swb_web::{CueCause, MediaTask, PlayRejection, PlayStart};
 
 use super::backend::{Fetch, Note};
@@ -285,7 +286,7 @@ impl Media {
         };
         let position = element.position(now_ms);
         if let Some(emulation) = element.emulation.take() {
-            element.frozen = Some(emulation.position(now_us) as f64 / 1e6);
+            element.frozen = Some(us_to_seconds(emulation.position(now_us)));
         }
         element.commit_played(position);
         if let Some(fetch) = &mut element.fetch {
@@ -359,7 +360,7 @@ impl Media {
         let accepted = element
             .fetch
             .as_mut()
-            .is_some_and(|fetch| fetch.seek((target * 1e6).round() as i64));
+            .is_some_and(|fetch| fetch.seek(to_us(target)));
         if !accepted {
             // The pipeline failed: nothing can seek. The seek ends at once.
             element.frozen = Some(target);
@@ -724,7 +725,7 @@ impl Media {
         let at = element
             .emulation
             .take()
-            .map_or(0.0, |e| e.deadline as f64 / 1e6);
+            .map_or(0.0, |e| us_to_seconds(e.deadline));
         element.frozen = Some(at);
         element.commit_played(at);
         element.paused = true;

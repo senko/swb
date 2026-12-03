@@ -15,6 +15,13 @@
 //! and the device behind a trait; the PipeWire device needs the feature
 //! `pipewire`) exist.
 //!
+//! Media Source Extensions (ADR 0048): [`mse`] (in every build) has the
+//! fragmented-MP4 segment parser, the coded frame processing and the track
+//! buffers of a `SourceBuffer`; with the feature `ffmpeg`, `feed.rs` (the
+//! packet feed) reads the track buffers for a [`pipeline::Pipeline`] as a
+//! demuxer reads a file, and the decoders open from the configuration of
+//! the initialization segment.
+//!
 //! This crate is safe Rust; the C boundary and all `unsafe` code are in
 //! `swb-media-ffi`.
 

@@ -145,12 +145,12 @@ use common::console;
 use common::departures::Departures;
 use common::records::{Difference, paced, pixel_problems};
 use common::{
-    InitScript, PIXEL_TOLERANCE, fixture, load_at_capture_animated, load_at_capture_without_media,
-    on_page_thread, replay_page_with, repo_root, step_groups, value,
+    PIXEL_TOLERANCE, fixture, load_at_capture_animated, load_at_capture_without_media,
+    on_page_thread, replay_page_with, replay_with_init_script, repo_root, step_groups, value,
 };
 use serde_json::{Value, json};
 use swb_automation::run_steps;
-use swb_engine::{ClockMode, Page, PageClock, Url};
+use swb_engine::{ClockMode, Page, PageClock};
 use swb_net::ReplayFetcher;
 
 /// The largest difference, in CSS px, of a coordinate or a size in the
@@ -895,14 +895,7 @@ fn without_media_source_the_player_fails_and_shows_its_error_dialog() {
         return;
     };
     on_page_thread(move || {
-        let meta: Value =
-            serde_json::from_str(&std::fs::read_to_string(dir.join("fixture.json")).unwrap())
-                .unwrap();
-        let fetcher = Arc::new(InitScript::new(
-            Arc::new(ReplayFetcher::load(&dir).unwrap()),
-            Url::parse(meta["url"].as_str().unwrap()).unwrap(),
-            include_str!("data/videojs-no-mse-init.js").to_owned(),
-        ));
+        let fetcher = replay_with_init_script(&dir, include_str!("data/videojs-no-mse-init.js"));
         // As the replay tool: animations off.
         let mut page = load_at_capture_animated(&dir, Duration::from_millis(1500), fetcher, false);
         // The step group of the recording: 3 s.

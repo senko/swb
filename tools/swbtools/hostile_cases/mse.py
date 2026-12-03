@@ -12,18 +12,25 @@ false and `addSourceBuffer` throws); the ones that touch only the API objects ru
 
 import base64
 
-from swbtools import paths
-from swbtools.hostile_cases.core import Page, case, doc, virtual_run
+from swbtools.hostile_cases.core import (
+    FORBID,
+    PAGE_CHECK_JS,
+    Page,
+    case,
+    fixture,
+    script_page,
+)
+from swbtools.hostile_cases.core import (
+    RUNNING_LONG as RUNNING,
+)
 
-LIB = r"""
-const W = (m) => console.warn(m);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+LIB = (
+    PAGE_CHECK_JS
+    + r"""
 const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const VT = 'video/mp4; codecs="avc1.64001e"';
 const AT = 'audio/mp4; codecs="mp4a.40.2"';
 const SUPPORTED = (() => { try { return MediaSource.isTypeSupported(VT); } catch (e) { return false; } })();
-function fail(m) { W('mse-fail ' + m); }
-function check(c, m) { if (!c) fail(m); }
 function cat(parts) {
   let n = 0; for (const p of parts) n += p.length;
   const o = new Uint8Array(n); let k = 0;
@@ -116,29 +123,17 @@ function run(name, f, media = true) {
   })();
 }
 """
-
-
-def _fixture(name: str) -> bytes:
-    """The bytes of a test file of `fixtures/media/`."""
-    return (paths.repo_root() / "fixtures/media" / name).read_bytes()
+)
 
 
 def _b64(name: str) -> str:
     """The base64 text of a test segment of `fixtures/media/mse/`."""
-    return base64.b64encode(_fixture(f"mse/{name}")).decode()
+    return base64.b64encode(fixture(f"mse/{name}")).decode()
 
 
 def _page(script: str, files: dict[str, str | bytes] | None = None) -> Page:
     """A page that runs `LIB` and `script`."""
-    return Page(doc(f"<script>{LIB}{script}</script>"), files or {})
-
-
-RUNNING = virtual_run(60_000)
-"""Scripts and 60 s of virtual time (appends and events take no virtual time; the cases
-that wait use `sleep` and finish long before the end)."""
-
-FORBID = "mse-fail"
-"""A page's own check that failed."""
+    return script_page(LIB, script, files)
 
 
 @case(

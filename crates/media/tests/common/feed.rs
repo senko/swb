@@ -1,6 +1,9 @@
 //! Helpers of the tests of the packet feed (ADR 0048 section 6): buffers of
 //! the test streams of `fixtures/media/mse/`, and a playback in virtual time
-//! that records the frames, samples and reports.
+//! that records the frames, samples and reports. `mse_bytes`, `core` and
+//! `append_bytes` are the same helpers as `stream_bytes`, `core_for` and
+//! `append_bytes` of `src/mse/tests/build.rs`: an integration test cannot
+//! use `cfg(test)` items of the crate.
 
 use std::sync::Arc;
 
@@ -153,13 +156,14 @@ pub(crate) fn demuxed(stream: &str, segments: &[usize]) -> Shown {
 }
 
 /// A feed pipeline of `core` after `endOfStream()` with the duration
-/// `duration_us`, played to its end.
-pub(crate) fn fed_to_end(
+/// `duration_us`, played to its end; with the pipeline's count of decoder
+/// switches.
+pub(crate) fn played(
     core: &SourceBufferCore,
     video: bool,
     audio: bool,
     duration_us: i64,
-) -> Shown {
+) -> (Shown, u64) {
     let waker = Arc::new(TestWaker::default());
     let mut p = Pipeline::open_feed(
         source(core, video, audio),
@@ -170,5 +174,15 @@ pub(crate) fn fed_to_end(
     let mut shown = Shown::default();
     play(&mut p, &waker, 0, i64::MAX, &mut shown);
     assert!(p.is_ended(), "{:?}", shown.reports);
-    shown
+    (shown, p.stats().decoder_switches)
+}
+
+/// [`played`] without the count of decoder switches.
+pub(crate) fn fed_to_end(
+    core: &SourceBufferCore,
+    video: bool,
+    audio: bool,
+    duration_us: i64,
+) -> Shown {
+    played(core, video, audio, duration_us).0
 }

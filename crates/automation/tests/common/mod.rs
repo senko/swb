@@ -229,12 +229,19 @@ impl Fetcher for Recording {
     }
 }
 
-/// A fetcher that inserts a script at the start of the `head` of the
-/// document at `url`, as the replay tool's `--init-script` runs one in
-/// Chromium before the page's scripts (the player log of
-/// `tools/player/player-log.js`); the code of `swb --init-script`.
-#[allow(unused_imports, reason = "only some of the test binaries use it")]
-pub(crate) use swb_automation::InitScriptFetcher as InitScript;
+/// A fetcher that replays the fixture in `dir` and inserts the script `script`
+/// at the start of the `head` of the fixture's document (its `url` in
+/// `fixture.json`), as the replay tool's `--init-script` runs one in Chromium
+/// before the page's scripts (the player log of `tools/player/player-log.js`;
+/// the code is `swb_automation::InitScriptFetcher`, that of `swb --init-script`).
+pub(crate) fn replay_with_init_script(dir: &Path, script: &str) -> Arc<dyn Fetcher> {
+    let url = Url::parse(fixture_meta(dir)["url"].as_str().unwrap()).unwrap();
+    Arc::new(swb_automation::InitScriptFetcher::new(
+        Arc::new(ReplayFetcher::load(dir).unwrap()),
+        url,
+        script.to_owned(),
+    ))
+}
 
 /// The repository root.
 pub(crate) fn repo_root() -> PathBuf {

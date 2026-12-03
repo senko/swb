@@ -205,6 +205,9 @@ fn halve(source: &Pixmap, across: bool, down: bool) -> Option<Pixmap> {
         halve_both(src, (width, height), dst);
         return Some(out);
     }
+    // The general loop below runs for one axis only (both axes returned above), so `pair`
+    // has `halved` false for one of its two calls. It stays general; the tests compare the
+    // result with `halve_reference`.
     // The source indices of output index `i` along an axis.
     let pair = |halved: bool, i: usize, len: usize| {
         if halved {

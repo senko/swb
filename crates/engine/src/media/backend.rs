@@ -562,7 +562,7 @@ mod real {
 
     use std::collections::VecDeque;
 
-    use swb_media::mse::FeedHandle;
+    use swb_media::mse::{FeedHandle, us_to_seconds};
     use swb_media::output::{Phase, Source, lead_frames};
     use swb_media::pipeline::{AudioOutput, Pipeline, PipelineOptions, Report, SourceOpener};
     use swb_media::{ClockSource, FeedSource, MediaError};
@@ -832,13 +832,11 @@ mod real {
                         self.metadata_seen = true;
                         let timeline = m.timeline;
                         if let Some(handle) = &self.handle {
-                            handle.set_duration(timeline.duration_us.map(|d| d as f64 / 1e6));
+                            handle.set_duration(timeline.duration_us.map(us_to_seconds));
                         }
                         self.notes.push_back(Note::Metadata(Meta {
-                            duration: timeline
-                                .duration_us
-                                .map_or(f64::INFINITY, |d| d as f64 / 1e6),
-                            start: timeline.start_us as f64 / 1e6,
+                            duration: timeline.duration_us.map_or(f64::INFINITY, us_to_seconds),
+                            start: us_to_seconds(timeline.start_us),
                             size: m.natural_size().filter(|&(w, h)| w > 0 && h > 0),
                             seekable: m.info.seekable,
                             has_audio: m.info.audio.is_some(),
@@ -865,7 +863,8 @@ mod real {
                         }
                     }
                     Report::SeekDone { media_us } => {
-                        self.notes.push_back(Note::SeekDone(media_us as f64 / 1e6));
+                        self.notes
+                            .push_back(Note::SeekDone(us_to_seconds(media_us)));
                         if std::mem::take(&mut self.first_data_held) {
                             self.notes.push_back(Note::FirstData);
                         }
@@ -1002,7 +1001,7 @@ mod real {
             self.pipeline
                 .buffered()
                 .into_iter()
-                .map(|(a, b)| (a as f64 / 1e6, (b as f64 / 1e6).min(duration)))
+                .map(|(a, b)| (us_to_seconds(a), us_to_seconds(b).min(duration)))
                 .filter(|(a, b)| a < b)
                 .collect()
         }
@@ -1079,7 +1078,7 @@ mod real {
 
         /// The playback position at page time `now_us`, in seconds.
         pub(crate) fn position_at(&self, now_us: i64) -> f64 {
-            self.pipeline.time_at(self.clock_now(now_us)) as f64 / 1e6
+            us_to_seconds(self.pipeline.time_at(self.clock_now(now_us)))
         }
 
         /// Whether the media clock runs: the media time moves with the

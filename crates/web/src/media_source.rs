@@ -1,9 +1,9 @@
 //! Media Source Extensions for scripts (M15 step 3a, ADR 0048 sections 1
 //! and 4; <https://w3c.github.io/media-source/>): `MediaSource`,
-//! `SourceBuffer`, `SourceBufferList`, `URL.createObjectURL(mediaSource)`,
-//! (the text tracks are in `text_tracks.rs`).
+//! `SourceBuffer`, `SourceBufferList` and `URL.createObjectURL(mediaSource)`.
+//! The text tracks are in `text_tracks.rs`.
 //!
-//! **State.** The records live in the engine (`engine/src/media/source.rs`);
+//! **State.** The records live in the engine (`engine/src/media/source/`);
 //! a wrapper is an event target whose data holds the record's id
 //! ([`MseData`]). Every member asks the engine ([`crate::EngineHost`]'s
 //! `media_source_*` and `source_buffer_*` methods), which runs the
@@ -20,8 +20,7 @@
 //!
 //! **The bytes of an append** are copied out of the script's buffer, which
 //! stays attached: Chromium does not detach it (measured, probe row
-//! `append-events`: `byteLength` is unchanged after `appendBuffer`; ADR 0048
-//! said otherwise and its implementation notes correct it).
+//! `append-events`: `byteLength` is unchanged after `appendBuffer`).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -113,37 +112,25 @@ impl Drop for MseData {
 }
 
 /// The id and the kind of the wrapper `this`.
-fn record(rt: &Runtime, this: Platform) -> b::Result<(MseId, Tag)> {
+fn record(rt: &Runtime, this: Platform) -> b::Result<(MseId, &MseKind)> {
     let data = b::glue::generic_data::<TargetData>(rt, this)?;
     let mse = data
         .mse
         .as_deref()
         .ok_or_else(|| Exception::type_error("Illegal invocation"))?;
-    let tag = match mse.kind {
-        MseKind::Source { .. } => Tag::Source,
-        MseKind::Buffer => Tag::Buffer,
-        MseKind::List { active } => Tag::List(active),
-    };
-    Ok((mse.id, tag))
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Tag {
-    Source,
-    Buffer,
-    List(bool),
+    Ok((mse.id, &mse.kind))
 }
 
 fn source_id(rt: &Runtime, this: Platform) -> b::Result<MseId> {
     match record(rt, this)? {
-        (id, Tag::Source) => Ok(id),
+        (id, MseKind::Source { .. }) => Ok(id),
         _ => Err(Exception::type_error("Illegal invocation")),
     }
 }
 
 fn buffer_id(rt: &Runtime, this: Platform) -> b::Result<MseId> {
     match record(rt, this)? {
-        (id, Tag::Buffer) => Ok(id),
+        (id, MseKind::Buffer) => Ok(id),
         _ => Err(Exception::type_error("Illegal invocation")),
     }
 }
@@ -553,8 +540,7 @@ impl g::source_buffer::SourceBufferImpl for WebState {
 
 /// The ids of a list's buffers.
 fn list_ids(cx: &mut Cx<'_>, this: Platform) -> b::Result<Vec<MseId>> {
-    let (id, tag) = record(cx.rt, this)?;
-    let Tag::List(active) = tag else {
+    let (id, &MseKind::List { active }) = record(cx.rt, this)? else {
         return Err(Exception::type_error("Illegal invocation"));
     };
     let info = engine_mut(cx.rt)?.media_source_info(id);

@@ -7539,7 +7539,7 @@ Steps:
         - Review fixes (one round): a departure hid every other difference
           of its row; the budget test checked entries, not limits.
 
-## M15: The videojs.org player — in progress
+## M15: The videojs.org player — done
 
 Owner decisions (2026-11-20 and 2026-11-30, ground rules): HLS through
 hls.js over Media Source Extensions is in scope; FFmpeg demuxes and
@@ -8273,7 +8273,31 @@ Steps:
          lists of `media_source.rs`, and the time display's test is named
          by what it compares (the rule, not Chromium's texts).
 
-Then the maintenance review of M15.
+Then the maintenance review of M15. Done 2026-12-03: two read-only
+reviews (media, network, web bindings and ADR 0048; engine, GUI, tests,
+tools and docs) listed 45 items and no bug. One implementer session
+applied most of them: the cue clock of `text_tracks.rs` in
+`text_tracks/clock.rs`; `mse/tests.rs` in three files with one setup of
+the MSE tests in the crate; `engine/src/media/source.rs` (1,561 lines) in
+`source/` with four files; one copy of each helper of the hero tests in
+`tests/common/player.rs`, and one buffer-kind lookup and one attribute
+text per language; one runner of named probe cases with departures
+(`media_probe.rs` `run_named`, `Departure`) for four test files and one
+step runner; shared helpers of the hostile media cases (`core.py`) and
+of the GUI tools; `VideoDecoder::new`, `AudioDecoder::new` and
+`check_video_size`; dead code (`union_ranges`, the `Tag` enum); the
+engine's time conversions through `us_to_seconds` and `to_us`; ADR
+0048's plan text (status accepted, the WebVTT parser in `swb-web`, the 4
+MiB file limit, edit lists, the copied buffer), `player-diagnosis.md`
+marked as the report of step 1, `architecture.md` and `testing.md`. Not
+applied: the splits of `host.rs`, `process_frame` and `fill`, a test of
+both reducers on one record (backlog); the move of the text track
+wrappers to their own file; the narrowing of re-exports (it cascades
+through public signatures); one tool import that would pull Playwright
+into `swb_run.py`; the merge of the GUI hero sections of `testing.md`.
+Behaviour unchanged: the snapshot of 382 files equals 9ffa6be's, the
+JavaScript-on scores are equal, the hostile media set passes 33 of 33,
+and `just check` and `just check-media` (with the sanitizers) pass.
 
 Later (backlog): native HLS (`<video src="x.m3u8">`; libavformat's HLS
 demuxer through swb's loader has no adaptive switching), WebM in Media
@@ -8539,8 +8563,6 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   dropped until `Media::clear` (one small entry per element), and
   `cue_due` assumes rate 1 (correct while the clock plays every rate at 1;
   divide by the rate when other rates play, see the comment there).
-- M15 step 4b: `text_tracks.rs` has 1,780 lines; move the cue clock part
-  ("Cues on the media clock") to its own module (maintenance review).
 - M15 step 5: after a click on the native controls' fullscreen button,
   Chromium keeps the button's round background (focus) while the pointer
   is away; swb draws none (`fullscreen-controls.json` row
@@ -8585,18 +8607,13 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   while the pointer is captured fires `pointerout` and `pointerleave` at
   the capture target; Chromium probably keeps the capture and fires none
   (not measured).
-- M15 step 6a review: `group_records`, `attribute_changes` and
-  `without_id` in `crates/automation/tests/videojs_player.rs` repeat
-  `player_groups` of `tools/player/plog.py` (the Rust side reduces swb's
-  run, the Python side Chromium's). They agree today; a change in one is
-  silent in the other. A test that runs both on one record would catch
-  it. Step 6b added two more pairs (`media_calls` and `moments`, each
-  rebuilding the same `kinds` map), and the file is now about 2,000
-  lines: the M15 maintenance review should move the scenario helpers to
-  `tests/common` and give each language one reducer. Step 7b2 added
-  `tests/common/player.rs` for `m15_exit.rs` with copies of the group
-  runner, `video_events`, `fullscreen_events` and `without_id`: keep one
-  of each.
+- M15 step 6a review: the reducers of the hero tests (`group_records`,
+  `attribute_changes`, `without_id`, `media_calls`, `moments`; since the
+  M15 maintenance in `crates/automation/tests/common/player.rs`, one copy
+  each) repeat `player_groups` of `tools/player/plog.py` (the Rust side
+  reduces swb's run, the Python side Chromium's). They agree today; a
+  change in one is silent in the other (see the line of the M15
+  maintenance review below).
 - M15 step 7b2: the test of the hero's time display checks the texts by
   a rule (the whole seconds of the playhead at the last `timeupdate`,
   0.26 s tolerance) that holds in Chromium's 22 rows, not against
@@ -8612,6 +8629,18 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   completion and so ask for no hover update: `release_media_held`
   (`script.rs`) and the two loops of the load wait (`loading.rs`). No
   test shows a difference yet.
+- M15 maintenance review, not applied: a test that runs the Rust reducers
+  of the hero tests and `tools/player/plog.py` on one small record and
+  compares both with one expected file. Python's `round` rounds half to
+  even, Rust's `(x * k).round() / k` half away from zero, so a playhead
+  can differ in the last digit (up to 0.01 s); such a test would show it.
+- M15 maintenance review, not applied (low value): `crates/web/src/host.rs`
+  (about 2,100 lines) could move M15's plain types (about 300 lines) to
+  `host/` submodules; `mse/buffer.rs` `process_frame` and `feed.rs`
+  `fill` (about 120 lines each) could split into steps.
+- M15 maintenance review: `decode.rs` `mse_info` skips the audio limits
+  of `check_limits` on purpose; no hostile case has an AAC configuration
+  with many channels.
 - M15 step 6a: Chromium's own `keys` runs without picture-in-picture
   differ in the `readyState` that the `resize` of key `0` sees (1 or 4);
   `plog.py same --loose` lists it.

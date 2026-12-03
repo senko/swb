@@ -115,31 +115,50 @@ def first_difference(a: list[str], b: list[str]) -> str | None:
     return None
 
 
+def buffer_kinds(log: list[dict[str, Any]]) -> dict[str, str]:
+    """The kind (`video`, `audio`) of each source buffer of `log` by its object name `sb#N`, in
+    the order of the `addSourceBuffer` calls."""
+    kinds: dict[str, str] = {}
+    for entry in log:
+        if entry["k"] == "call" and entry.get("m") == "addSourceBuffer":
+            kinds[f"sb#{len(kinds) + 1}"] = entry["a"][0].split("/")[0]
+    return kinds
+
+
+def source_call(entry: dict[str, Any], kinds: dict[str, str]) -> tuple[str, str, Any] | None:
+    """Classifies a log entry that is a call or an event of the media source or of one of its
+    buffers: `(what, part, detail)` with `part` `video`, `audio` or `source`; `what` is
+    `append` (`detail`: the bytes), `remove` (`(start, end)`), `endOfStream`, `duration` (the
+    value written) or `event` (the name). `None` for any other entry. The reducers `expected`,
+    `expected_of` and `moments` format the result (and the Rust ones in
+    `crates/automation/tests/common/player.rs` do the same, in `buffer_kinds` and `buffer_of`)."""
+    kind, name = entry["k"], entry.get("m") or entry.get("ev")
+    if kind == "call" and entry.get("o") in kinds:
+        part = kinds[entry["o"]]
+        if name == "appendBuffer":
+            return ("append", part, entry["bytes"])
+        if name == "remove":
+            return ("remove", part, (entry["a"][0], entry["a"][1]))
+        return None
+    if kind == "call" and name == "endOfStream":
+        return ("endOfStream", "source", None)
+    if kind == "set" and entry.get("p") == "duration":
+        return ("duration", "source", entry["v"])
+    if kind == "ms-ev":
+        return ("event", "source", name)
+    return None
+
+
 def expected(log: list[dict[str, Any]]) -> dict[str, Any]:
     """What `crates/automation/tests/videojs_player.rs` compares of a run: the events of the
     page's `video` in order (`NAME rs=N WxH`, without the throttled events), the playhead at
     each `resize`, the calls on each source buffer (`append BYTES`, `remove START END`), and the
     source's `duration` writes, `endOfStream()` calls and events. Each part keeps its own order,
     so that the order between the two buffers (a matter of timing) does not count."""
-    kinds: dict[str, str] = {}
-    out: dict[str, Any] = {"element": [], "resize": [], "video": [], "audio": [], "source": []}
+    out: dict[str, Any] = {"element": [], "resize": [], **expected_of(log, buffer_kinds(log))}
     for entry in log:
-        kind, name = entry["k"], entry.get("m") or entry.get("ev")
-        if kind == "call" and name == "addSourceBuffer":
-            kinds[f"sb#{len(kinds) + 1}"] = entry["a"][0].split("/")[0]
-        elif kind == "call" and entry.get("o") in kinds:
-            part = out[kinds[entry["o"]]]
-            if name == "appendBuffer":
-                part.append(f"append {entry['bytes']}")
-            elif name == "remove":
-                part.append(f"remove {entry['a'][0]:.3f} {entry['a'][1]:.3f}")
-        elif kind == "call" and name == "endOfStream":
-            out["source"].append("endOfStream")
-        elif kind == "set" and entry.get("p") == "duration":
-            out["source"].append(f"duration {entry['v']}")
-        elif kind == "ms-ev":
-            out["source"].append(name)
-        elif kind == "media-ev" and entry["o"] == "video#1" and name not in THROTTLED:
+        name = entry.get("m") or entry.get("ev")
+        if entry["k"] == "media-ev" and entry["o"] == "video#1" and name not in THROTTLED:
             out["element"].append(f"{name} rs={entry['rs']} {entry['vw']}x{entry['vh']}")
             if name == "resize":
                 out["resize"].append([entry["vw"], entry["vh"], round(entry["ct"], 2)])
@@ -193,7 +212,7 @@ def fullscreen_groups(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 and "media-fullscreen-button" in entry["el"]
                 and entry["name"] in ("aria-label", "data-fullscreen")
             ):
-                events.append(f"attr {entry['name']}={entry['v']}")
+                events.append(f"attr {entry['name']}={_attr_text(entry['v'])}")
         state = record["state"]
         out.append({"fsEl": state["fsEl"], "skin": state["skin"], "events": events})
     return out
@@ -201,6 +220,12 @@ def fullscreen_groups(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 #: Attribute changes that follow the time of the video, not the group: left out of `groups`.
 TIMED_ATTRS = ("remaining-time-value", "current-time-value", "duration-value")
+
+
+def _attr_text(value: Any) -> str:
+    """The text of the value of an `attr` entry in `ELEMENT NAME=VALUE` (`None` for a removed
+    attribute). The Rust reducers have it as `attr_text` in `tests/common/player.rs`."""
+    return str(value)
 
 
 def _no_id(description: str) -> str:
@@ -268,7 +293,7 @@ def player_groups(records: list[dict[str, Any]], media: bool = False) -> list[di
                 if item[:2] not in [a[:2] for a in active]:
                     active.append(item)
             elif e["name"] != "data-swbpick" and not any(e["el"].endswith(s) for s in TIMED_ATTRS):
-                attrs.add(f"{_no_id(e['el'])} {e['name']}={e['v']}")
+                attrs.add(f"{_no_id(e['el'])} {e['name']}={_attr_text(e['v'])}")
         video, was = state["video"], last["video"]
         playing = not video["paused"]
         at_input = video["ct"] - ((state["t"] - started) / 1000 if playing else 0)
@@ -339,33 +364,30 @@ MOMENT_EVENTS = (
 
 def media_calls(log: list[dict[str, Any]], part: list[dict[str, Any]]) -> dict[str, list[str]]:
     """The calls on the source and its buffers in `part` of `log` (a step group), in the form
-    that `expected` gives for a whole run (the same reduction, written twice: the reducers are not
-    merged, backlog): `video` and `audio` (`append BYTES`, `remove START END`) and `source`
-    (`duration N`, `endOfStream`, `sourceopen`, `sourceended`, `sourceclose`), each in its own
-    order. The kind of a buffer comes from the `addSourceBuffer` calls of the whole `log`."""
-    kinds: dict[str, str] = {}
-    for entry in log:
-        if entry["k"] == "call" and entry.get("m") == "addSourceBuffer":
-            kinds[f"sb#{len(kinds) + 1}"] = entry["a"][0].split("/")[0]
-    return expected_of(part, kinds)
+    that `expected` gives for a whole run: `video` and `audio` (`append BYTES`, `remove START
+    END`) and `source` (`duration N`, `endOfStream`, `sourceopen`, `sourceended`,
+    `sourceclose`), each in its own order. The kind of a buffer comes from the `addSourceBuffer`
+    calls of the whole `log`."""
+    return expected_of(part, buffer_kinds(log))
 
 
 def expected_of(part: list[dict[str, Any]], kinds: dict[str, str]) -> dict[str, list[str]]:
     """`media_calls` for `part` with the buffer kinds known."""
     out: dict[str, list[str]] = {"video": [], "audio": [], "source": []}
     for entry in part:
-        kind, name = entry["k"], entry.get("m") or entry.get("ev")
-        if kind == "call" and entry.get("o") in kinds:
-            if name == "appendBuffer":
-                out[kinds[entry["o"]]].append(f"append {entry['bytes']}")
-            elif name == "remove":
-                out[kinds[entry["o"]]].append(f"remove {entry['a'][0]:.3f} {entry['a'][1]:.3f}")
-        elif kind == "call" and name == "endOfStream":
-            out["source"].append("endOfStream")
-        elif kind == "set" and entry.get("p") == "duration":
-            out["source"].append(f"duration {entry['v']}")
-        elif kind == "ms-ev":
-            out["source"].append(name)
+        call = source_call(entry, kinds)
+        if call is None:
+            continue
+        what, buffer, detail = call
+        if what == "append":
+            text = f"append {detail}"
+        elif what == "remove":
+            text = f"remove {detail[0]:.3f} {detail[1]:.3f}"
+        elif what == "duration":
+            text = f"duration {detail}"
+        else:
+            text = detail if what == "event" else what
+        out[buffer].append(text)
     return out
 
 
@@ -389,7 +411,7 @@ def moments(records: list[dict[str, Any]]) -> dict[str, Any]:
     if not clicks:
         raise ValueError("the run has no click")
     click = clicks[0]
-    kinds: dict[str, str] = {}
+    kinds = buffer_kinds(log)
     out: dict[str, Any] = {
         "events": [],
         "spinner": [],
@@ -402,20 +424,17 @@ def moments(records: list[dict[str, Any]]) -> dict[str, Any]:
     for entry in log:
         kind, name = entry["k"], entry.get("m") or entry.get("ev")
         dt = round(entry["t"] - click)
-        if kind == "call" and name == "addSourceBuffer":
-            kinds[f"sb#{len(kinds) + 1}"] = entry["a"][0].split("/")[0]
-        elif kind == "call" and entry.get("o") in kinds:
-            if name == "appendBuffer":
-                out["appends"][kinds[entry["o"]]].append([entry["bytes"], dt])
-            elif name == "remove":
-                a, b = entry["a"][0], entry["a"][1]
-                out["removes"].append([kinds[entry["o"]], round(a, 3), round(b, 3), dt])
-        elif kind == "call" and name == "endOfStream":
-            out["source"].append(["endOfStream", dt])
-        elif kind == "set" and entry.get("p") == "duration":
-            out["source"].append([f"duration {entry['v']}", dt])
-        elif kind == "ms-ev":
-            out["source"].append([name, dt])
+        call = source_call(entry, kinds)
+        if call is not None:
+            what, buffer, detail = call
+            if what == "append":
+                out["appends"][buffer].append([detail, dt])
+            elif what == "remove":
+                out["removes"].append([buffer, round(detail[0], 3), round(detail[1], 3), dt])
+            elif what == "duration":
+                out["source"].append([f"duration {detail}", dt])
+            else:
+                out["source"].append([detail if what == "event" else what, dt])
         elif kind == "media-ev" and entry["o"] == "video#1" and name in MOMENT_EVENTS:
             size = f"{entry['vw']}x{entry['vh']}"
             out["events"].append([name, dt, round(entry["ct"], 3), entry["rs"], size])

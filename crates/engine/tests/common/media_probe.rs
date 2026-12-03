@@ -129,8 +129,9 @@ pub(crate) fn load_case_with(
     (page, site)
 }
 
-/// Runs the input of the steps of a case (`click` at a point, `hover`, `key`,
-/// `wait` in milliseconds of page time, `eval`).
+/// Runs the input of the steps of a case (`click` at a point or on a selector,
+/// `hover`, `mousedown`, `mouseup`, `key` (a character or `Escape`, `Tab`,
+/// `ArrowRight`, `Space`), `wait` in milliseconds of page time, `eval`).
 pub(crate) fn run_steps(page: &mut Page, case: &Value) {
     run_steps_with(page, case, (0.0, 0.0), &mut |page, js| {
         evaluate(page, js);
@@ -150,7 +151,21 @@ pub(crate) fn run_steps_with(
 ) {
     for step in case["steps"].as_array().into_iter().flatten() {
         let (kind, argument) = step.as_object().unwrap().iter().next().unwrap();
-        let point = |argument: &Value| {
+        // A point (moved by `origin`) or, for a `click`, a selector: the
+        // center of its element.
+        let point = |page: &mut Page, argument: &Value| -> (f32, f32) {
+            if let Some(selector) = argument.as_str() {
+                let center = evaluate_strict(
+                    page,
+                    &format!(
+                        "(() => {{ const r = document.querySelector({selector:?}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()"
+                    ),
+                );
+                return (
+                    center[0].as_f64().unwrap() as f32,
+                    center[1].as_f64().unwrap() as f32,
+                );
+            }
             let p = argument.as_array().unwrap();
             (
                 p[0].as_f64().unwrap() as f32 + origin.0,
@@ -159,11 +174,11 @@ pub(crate) fn run_steps_with(
         };
         match kind.as_str() {
             "click" => {
-                let (x, y) = point(argument);
+                let (x, y) = point(page, argument);
                 page.click(x, y);
             }
             "hover" => {
-                let (x, y) = point(argument);
+                let (x, y) = point(page, argument);
                 page.mouse_move(x, y);
             }
             "mousedown" | "mouseup" => {
@@ -176,7 +191,13 @@ pub(crate) fn run_steps_with(
                 }
             }
             "key" => {
-                let key = Key::Character(argument.as_str().unwrap().to_owned());
+                let key = match argument.as_str().unwrap() {
+                    "Escape" => Key::Escape,
+                    "Tab" => Key::Tab,
+                    "ArrowRight" => Key::ArrowRight,
+                    "Space" => Key::Character(" ".to_owned()),
+                    other => Key::Character(other.to_owned()),
+                };
                 page.key_down(&key, Modifiers::NONE);
                 page.key_up(&key, Modifiers::NONE);
             }
@@ -377,6 +398,111 @@ pub(crate) fn run_case_expecting(
         fuzzy_differences(&format!("#{index}"), &got, &want, &mut out);
     }
     out
+}
+
+/// What swb answers where it departs from Chromium's row: the case, the row,
+/// a JSON pointer into the row's value (`""` is the whole value) and swb's
+/// value there. Each table of departures gives the reason of each entry.
+pub(crate) struct Departure {
+    pub(crate) case: &'static str,
+    pub(crate) row: usize,
+    pub(crate) pointer: String,
+    pub(crate) value: Value,
+}
+
+impl Departure {
+    /// The departure of `case` at `row`, `pointer` into its value.
+    pub(crate) fn new(case: &'static str, row: usize, pointer: &str, value: Value) -> Departure {
+        Departure {
+            case,
+            row,
+            pointer: pointer.to_owned(),
+            value,
+        }
+    }
+}
+
+/// Chromium's value `want` of the row `row` of the case `name` with the
+/// departures that name that row put in.
+pub(crate) fn with_departures(
+    name: &str,
+    row: usize,
+    want: &Value,
+    departures: &[Departure],
+) -> Value {
+    let mut want = want.clone();
+    for d in departures {
+        if d.case == name && d.row == row {
+            let slot = want
+                .pointer_mut(&d.pointer)
+                .unwrap_or_else(|| panic!("{name} #{row}: no {}", d.pointer));
+            *slot = d.value.clone();
+        }
+    }
+    want
+}
+
+/// Which cases of a probe file a test runs.
+pub(crate) enum Cases<'a> {
+    /// These cases, and no other; each must be in the probe file.
+    Only(&'a [&'a str]),
+    /// Every case but these (a case that the test skips with its reason).
+    AllBut(&'a [&'a str]),
+}
+
+/// Runs the cases `cases` of the probe file `probe` against the answers
+/// `answers_text` on a thread with the stack of the page thread, with
+/// `departures`; `run_one` runs one case (its name, the case, Chromium's
+/// answer and the departures) and gives its failures. The failures of all of
+/// them.
+pub(crate) fn run_named(
+    probe: &'static str,
+    answers_text: &'static str,
+    cases: &Cases<'_>,
+    departures: Vec<Departure>,
+    run_one: impl Fn(&str, &'static Value, &'static Value, &[Departure]) -> Vec<String> + Send + 'static,
+) -> Vec<String> {
+    let all = super::probe_rows::load_cases(probe, answers(answers_text));
+    let (names, only) = match cases {
+        Cases::Only(names) => (names, true),
+        Cases::AllBut(names) => (names, false),
+    };
+    let names: Vec<String> = names.iter().map(|s| (*s).to_owned()).collect();
+    super::on_page_thread(move || {
+        let mut failures = Vec::new();
+        let mut ran = 0;
+        for (case, answer) in all {
+            let name = case["name"].as_str().unwrap().to_owned();
+            if names.contains(&name) != only {
+                continue;
+            }
+            ran += 1;
+            failures.extend(run_one(&name, case, answer, &departures));
+        }
+        if only {
+            assert_eq!(
+                ran,
+                names.len(),
+                "a case of the list is not in the probe file"
+            );
+        }
+        failures
+    })
+}
+
+/// The runner of the cases whose rows are compared with the tolerance in
+/// time ([`run_case_expecting`]) for [`run_named`]: the failures read `NAME
+/// PATH: TEXT`.
+pub(crate) fn fuzzy_runner(
+    probe: &'static str,
+) -> impl Fn(&str, &'static Value, &'static Value, &[Departure]) -> Vec<String> + Send + 'static {
+    move |name, case, answer, departures| {
+        let expect = |row: usize, want: &Value| with_departures(name, row, want, departures);
+        run_case_expecting(probe, case, answer, &expect)
+            .into_iter()
+            .map(|(path, text)| format!("{name} {path}: {text}"))
+            .collect()
+    }
 }
 
 /// The answers of a probe file with the `NaN` of a number made `null`.

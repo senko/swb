@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use common::driver::{TestWaker, options, settle_update, wait_until};
 use common::feed::{
-    Shown, append, append_bytes, core, fed_to_end, filled, mse_bytes, play, source,
+    Shown, append, append_bytes, core, fed_to_end, filled, mse_bytes, play, played, source,
 };
 use common::repo_path;
 use swb_media::MediaError;
@@ -34,18 +34,6 @@ fn resizes(shown: &Shown) -> Vec<(u32, u32)> {
             _ => None,
         })
         .collect()
-}
-
-/// A feed pipeline of `core` after `endOfStream()`, played to its end; with
-/// the pipeline's count of decoder switches.
-fn played(core: &SourceBufferCore, video: bool, audio: bool, end: i64) -> (Shown, u64) {
-    let waker = Arc::new(TestWaker::default());
-    let mut p = Pipeline::open_feed(source(core, video, audio), Some(end), options(&waker));
-    p.set_feed_ended(true);
-    let mut shown = Shown::default();
-    play(&mut p, &waker, 0, i64::MAX, &mut shown);
-    assert!(p.is_ended(), "{:?}", shown.reports);
-    (shown, p.stats().decoder_switches)
 }
 
 /// Frames (time, hash of the pixels) and their sizes.

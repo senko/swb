@@ -18,11 +18,15 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::media_probe::{answers, evaluate_strict as evaluate};
-use common::probe_rows::{load_cases, number, viewport_of};
-use common::{OnePage, new_page, on_page_thread};
+use common::media_probe::{
+    Cases, Departure, evaluate_strict as evaluate, run_named, run_steps_with, site_of,
+    with_departures,
+};
+use common::media_site::MediaSite;
+use common::probe_rows::{number, viewport_of};
+use common::{OnePage, new_page};
 use serde_json::{Value, json};
-use swb_engine::{ClockMode, Key, Modifiers, Page, PageClock, Url};
+use swb_engine::{ClockMode, Page, PageClock, Url};
 
 const PROBE: &str = "tools/probes/fullscreen-api.json";
 const ANSWERS: &str = include_str!("data/fullscreen-api.json");
@@ -30,15 +34,15 @@ const ANSWERS: &str = include_str!("data/fullscreen-api.json");
 /// The largest difference of a channel that counts as equal.
 const TOLERANCE: i32 = 2;
 
-/// What swb answers where it departs from Chromium's row: (case, row, JSON
-/// pointer into the row's value, swb's value), each with its reason.
-fn departures() -> Vec<(&'static str, usize, &'static str, Value)> {
+/// What swb answers where it departs from Chromium's row, each with its
+/// reason.
+fn departures() -> Vec<Departure> {
     vec![
         // Picture-in-picture is not in swb (ADR 0048 section 1: the player
         // sees it unavailable): `pictureInPictureEnabled` is undefined
         // there, `exitPictureInPicture` and `requestPictureInPicture` are
         // missing, and so is `disablePictureInPicture`.
-        (
+        Departure::new(
             "api-surface",
             0,
             "/names/pip",
@@ -46,7 +50,7 @@ fn departures() -> Vec<(&'static str, usize, &'static str, Value)> {
         ),
         // `screen.orientation.lock` is not in swb's `ScreenOrientation`
         // (backlog: no page of the targets calls it).
-        (
+        Departure::new(
             "api-surface",
             0,
             "/names/orientation",
@@ -56,7 +60,7 @@ fn departures() -> Vec<(&'static str, usize, &'static str, Value)> {
         // default window size 800 x 600 in fullscreen (a quirk of the
         // headless shell: its window is not the viewport). swb keeps its
         // own values: the outer size is the viewport (ADR 0048 section 10).
-        (
+        Departure::new(
             "viewport-in-fullscreen",
             0,
             "/outerDuring",
@@ -65,8 +69,13 @@ fn departures() -> Vec<(&'static str, usize, &'static str, Value)> {
     ]
 }
 
-/// Runs the case `name`; the failures.
-fn run_case(name: &str, case: &'static Value, answer: &'static Value) -> Vec<String> {
+/// Runs the case `name` with `departures`; the failures.
+fn run_case(
+    name: &str,
+    case: &'static Value,
+    answer: &'static Value,
+    departures: &[Departure],
+) -> Vec<String> {
     let size = viewport_of(answer);
     let html = case["html"].as_str().unwrap().to_owned();
     let mut page = new_page(Arc::new(OnePage::with_data_urls(html)), 2, size);
@@ -88,7 +97,6 @@ fn run_case(name: &str, case: &'static Value, answer: &'static Value) -> Vec<Str
         "(() => { if (typeof visualViewport === 'undefined') { Object.defineProperty(window, 'visualViewport', {value: {get width() { return innerWidth; }, get height() { return innerHeight; }}}); } return true; })()",
     );
     run_steps(&mut page, case);
-    let table = departures();
     let mut failures = Vec::new();
     let mut measure = case["measure"].as_array().unwrap().iter();
     for (row, result) in answer["results"].as_array().unwrap().iter().enumerate() {
@@ -96,12 +104,7 @@ fn run_case(name: &str, case: &'static Value, answer: &'static Value) -> Vec<Str
         match result["kind"].as_str().unwrap() {
             "js" => {
                 let js = query["js"].as_str().unwrap();
-                let mut want = result["value"].clone();
-                for (c, r, pointer, value) in &table {
-                    if *c == name && *r == row {
-                        *want.pointer_mut(pointer).unwrap() = value.clone();
-                    }
-                }
+                let want = with_departures(name, row, &result["value"], departures);
                 let got = evaluate(&mut page, js);
                 if got != want {
                     failures.push(format!("{name} #{row}:\n  swb {got}\n  Chromium {want}"));
@@ -114,50 +117,12 @@ fn run_case(name: &str, case: &'static Value, answer: &'static Value) -> Vec<Str
     failures
 }
 
-/// The input steps of a `real-*` case: `click` on a selector, `wait` in ms,
-/// `key`.
+/// The input steps of a case (`click` on a selector or a point, `key`, `wait`
+/// in ms, `eval`); an `eval` that fails fails the test.
 fn run_steps(page: &mut Page, case: &Value) {
-    for step in case["steps"].as_array().into_iter().flatten() {
-        let (kind, argument) = step.as_object().unwrap().iter().next().unwrap();
-        match kind.as_str() {
-            "click" => {
-                // A selector (the center of the element) or a point.
-                let point = match argument.as_str() {
-                    Some(selector) => evaluate(
-                        page,
-                        &format!(
-                            "(() => {{ const r = document.querySelector({selector:?}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()"
-                        ),
-                    ),
-                    None => argument.clone(),
-                };
-                let (x, y) = (number(&point[0]) as f32, number(&point[1]) as f32);
-                page.click(x, y);
-            }
-            "wait" => {
-                page.run_event_loop(
-                    Duration::from_millis(argument.as_u64().unwrap()),
-                    Duration::from_secs(60),
-                );
-            }
-            "eval" => {
-                evaluate(page, argument.as_str().unwrap());
-            }
-            "key" => {
-                let key = match argument.as_str().unwrap() {
-                    "Escape" => Key::Escape,
-                    "Tab" => Key::Tab,
-                    "ArrowRight" => Key::ArrowRight,
-                    "Space" => Key::Character(" ".to_owned()),
-                    other => Key::Character(other.to_owned()),
-                };
-                page.key_down(&key, Modifiers::NONE);
-                page.key_up(&key, Modifiers::NONE);
-            }
-            other => panic!("the step {other} is not supported"),
-        }
-        page.run_event_loop(Duration::from_millis(1), Duration::from_secs(60));
-    }
+    run_steps_with(page, case, (0.0, 0.0), &mut |page, js| {
+        evaluate(page, js);
+    });
 }
 
 /// A `pixels` row: swb's colors at the points, against Chromium's.
@@ -255,26 +220,13 @@ fn run(only: &[&str]) -> Vec<String> {
 
 /// The failures of the cases named `only` of the probe file `probe`.
 fn run_in(probe: &'static str, answer_text: &'static str, only: &[&str]) -> Vec<String> {
-    let cases = load_cases(probe, answers(answer_text));
-    let only: Vec<String> = only.iter().map(|s| (*s).to_owned()).collect();
-    on_page_thread(move || {
-        let mut failures = Vec::new();
-        let mut ran = 0;
-        for (case, answer) in cases {
-            let name = case["name"].as_str().unwrap().to_owned();
-            if !only.contains(&name) {
-                continue;
-            }
-            ran += 1;
-            failures.extend(run_case(&name, case, answer));
-        }
-        assert_eq!(
-            ran,
-            only.len(),
-            "a case of the list is not in the probe file"
-        );
-        failures
-    })
+    run_named(
+        probe,
+        answer_text,
+        &Cases::Only(only),
+        departures(),
+        run_case,
+    )
 }
 
 #[test]
@@ -368,7 +320,7 @@ const ANSWERS_FRAMES: &str = include_str!("data/fullscreen-frames.json");
 
 /// What swb answers where it departs from Chromium's row (the same shape as
 /// [`departures`]).
-fn frames_departures() -> Vec<(&'static str, usize, &'static str, Value)> {
+fn frames_departures() -> Vec<Departure> {
     vec![
         // The dialog that held the focus closes (Escape): Chromium's focus
         // fixup blurs the focused element that stops being rendered (a
@@ -378,7 +330,7 @@ fn frames_departures() -> Vec<(&'static str, usize, &'static str, Value)> {
         // dialog, with no `blur` (not specific to fullscreen: the same for
         // a dialog outside it; backlog "focus fixup of an element that
         // stops being rendered"). The row's value is swb's whole log.
-        (
+        Departure::new(
             "dialog-in-fullscreen",
             0,
             "",
@@ -411,60 +363,42 @@ fn frames_departures() -> Vec<(&'static str, usize, &'static str, Value)> {
     ]
 }
 
+/// Runs one case of `tools/probes/fullscreen-frames.json` against a simulated
+/// server (some cases have `resources`: the second document of a frame); the
+/// failures.
+fn run_frames_case(
+    name: &str,
+    case: &'static Value,
+    answer: &'static Value,
+    departures: &[Departure],
+) -> Vec<String> {
+    let site = site_of(PROBE_FRAMES, case);
+    let (mut page, _site) = MediaSite::load_virtual(site, viewport_of(answer), 30, true);
+    page.run_event_loop(Duration::from_millis(1), Duration::from_secs(60));
+    page.note_user_activation();
+    run_steps(&mut page, case);
+    let mut failures = Vec::new();
+    let mut measure = case["measure"].as_array().unwrap().iter();
+    for (row, result) in answer["results"].as_array().unwrap().iter().enumerate() {
+        let query = measure.next().unwrap();
+        let want = with_departures(name, row, &result["value"], departures);
+        let got = evaluate(&mut page, query["js"].as_str().unwrap());
+        if got != want {
+            failures.push(format!("{name} #{row}:\n  swb {got}\n  Chromium {want}"));
+        }
+    }
+    failures
+}
+
 /// The failures of the cases `only` of `tools/probes/fullscreen-frames.json`.
 fn run_frames(only: &[&str]) -> Vec<String> {
-    use common::media_probe::{folder_of, site_of};
-    use common::media_site::MediaSite;
-    use swb_net::Fetcher;
-
-    let cases = load_cases(PROBE_FRAMES, answers(ANSWERS_FRAMES));
-    let only: Vec<String> = only.iter().map(|s| (*s).to_owned()).collect();
-    on_page_thread(move || {
-        let mut failures = Vec::new();
-        let mut ran = 0;
-        let table = frames_departures();
-        for (case, answer) in cases {
-            let name = case["name"].as_str().unwrap();
-            if !only.iter().any(|n| n == name) {
-                continue;
-            }
-            ran += 1;
-            let site = Arc::new(site_of(PROBE_FRAMES, case));
-            let mut page = new_page(
-                Arc::clone(&site) as Arc<dyn Fetcher>,
-                2,
-                viewport_of(answer),
-            );
-            page.set_javascript(true);
-            page.set_clock(PageClock::new(ClockMode::Virtual, None));
-            page.set_evaluation_activation(true);
-            let folder = folder_of(PROBE_FRAMES, name);
-            page.navigate(Url::parse(&MediaSite::page_url(&folder)).unwrap());
-            assert!(
-                page.wait_until_loaded(Duration::from_secs(30)),
-                "{name}: load"
-            );
-            page.run_event_loop(Duration::from_millis(1), Duration::from_secs(60));
-            page.note_user_activation();
-            run_steps(&mut page, case);
-            let mut measure = case["measure"].as_array().unwrap().iter();
-            for (row, result) in answer["results"].as_array().unwrap().iter().enumerate() {
-                let query = measure.next().unwrap();
-                let mut want = result["value"].clone();
-                for (c, r, pointer, value) in &table {
-                    if *c == name && *r == row {
-                        *want.pointer_mut(pointer).unwrap() = value.clone();
-                    }
-                }
-                let got = evaluate(&mut page, query["js"].as_str().unwrap());
-                if got != want {
-                    failures.push(format!("{name} #{row}:\n  swb {got}\n  Chromium {want}"));
-                }
-            }
-        }
-        assert_eq!(ran, only.len(), "a case of the list is not in the file");
-        failures
-    })
+    run_named(
+        PROBE_FRAMES,
+        ANSWERS_FRAMES,
+        &Cases::Only(only),
+        frames_departures(),
+        run_frames_case,
+    )
 }
 
 #[test]
@@ -506,9 +440,9 @@ fn the_removal_events_of_a_webkit_request_match_chromium() {
 #[cfg(feature = "media")]
 #[test]
 fn the_fullscreen_button_of_the_native_controls_matches_chromium() {
-    use common::media_probe::{folder_of, run_steps, site_of};
-    use common::media_site::MediaSite;
-    use swb_net::Fetcher;
+    use common::media_probe::answers;
+    use common::on_page_thread;
+    use common::probe_rows::load_cases;
 
     const PROBE_CONTROLS: &str = "tools/probes/fullscreen-controls.json";
     const ANSWERS_CONTROLS: &str = include_str!("data/fullscreen-controls.json");
@@ -517,21 +451,8 @@ fn the_fullscreen_button_of_the_native_controls_matches_chromium() {
         let mut failures = Vec::new();
         for (case, answer) in cases {
             let name = case["name"].as_str().unwrap();
-            let site = Arc::new(site_of(PROBE_CONTROLS, case));
-            let mut page = new_page(
-                Arc::clone(&site) as Arc<dyn Fetcher>,
-                2,
-                viewport_of(answer),
-            );
-            page.set_javascript(true);
-            page.set_clock(PageClock::new(ClockMode::Virtual, None));
-            page.set_evaluation_activation(true);
-            let folder = folder_of(PROBE_CONTROLS, name);
-            page.navigate(Url::parse(&MediaSite::page_url(&folder)).unwrap());
-            assert!(
-                page.wait_until_loaded(Duration::from_secs(30)),
-                "{name}: load"
-            );
+            let site = site_of(PROBE_CONTROLS, case);
+            let (mut page, _site) = MediaSite::load_virtual(site, viewport_of(answer), 30, true);
             run_steps(&mut page, case);
             let mut measure = case["measure"].as_array().unwrap().iter();
             for (row, result) in answer["results"].as_array().unwrap().iter().enumerate() {

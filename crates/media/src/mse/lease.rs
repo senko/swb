@@ -2,7 +2,7 @@
 //! section 5): a [`ByteLease`] (swb-net's `MediaLease` in the browser) that
 //! each frame's bytes are charged to, and [`FrameBytes`], which gives its
 //! charge back when the last clone of the frame drops (so the frames that
-//! the packet feed of step 3b still holds stay counted).
+//! the packet feed (`feed.rs`) still holds stay counted).
 
 use std::fmt;
 use std::ops::Deref;

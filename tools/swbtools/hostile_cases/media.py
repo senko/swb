@@ -9,14 +9,7 @@ video: with the default build each load fails at once; run them with a build tha
 feature `media` (`just build-media`, then `swbtools hostile --swb target/release/swb NAME...`)
 to decode and draw the frames."""
 
-from swbtools import paths
-from swbtools.hostile_cases.core import Page, case, doc, steps_args, virtual_run
-
-
-def _fixture(name: str) -> bytes:
-    """The bytes of a test file of `fixtures/media/`."""
-    return (paths.repo_root() / "fixtures/media" / name).read_bytes()
-
+from swbtools.hostile_cases.core import Page, case, doc, fixture, steps_args, virtual_run
 
 RUNNING = virtual_run(3000)
 """Scripts and 3 s of virtual time: the selections and the events run."""
@@ -157,7 +150,7 @@ def media_100_autoplay_videos() -> Page:
         "<script>setTimeout(()=>console.warn('videos '+"
         "document.querySelectorAll('video').length),2500);</script>"
     )
-    return Page(doc(videos + script), {"a.mp4": _fixture("mp4-h264-high-aac.mp4")})
+    return Page(doc(videos + script), {"a.mp4": fixture("mp4-h264-high-aac.mp4")})
 
 
 @case(
@@ -183,7 +176,7 @@ def media_huge_object_fit_none_box() -> Page:
         "<script>setTimeout(()=>console.warn('huge boxes '+"
         "document.querySelectorAll('video').length),1200);</script>"
     )
-    return Page(doc(body, css), {"a.mp4": _fixture("mp4-h264-high-aac.mp4")})
+    return Page(doc(body, css), {"a.mp4": fixture("mp4-h264-high-aac.mp4")})
 
 
 @case(
@@ -205,7 +198,7 @@ def media_reload_loop_screenshot() -> Page:
         "()=>setTimeout(()=>{if(++n<300)v.load();},0));"
         "setTimeout(()=>console.warn('reload loop '+(n>0?'ran':'idle')),1200);</script>"
     )
-    return Page(doc(body), {"a.mp4": _fixture("mp4-h264-high-aac.mp4")})
+    return Page(doc(body), {"a.mp4": fixture("mp4-h264-high-aac.mp4")})
 
 
 @case(
@@ -224,7 +217,7 @@ def media_reload_loop_screenshot() -> Page:
 )
 def media_1000_playing_videos_frame_loop() -> Page:
     videos = "<video src=a.mp4 muted autoplay loop width=320 height=240></video>" * 1000
-    return Page(doc(videos), {"a.mp4": _fixture("mp4-h264-high-aac.mp4")})
+    return Page(doc(videos), {"a.mp4": fixture("mp4-h264-high-aac.mp4")})
 
 
 @case(
@@ -249,7 +242,7 @@ def media_controls_click_flood() -> Page:
     )
     return Page(
         doc(f"<video id=v src=a.mp4 controls width=320 height=240></video>{script}"),
-        {"a.mp4": _fixture("mp4-h264-high-aac.mp4")},
+        {"a.mp4": fixture("mp4-h264-high-aac.mp4")},
     )
 
 
@@ -271,7 +264,7 @@ def media_controls_click_flood() -> Page:
 def media_1000_videos_with_controls_under_a_moving_pointer() -> Page:
     videos = "<video src=a.mp4 controls width=320 height=240></video>" * 1000
     script = "<script>setTimeout(()=>console.warn('controls moves ok'),500);</script>"
-    return Page(doc(videos + script), {"a.mp4": _fixture("mp4-h264-high-aac.mp4")})
+    return Page(doc(videos + script), {"a.mp4": fixture("mp4-h264-high-aac.mp4")})
 
 
 # `m4a-aac.m4a` is a 2 s test audio file (AAC in MP4): the cases below play it.
@@ -295,7 +288,7 @@ def media_100_playing_audio_elements() -> Page:
         "<script>setTimeout(()=>console.warn('audio elements '+"
         "document.querySelectorAll('video').length),2500);</script>"
     )
-    return Page(doc(videos + script), {"a.m4a": _fixture("m4a-aac.m4a")})
+    return Page(doc(videos + script), {"a.m4a": fixture("m4a-aac.m4a")})
 
 
 @case(
@@ -323,7 +316,7 @@ def media_play_pause_volume_toggle_loop() -> Page:
     )
     return Page(
         doc(f"<video src=a.m4a muted></video>{script}"),
-        {"a.m4a": _fixture("m4a-aac.m4a")},
+        {"a.m4a": fixture("m4a-aac.m4a")},
     )
 
 
@@ -359,7 +352,7 @@ _STATES = (
 def media_16_videos_at_the_frame_size_limit() -> Page:
     videos = "<video src=a.webm muted autoplay loop width=160 height=85></video>" * 16
     script = _report("document.querySelectorAll('video').length", "frame size limit videos", 2500)
-    return Page(doc(videos + script), {"a.webm": _fixture("webm-vp9-8192x4352.webm")})
+    return Page(doc(videos + script), {"a.webm": fixture("webm-vp9-8192x4352.webm")})
 
 
 @case(
@@ -380,7 +373,7 @@ def media_16_videos_that_switch_to_the_frame_size_limit() -> Page:
     videos = "<video src=a.webm muted autoplay loop width=160 height=85></video>" * 16
     failed = "[...document.querySelectorAll('video')].filter(m=>m.error&&m.error.code===3).length"
     script = _report(failed, "size switch failed", 2500)
-    return Page(doc(videos + script), {"a.webm": _fixture("webm-vp8-16x16-to-8192x4352.webm")})
+    return Page(doc(videos + script), {"a.webm": fixture("webm-vp8-16x16-to-8192x4352.webm")})
 
 
 @case(
@@ -397,8 +390,8 @@ def media_16_videos_that_switch_to_the_frame_size_limit() -> Page:
 def media_frame_size_above_the_limit() -> Page:
     videos = "<video src=a.webm preload=auto></video><video src=b.webm preload=auto></video>"
     files = {
-        "a.webm": _fixture("webm-vp9-16400x16.webm"),
-        "b.webm": _fixture("webm-vp9-8192x4416.webm"),
+        "a.webm": fixture("webm-vp9-16400x16.webm"),
+        "b.webm": fixture("webm-vp9-8192x4416.webm"),
     }
     return Page(doc(videos + _report(_STATES, "above the limit", 1500)), files)
 
@@ -422,7 +415,7 @@ def media_endless_body() -> Page:
     script = "<script>const v=document.querySelector('video');</script>"
     return Page(
         doc(body + script + _report(state, "endless body", 12000)),
-        {"a.mp4": _fixture("mp4-h264-high-aac.mp4")},
+        {"a.mp4": fixture("mp4-h264-high-aac.mp4")},
     )
 
 
@@ -445,7 +438,7 @@ def media_endless_skip_body() -> Page:
     script = "<script>const v=document.querySelector('video');</script>"
     return Page(
         doc(body + script + _report(state, "endless skip", 3500)),
-        {"a.mp4": _fixture("mp4-h264-high-aac.mp4")},
+        {"a.mp4": fixture("mp4-h264-high-aac.mp4")},
     )
 
 
@@ -460,7 +453,7 @@ def _range_lie_page() -> Page:
     state = "[v.readyState,v.error&&v.error.code,v.currentTime]"
     return Page(
         doc(body + script + _report(state, "range lie", 2500)),
-        {"a.mp4": _fixture("mp4-h264-aac-long.mp4")},
+        {"a.mp4": fixture("mp4-h264-aac-long.mp4")},
     )
 
 
@@ -516,7 +509,7 @@ def media_1000_videos_that_decode() -> Page:
         "<script>let n=0;document.addEventListener('loadeddata',()=>n++,true);"
         "setTimeout(()=>console.warn('decoded '+n),1000000);</script>"
     )
-    return Page(doc(videos + script), {"a.mp4": _fixture("mp4-h264-untagged-bt709-1280x720.mp4")})
+    return Page(doc(videos + script), {"a.mp4": fixture("mp4-h264-untagged-bt709-1280x720.mp4")})
 
 
 @case(
@@ -535,9 +528,9 @@ def media_100_streams() -> Page:
         "<audio src=c.ogg preload=auto></audio>"
     )
     files = {
-        "a.mp4": _fixture("mp4-h264-aac-100-streams.mp4"),
-        "b.webm": _fixture("webm-vp8-opus-100-streams.webm"),
-        "c.ogg": _fixture("ogg-opus-100-streams.ogg"),
+        "a.mp4": fixture("mp4-h264-aac-100-streams.mp4"),
+        "b.webm": fixture("webm-vp8-opus-100-streams.webm"),
+        "c.ogg": fixture("ogg-opus-100-streams.ogg"),
     }
     return Page(doc(body + _report(_STATES, "streams", 1500)), files)
 

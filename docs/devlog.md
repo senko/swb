@@ -4,6 +4,27 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-03: M15 maintenance; end of M15
+
+- Two read-only reviews (media, network, web bindings and ADR 0048; the
+  engine, GUI, tests, tools and docs) listed 45 items and no bug. Most
+  are applied: the cue clock and the MSE tests in their own files,
+  `engine/src/media/source.rs` split in four, one copy of each helper of
+  the hero tests and of the probe-case runners, shared helpers of the
+  hostile media cases, dead code, and the plan text of ADR 0048 that the
+  steps made outdated (it is now accepted).
+- Not applied: three splits of long functions or files (low value), a
+  test of the Rust and Python reducers on one record (backlog: they round
+  halves differently), and moves that would change public signatures or
+  tool imports.
+- Behaviour unchanged: the snapshot of 382 files equals the one before,
+  the JavaScript-on scores are equal, the hostile media set passes 33 of
+  33, the full checks with the sanitizers pass.
+- M15 is done. Target 9, videojs.org, is done: the hero plays, with the
+  known misses of works items 8 to 10 in the backlog.
+- Next: after M15, live audio streams (target 10, the 1.fm station):
+  plan first.
+
 ## 2026-12-03: M15 step 7b2, the exit test
 
 - `crates/automation/tests/m15_exit.rs` maps each of the 12 works items

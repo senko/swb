@@ -9,10 +9,7 @@ the user activation that a request needs; `--steps`). They run in a default buil
 viewport does not change. Each page calls `console.warn` with `mse-ok NAME ...` from a timer and
 with `mse-fail ...` when a count is wrong (the runner forbids that text)."""
 
-from swbtools.hostile_cases.core import Page, case, doc, steps_args
-
-FORBID = "mse-fail"
-"""A page's own check that failed."""
+from swbtools.hostile_cases.core import FORBID, Page, case, doc, steps_args
 
 BUTTON = "<button id=b style='position:fixed;right:0;bottom:0;width:80px;height:40px'>b</button>"
 """A button at the bottom right: a click on it is a user activation, and the fullscreen element

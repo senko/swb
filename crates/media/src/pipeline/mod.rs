@@ -5,7 +5,8 @@
 //! (`slots.rs`) and the pool of pixmaps (`pool.rs`).
 //!
 //! `due.rs` (due times and pending work) and `update.rs` (the update step)
-//! hold parts of `impl Pipeline`.
+//! hold parts of `impl Pipeline`; `backlog.rs` (the audio backlog of the demux
+//! thread) and `opener.rs` (how a pipeline gets its bytes) are its helpers.
 //!
 //! **Two inputs** (ADR 0048 section 6): a byte source that a demuxer reads
 //! ([`Pipeline::open`]), or the track buffers of a `MediaSource`, which the

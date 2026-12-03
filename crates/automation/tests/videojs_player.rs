@@ -50,22 +50,15 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{
-    InitScript, console_errors, fixture, load_at_capture_animated, on_page_thread, value,
+use common::player::{
+    CHROMIUM, PLAYER_LOG, STEPS, buffer_kinds, buffer_of, fullscreen_events, group_records,
+    group_steps, hero, hero_slow, moments, player_log, round, snapshot, state,
 };
+use common::{console_errors, fixture, on_page_thread, replay_with_init_script, value};
 use serde_json::{Value, json};
 use swb_automation::run_steps;
-use swb_engine::{Page, Url};
-use swb_net::{Fetcher, ReplayFetcher, SlowFetcher, SlowRules};
-
-/// The player log, run before the page's scripts.
-const PLAYER_LOG: &str = include_str!("../../../tools/player/player-log.js");
-
-/// What `tools/player/plog.py expect` reduced of Chromium's first run of each scenario.
-const CHROMIUM: &str = include_str!("data/videojs-player-chromium.json");
-
-/// The steps of each scenario (`tools/player/swb_run.py steps`).
-const STEPS: &str = include_str!("data/videojs-player-steps.json");
+use swb_engine::Page;
+use swb_net::{Fetcher, ReplayFetcher};
 
 /// The most that the playhead at a `resize` may differ from Chromium's (its three runs differ
 /// by 0.03 s; the event comes when the first frame of the new size is current).
@@ -74,54 +67,6 @@ const RESIZE_TOLERANCE: f64 = 0.1;
 /// The audio append that Chromium makes after the choice of 360p and swb does not (see the
 /// module comment): the first segment of `audio-lo-0`.
 const AUDIO_SEGMENT_0_OF_LO: &str = "append 51283";
-
-/// The hero's page with the player log, `settle` of page time after the load. `None` (the test
-/// skips) without the fixture or without media.
-fn hero(settle: Duration) -> Option<Page> {
-    hero_slow(settle, &[])
-}
-
-/// [`hero`] with the slow replay rules `rules` (`swb --replay-slow`, the text of the replay
-/// tool's `--slow`): the answers to the requests that match are late in page time.
-fn hero_slow(settle: Duration, rules: &[&str]) -> Option<Page> {
-    let Some(dir) = fixture("videojs-player") else {
-        eprintln!("skipped: fixtures/js/videojs-player is missing");
-        return None;
-    };
-    let meta: Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("fixture.json")).unwrap()).unwrap();
-    let url = Url::parse(meta["url"].as_str().unwrap()).unwrap();
-    let replay = Arc::new(InitScript::new(
-        Arc::new(ReplayFetcher::load(&dir).unwrap()),
-        url,
-        PLAYER_LOG.to_owned(),
-    ));
-    let fetcher: Arc<dyn Fetcher> = if rules.is_empty() {
-        replay
-    } else {
-        Arc::new(SlowFetcher::new(
-            replay,
-            SlowRules::parse_all(rules).unwrap(),
-        ))
-    };
-    let mut page = load_at_capture_animated(&dir, settle, fetcher, true);
-    let media = value(
-        &mut page,
-        "document.createElement('video').canPlayType('video/mp4')",
-    );
-    if media == json!("") {
-        eprintln!("skipped: this build has no media (the Cargo feature `media`)");
-        return None;
-    }
-    Some(page)
-}
-
-/// The log of the player after the steps of `scenario`.
-fn player_log(page: &mut Page) -> Vec<Value> {
-    let dump = value(page, "window.__finalDump = true, window.__plogDump()");
-    let dump: Value = serde_json::from_str(dump.as_str().unwrap()).unwrap();
-    dump["log"].as_array().unwrap().clone()
-}
 
 /// Runs the steps of `scenario`.
 fn run_scenario(page: &mut Page, scenario: &str) {
@@ -132,7 +77,7 @@ fn run_scenario(page: &mut Page, scenario: &str) {
 
 /// `tools/player/plog.py`'s `expected` for the log of a run: the parts that the tests compare.
 fn expected(log: &[Value]) -> Value {
-    let mut kinds: Vec<String> = Vec::new();
+    let kinds = buffer_kinds(log);
     let mut out = json!({"element": [], "resize": [], "video": [], "audio": [], "source": []});
     let push = |out: &mut Value, part: &str, text: String| {
         out[part].as_array_mut().unwrap().push(json!(text));
@@ -144,19 +89,12 @@ fn expected(log: &[Value]) -> Value {
             .or_else(|| entry["ev"].as_str())
             .unwrap_or("");
         let object = entry["o"].as_str().unwrap_or("");
-        let buffer = object
-            .strip_prefix("sb#")
-            .and_then(|n| n.parse::<usize>().ok())
-            .and_then(|n| kinds.get(n.checked_sub(1)?).cloned());
+        let buffer = buffer_of(entry, &kinds);
         match kind {
-            "call" if name == "addSourceBuffer" => {
-                let mime = entry["a"][0].as_str().unwrap();
-                kinds.push(mime.split('/').next().unwrap().to_owned());
-            }
             "call" if buffer.is_some() && name == "appendBuffer" => {
                 push(
                     &mut out,
-                    &buffer.unwrap(),
+                    buffer.unwrap(),
                     format!("append {}", entry["bytes"]),
                 );
             }
@@ -165,7 +103,7 @@ fn expected(log: &[Value]) -> Value {
                     entry["a"][0].as_f64().unwrap(),
                     entry["a"][1].as_f64().unwrap(),
                 );
-                push(&mut out, &buffer.unwrap(), format!("remove {a:.3} {b:.3}"));
+                push(&mut out, buffer.unwrap(), format!("remove {a:.3} {b:.3}"));
             }
             "call" if name == "endOfStream" => push(&mut out, "source", "endOfStream".to_owned()),
             "set" if entry["p"] == "duration" => {
@@ -183,7 +121,7 @@ fn expected(log: &[Value]) -> Value {
                     format!("{name} rs={} {w}x{h}", entry["rs"]),
                 );
                 if name == "resize" {
-                    let ct = (entry["ct"].as_f64().unwrap() * 100.0).round() / 100.0;
+                    let ct = round(entry["ct"].as_f64().unwrap(), 2);
                     out["resize"]
                         .as_array_mut()
                         .unwrap()
@@ -442,40 +380,6 @@ const FULLSCREEN_STEPS: &str = include_str!("../../../tools/player/steps/fullscr
 /// events of the Fullscreen API with the changes of the button's label.
 const FULLSCREEN: &str = include_str!("data/videojs-player-fullscreen.json");
 
-/// `plog.py`'s `fullscreen_groups` for the log of a run of `fullscreen` and the states after
-/// each group: the calls and events of the Fullscreen API in order, and the changes of the
-/// fullscreen button's `data-fullscreen` and `aria-label`.
-fn fullscreen_events(log: &[Value]) -> Vec<String> {
-    let mut out = Vec::new();
-    for entry in log {
-        let kind = entry["k"].as_str().unwrap();
-        if kind == "fs" && entry.get("later").is_none() {
-            let name = entry["m"]
-                .as_str()
-                .or_else(|| entry["ev"].as_str())
-                .unwrap();
-            match entry["target"].as_str().or_else(|| entry["on"].as_str()) {
-                Some(target) => out.push(format!("{name} {target}")),
-                None => out.push(name.to_owned()),
-            }
-        } else if kind == "attr"
-            && entry["el"]
-                .as_str()
-                .unwrap()
-                .contains("media-fullscreen-button")
-            && ["aria-label", "data-fullscreen"].contains(&entry["name"].as_str().unwrap())
-        {
-            let v = match &entry["v"] {
-                Value::Null => "None".to_owned(),
-                Value::String(s) => s.clone(),
-                other => other.to_string(),
-            };
-            out.push(format!("attr {}={v}", entry["name"].as_str().unwrap()));
-        }
-    }
-    out
-}
-
 /// M15 step 5, works item 4: the fullscreen scenario of the hero (the player's button, `f`, a
 /// double click, the API on the container and on `documentElement`, and Escape, which is a key
 /// of the page in headless Chromium) gives Chromium's states after each group: the fullscreen
@@ -497,7 +401,7 @@ fn the_fullscreen_scenario_gives_chromiums_states() {
         for (group, want) in groups.iter().zip(&want) {
             let name = group["name"].as_str().unwrap();
             run_steps(&mut page, group["steps"].as_array().unwrap()).unwrap();
-            let state = value(&mut page, "JSON.parse(window.__pstate())");
+            let state = state(&mut page);
             assert_eq!(
                 state["fsEl"], want["fsEl"],
                 "{name}: the fullscreen element"
@@ -533,376 +437,6 @@ fn the_fullscreen_scenario_gives_chromiums_states() {
 }
 
 // ---- M15 step 6a: keys, auto-hide, seek and menus, group by group ----------------------------
-
-/// The step groups of the scenarios `keys`, `autohide`, `seek` and `menus` for swb
-/// (`python3 tools/player/swb_run.py group-steps-data`): `tools/player/steps/SCENARIO.json` with
-/// the time that Playwright's calls take in Chromium's first run added as a wait at the end of
-/// each group (swb's steps take none), and the `:has-text()` clicks converted.
-const GROUP_STEPS: &str = include_str!("data/videojs-player-groups-steps.json");
-
-/// The page's state and the length of the player log, after the load and after each group:
-/// what the `record` step of the Chromium runs writes.
-struct Snapshot {
-    state: Value,
-    len: usize,
-}
-
-fn snapshot(page: &mut Page) -> Snapshot {
-    let state = value(page, "JSON.parse(window.__pstate())");
-    let len = value(page, "window.__plog.length").as_u64().unwrap();
-    Snapshot {
-        state,
-        len: usize::try_from(len).unwrap(),
-    }
-}
-
-/// An element description (`tag#id.class`) without its generated id.
-fn without_id(text: &str) -> String {
-    let mut out = String::new();
-    let mut skipping = false;
-    for c in text.chars() {
-        if c == '#' {
-            skipping = true;
-            continue;
-        }
-        if skipping && (c == '.' || c == '=' || c.is_whitespace()) {
-            skipping = false;
-        }
-        if !skipping {
-            out.push(c);
-        }
-    }
-    out
-}
-
-/// A menu entry with the rendition that "Auto" has chosen taken out (`Auto (540p)`).
-fn without_auto_rendition(text: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(i) = rest.find("Auto (") {
-        let after = &rest[i + 6..];
-        let digits = after.chars().take_while(char::is_ascii_digit).count();
-        if digits > 0 && after[digits..].starts_with("p)") {
-            out.push_str(&rest[..i]);
-            out.push_str("Auto (?p)");
-            rest = &after[digits + 2..];
-        } else {
-            out.push_str(&rest[..i + 6]);
-            rest = after;
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
-/// The attribute changes whose values follow the time of the video, not the step group.
-const TIMED_ATTRIBUTES: [&str; 3] = [
-    "remaining-time-value",
-    "current-time-value",
-    "duration-value",
-];
-
-/// `x` rounded to `digits` decimals.
-fn round(x: f64, digits: i32) -> f64 {
-    let k = 10f64.powi(digits);
-    (x * k).round() / k
-}
-
-/// The events of the page's video in a part of the log (the throttled ones left out; `resize`
-/// only in a part with a seek), the sizes of all its `resize` events, and the values that the
-/// page wrote to `currentTime` (to 0.1 s).
-fn video_events(part: &[Value]) -> (Vec<Value>, Vec<Value>, Vec<Value>) {
-    let events: Vec<&Value> = part
-        .iter()
-        .filter(|e| {
-            e["k"] == "media-ev"
-                && e["o"] == "video#1"
-                && !["timeupdate", "progress", "stalled", "suspend"]
-                    .contains(&e["ev"].as_str().unwrap())
-        })
-        .collect();
-    let seeks = events.iter().any(|e| e["ev"] == "seeking");
-    let names = events
-        .iter()
-        .filter(|e| seeks || e["ev"] != "resize")
-        .map(|e| e["ev"].clone())
-        .collect();
-    let resizes = events
-        .iter()
-        .filter(|e| e["ev"] == "resize")
-        .map(|e| json!([e["vw"], e["vh"]]))
-        .collect();
-    let targets = part
-        .iter()
-        .filter(|e| e["k"] == "set" && e["p"] == "currentTime")
-        .map(|e| json!(round(e["v"].as_f64().unwrap(), 1)))
-        .collect();
-    (names, resizes, targets)
-}
-
-/// The attribute changes in a part of the log, as `ELEMENT NAME=VALUE` (each once; the labels that
-/// follow the time and the tool's mark left out), and the changes of `data-user-active` with the
-/// ms since the last input of the whole `log`.
-fn attribute_changes(
-    part: &[Value],
-    log: &[Value],
-) -> (std::collections::BTreeSet<String>, Vec<Value>) {
-    let mut attrs = std::collections::BTreeSet::new();
-    let mut active: Vec<Value> = Vec::new();
-    for e in part.iter().filter(|e| e["k"] == "attr") {
-        let el = e["el"].as_str().unwrap();
-        let v = match &e["v"] {
-            Value::Null => "None".to_owned(),
-            Value::String(s) => s.clone(),
-            other => other.to_string(),
-        };
-        if e["name"] == "data-user-active" {
-            let t = e["t"].as_f64().unwrap();
-            let since = log
-                .iter()
-                .rfind(|i| i["k"] == "input" && i["t"].as_f64().unwrap() <= t)
-                .map(|i| round(t - i["t"].as_f64().unwrap(), 0));
-            let item = json!([el, e["v"], since]);
-            if !active.iter().any(|a| a[0] == item[0] && a[1] == item[1]) {
-                active.push(item);
-            }
-        } else if e["name"] != "data-swbpick" && !TIMED_ATTRIBUTES.iter().any(|s| el.ends_with(s)) {
-            attrs.insert(format!(
-                "{} {}={v}",
-                without_id(el),
-                e["name"].as_str().unwrap()
-            ));
-        }
-    }
-    (attrs, active)
-}
-
-/// `tools/player/plog.py groups`: what each step group did, from the snapshots before and
-/// after it and the whole player log (see `plog.py`'s `player_groups` for the fields).
-fn group_records(snapshots: &[Snapshot], log: &[Value], media: bool) -> Vec<Value> {
-    let strings = |v: &Value| -> Vec<Value> {
-        v.as_array()
-            .unwrap()
-            .iter()
-            .map(|e| json!(without_id(e.as_str().unwrap())))
-            .collect()
-    };
-    snapshots
-        .windows(2)
-        .map(|pair| {
-            let (before, record) = (&pair[0], &pair[1]);
-            let part = &log[before.len.min(log.len())..record.len.min(log.len())];
-            let (state, last) = (&record.state, &before.state);
-            let started = part
-                .iter()
-                .find(|e| e["k"] == "input")
-                .map_or(last["t"].as_f64().unwrap(), |e| e["t"].as_f64().unwrap());
-            let (events, resizes, targets) = video_events(part);
-            let (attrs, active) = attribute_changes(part, log);
-            let (video, was) = (&state["video"], &last["video"]);
-            let playing = video["paused"] == json!(false);
-            let ct = video["ct"].as_f64().unwrap();
-            let at_input = ct
-                - if playing {
-                    (state["t"].as_f64().unwrap() - started) / 1000.0
-                } else {
-                    0.0
-                };
-            let was_at_input = was["ct"].as_f64().unwrap()
-                + if was["paused"] == json!(false) {
-                    (started - last["t"].as_f64().unwrap()) / 1000.0
-                } else {
-                    0.0
-                };
-            let controls = &state["controls"];
-            let slider = &state["volSlider"];
-            let mut extra = json!({});
-            if media {
-                let spinner = &state["buffering"];
-                extra = json!({
-                    "media": media_calls(log, part),
-                    "buffering": [spinner["data"], spinner["op"], spinner["vis"]],
-                    "size": [video["vw"], video["vh"]],
-                });
-            }
-            let mut record = json!({
-                "video": {
-                    "paused": video["paused"],
-                    "ended": video["ended"],
-                    "muted": video["muted"],
-                    "volume": round(video["vol"].as_f64().unwrap(), 4),
-                    "rate": video["rate"],
-                    "seeking": video["seeking"],
-                    "readyState": video["rs"],
-                },
-                "ct": ct,
-                "ctAtInput": round(at_input, 3),
-                "jump": round(at_input - was_at_input, 3),
-                "events": events,
-                "resizes": resizes,
-                "seekTargets": targets,
-                "attrs": attrs,
-                "userActive": active,
-                "skin": state["skin"],
-                "controls": [controls["op"], controls["vis"]],
-                "volSlider": if slider.is_null() {
-                    Value::Null
-                } else {
-                    json!([slider["op"], slider["vis"], slider["disp"]])
-                },
-                "menu": state["menu"].as_array().unwrap().iter()
-                    .map(|m| json!(without_auto_rendition(m.as_str().unwrap()))).collect::<Vec<_>>(),
-                "popovers": strings(&state["popovers"]),
-                "expanded": strings(&state["expanded"]),
-                "pressed": strings(&state["pressed"]),
-                "active": without_id(state["active"].as_str().unwrap()),
-                "dialogs": state["dialogs"],
-                "fsEl": state["fsEl"],
-            });
-            record
-                .as_object_mut()
-                .unwrap()
-                .extend(extra.as_object().unwrap().clone());
-            record
-        })
-        .collect()
-}
-
-/// `plog.py`'s `media_calls`: the calls on the source and its buffers in `part` of `log`, as
-/// `{video, audio, source}` lists (`append BYTES`, `remove START END`, `duration N`,
-/// `endOfStream`, the source's events). The kind of a buffer comes from the
-/// `addSourceBuffer` calls of the whole `log`.
-fn media_calls(log: &[Value], part: &[Value]) -> Value {
-    let kinds: Vec<String> = log
-        .iter()
-        .filter(|e| e["k"] == "call" && e["m"] == "addSourceBuffer")
-        .map(|e| {
-            e["a"][0]
-                .as_str()
-                .unwrap()
-                .split('/')
-                .next()
-                .unwrap()
-                .to_owned()
-        })
-        .collect();
-    let mut out = json!({"video": [], "audio": [], "source": []});
-    let mut push = |list: &str, text: String| out[list].as_array_mut().unwrap().push(json!(text));
-    for e in part {
-        let name = e["m"].as_str().or_else(|| e["ev"].as_str()).unwrap_or("");
-        let buffer = e["o"]
-            .as_str()
-            .and_then(|o| o.strip_prefix("sb#"))
-            .and_then(|n| n.parse::<usize>().ok())
-            .and_then(|n| kinds.get(n.checked_sub(1)?));
-        match e["k"].as_str().unwrap() {
-            "call" if buffer.is_some() && name == "appendBuffer" => {
-                push(buffer.unwrap(), format!("append {}", e["bytes"]));
-            }
-            "call" if buffer.is_some() && name == "remove" => {
-                let (a, b) = (e["a"][0].as_f64().unwrap(), e["a"][1].as_f64().unwrap());
-                push(buffer.unwrap(), format!("remove {a:.3} {b:.3}"));
-            }
-            "call" if name == "endOfStream" => push("source", "endOfStream".to_owned()),
-            "set" if e["p"] == "duration" => push("source", format!("duration {}", e["v"])),
-            "ms-ev" => push("source", name.to_owned()),
-            _ => {}
-        }
-    }
-    out
-}
-
-/// `plog.py moments` of a log (without `requests`: swb has no resource timing for `XMLHttpRequest`):
-/// the playback events, the spinner, the appends, removals and source calls, with the time in
-/// ms since the first click, and the sizes at the `resize` events.
-fn moments(log: &[Value]) -> Value {
-    let click = log
-        .iter()
-        .find(|e| e["k"] == "input" && e["ev"] == "click")
-        .map(|e| e["t"].as_f64().unwrap())
-        .expect("the run has a click");
-    let kinds: Vec<String> = log
-        .iter()
-        .filter(|e| e["k"] == "call" && e["m"] == "addSourceBuffer")
-        .map(|e| {
-            e["a"][0]
-                .as_str()
-                .unwrap()
-                .split('/')
-                .next()
-                .unwrap()
-                .to_owned()
-        })
-        .collect();
-    let mut out = json!({
-        "events": [], "spinner": [], "appends": {"video": [], "audio": []},
-        "removes": [], "source": [], "resizes": [],
-    });
-    let mut push = |list: &str, item: Value| out[list].as_array_mut().unwrap().push(item);
-    let mut appends: Vec<(String, Value)> = Vec::new();
-    for e in log {
-        let name = e["m"].as_str().or_else(|| e["ev"].as_str()).unwrap_or("");
-        let dt = (e["t"].as_f64().unwrap() - click).round();
-        let buffer = e["o"]
-            .as_str()
-            .and_then(|o| o.strip_prefix("sb#"))
-            .and_then(|n| n.parse::<usize>().ok())
-            .and_then(|n| kinds.get(n.checked_sub(1)?));
-        match e["k"].as_str().unwrap() {
-            "call" if buffer.is_some() && name == "appendBuffer" => {
-                appends.push((buffer.unwrap().clone(), json!([e["bytes"], dt])));
-            }
-            "call" if buffer.is_some() && name == "remove" => {
-                let (a, b) = (e["a"][0].as_f64().unwrap(), e["a"][1].as_f64().unwrap());
-                push(
-                    "removes",
-                    json!([buffer.unwrap(), round(a, 3), round(b, 3), dt]),
-                );
-            }
-            "call" if name == "endOfStream" => push("source", json!(["endOfStream", dt])),
-            "set" if e["p"] == "duration" => {
-                push("source", json!([format!("duration {}", e["v"]), dt]));
-            }
-            "ms-ev" => push("source", json!([name, dt])),
-            "media-ev" if e["o"] == "video#1" && MOMENT_EVENTS.contains(&name) => {
-                let size = format!("{}x{}", e["vw"], e["vh"]);
-                let ct = round(e["ct"].as_f64().unwrap(), 3);
-                push("events", json!([name, dt, ct, e["rs"], size]));
-                if name == "resize" {
-                    push("resizes", json!([e["vw"], e["vh"], round(ct, 2)]));
-                }
-            }
-            "attr" if e["name"] == "data-visible" && e["el"] == "div.media-buffering-indicator" => {
-                let state = if e["v"].is_null() { "off" } else { "on" };
-                push("spinner", json!([state, dt]));
-            }
-            _ => {}
-        }
-    }
-    for (kind, item) in appends {
-        out["appends"][kind.as_str()]
-            .as_array_mut()
-            .unwrap()
-            .push(item);
-    }
-    out
-}
-
-/// The events of the page's video that [`moments`] keeps (`plog.py`'s `MOMENT_EVENTS`).
-const MOMENT_EVENTS: [&str; 12] = [
-    "playing",
-    "waiting",
-    "canplay",
-    "canplaythrough",
-    "seeking",
-    "seeked",
-    "pause",
-    "play",
-    "ended",
-    "resize",
-    "emptied",
-    "error",
-];
 
 /// What a scenario's comparison with Chromium looks at beyond the strict fields (`video`,
 /// `events`, `attrs`, `skin`, `controls`, `volSlider`, `menu`, `popovers`, `expanded`,
@@ -1139,14 +673,14 @@ fn timing_problems(name: &str, got: &Value, want: &Value, compare: &Compare<'_>)
 /// Runs the groups of `scenario` (after `settle` of page time) and compares each with the
 /// reference `want` (`plog.py groups` of Chromium's first run without picture-in-picture).
 /// Returns the problems and the page for further checks.
-fn run_groups(scenario: &str, want: &str, settle: u64, compare: &Compare<'_>) -> Option<Page> {
-    run_groups_slow(scenario, want, settle, compare, &[])
+fn run_and_compare(scenario: &str, want: &str, settle: u64, compare: &Compare<'_>) -> Option<Page> {
+    run_and_compare_slow(scenario, want, settle, compare, &[])
 }
 
-/// [`run_groups`] with the slow replay rules `rules` ([`hero_slow`]). The data of the scenarios
-/// `slow` and `quality` (`plog.py groups --media`) also has the calls on the source, the
-/// spinner and the frame size of each group.
-fn run_groups_slow(
+/// [`run_and_compare`] with the slow replay rules `rules` ([`hero_slow`]). The data of the
+/// scenarios `slow` and `quality` (`plog.py groups --media`) also has the calls on the source,
+/// the spinner and the frame size of each group.
+fn run_and_compare_slow(
     scenario: &str,
     want: &str,
     settle: u64,
@@ -1154,12 +688,11 @@ fn run_groups_slow(
     rules: &[&str],
 ) -> Option<Page> {
     let mut page = hero_slow(Duration::from_millis(settle), rules)?;
-    let all: Value = serde_json::from_str(GROUP_STEPS).unwrap();
-    let groups = all[scenario].as_array().unwrap();
+    let groups = group_steps(scenario);
     let want: Vec<Value> = serde_json::from_str(want).unwrap();
     assert_eq!(groups.len(), want.len(), "{scenario}: the groups");
     let mut snapshots = vec![snapshot(&mut page)];
-    for group in groups {
+    for group in &groups {
         run_steps(&mut page, group["steps"].as_array().unwrap()).unwrap();
         snapshots.push(snapshot(&mut page));
     }
@@ -1228,7 +761,7 @@ fn the_keyboard_shortcuts_give_chromiums_states() {
             departures: &[],
             controls_faded_in: &[],
         };
-        let Some(mut page) = run_groups("keys", KEYS, 2000, &compare) else {
+        let Some(mut page) = run_and_compare("keys", KEYS, 2000, &compare) else {
             return;
         };
         // The keys reached the page's listeners: Space and `k` paused and played it.
@@ -1273,7 +806,7 @@ fn the_controls_hide_two_seconds_after_the_last_input() {
             departures: &[],
             controls_faded_in: &[],
         };
-        let Some(mut page) = run_groups("autohide", AUTOHIDE, 1500, &compare) else {
+        let Some(mut page) = run_and_compare("autohide", AUTOHIDE, 1500, &compare) else {
             return;
         };
         // The scenario ends with the pointer on the controls, hidden under it.
@@ -1323,7 +856,7 @@ fn the_time_slider_and_the_play_button_give_chromiums_states() {
             departures: &[("click the video", "controls")],
             controls_faded_in: &[],
         };
-        let Some(mut page) = run_groups("seek", SEEK, 2000, &compare) else {
+        let Some(mut page) = run_and_compare("seek", SEEK, 2000, &compare) else {
             return;
         };
         // The video is playing after the last click on it (pause, then play).
@@ -1396,7 +929,7 @@ fn the_settings_menu_and_the_mute_button_give_chromiums_states() {
             departures: &[],
             controls_faded_in: &[],
         };
-        let Some(mut page) = run_groups("menus", MENUS, 2000, &compare) else {
+        let Some(mut page) = run_and_compare("menus", MENUS, 2000, &compare) else {
             return;
         };
         // The menu is closed after the two Escapes.
@@ -1730,7 +1263,8 @@ fn a_slow_replay_stalls_the_hero_and_shows_the_spinner() {
         };
         // The page runs 7.8 s before the first step, as Chromium's (the harness waits for the
         // answer of the first late request, which was asked at the load).
-        let Some(mut page) = run_groups_slow("slow", SLOW, 7800, &compare, &[SLOW_RULE]) else {
+        let Some(mut page) = run_and_compare_slow("slow", SLOW, 7800, &compare, &[SLOW_RULE])
+        else {
             return;
         };
         let log = player_log(&mut page);
@@ -1760,9 +1294,8 @@ fn without_a_slow_rule_the_same_scenario_does_not_stall() {
         let Some(mut page) = hero(Duration::from_millis(2000)) else {
             return;
         };
-        let all: Value = serde_json::from_str(GROUP_STEPS).unwrap();
-        let first = &all["slow"].as_array().unwrap()[..3];
-        for group in first {
+        let all = group_steps("slow");
+        for group in &all[..3] {
             run_steps(&mut page, group["steps"].as_array().unwrap()).unwrap();
         }
         let log = player_log(&mut page);
@@ -1832,7 +1365,7 @@ fn the_quality_menu_gives_chromiums_states_after_each_choice() {
             // began in swb's record and not yet in Chromium's (see above).
             controls_faded_in: &["choose 1080p HD 8.6 Mbps", "choose 360p", "choose 2160p"],
         };
-        let Some(mut page) = run_groups("quality", QUALITY, 1800, &compare) else {
+        let Some(mut page) = run_and_compare("quality", QUALITY, 1800, &compare) else {
             return;
         };
         let log = player_log(&mut page);
@@ -1865,11 +1398,9 @@ const COST_SCRIPT: &str = include_str!("data/videojs-player-cost.js");
 fn real_time_hero(dir: &std::path::Path, script: Option<&str>) -> Page {
     let meta: Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("fixture.json")).unwrap()).unwrap();
-    let url = Url::parse(meta["url"].as_str().unwrap()).unwrap();
-    let replay: Arc<dyn Fetcher> = Arc::new(ReplayFetcher::load(dir).unwrap());
     let fetcher: Arc<dyn Fetcher> = match script {
-        Some(script) => Arc::new(InitScript::new(replay, url, script.to_owned())),
-        None => replay,
+        Some(script) => replay_with_init_script(dir, script),
+        None => Arc::new(ReplayFetcher::load(dir).unwrap()),
     };
     let (mut page, url) = common::replay_page_with(dir, true, fetcher, true);
     page.set_media(true);

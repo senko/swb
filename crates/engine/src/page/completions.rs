@@ -38,6 +38,16 @@
 //! request of the dispatches has completed (the frame then finds all
 //! completions, whatever the order in which the threads answered), and may
 //! then jump to the next frame even if other requests are in flight.
+//!
+//! **The append hold** (M15 step 3b1, ADR 0048 section 6) is a second hold in
+//! this module, with another rule: in virtual time the pipeline of a
+//! `MediaSource` decodes an append before the page's next network completion
+//! is handled (`Media::source_pending`), so the events of the data come in
+//! the same order on every run. While it has not settled, the completions go
+//! to `for_media` ([`Page::accept_ready_completion`]) and
+//! [`Page::release_media_held`] handles them in order once it has; a held
+//! completion counts as pending work ([`Page::has_media_held`]), as in the
+//! hold above.
 
 use std::collections::VecDeque;
 

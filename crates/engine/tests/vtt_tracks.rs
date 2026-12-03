@@ -18,22 +18,19 @@
 mod common;
 
 use std::fmt::Write as _;
-use std::sync::Arc;
 use std::time::Duration;
 
-use common::media_probe::{answers, evaluate_strict as evaluate, run_case_expecting};
+use common::media_probe::{Cases, Departure, evaluate_strict as evaluate, fuzzy_runner, run_named};
 use common::media_site::MediaSite;
-use common::probe_rows::load_cases;
-use common::{new_page, on_page_thread};
-use serde_json::{Value, json};
-use swb_engine::{ClockMode, Page, PageClock, Size, Url};
-use swb_net::Fetcher;
+use common::on_page_thread;
+use serde_json::json;
+use swb_engine::{Page, Size};
 
 const PROBE: &str = "tools/probes/vtt-tracks.json";
 
-/// What swb answers where it departs from Chromium's row: (case, row,
-/// JSON pointer into the row's value, swb's value), each with its reason.
-fn departures() -> Vec<(&'static str, usize, String, Value)> {
+/// What swb answers where it departs from Chromium's row, each with its
+/// reason.
+fn departures() -> Vec<Departure> {
     // The serialization of a processing instruction: swb's `innerHTML`
     // writes `<?target data>` as the HTML specification says; Chromium
     // writes `<?target data?>`. The timestamp node of a cue is a
@@ -41,16 +38,16 @@ fn departures() -> Vec<(&'static str, usize, String, Value)> {
     // same, only the serializer differs (backlog: the serializer of every
     // processing instruction).
     vec![
-        (
+        Departure::new(
             "parser-cue-html",
             0,
-            "/timestamp-tag/0/1".to_owned(),
+            "/timestamp-tag/0/1",
             json!("one <?timestamp 00:00:01.000>two <?timestamp 00:00:02.000>three"),
         ),
-        (
+        Departure::new(
             "add-text-track-and-vttcue",
             0,
-            "/cueHtml".to_owned(),
+            "/cueHtml",
             json!("a <b>b</b> &amp; <span class=\"x\">c</span> <?timestamp 00:00:00.500>d"),
         ),
     ]
@@ -64,41 +61,13 @@ fn run(only: &[&str]) -> Vec<String> {
 /// Runs the cases named `only` of the probe file `probe`, against its
 /// answers.
 fn run_in(probe: &'static str, answers_text: &'static str, only: &[&str]) -> Vec<String> {
-    let cases = load_cases(probe, answers(answers_text));
-    let only: Vec<String> = only.iter().map(|s| (*s).to_owned()).collect();
-    on_page_thread(move || {
-        let table = departures();
-        let mut failures = Vec::new();
-        let mut ran = 0;
-        for (case, answer) in cases {
-            let name = case["name"].as_str().unwrap().to_owned();
-            if !only.contains(&name) {
-                continue;
-            }
-            ran += 1;
-            let expect = |index: usize, want: &Value| {
-                let mut want = want.clone();
-                for (c, row, pointer, value) in &table {
-                    if *c == name && *row == index {
-                        let slot = want
-                            .pointer_mut(pointer)
-                            .unwrap_or_else(|| panic!("{name} #{row}: no {pointer}"));
-                        *slot = value.clone();
-                    }
-                }
-                want
-            };
-            for (path, text) in run_case_expecting(probe, case, answer, &expect) {
-                failures.push(format!("{name} {path}: {text}"));
-            }
-        }
-        assert_eq!(
-            ran,
-            only.len(),
-            "a case of the list is not in the probe file"
-        );
-        failures
-    })
+    run_named(
+        probe,
+        answers_text,
+        &Cases::Only(only),
+        departures(),
+        fuzzy_runner(probe),
+    )
 }
 
 #[test]
@@ -185,16 +154,7 @@ fn page(html: &str, files: Vec<(&str, Vec<u8>)>) -> Page {
     for (name, bytes) in files {
         site.add_bytes(name, bytes);
     }
-    let mut page = new_page(
-        Arc::new(site) as Arc<dyn Fetcher>,
-        2,
-        Size::new(800.0, 600.0),
-    );
-    page.set_javascript(true);
-    page.set_clock(PageClock::new(ClockMode::Virtual, None));
-    page.navigate(Url::parse(&MediaSite::page_url("case-1")).unwrap());
-    assert!(page.wait_until_loaded(Duration::from_secs(30)));
-    page
+    MediaSite::load_virtual(site, Size::new(800.0, 600.0), 30, false).0
 }
 
 /// A `track` in the markup, with `default`, loads although no script reads

@@ -16,7 +16,9 @@ unless a table says otherwise. The calls and the events of the three runs are
 equal in order (`plog.py same`); the times differ by a few ms and the
 per-second attribute changes interleave differently with the cue changes.
 The raw logs are in the notes of the step. This is a historical report: the
-statements about swb (section 5) describe the base commit.
+statements about swb (section 5, and 9.9 "swb today") describe the base
+commit, and sections 7, 8 and 9.11 are plans and open questions that ADR 0048
+answers; the current state is in ADR 0048 and docs/devlog.md.
 
 ## Summary
 

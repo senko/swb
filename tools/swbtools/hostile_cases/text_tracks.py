@@ -8,20 +8,21 @@ The page checks the result and calls `console.warn` with `mse-fail ...` when a l
 (the runner forbids that text) and `mse-ok NAME` at the end of the script. The two cases that
 play a video (`vtt-cue-retime-flood`, `vtt-1ms-cues-playing`) need a media build."""
 
-from swbtools import paths
-from swbtools.hostile_cases.core import Page, case, doc, virtual_run
+from swbtools.hostile_cases.core import (
+    FORBID,
+    PAGE_CHECK_JS,
+    Page,
+    case,
+    fixture,
+    script_page,
+)
+from swbtools.hostile_cases.core import (
+    RUNNING_LONG as RUNNING,
+)
 
-RUNNING = virtual_run(60_000)
-"""Scripts and 60 s of virtual time."""
-
-FORBID = "mse-fail"
-"""A page's own check that failed."""
-
-LIB = r"""
-const W = (m) => console.warn(m);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-function fail(m) { W('mse-fail ' + m); }
-function check(c, m) { if (!c) fail(m); }
+LIB = (
+    PAGE_CHECK_JS
+    + r"""
 function run(name, f) {
   (async () => {
     try { const info = await f(); W('mse-ok ' + name + (info ? ' ' + info : '')); }
@@ -45,11 +46,12 @@ function loadTrack(text, v) {
   return { v, t, result };
 }
 """
+)
 
 
 def _page(script: str, files: dict[str, str | bytes] | None = None, body: str = "") -> Page:
     """A page that runs `LIB` and `script`."""
-    return Page(doc(f"{body}<script>{LIB}{script}</script>"), files or {})
+    return script_page(LIB, script, files, body)
 
 
 @case(
@@ -321,11 +323,10 @@ run('vtt-cue-retime-flood', async () => {
   return got + ' enter events, ' + (changes - before[1]) + ' cuechange';
 });
 """
-    return Page(
-        doc(
-            f"<video id=v src=a.mp4 muted loop width=160 height=90></video><script>{LIB}{script}</script>"
-        ),
-        {"a.mp4": (paths.repo_root() / "fixtures/media/mp4-h264-high-aac.mp4").read_bytes()},
+    return _page(
+        script,
+        {"a.mp4": fixture("mp4-h264-high-aac.mp4")},
+        "<video id=v src=a.mp4 muted loop width=160 height=90></video>",
     )
 
 
@@ -361,9 +362,8 @@ run('vtt-1ms-cues-playing', async () => {
   return changes + ' cuechange, ' + entered + ' enter, active ' + a.activeCues.length;
 });
 """
-    return Page(
-        doc(
-            f"<video id=v src=a.mp4 muted loop width=160 height=90></video><script>{LIB}{script}</script>"
-        ),
-        {"a.mp4": (paths.repo_root() / "fixtures/media/mp4-h264-high-aac.mp4").read_bytes()},
+    return _page(
+        script,
+        {"a.mp4": fixture("mp4-h264-high-aac.mp4")},
+        "<video id=v src=a.mp4 muted loop width=160 height=90></video>",
     )

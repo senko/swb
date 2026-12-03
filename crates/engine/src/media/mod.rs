@@ -400,7 +400,7 @@ impl Element {
     /// a script set, or 0.
     pub(crate) fn position(&self, now_ms: f64) -> f64 {
         if let Some(emulation) = &self.emulation {
-            return emulation.position(ms_to_us(now_ms)) as f64 / 1e6;
+            return swb_media::mse::us_to_seconds(emulation.position(ms_to_us(now_ms)));
         }
         if let Some(frozen) = self.frozen {
             return frozen;

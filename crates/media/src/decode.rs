@@ -152,15 +152,21 @@ fn audio_track(index: usize, s: &ff::StreamInfo) -> AudioTrack {
     }
 }
 
+/// Checks a video's coded size against the limits of ADR 0047 section 11.
+fn check_video_size((w, h): (u32, u32)) -> Result<(), MediaError> {
+    if size_allowed(w, h) {
+        Ok(())
+    } else {
+        Err(MediaError::Unsupported(format!(
+            "the video is {w} x {h} pixels, over the limit"
+        )))
+    }
+}
+
 /// Checks the selected tracks against the limits of ADR 0047 section 11.
 fn check_limits(info: &MediaInfo) -> Result<(), MediaError> {
     if let Some(v) = &info.video {
-        let (w, h) = v.coded_size;
-        if !size_allowed(w, h) {
-            return Err(MediaError::Unsupported(format!(
-                "the video is {w} x {h} pixels, over the limit"
-            )));
-        }
+        check_video_size(v.coded_size)?;
     }
     if let Some(a) = &info.audio {
         if a.channels > limits::MAX_CHANNELS {
@@ -315,16 +321,7 @@ impl Demux {
             .demuxer
             .decoder(track.stream, threads, limits::MAX_PIXELS)
             .map_err(|e| MediaError::Unsupported(format!("video decoder: {e}")))?;
-        let scaler = ff::Scaler::new().map_err(|e| MediaError::Decode(e.to_string()))?;
-        Ok(Some(VideoDecoder {
-            decoder,
-            scaler,
-            stream: track.stream,
-            colors: track.colors,
-            untagged_bt709: false,
-            reports_size: false,
-            pixel_aspect: None,
-        }))
+        VideoDecoder::new(decoder, track.stream, track.colors, false, false, None).map(Some)
     }
 
     /// A decoder of the audio track (`None` without one), with output at
@@ -338,17 +335,7 @@ impl Demux {
             .demuxer
             .decoder(stream, 1, limits::MAX_PIXELS)
             .map_err(|e| MediaError::Unsupported(format!("audio decoder: {e}")))?;
-        let resampler = ff::Resampler::new(OUTPUT_RATE, OUTPUT_CHANNELS)
-            .map_err(|e| MediaError::Decode(e.to_string()))?;
-        Ok(Some(AudioDecoder {
-            decoder,
-            resampler,
-            stream,
-            anchor_us: None,
-            position: 0,
-            start_us: None,
-            tail_done: false,
-        }))
+        AudioDecoder::new(decoder, stream).map(Some)
     }
 }
 
@@ -471,12 +458,7 @@ pub(crate) fn mse_info(
     // rate and channels are the decoder's business (an AudioSpecificConfig
     // may say otherwise), so only the video is checked here.
     if let Some(v) = &info.video {
-        let (w, h) = v.coded_size;
-        if !size_allowed(w, h) {
-            return Err(MediaError::Unsupported(format!(
-                "the video is {w} x {h} pixels, over the limit"
-            )));
-        }
+        check_video_size(v.coded_size)?;
     }
     Ok(info)
 }
@@ -529,16 +511,14 @@ impl VideoDecoder {
             limits::MAX_PIXELS,
         )
         .map_err(|e| MediaError::Unsupported(format!("video decoder: {e}")))?;
-        let scaler = ff::Scaler::new().map_err(|e| MediaError::Decode(e.to_string()))?;
-        Ok(VideoDecoder {
+        VideoDecoder::new(
             decoder,
-            scaler,
-            stream: MSE_VIDEO_STREAM,
-            colors: colour_tags(colour.as_ref()),
-            untagged_bt709: true,
-            reports_size: true,
-            pixel_aspect: *pixel_aspect,
-        })
+            MSE_VIDEO_STREAM,
+            colour_tags(colour.as_ref()),
+            true,
+            true,
+            *pixel_aspect,
+        )
     }
 }
 
@@ -559,17 +539,7 @@ impl AudioDecoder {
             limits::MAX_PIXELS,
         )
         .map_err(|e| MediaError::Unsupported(format!("audio decoder: {e}")))?;
-        let resampler = ff::Resampler::new(OUTPUT_RATE, OUTPUT_CHANNELS)
-            .map_err(|e| MediaError::Decode(e.to_string()))?;
-        Ok(AudioDecoder {
-            decoder,
-            resampler,
-            stream: MSE_AUDIO_STREAM,
-            anchor_us: None,
-            position: 0,
-            start_us: None,
-            tail_done: false,
-        })
+        AudioDecoder::new(decoder, MSE_AUDIO_STREAM)
     }
 }
 
@@ -638,6 +608,28 @@ pub struct VideoDecoder {
 }
 
 impl VideoDecoder {
+    /// A decoder over `decoder` with a new scaler; the callers (a demuxer's
+    /// track, a media source's configuration) pass what differs.
+    fn new(
+        decoder: ff::Decoder,
+        stream: usize,
+        colors: ColorTags,
+        untagged_bt709: bool,
+        reports_size: bool,
+        pixel_aspect: Option<(u32, u32)>,
+    ) -> Result<VideoDecoder, MediaError> {
+        let scaler = ff::Scaler::new().map_err(|e| MediaError::Decode(e.to_string()))?;
+        Ok(VideoDecoder {
+            decoder,
+            scaler,
+            stream,
+            colors,
+            untagged_bt709,
+            reports_size,
+            pixel_aspect,
+        })
+    }
+
     /// The stream index of the track.
     pub fn stream(&self) -> usize {
         self.stream
@@ -773,6 +765,21 @@ pub struct AudioDecoder {
 }
 
 impl AudioDecoder {
+    /// A decoder over `decoder` with a new resampler to 48 kHz stereo.
+    fn new(decoder: ff::Decoder, stream: usize) -> Result<AudioDecoder, MediaError> {
+        let resampler = ff::Resampler::new(OUTPUT_RATE, OUTPUT_CHANNELS)
+            .map_err(|e| MediaError::Decode(e.to_string()))?;
+        Ok(AudioDecoder {
+            decoder,
+            resampler,
+            stream,
+            anchor_us: None,
+            position: 0,
+            start_us: None,
+            tail_done: false,
+        })
+    }
+
     /// The stream index of the track.
     pub fn stream(&self) -> usize {
         self.stream
@@ -914,31 +921,13 @@ mod tests {
 
     use super::*;
     use crate::MemorySource;
-    use crate::mse::{AppendStep, ByteLease, NoLease, SourceBufferCore, TrackKind, TypeKinds};
-
-    fn mse_file(name: &str) -> Vec<u8> {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../fixtures/media/mse")
-            .join(name);
-        std::fs::read(path).expect("the test streams are in fixtures/media/mse")
-    }
+    use crate::mse::TrackKind;
+    use crate::mse::tests::build::{append_bytes, core_for, stream_bytes as mse_file, stream_core};
 
     /// The coded frames of `stream`'s init segment and segments 0 to 3, as
     /// the track buffers hold them, in decode order.
     fn track_frames(stream: &str, kind: TrackKind) -> (Arc<mse::TrackConfig>, Vec<mse::Frame>) {
-        let kinds = TypeKinds {
-            video: stream.contains('v'),
-            audio: stream.contains('a'),
-        };
-        let mut core = SourceBufferCore::new(kinds, Arc::new(NoLease) as Arc<dyn ByteLease>);
-        let mut names = vec![format!("{stream}-init.mp4")];
-        names.extend((0..4).map(|i| format!("{stream}-{i}.m4s")));
-        for name in names {
-            let bytes = mse_file(&name);
-            core.prepare_append(bytes.len(), 0).expect("fits");
-            core.begin_append(bytes);
-            while core.run(100_000) == AppendStep::More {}
-        }
+        let core = stream_core(stream, 4);
         let store = core.store().lock().expect("lock");
         let track = match kind {
             TrackKind::Video => store.video.as_ref(),
@@ -1025,15 +1014,9 @@ mod tests {
                 eprintln!("skipped: the local fixture fixtures/js/videojs-player is not there");
                 return;
             };
-            let kinds = TypeKinds {
-                video: true,
-                audio: false,
-            };
-            let mut core = SourceBufferCore::new(kinds, Arc::new(NoLease) as Arc<dyn ByteLease>);
+            let mut core = core_for("v");
             for bytes in [init, segment] {
-                core.prepare_append(bytes.len(), 0).expect("fits");
-                core.begin_append(bytes);
-                while core.run(100_000) == AppendStep::More {}
+                append_bytes(&mut core, &bytes);
             }
             let store = core.store().lock().expect("lock");
             let track = store.video.as_ref().expect("the track");

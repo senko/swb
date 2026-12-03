@@ -1,6 +1,6 @@
 # ADR 0048: Media Source Extensions
 
-- Status: proposed
+- Status: accepted
 - Date: 2026-11-30
 
 ## Context
@@ -130,7 +130,7 @@ is 1 and the time stays at 0.
 ### 1. The objects and where their state lives
 
 **Engine.** The state of every `MediaSource` and `SourceBuffer` lives in
-the engine, in the document's media state (`engine/src/media/source.rs`, a
+the engine, in the document's media state (`engine/src/media/source/`, a
 new module beside `select.rs` and `load.rs`): a table of `MediaSource`
 records by id (`readyState`, `duration`, the attached element, the list of
 its buffers, the live seekable range) and a table of `SourceBuffer` records
@@ -246,8 +246,8 @@ BMFF and ISO/IEC 14496-12; it is option A of the spike.
   a video buffer is an error, measured). An init segment may come again at
   any time, with the same or another configuration (a rendition switch:
   measured, no `changeType` needed); it applies to the frames that follow.
-  An edit list (`edts`) is ignored in M15: Mux's and the test streams have
-  none; step 3a adds a probe case with one and follows Chromium.
+  An edit list (`edts`) shifts the frames as in Chromium (step 3a added a
+  probe case with one; Mux's and the test streams have none).
 - **The media segment.** `moof` with `traf`s: `tfhd` (track id, which
   must be in the init segment; the defaults; `default-base-is-moof`),
   `tfdt` (version 0 or 1; required), `trun`s (data offset, first sample
@@ -344,9 +344,9 @@ buffer has two). A track buffer holds its frames in decode order: per frame
 the decode and presentation time (microseconds, after the offset), the
 duration, the key flag, the index of the decoder configuration that was
 current when it was appended (a list of configurations per track buffer:
-init segments with new bytes add one), and the bytes as an `Arc<[u8]>` (one
-allocation per frame; the feed of section 6 clones the `Arc`, not the
-bytes). An index by presentation time of the random access points answers
+init segments with new bytes add one), and the bytes as an `Arc<FrameBytes>`
+(one allocation per frame, which carries its charge on the byte lease; the feed
+of section 6 clones the `Arc`, not the bytes). An index by presentation time of the random access points answers
 the lookups of seeks, removals and eviction. Each frame costs memory
 beyond its bytes (the `Arc`, the table entry): it is charged as its size
 plus 64 bytes against the quota and the page budget (section 5), and a
@@ -413,13 +413,11 @@ about 40 ms). In virtual time the continuations run before virtual time
 moves, so an append still completes at the page time of its call (test
 `an_append_of_many_tasks_completes_at_the_time_of_its_call`: 22 tasks).
 
-**The bytes.** `appendBuffer` detaches the `ArrayBuffer` (Chromium does,
-measured) and the engine takes its bytes without a copy when the argument
-is a whole `ArrayBuffer`; a view's bytes are copied (whether Chromium
-detaches the buffer of a view is not measured: a probe row of step 3a). The
-frames are then copied once out of the segment
-into their `Arc<[u8]>`, so that a removal frees the bytes of the frames it
-takes (a frame never keeps a whole segment alive).
+**The bytes.** `appendBuffer` copies the bytes of its argument (an
+`ArrayBuffer` or a view) and leaves the buffer attached (Chromium does not
+detach it, measured in step 3a). The frames are then copied once out of the
+segment into their `Arc<FrameBytes>`, so that a removal frees the bytes of the
+frames it takes (a frame never keeps a whole segment alive).
 
 **Events** are tasks of the media element event task source (ADR 0047
 section 10, ADR 0028 section 7), each with its microtask checkpoint:
@@ -759,15 +757,17 @@ tiny frames, `timestampOffset` of ±1e300).
 
 ### 9. Text tracks (short)
 
-- **State**: the cue lists live in the engine, per media element: its
-  `TextTrack` records (kind, label, language, id, mode, the cues by id with
-  start, end and `pauseOnExit`, the active set). The objects (`TextTrack`,
-  `TextTrackList`, `TextTrackCue`, `VTTCue`, `TextTrackCueList`) are
-  binding objects that hold ids, as `MediaSource` does; a `VTTCue` that is
-  not in a track keeps its values in the binding until `addCue`. The
-  fields that only scripts read (`line`, `position`, `size`, `align`,
-  `vertical`, `snapToLines`, the text) stay in the binding object.
-- **The WebVTT parser** is a module of `swb-engine` (`media/webvtt.rs`):
+- **State**: the records live in the bindings (`swb-web`:
+  `text_tracks.rs`, with the active flags and the next boundary of each
+  track in `cue_timeline.rs`), per media element: its `TextTrack` records
+  (kind, label, language, id, mode, the cues with start, end and
+  `pauseOnExit`, the active set). The objects (`TextTrack`, `TextTrackList`,
+  `TextTrackCue`, `VTTCue`, `TextTrackCueList`) are binding objects that
+  hold their records, as `MediaSource` holds an id; a `VTTCue` that is not in
+  a track keeps its values in its record until `addCue`. The engine
+  (`media/cues.rs`) gets only the media time of the next boundary of the
+  enabled tracks of an element (the notes of steps 4a and 4b).
+- **The WebVTT parser** is a module of `swb-web` (`webvtt.rs`):
   the file parser of the WebVTT specification with Chromium's measured
   departures (diagnosis 9.7: `align:middle`, the settings with an
   alignment ignored as a whole), and the cue text parser for
@@ -792,14 +792,14 @@ tiny frames, `timestampOffset` of ±1e300).
   `cuechange`, `exit` events before `enter` events, in cue order).
   `pauseOnExit` pauses at the cue's end. `activeCues` reads the active set.
 - **Limits** (the parser runs on the page thread): a WebVTT file of at
-  most 16 MiB (read through the page's loader and its budget; larger:
+  most 4 MiB (read through the page's loader and its budget; larger:
   `error` at the `<track>`), at most 100,000 cues per track (more cues in
   a file are dropped with a `warn!`; an `addCue` past the limit throws
   `QuotaExceededError`), at most 64 KiB of text per cue (cut), at most 256
   text tracks per element (`addTextTrack` past it throws
-  `QuotaExceededError`). The parse of one file runs in one task; step 4
-  measures a 16 MiB file and lowers the limit if the task passes 50 ms.
-  Step 7 adds hostile cases for them.
+  `QuotaExceededError`). The parse of one file runs in one task; step 4a
+  measured it (18 to 26 ms for 4 MiB, about 75 ms for 16 MiB, the first
+  plan) and set the limit at 4 MiB. Step 7 adds hostile cases for them.
 - **Not in M15**: rendering of cues (`::cue`, the `showing` display), the
   native controls' captions menu, `VTTRegion`, in-band text tracks of
   media files and of MSE.
@@ -844,11 +844,11 @@ tiny frames, `timestampOffset` of ±1e300).
 
 ### 11. Updates of ADR 0047 and ADR 0020
 
-Both get an update section with this ADR's date: ADR 0047 for the
-pipeline's second input (section 6), the two new C functions (section 4 of
-0047), the byte budget shared with the track buffers (section 5) and the
-per-frame size report; ADR 0020 for the element's MSE source, the text
-tracks list and the fullscreen button of the native controls.
+Both got an update section with this ADR's date (done in M15): ADR 0047
+for the pipeline's second input (section 6), the two new C functions
+(section 4 of 0047), the byte budget shared with the track buffers (section
+5) and the per-frame size report; ADR 0020 for the element's MSE source, the
+text tracks list and the fullscreen button of the native controls.
 
 ## Alternatives
 

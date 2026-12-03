@@ -18,36 +18,20 @@
 
 mod common;
 
-use common::media_probe::{answers, run_case};
-use common::on_page_thread;
-use common::probe_rows::load_cases;
+use common::media_probe::{Cases, fuzzy_runner, run_named};
 
 const PROBE: &str = "tools/probes/pointer-capture.json";
 const ANSWERS: &str = include_str!("data/pointer-capture.json");
 
-/// The failures of the case `name`.
+/// The failures of the cases `names` (no departures from Chromium's rows).
 fn failures(names: &[&str]) -> Vec<String> {
-    let cases = load_cases(PROBE, answers(ANSWERS));
-    let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
-    on_page_thread(move || {
-        let mut failures = Vec::new();
-        let mut ran = 0;
-        for (case, answer) in cases {
-            if !names.contains(&case["name"].as_str().unwrap().to_owned()) {
-                continue;
-            }
-            ran += 1;
-            for (path, text) in run_case(PROBE, case, answer) {
-                failures.push(format!("{} {path}: {text}", case["name"]));
-            }
-        }
-        assert_eq!(
-            ran,
-            names.len(),
-            "a case of the list is not in the probe file"
-        );
-        failures
-    })
+    run_named(
+        PROBE,
+        ANSWERS,
+        &Cases::Only(names),
+        Vec::new(),
+        fuzzy_runner(PROBE),
+    )
 }
 
 #[test]

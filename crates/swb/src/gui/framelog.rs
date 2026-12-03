@@ -105,8 +105,9 @@ struct ThreadTime {
     redraw: Duration,
 }
 
-/// The least time between two `media` lines, in seconds.
-const MEDIA_LINE_EVERY: f64 = 0.5;
+/// The least time between two `media` lines, and between two `thread` lines,
+/// in seconds.
+const LINE_EVERY: f64 = 0.5;
 
 impl FrameLog {
     /// A frame log that prints if the debug level of `swb::gui` is on now.
@@ -160,7 +161,7 @@ impl FrameLog {
         if let Some(started) = self.batch_instant.take() {
             self.busy.busy += started.elapsed();
         }
-        if now - self.thread_logged >= MEDIA_LINE_EVERY {
+        if now - self.thread_logged >= LINE_EVERY {
             if self.busy != ThreadTime::default() {
                 let line = thread_line(now, self.wakeups, &self.busy);
                 log::debug!(target: TARGET, "{line}");
@@ -168,7 +169,7 @@ impl FrameLog {
             self.busy = ThreadTime::default();
             self.thread_logged = now;
         }
-        if now - self.media_logged.0 >= MEDIA_LINE_EVERY {
+        if now - self.media_logged.0 >= LINE_EVERY {
             let counters = media();
             if (self.wakeups, counters) != (self.media_logged.1, self.media_logged.2) {
                 let line = media_line(now, self.wakeups, &counters);

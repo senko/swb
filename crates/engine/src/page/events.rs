@@ -459,6 +459,12 @@ impl Page {
         self.note_pointer_buttons();
     }
 
+    /// `button` goes down: the page and its document count it as held.
+    pub(super) fn buttons_down(&mut self, button: MouseButton) {
+        self.input.buttons |= button_bit(button);
+        self.note_pointer_buttons();
+    }
+
     /// Pointer Events "implicit release of pointer capture": when the last button is up,
     /// immediately after `pointerup`, the pending target is cleared and the capture ends with
     /// `lostpointercapture`. Every path that ends a press calls it: the release on the capture
@@ -614,8 +620,7 @@ impl Page {
         // event at all (measured in Chromium 148, probe
         // `tools/probes/media-controls-input.json`): the controls act on it.
         if button == MouseButton::Primary && self.controls_down(point) {
-            self.input.buttons |= button_bit(button);
-            self.note_pointer_buttons();
+            self.buttons_down(button);
             self.input.down = None;
             // The focus moves to the element (events: focus only).
             self.controls_press_focus(point, true);
@@ -624,8 +629,7 @@ impl Page {
         let Some(target) = self.capture_target().or_else(|| self.target_at(point)) else {
             return true;
         };
-        self.input.buttons |= button_bit(button);
-        self.note_pointer_buttons();
+        self.buttons_down(button);
         let index = button_index(button);
         let disabled = self.is_disabled_control(target);
         // Light dismiss notes the popover under the pointer before the

@@ -768,7 +768,7 @@ def run_case(case: Case, options: Options, files: dict[str, MediaFile]) -> dict[
         marks = _play(case, options, display, browser, gui.pid, window, sound, settle, seconds)
         result.update(marks["result"])
         times = marks["times"]
-        page_state = _page_state(browser)
+        final_state = page_state(browser, STATE_JS)
         gui_status = gui.poll()
         result["alive"] = int(gui_status is None)
     finally:
@@ -783,8 +783,8 @@ def run_case(case: Case, options: Options, files: dict[str, MediaFile]) -> dict[
         name = f"{case.name.replace(':', '-')}-{options.audio}-{time.strftime('%H%M%S')}.log"
         (options.log_dir / name).write_text("".join(reader.lines), encoding="utf-8")
     log_data = parse_log(reader.lines)
-    result.update(_log_metrics(case, files, log_data, times, page_state, options))
-    problems = verify_state(case, page_state)
+    result.update(_log_metrics(case, files, log_data, times, final_state, options))
+    problems = verify_state(case, final_state)
     if gui_status is not None:
         problems.append(f"swb exited with {gui_status}")
     problems += [line[-120:] for line in log_data.other if "Uncaught" in line]
@@ -839,12 +839,13 @@ def start_swb(
     )
 
 
-def _page_state(browser: automation.Browser | None) -> dict[str, Any] | None:
-    """The page's marks and the element's state (silent runs only)."""
+def page_state(browser: automation.Browser | None, expression: str) -> dict[str, Any] | None:
+    """The value of `expression` (a JavaScript expression that gives an object) in the page,
+    for example the marks and the element's state (`STATE_JS`; silent runs only)."""
     if browser is None:
         return None
     try:
-        answer = browser.call("page.evaluate", expression=STATE_JS, timeoutMs=10_000)
+        answer = browser.call("page.evaluate", expression=expression, timeoutMs=10_000)
     except Exception as error:  # the process may be gone
         log.warning("cannot read the page's state: %s", error)
         return None
@@ -940,7 +941,7 @@ def _wait_for_seeks(browser: automation.Browser | None, limit: float) -> None:
     end = time.monotonic() + limit
     while time.monotonic() < end and browser is not None:
         time.sleep(0.5)
-        state = _page_state(browser) or {}
+        state = page_state(browser, STATE_JS) or {}
         if (state.get("m") or {}).get("seekDone"):
             return
 

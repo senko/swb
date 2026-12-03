@@ -84,7 +84,7 @@ struct PixelRect {
     y1: usize,
 }
 
-/// The status bubble or the fullscreen notice in `chrome`.
+/// The status bubble in `chrome`.
 struct Bubble {
     status: String,
     /// The pixels it covers.
@@ -121,7 +121,7 @@ pub(super) struct Composer {
     /// The fullscreen notice ("Press Esc to exit full screen") shows
     /// ([`Composer::set_notice`]) and its pixels in `chrome`.
     notice_on: bool,
-    notice: Option<Bubble>,
+    notice: Option<PixelRect>,
     pub(super) rasters: Rasters,
     /// What the page raster of the last composition drew (`None`: the page
     /// was not drawn), for the frame log.
@@ -242,7 +242,7 @@ impl Composer {
         let toolbar_drawn = self.draw_toolbar(page, toolbar, page_drawn);
         let (old_bubble, bubbles) = (self.bubble.as_ref().map(|b| b.rect), self.rasters.bubble);
         self.draw_bubble(page, page_drawn || toolbar_drawn);
-        let (old_notice, notices) = (self.notice.as_ref().map(|b| b.rect), self.rasters.notice);
+        let (old_notice, notices) = (self.notice, self.rasters.notice);
         self.draw_notice(page, page_drawn || toolbar_drawn);
         // The rows that changed.
         if let Some(damage) = self.damage.clone() {
@@ -265,7 +265,7 @@ impl Composer {
                 self.note_changed(r.y0..r.y1);
             }
         }
-        let new_notice = self.notice.as_ref().map(|b| b.rect);
+        let new_notice = self.notice;
         if self.rasters.notice != notices || old_notice.is_some() != new_notice.is_some() {
             for r in [old_notice, new_notice].into_iter().flatten() {
                 self.note_changed(r.y0..r.y1);
@@ -369,7 +369,7 @@ impl Composer {
         }
         let (css_w, css_h) = self.css_size();
         let (list, rect) = Toolbar::status_list(page.fonts(), &status, css_w, css_h);
-        let pixels = self.pixel_rect(rect);
+        let pixels = self.pixel_rect(rect, true);
         self.copy_page_under(pixels);
         self.rasterize(&list, page);
         self.bubble = Some(Bubble {
@@ -392,22 +392,10 @@ impl Composer {
         }
         let (css_w, _) = self.css_size();
         let (list, rect) = Toolbar::notice_list(page.fonts(), css_w);
-        let x0 = (rect.x * self.scale).floor().max(0.0) as usize;
-        let x1 = ((rect.x + rect.width) * self.scale).ceil().max(0.0) as usize;
-        let y0 = (rect.y * self.scale).floor().max(0.0) as usize;
-        let y1 = ((rect.y + rect.height) * self.scale).ceil().max(0.0) as usize;
-        let pixels = PixelRect {
-            x0: x0.saturating_sub(BUBBLE_MARGIN),
-            x1: (x1 + BUBBLE_MARGIN).min(self.width()),
-            y0: y0.saturating_sub(BUBBLE_MARGIN),
-            y1: (y1 + BUBBLE_MARGIN).min(self.height()),
-        };
+        let pixels = self.pixel_rect(rect, false);
         self.copy_page_under(pixels);
         self.rasterize(&list, page);
-        self.notice = Some(Bubble {
-            status: super::toolbar::FULLSCREEN_NOTICE_TEXT.to_owned(),
-            rect: pixels,
-        });
+        self.notice = Some(pixels);
         self.rasters.notice += 1;
     }
 
@@ -419,16 +407,27 @@ impl Composer {
         )
     }
 
-    /// The pixels that a rectangle in CSS px touches, with a margin, from
-    /// the window's left edge.
-    fn pixel_rect(&self, rect: Rect) -> PixelRect {
-        let x1 = ((rect.x + rect.width) * self.scale).ceil().max(0.0) as usize + BUBBLE_MARGIN;
+    /// The pixels that a rectangle in CSS px touches, with a margin on each
+    /// side. With `from_left_edge` (the status bubble) the pixels run from the
+    /// window's left edge and down to its bottom edge.
+    fn pixel_rect(&self, rect: Rect, from_left_edge: bool) -> PixelRect {
+        let x0 = (rect.x * self.scale).floor().max(0.0) as usize;
+        let x1 = ((rect.x + rect.width) * self.scale).ceil().max(0.0) as usize;
         let y0 = (rect.y * self.scale).floor().max(0.0) as usize;
+        let y1 = ((rect.y + rect.height) * self.scale).ceil().max(0.0) as usize;
         PixelRect {
-            x0: 0,
-            x1: x1.min(self.width()),
+            x0: if from_left_edge {
+                0
+            } else {
+                x0.saturating_sub(BUBBLE_MARGIN)
+            },
+            x1: (x1 + BUBBLE_MARGIN).min(self.width()),
             y0: y0.saturating_sub(BUBBLE_MARGIN),
-            y1: self.height(),
+            y1: if from_left_edge {
+                self.height()
+            } else {
+                (y1 + BUBBLE_MARGIN).min(self.height())
+            },
         }
     }
 
@@ -485,12 +484,13 @@ impl Composer {
                 put(y, 0, row);
             }
         }
-        for layer in [&self.bubble, &self.notice].into_iter().flatten() {
-            let from = layer.rect.x0 * BYTES_PER_PIXEL;
-            let to = layer.rect.x1 * BYTES_PER_PIXEL;
-            for y in layer.rect.y0..layer.rect.y1 {
+        let layers = [self.bubble.as_ref().map(|b| b.rect), self.notice];
+        for rect in layers.into_iter().flatten() {
+            let from = rect.x0 * BYTES_PER_PIXEL;
+            let to = rect.x1 * BYTES_PER_PIXEL;
+            for y in rect.y0..rect.y1 {
                 if let Some(part) = chrome.get(y * row_bytes + from..y * row_bytes + to) {
-                    put(y, layer.rect.x0, part);
+                    put(y, rect.x0, part);
                 }
             }
         }
@@ -716,11 +716,7 @@ mod tests {
             composer.set_notice(true);
             composer.compose(page, toolbar);
             assert_eq!(composer.rasters.notice, 1);
-            let rect = composer.notice.as_ref().expect("the notice").rect;
-            assert_eq!(
-                composer.notice.as_ref().map(|n| n.status.as_str()),
-                Some("Press Esc to exit full screen")
-            );
+            let rect = composer.notice.expect("the notice");
             let rows = composer.take_changed_rows().expect("rows");
             assert!(
                 rows.iter().any(|r| r.start <= rect.y0 && r.end >= rect.y1),

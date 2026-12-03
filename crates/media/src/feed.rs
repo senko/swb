@@ -713,24 +713,11 @@ impl Feed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mse::{AppendStep, ByteLease, NoLease, SourceBufferCore, TypeKinds};
+    use crate::mse::tests::build::{append_bytes, core_for, stream_core};
+    use crate::mse::{AppendStep, SourceBufferCore};
 
     fn muxed() -> SourceBufferCore {
-        let kinds = TypeKinds {
-            video: true,
-            audio: true,
-        };
-        let mut core = SourceBufferCore::new(kinds, Arc::new(NoLease) as Arc<dyn ByteLease>);
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/media/mse");
-        let mut names = vec!["av-init.mp4".to_owned()];
-        names.extend((0..4).map(|i| format!("av-{i}.m4s")));
-        for name in names {
-            let bytes = std::fs::read(dir.join(name)).expect("the test streams");
-            core.prepare_append(bytes.len(), 0).expect("fits");
-            core.begin_append(bytes);
-            while core.run(100_000) == AppendStep::More {}
-        }
-        core
+        stream_core("av", 4)
     }
 
     /// The feed gives the frames of both tracks of a muxed buffer in
@@ -781,21 +768,9 @@ mod tests {
 
     /// A video buffer with the init segment of the built streams.
     fn built() -> SourceBufferCore {
-        let mut c = SourceBufferCore::new(
-            TypeKinds {
-                video: true,
-                audio: false,
-            },
-            Arc::new(NoLease) as Arc<dyn ByteLease>,
-        );
+        let mut c = core_for("v");
         append_bytes(&mut c, &build::init_video(90_000, 320, 240));
         c
-    }
-
-    fn append_bytes(core: &mut SourceBufferCore, bytes: &[u8]) {
-        core.prepare_append(bytes.len(), 0).expect("fits");
-        core.begin_append(bytes.to_vec());
-        while core.run(100_000) == AppendStep::More {}
     }
 
     /// `n` frames of 40 ms from the frame `first`; the first of the whole
@@ -930,13 +905,7 @@ mod tests {
 
     /// A buffer with the init segment of the built audio stream.
     fn built_audio() -> SourceBufferCore {
-        let mut c = SourceBufferCore::new(
-            TypeKinds {
-                video: false,
-                audio: true,
-            },
-            Arc::new(NoLease) as Arc<dyn ByteLease>,
-        );
+        let mut c = core_for("a");
         append_bytes(&mut c, &build::init_audio());
         c
     }

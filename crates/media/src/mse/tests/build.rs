@@ -7,6 +7,57 @@
     reason = "the box types are written as byte string literals"
 )]
 
+/// The bytes of the file `name` of the test streams in
+/// `fixtures/media/mse/`. This is the one in-crate copy of the setup of the
+/// tests on these streams (`mse/tests/`, `decode.rs`, `feed.rs`);
+/// `tests/common/feed.rs` has the same helpers for the integration tests,
+/// which cannot use `cfg(test)` items. The helpers after it are used by the
+/// tests of `decode.rs` and `feed.rs`, which need FFmpeg.
+pub(crate) fn stream_bytes(name: &str) -> Vec<u8> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../fixtures/media/mse")
+        .join(name);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// A buffer for the stream `stream` (`v`, `a`, `av`: the kinds of tracks
+/// follow from the name).
+#[cfg(feature = "ffmpeg")]
+pub(crate) fn core_for(stream: &str) -> crate::mse::SourceBufferCore {
+    use std::sync::Arc;
+
+    use crate::mse::{ByteLease, NoLease, SourceBufferCore, TypeKinds};
+
+    let kinds = TypeKinds {
+        video: stream.contains('v'),
+        audio: stream.contains('a'),
+    };
+    SourceBufferCore::new(kinds, Arc::new(NoLease) as Arc<dyn ByteLease>)
+}
+
+/// Appends `bytes` to `core` with the playhead at 0 and runs the append to
+/// its end.
+#[cfg(feature = "ffmpeg")]
+pub(crate) fn append_bytes(core: &mut crate::mse::SourceBufferCore, bytes: &[u8]) {
+    use crate::mse::AppendStep;
+
+    core.prepare_append(bytes.len(), 0).expect("fits");
+    core.begin_append(bytes.to_vec());
+    while core.run(100_000) == AppendStep::More {}
+}
+
+/// A buffer of `stream` with its init segment and the segments 0 to
+/// `segments - 1` appended.
+#[cfg(feature = "ffmpeg")]
+pub(crate) fn stream_core(stream: &str, segments: usize) -> crate::mse::SourceBufferCore {
+    let mut core = core_for(stream);
+    append_bytes(&mut core, &stream_bytes(&format!("{stream}-init.mp4")));
+    for i in 0..segments {
+        append_bytes(&mut core, &stream_bytes(&format!("{stream}-{i}.m4s")));
+    }
+    core
+}
+
 /// One frame of a built segment.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Sample {

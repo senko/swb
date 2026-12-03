@@ -14,15 +14,13 @@
 
 mod common;
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::media_probe::evaluate_strict as evaluate;
 use common::media_site::MediaSite;
-use common::{new_page, on_page_thread};
+use common::on_page_thread;
 use serde_json::{Value, json};
-use swb_engine::{ClockMode, Page, PageClock, Size, Url};
-use swb_net::Fetcher;
+use swb_engine::{Page, Size};
 
 /// A page with a `video` that has loaded `clip.mp4`'s metadata, in virtual
 /// time with JavaScript on.
@@ -30,17 +28,7 @@ fn page() -> Page {
     let html = "<!DOCTYPE html><body><video id=v muted src=clip.mp4></video>";
     let mut site = MediaSite::new("case-1", html);
     site.add_file("clip.mp4", "fixtures/media/mp4-h264-aac-long.mp4");
-    let mut page = new_page(
-        Arc::new(site) as Arc<dyn Fetcher>,
-        2,
-        Size::new(800.0, 600.0),
-    );
-    page.set_javascript(true);
-    page.set_clock(PageClock::new(ClockMode::Virtual, None));
-    page.set_evaluation_activation(true);
-    page.navigate(Url::parse(&MediaSite::page_url("case-1")).unwrap());
-    assert!(page.wait_until_loaded(Duration::from_secs(30)));
-    page
+    MediaSite::load_virtual(site, Size::new(800.0, 600.0), 30, true).0
 }
 
 /// Runs `script` (the body of an async function) on a new page and returns

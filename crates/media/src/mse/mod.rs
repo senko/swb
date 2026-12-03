@@ -37,7 +37,6 @@ pub use init::{ColourBox, EntryDetail, InitSegment, TrackConfig, TrackDefaults};
 pub use lease::{ByteLease, FrameBytes, NoLease};
 pub use mime::{ParsedType, is_type_supported, parse_type};
 pub use parser::{Parsed, ParsedFrame, SegmentParser};
-pub use ranges::{intersect, union_ranges};
 pub use signal::{FeedHandle, FeedSignal, FeedWaker, TooManyFeeds};
 pub use track::{Frame, TrackBuffer};
 #[cfg(feature = "ffmpeg")]

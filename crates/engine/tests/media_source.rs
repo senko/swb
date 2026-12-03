@@ -14,15 +14,16 @@
 
 mod common;
 
-use std::sync::Arc;
+#[cfg(feature = "media")]
 use std::time::Duration;
 
 use common::media_probe::evaluate_strict as evaluate;
 use common::media_site::MediaSite;
-use common::{new_page, on_page_thread};
+use common::on_page_thread;
 use serde_json::json;
-use swb_engine::{ClockMode, Page, PageClock, Size, Url};
-use swb_net::Fetcher;
+#[cfg(feature = "media")]
+use swb_engine::Url;
+use swb_engine::{Page, Size};
 
 /// The helpers of the pages: `fetchBytes`, `append` (the events of one
 /// append, or the exception), `ranges`, `open` (a video with an attached
@@ -67,17 +68,7 @@ fn page() -> Page {
     ] {
         site.add_file(name, &format!("fixtures/media/mse/{name}"));
     }
-    let site = Arc::new(site);
-    let mut page = new_page(
-        Arc::clone(&site) as Arc<dyn Fetcher>,
-        2,
-        Size::new(800.0, 600.0),
-    );
-    page.set_javascript(true);
-    page.set_clock(PageClock::new(ClockMode::Virtual, None));
-    page.navigate(Url::parse(&MediaSite::page_url("case-1")).unwrap());
-    assert!(page.wait_until_loaded(Duration::from_secs(20)));
-    page
+    MediaSite::load_virtual(site, Size::new(800.0, 600.0), 20, false).0
 }
 
 /// Without the feature `media` the API exists in full and supports
@@ -184,7 +175,9 @@ fn text_tracks_is_an_empty_list() {
 mod with_media {
     use serde_json::{Value, json};
 
-    use super::common::media_probe::{answers, load_case, run_case_expecting};
+    use super::common::media_probe::{
+        Cases, Departure, answers, fuzzy_runner, load_case, run_named,
+    };
     use super::common::on_page_thread;
     use super::common::probe_rows::load_cases;
     use super::{evaluate, page};
@@ -388,13 +381,12 @@ mod with_media {
         "video/webm; codecs=\"vp9,opus\"",
     ];
 
-    /// What swb answers where it departs from Chromium's row: (case, row,
-    /// JSON pointer into the row's value, swb's value), each with its
+    /// What swb answers where it departs from Chromium's row, each with its
     /// reason.
-    fn departures() -> Vec<(&'static str, usize, String, Value)> {
-        let mut table: Vec<(&'static str, usize, String, Value)> = Vec::new();
+    fn departures() -> Vec<Departure> {
+        let mut table: Vec<Departure> = Vec::new();
         let mut add = |case: &'static str, row: usize, pointer: &str, value: Value| {
-            table.push((case, row, pointer.to_owned(), value));
+            table.push(Departure::new(case, row, pointer, value));
         };
         for (index, type_) in UNSUPPORTED.iter().enumerate() {
             let key = format!("/{}", type_.replace('~', "~0").replace('/', "~1"));
@@ -490,10 +482,10 @@ mod with_media {
     }
 
     /// The departures of playback (M15 step 3b1), as [`departures`].
-    fn playback_departures() -> Vec<(&'static str, usize, String, Value)> {
-        let mut table: Vec<(&'static str, usize, String, Value)> = Vec::new();
+    fn playback_departures() -> Vec<Departure> {
+        let mut table: Vec<Departure> = Vec::new();
         let mut add = |case: &'static str, row: usize, pointer: &str, value: Value| {
-            table.push((case, row, pointer.to_owned(), value));
+            table.push(Departure::new(case, row, pointer, value));
         };
         // In virtual time the pipeline decodes an
         // append before the page's next fetch completes (`Page`'s hold of
@@ -539,34 +531,13 @@ mod with_media {
 
     /// Runs every case of `probe` against `answers` with the departures.
     fn run(probe: &'static str, data: &'static str, skip: &[&str]) -> Vec<String> {
-        let cases = load_cases(probe, answers(data));
-        let skip: Vec<String> = skip.iter().map(|s| (*s).to_owned()).collect();
-        on_page_thread(move || {
-            let table = departures();
-            let mut failures = Vec::new();
-            for (case, answer) in cases {
-                let name = case["name"].as_str().unwrap().to_owned();
-                if skip.contains(&name) {
-                    continue;
-                }
-                let expect = |index: usize, want: &Value| {
-                    let mut want = want.clone();
-                    for (c, row, pointer, value) in &table {
-                        if *c == name && *row == index {
-                            let slot = want
-                                .pointer_mut(pointer)
-                                .unwrap_or_else(|| panic!("{name} #{row}: no {pointer}"));
-                            *slot = value.clone();
-                        }
-                    }
-                    want
-                };
-                for (path, text) in run_case_expecting(probe, case, answer, &expect) {
-                    failures.push(format!("{name} {path}: {text}"));
-                }
-            }
-            failures
-        })
+        run_named(
+            probe,
+            data,
+            &Cases::AllBut(skip),
+            departures(),
+            fuzzy_runner(probe),
+        )
     }
 
     #[test]

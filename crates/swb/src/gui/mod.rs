@@ -53,6 +53,14 @@ const SIZE_WITHOUT_WINDOW: Size = Size::new(1024.0, 768.0);
 /// run again at once.
 const MIN_IDLE_WAKE: Duration = Duration::from_millis(2);
 
+/// The earlier of two optional due times (`None` is no due time).
+fn earliest(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
 /// When the event loop wakes up next: at `deadline` (the earliest due time
 /// of the page and of the automation server, if any). A wake-up that
 /// changed nothing (`progressed` false: no task ran and no frame was
@@ -1207,16 +1215,10 @@ impl ApplicationHandler<UserEvent> for App {
         // times out; otherwise wait for input or the network. A due time
         // that the pump could not consume does not spin the loop.
         let deadline = self.automation.as_ref().and_then(Automation::next_deadline);
-        let deadline = match (deadline, self.page.next_task_instant()) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        let deadline = earliest(deadline, self.page.next_task_instant());
         // The fullscreen notice goes away on time: the loop wakes up then
         // (no timer thread, no busy loop).
-        let deadline = match (deadline, self.notice_until.filter(|_| self.notice_active())) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
+        let deadline = earliest(deadline, self.notice_until.filter(|_| self.notice_active()));
         let deadline = wake_deadline(deadline, Instant::now(), pump.changed || frame);
         event_loop.set_control_flow(deadline.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
         let page = &self.page;

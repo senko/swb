@@ -53,6 +53,30 @@ pub(crate) fn open_page(
     (page, site)
 }
 
+impl MediaSite {
+    /// A page of `site` (its own folder) in the viewport `view` with 2
+    /// network threads, JavaScript on and the virtual clock, loaded within
+    /// `wait_s` seconds of real time; the page's evaluations give a user
+    /// activation if `activation` (as the probe tool's do).
+    pub(crate) fn load_virtual(
+        site: MediaSite,
+        view: Size,
+        wait_s: u64,
+        activation: bool,
+    ) -> (Page, Arc<MediaSite>) {
+        let site = Arc::new(site);
+        let mut page = new_page(Arc::clone(&site) as Arc<dyn Fetcher>, 2, view);
+        page.set_javascript(true);
+        page.set_clock(PageClock::new(ClockMode::Virtual, None));
+        if activation {
+            page.set_evaluation_activation(true);
+        }
+        page.navigate(Url::parse(&MediaSite::page_url(&site.folder)).unwrap());
+        assert!(page.wait_until_loaded(Duration::from_secs(wait_s)));
+        (page, site)
+    }
+}
+
 /// A page in real time with JavaScript that paints frames, as the GUI's
 /// page does.
 pub(crate) fn real_page(site: MediaSite) -> Page {

@@ -166,6 +166,41 @@ def stripes_png(width: int, height: int) -> bytes:
     return b"\x89PNG\r\n\x1a\n" + ihdr + idat + iend
 
 
+def fixture(name: str) -> bytes:
+    """The bytes of a test file of `fixtures/media/`."""
+    from swbtools import paths
+
+    return (paths.repo_root() / "fixtures/media" / name).read_bytes()
+
+
+RUNNING_LONG = virtual_run(60_000)
+"""Scripts and 60 s of virtual time (the cases of Media Source Extensions and of text tracks:
+appends and events take no virtual time; the cases that wait use `sleep` and finish long before
+the end)."""
+
+FORBID = "mse-fail"
+"""The text that a page of the page-checking cases (`mse.py`, `text_tracks.py`, `fullscreen.py`)
+logs with `console.warn` when its own check failed; `forbid_log` keeps it out of the log. The
+text is `mse-fail` (and `mse-ok NAME` for a finished script) in the VTT and Fullscreen cases too:
+it is the name of the check, not of the feature (the docs and `expect_log` use it)."""
+
+PAGE_CHECK_JS = r"""
+const W = (m) => console.warn(m);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function fail(m) { W('mse-fail ' + m); }
+function check(c, m) { if (!c) fail(m); }
+"""
+"""The start of the script of a page-checking case: `W` (a warning to the log), `sleep`,
+`fail(message)` (logs `FORBID` and the message) and `check(condition, message)`."""
+
+
+def script_page(
+    lib: str, script: str, files: dict[str, str | bytes] | None = None, body: str = ""
+) -> Page:
+    """A page with `body` and a script of `lib` and `script`."""
+    return Page(doc(f"{body}<script>{lib}{script}</script>"), files or {})
+
+
 def steps_args(steps: list[dict[str, object]]) -> tuple[str, ...]:
     """The swb arguments of a case that sends input after the load."""
     return ("--js", f"--steps={json.dumps(steps)}")

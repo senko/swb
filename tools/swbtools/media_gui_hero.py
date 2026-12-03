@@ -76,6 +76,8 @@ from swbtools.media_gui import (
     SyncLine,
     counters,
     drain,
+    first_frame_after,
+    page_state,
     parse_log,
     snapshot,
     start_swb,
@@ -307,11 +309,6 @@ def first_sync_after(lines: list[SyncLine], t: float) -> SyncLine | None:
     return next((s for s in lines if s.at >= t), None)
 
 
-def first_pixels_after(frames: list[FrameLine], t: float) -> FrameLine | None:
-    """The first presented frame that rasterized pixels at or after `t`."""
-    return next((f for f in frames if f.at >= t and f.pixels > 0), None)
-
-
 def merge_stats(parts: list[dict[str, Any] | None]) -> dict[str, Any] | None:
     """The `sync_stats` of several windows as one: the counts add, the minimum
     and maximum are the extremes, the mean and the audio share are weighted by
@@ -464,7 +461,7 @@ def click_numbers(marks: MarkLog, log_data: Log, t_press: float, playing: bool) 
             frame = first_sync_after(log_data.sync, t1)
             at = frame.at if frame else None
         else:
-            pixels = first_pixels_after(log_data.frames, t1)
+            pixels = first_frame_after(log_data.frames, t1)
             at = pixels.at if pixels else None
         if at is not None:
             out["click_to_frame_ms"] = round((at - t0) * 1000, 1)
@@ -926,18 +923,6 @@ PAGE_STATE_JS = (
 )
 
 
-def _page_state(browser: automation.Browser | None) -> dict[str, Any] | None:
-    if browser is None:
-        return None
-    try:
-        answer = browser.call("page.evaluate", expression=PAGE_STATE_JS, timeoutMs=10_000)
-    except Exception as error:  # the process may be gone
-        log.warning("cannot read the page's state: %s", error)
-        return None
-    value = answer.get("value")
-    return value if isinstance(value, dict) else None
-
-
 def analyze(case: Case, hero: Hero, log_data: Log, page: dict[str, Any] | None) -> dict[str, Any]:
     """The result of a run from its timeline, the marks and the frame log."""
     marks, timeline = hero.marks, hero.timeline
@@ -1031,7 +1016,7 @@ def run_hero(case: Case, options: Options) -> dict[str, Any]:
                 "page.evaluate", expression=POLL_STOP_JS, timeoutMs=5_000
             )
         scenario_error = run_scenario(case, hero, seconds)
-        page_state = _page_state(browser)
+        final_state = page_state(browser, PAGE_STATE_JS)
         gui_status = gui.poll()
         result["alive"] = int(gui_status is None)
     finally:
@@ -1050,7 +1035,7 @@ def run_hero(case: Case, options: Options) -> dict[str, Any]:
         name = f"{case.name.replace(':', '-')}-{options.audio}-{time.strftime('%H%M%S')}.log"
         (options.log_dir / name).write_text("".join(reader.lines), encoding="utf-8")
     log_data = parse_log(reader.lines)
-    result.update(analyze(case, hero, log_data, page_state))
+    result.update(analyze(case, hero, log_data, final_state))
     problems = result["problems"]
     if scenario_error is not None:
         problems.insert(0, scenario_error)

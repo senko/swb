@@ -2048,7 +2048,7 @@ than once makes one call per query.
 | File | Cases | What it measures |
 |---|---|---|
 | `mse-support.json` | 6 | `MediaSource.isTypeSupported` for 132 type strings (Mux's codec strings, H.264 profiles, AAC variants, HEVC, AV1, VP9 in MP4 and WebM, Opus, case, white space, quoting, garbage), the API surface (`ManagedMediaSource`, `canConstructInDedicatedWorker`, `MediaSourceHandle`), the initial state and errors of a closed source, a `MediaSource` made in a dedicated worker and attached through its handle (`srcObject`) |
-| `mse-lifecycle.json` | 9 | `sourceopen`, `sourceclose`, the object URL (revoked early, two elements, reuse), `addSourceBuffer` errors and limits, `removeSourceBuffer`, the events of an append in order with `updating`, `appendBuffer` with other argument types, a busy buffer, `abort()`, `endOfStream()` with and without an error, `duration` and `setLiveSeekableRange` |
+| `mse-lifecycle.json` | 10 | `sourceopen`, `sourceclose`, the object URL (revoked early, two elements, reuse), `addSourceBuffer` errors and limits, `removeSourceBuffer`, the events of an append in order with `updating`, `appendBuffer` with other argument types, a busy buffer, `abort()`, `endOfStream()` with and without an error, `duration` and `setLiveSeekableRange` |
 | `mse-buffers.json` | 20 | `buffered` of the buffer and of the element after appends in order, out of order, with a gap, with overlaps, with audio and video apart and muxed; a non-zero start; `timestampOffset`; `mode`; append windows; `remove`; the errors of corrupt, truncated, wrong-type and out-of-order segments; `changeType`; (step 3a) an edit list and `mehd` and `base-data-offset` (the page changes the test streams with a small box editor), `appendBuffer` of a view, audio frames across `appendWindowStart` and inside another frame, the gaps that join ranges, `avc1` in `audio/mp4`, offsets that put the first frame just below 0 |
 | `mse-playback.json` | 13 | the element's `readyState`, `networkState` and events while data arrives, playback to the end, over a gap and the size of a gap that it crosses, `readyState` near the end of the buffer (step 3b1: targets 2.01 to 2.04 s), a seek into an unbuffered range then an append, a stall and its end, a frame size change (`resize`, `videoWidth`) with and without `changeType`, audio only, the pixels of the frame at four paused times; (step 2) the gap at the start that playback crosses; (step 3b1) a seek to a position before a buffered range |
 | `mse-quota.json` | 5 | (local: `out/media-local/mse-noise-*`) the bytes that a buffer takes before `QuotaExceededError`, what an append evicts after `currentTime` moved, a quota after `remove` |
@@ -2056,7 +2056,18 @@ than once makes one call per query.
 | `workers-modules.json` | 5 | module workers (static and dynamic `import`, top-level `await`, errors), the kinds of worker URL (relative, `data:`, `blob:`, other origin, revoked) |
 | `workers-hls.json` | 15 | the Blob worker of hls.js (`(fn.toString())(true)` in a `Blob`) and of Sentry's replay (`new Blob([source])`), the members of the worker global, transferred buffers over 16 MB, typed arrays, `DataView`, the errors of the transfer list, message order between two workers and the page, the timing of the first message, an exception in a handler, `messageerror`, `close()`, `terminate()` in a loop, nested workers, Blob URLs across threads, 120 workers, timers |
 | `vtt-tracks.json` | 13 | the WebVTT parser (98 inputs: headers, timings, settings, ids, `NOTE`, `STYLE`, `REGION`, bad lines, BOM, CR LF, tags, entities, 2000 cues), `getCueAsHTML()`, `<track>` loading (`readyState`, `load` and `error`, `default`, `kind`, a CORS case, the thumbnails markup of videojs.org), `textTracks` and its events, `addTextTrack`, `VTTCue`, `activeCues` at paused times, `cuechange` after a seek and during playback, `pauseOnExit` |
+| `vtt-cues.json` | 5 | (step 4b) cue times on the media clock: edits of cues while they are current, seeks across two tracks, cues with equal starts, cues at position 0 before the first play or seek, short cues (10 ms, 1 ms, zero length, end before start) and `pauseOnExit` |
 | `fullscreen-api.json` | 16 | `requestFullscreen()` and `exitFullscreen()` (the promise, the events and their order, `fullscreenElement`, the `webkit` names), the user activation, requests that fail, `:fullscreen` and `::backdrop` (computed values and pixels), the viewport, removal of the element, a frame, a real click and the keys Escape and F11 |
+
+| `fullscreen-focus.json` | 4 | the focus while an element is fullscreen: Chromium blurs the focused element outside it, `focus()` outside does nothing, Tab stays in the element |
+| `fullscreen-frames.json` | 9 | one activation for a frame tree, a navigation or the removal of the fullscreen frame, a modal `dialog` and two fullscreen levels, the `webkit` event names and the removal events |
+| `fullscreen-controls.json` | 4 | the fullscreen button of `<video controls>`: the request, the exit, a click before the metadata, and the pixels of the controls |
+| `player-focus.json` | 5 | `focus()` in the animation frame after the content became rendered (the player's controls) |
+| `pointer-capture.json` | 7 | `setPointerCapture()`, `releasePointerCapture()`, `hasPointerCapture()` and the events around `gotpointercapture` and `lostpointercapture` |
+
+The 14 probe files of M15 (the rows above except `workers-*.json`) have 121
+cases; the exit test (`m15_exit.rs`, item 11) checks that each has an answer and a
+test.
 
 `--with-swb` of these files counts the rows that differ: see the report.
 Run a file three times and compare: `uv run --project tools swbtools probe
@@ -2318,6 +2329,11 @@ swb's environment is checked on a fake binary): `tools/tests/test_media_gui.py`.
 
 ### The hero in the GUI (M15 step 7a)
 
+This is the tool for every GUI run of the hero. It depends on the scenarios and the player log of "The
+videojs.org player (M15 step 1a)" below; the first GUI runs of steps 6a and 6b (a script of XTEST events on
+Xvfb `:77`, before the tool existed) are the paragraphs "The GUI (M15 step 6a)" and "The GUI (M15 step 6b)"
+in that section.
+
 `swbtools media-gui hero:STATE:full` runs the videojs.org hero (`swb --js --replay
 fixtures/js/videojs-player https://videojs.org/`, the replay: no network) on the private Xvfb in a window
 whose viewport is 1280 x 720 (window 1280 x 760: the toolbar is 40 px; the viewport of `player_budget.py`).
@@ -2534,6 +2550,10 @@ videojs_player -- --ignored --nocapture` (the cost of one read of `currentTime`,
 `readyState` and `buffered`, the times to `canplay`, the first frame and the frames of 20 s,
 the time of each `appendBuffer` call and the reads that the page makes).
 
+The tests of the hero share their helpers in `crates/automation/tests/common/player.rs` (`hero`, the
+reductions of the log that `plog.py` has in Python: `group_records`, `moments`, `fullscreen_events`, and the
+data constants); `videojs_player.rs` has the comparisons with Chromium and their tolerances,
+`m15_exit.rs` the exit test.
 The pass/fail test `crates/automation/tests/videojs_player.rs` (needs `fixtures/js/videojs-player`
 and the feature `media`; `just test-media`; about 40 s): the scenarios `idle`, `play-end` and
 `quality` in virtual time against `data/videojs-player-chromium.json`, which is `plog.py expect`
