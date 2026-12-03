@@ -1359,6 +1359,18 @@ const MENUS: &str = include_str!("data/videojs-player-menus.json");
 /// "quality submenu" the radio item (the one that comes under the pointer when the submenu
 /// opens) and in "back to the menu" the trigger item (the one that comes under it when the
 /// submenu closes). No other group keeps an ignore for `=None`.
+///
+/// The group "speed submenu" has the `=None` of the radio item that the first item's focus
+/// highlight gives way to, and swb has it only by a coincidence that is deterministic since
+/// M15 step 7b2. A transition that moves the submenu under the still pointer asks for no hover
+/// update in swb (the backlog line of step 6a), so the page's `pointerenter` came only when
+/// something else asked for one: the page's analytics request, which the fixture lacks and which
+/// is retried (one try completes at 13.0 s of page time in this scenario), ends with an error,
+/// and its completion asks for the update. It asked only when `Page::pump` found the completion
+/// queued, not when it arrived during a wait (`Page::accept_completion` dropped the result),
+/// which depends on the real time that the request takes: the test failed in 2 of 3 runs, and
+/// 12 of 12 runs pass with the note in `accept_completion`. Chromium has no such request (it
+/// drops the events of its bot) and moves the highlight about 80 ms after the submenu opens.
 #[test]
 fn the_settings_menu_and_the_mute_button_give_chromiums_states() {
     on_page_thread(|| {

@@ -1,0 +1,13 @@
+[
+ {"name": "play", "steps": [{"hover": [640, 300]}, {"wait": 300}, {"click": ".media-play-button:visible >> nth=0"}, {"wait": 2500}, {"focus": ".media-container"}, {"wait": 300}]},
+ {"name": "key 1", "steps": [{"key": "1"}, {"wait": 1200}]},
+ {"name": "key 2", "steps": [{"key": "2"}, {"wait": 1200}]},
+ {"name": "key 3", "steps": [{"key": "3"}, {"wait": 1200}]},
+ {"name": "key 4", "steps": [{"key": "4"}, {"wait": 1200}]},
+ {"name": "key 5", "steps": [{"key": "5"}, {"wait": 1200}]},
+ {"name": "key 6", "steps": [{"key": "6"}, {"wait": 1200}]},
+ {"name": "key 7", "steps": [{"key": "7"}, {"wait": 1200}]},
+ {"name": "key 8", "steps": [{"key": "8"}, {"wait": 1200}]},
+ {"name": "key 9", "steps": [{"key": "9"}, {"wait": 1200}]},
+ {"name": "key 0", "steps": [{"key": "0"}, {"wait": 1200}, {"eval": "window.__finalDump = true"}]}
+]

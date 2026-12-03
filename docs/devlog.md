@@ -4,6 +4,24 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-03: M15 step 7b2, the exit test
+
+- `crates/automation/tests/m15_exit.rs` maps each of the 12 works items
+  to the tests that check it and fills the gaps against Chromium: the
+  first view, the volume slider, the time display, the ten digits, the
+  exit by the fullscreen button, the console errors, the error dialog
+  without media, and a guard that every case of the 14 probe files has a
+  test or a listed reason.
+- Verdicts: items 1 to 7, 11 and 12 met (2, 5, 7 and 11 with listed
+  departures); 8 to 10 missed as recorded in steps 7a and 7c. No score of
+  another target went down; the videojs.org page with the playing hero
+  scores geometry 0.93 and pixels 0.999 with JavaScript on.
+- Learned: the menu test that failed in 2 of 3 runs depended on real
+  time. A completion that came while swb waited asked for no hover
+  update, and the only update in that group came from the page's
+  analytics retry. `accept_completion` now asks for it.
+- Next: the maintenance review of M15.
+
 ## 2026-12-02: M15 step 7b1, hostile streams and text tracks
 
 - The owner confirmed M15's list of 12 works items, with the misses of

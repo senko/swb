@@ -9,6 +9,7 @@
 pub(crate) mod animation_values;
 pub(crate) mod console;
 pub(crate) mod departures;
+pub(crate) mod player;
 pub(crate) mod records;
 
 use std::path::{Path, PathBuf};

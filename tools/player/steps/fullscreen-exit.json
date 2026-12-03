@@ -1,0 +1,9 @@
+[
+ {"name": "enter the player", "steps": [{"hover": [640, 300]}, {"wait": 600}]},
+ {"name": "button in", "steps": [{"click": ".media-fullscreen-button"}, {"wait": 1500}]},
+ {"name": "button out", "steps": [{"click": ".media-fullscreen-button"}, {"wait": 1500}]},
+ {"name": "key f in", "steps": [{"focus": ".media-container"}, {"key": "f"}, {"wait": 1500}]},
+ {"name": "button out of the key's fullscreen", "steps": [{"click": ".media-fullscreen-button"}, {"wait": 1500}]},
+ {"name": "button in again", "steps": [{"click": ".media-fullscreen-button"}, {"wait": 1500}]},
+ {"name": "api exit", "steps": [{"eval": "document.exitFullscreen()"}, {"wait": 1200}, {"eval": "window.__finalDump = true"}]}
+]

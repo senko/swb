@@ -249,10 +249,28 @@ GROUP_EXTRAS: dict[str, str] = {
     # `extras` and the click times of the run (`input` events with `click`).
     "quality": "0.63,1.96/1.86,1.99/1.85,1.95/2.68,1.99/1.85,0.61",
     "slow": "0.6,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.31,0.61",
+    # M15 step 7b2 (`out/m15-f7b2/chromium-SCENARIO-nopip-1.json`; the first group of `digits` and
+    # `time` set by hand as for `keys`: Playwright's calls before the click do not play the video).
+    "digits": "1.2,0.61,0.62,0.61,0.61,0.61,0.61,0.61,0.61,0.62,0.92",
+    "time": "0.6,0.31,0.31,0.31,0.31,0.31,0.31,0.67,0.61",
+    "fullscreen-exit": "0.62,0.69,0.64,0.92,0.65,0.65,0.92",
+    "volume": "0.62,0.69,0.66,3.08,0.96",
 }
 
-#: The scenarios of the input tests, and of the slow replay and the quality menu (step 6b).
-GROUP_SCENARIOS = ("keys", "autohide", "seek", "menus", "slow", "quality")
+#: The scenarios of the input tests, and of the slow replay and the quality menu (step 6b), and
+#: of the exit test (step 7b2: the digits, the time display, the fullscreen button's exit).
+GROUP_SCENARIOS = (
+    "keys",
+    "autohide",
+    "seek",
+    "menus",
+    "slow",
+    "quality",
+    "digits",
+    "time",
+    "fullscreen-exit",
+    "volume",
+)
 
 
 def group_steps() -> dict[str, list[dict[str, Any]]]:

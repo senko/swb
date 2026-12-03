@@ -8158,7 +8158,7 @@ Steps:
      - The init script's rectangle poll costs 0.6 to 0.7 points of a core
        with the page idle and nothing while it plays: under 1 point, so
        the budgets keep it. `--poll tool` runs without it.
-     - The 2160p peak (+636 to +646 MiB) has three parts: the page while
+     - The 2160p peak (+634 to +646 MiB) has three parts: the page while
        the 2160p segments arrive (+155), the 2160p pipeline (+254 to +295:
        the frame queue and pixmaps 166 MB, probably FFmpeg's frame threads
        for the rest), and the growth while it plays at 720p and 360p
@@ -8224,6 +8224,54 @@ Steps:
        (works items 1 to 7, 11 and 12). The owner tested the player on
        the live site by hand on 2026-12-02, with a congested network,
        and found it works as the list says.
+
+       Done (2026-12-03; ADR 0048 "Implementation notes (M15 step 7b2)",
+       `docs/testing.md` "M15 exit test (step 7b2)"):
+       - The exit test `crates/automation/tests/m15_exit.rs` has one
+         module per works item; its module docs map each item to the
+         tests, probe files, budgets and hostile cases that check it. New
+         tests fill the gaps against three Chromium runs of four new
+         player scenarios (`digits`, `time`, `volume`, `fullscreen-exit`):
+         the first view, the volume slider (a click, a drag, mute), the
+         time display during playback, the ten digits, the exit by the
+         fullscreen button, the 17 keys, no console error in the new
+         scenarios, and the player's error dialog in the build without
+         media (`isTypeSupported` false). A guard reads the 14 probe files
+         of M15 (121 cases) and fails when a case has no answer, no test,
+         or a skip that is not listed with its reason. The new tests found
+         no difference from Chromium.
+       - Verdicts. Met: 1, 3, 4 (the GUI window and Escape were checked
+         by hand on Xvfb in step 5), 6, 12. Met with departures, each with
+         its backlog line: 2 (the playhead after a seek is compared as a
+         jump; `data-highlighted` under a still pointer), 5 (`i` without
+         picture-in-picture; `>` and `<` keep the rate at 1), 7 (event
+         times up to 130 ms earlier, the playhead after a stall, the early
+         `endOfStream()`), 11 (the worker case and the listed rows).
+         Missed, as recorded in steps 7a and 7c: 8 (25 to 35 dropped
+         frames while the quality menu opens and closes), 9 (the sound 74
+         to 118 ms ahead of the picture, against 41.7 ms), 10 (the 2160p
+         peak, +634 to +646 MiB against 600; the other budgets and the
+         hostile set pass).
+       - Scores: none went down since the M14 end (2a40d32). JavaScript
+         off: every fixture at or above `fixtures/scores.json`. JavaScript
+         on: the other targets equal the M14 end. Target 9 with the media
+         build: `videojs` geometry 0.9300, pixels 0.9986; `videojs-player`
+         0.9300, 0.9987 (M14 end: 0.8852, 0.8849). The 9 missing elements
+         are the picture-in-picture button and its icon.
+       - The menu test that failed in 2 of 3 runs (step 7b1): the page's
+         analytics request, which the fixture lacks and the page retries,
+         asked for the hover update that moves the speed submenu's
+         highlight, but only when `pump` found its completion queued; a
+         completion that came during a wait (the event loop's blocking
+         wait, the media wait, the late wait) dropped the request.
+         `Page::accept_completion` now makes it: 10 of 10 runs alone pass.
+         The match with Chromium in that group stays a coincidence
+         (backlog line of step 6a).
+       - The review checked the Chromium data against the runs, made two
+         tests fail by a changed expectation, and found that the probe
+         guard missed a skip added to a test; the guard now reads the skip
+         lists of `media_source.rs`, and the time display's test is named
+         by what it compares (the rule, not Chromium's texts).
 
 Then the maintenance review of M15.
 
@@ -8527,7 +8575,10 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   Chromium sends a `pointerenter` about 80 ms after the change, swb at the
   next move). The probe tool runs Chromium with animations off; measure
   with the replay tool (`--animations on`) on the hero, or add an
-  animations option to the probe tool.
+  animations option to the probe tool. Step 7b2: in the `menus`
+  scenario's "speed submenu" group swb gets the `pointerenter` only from
+  the hover update that an unrelated completion asks for (the page's
+  analytics retry), so the test equals Chromium by coincidence.
 - M15 step 6a: pointer capture has no `pointercancel`, no touch or pen
   pointers and no `onpointerrawupdate`. A capture in a frame document's
   own press works but is not measured against Chromium. `mouse_leave`
@@ -8542,7 +8593,25 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   it. Step 6b added two more pairs (`media_calls` and `moments`, each
   rebuilding the same `kinds` map), and the file is now about 2,000
   lines: the M15 maintenance review should move the scenario helpers to
-  `tests/common` and give each language one reducer.
+  `tests/common` and give each language one reducer. Step 7b2 added
+  `tests/common/player.rs` for `m15_exit.rs` with copies of the group
+  runner, `video_events`, `fullscreen_events` and `without_id`: keep one
+  of each.
+- M15 step 7b2: the test of the hero's time display checks the texts by
+  a rule (the whole seconds of the playhead at the last `timeupdate`,
+  0.26 s tolerance) that holds in Chromium's 22 rows, not against
+  Chromium's texts in the same state; an exact test needs Chromium's
+  media clock in the runs. The first view's pixels are checked only by
+  `compare --js videojs-player` (0.9987); a pixel point test of the
+  first frame, as in M13, would pin it in the tests.
+- M15 step 7b2 review: the probe guard of `m15_exit.rs` counts a case of
+  a file run by name when its quoted name is anywhere in the test source
+  (a comment counts), and cannot see a skip in a test that runs every
+  case in its own loop (`fullscreen-controls`, `player-focus`).
+- M15 step 7b2 review: three paths still drop the "changed" result of a
+  completion and so ask for no hover update: `release_media_held`
+  (`script.rs`) and the two loops of the load wait (`loading.rs`). No
+  test shows a difference yet.
 - M15 step 6a: Chromium's own `keys` runs without picture-in-picture
   differ in the `readyState` that the `resize` of key `0` sees (1 or 4);
   `plog.py same --loose` lists it.
@@ -10401,13 +10470,9 @@ PipeWire daemon, and what Chromium buffers before and while it plays.
   tests of M15 step 7c1 (passed alone 3 of 3 times), and once in those
   of step 7b1 (passed alone);
   `videojs_player.rs` `the_settings_menu_and_the_mute_button_give_chromiums_states`
-  is not load-sensitive only: it failed in the media tests of M15 step
-  7b1 and then alone 2 of 3 times, at 6b0cf50 (before the step) as well
-  (the speed submenu: swb's radio item lacks Chromium's
-  `data-highlighted` removal; step 6a lists `data-highlighted` under a
-  still pointer as a departure in two other groups). It passed in the
-  media tests of step 7c and in the first run of step 7b1. Step 7b2
-  finds the cause;
+  was not load-sensitive: it failed alone 2 of 3 times in M15 steps 7c
+  and 7b1, because a completion during a wait asked for no hover update;
+  step 7b2 fixed it (10 of 10 runs alone);
   `ars_technica_works_with_javascript_on`
   failed once in `just check` with "grid settings: active element
   differs" (feature 5 fix round; passed alone 4 of 4 times and in the

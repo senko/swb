@@ -1398,5 +1398,518 @@
     }
    ]
   }
+ ],
+ "digits": [
+  {
+   "name": "play",
+   "steps": [
+    {
+     "hover": [
+      640,
+      300
+     ]
+    },
+    {
+     "wait": 300
+    },
+    {
+     "click": ".media-play-button:visible >> nth=0"
+    },
+    {
+     "wait": 2500
+    },
+    {
+     "focus": ".media-container"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "wait": 1200
+    }
+   ]
+  },
+  {
+   "name": "key 1",
+   "steps": [
+    {
+     "key": "1"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 610
+    }
+   ]
+  },
+  {
+   "name": "key 2",
+   "steps": [
+    {
+     "key": "2"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key 3",
+   "steps": [
+    {
+     "key": "3"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 610
+    }
+   ]
+  },
+  {
+   "name": "key 4",
+   "steps": [
+    {
+     "key": "4"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 610
+    }
+   ]
+  },
+  {
+   "name": "key 5",
+   "steps": [
+    {
+     "key": "5"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 610
+    }
+   ]
+  },
+  {
+   "name": "key 6",
+   "steps": [
+    {
+     "key": "6"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 610
+    }
+   ]
+  },
+  {
+   "name": "key 7",
+   "steps": [
+    {
+     "key": "7"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 610
+    }
+   ]
+  },
+  {
+   "name": "key 8",
+   "steps": [
+    {
+     "key": "8"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 610
+    }
+   ]
+  },
+  {
+   "name": "key 9",
+   "steps": [
+    {
+     "key": "9"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "key 0",
+   "steps": [
+    {
+     "key": "0"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "eval": "window.__finalDump = true"
+    },
+    {
+     "wait": 920
+    }
+   ]
+  }
+ ],
+ "time": [
+  {
+   "name": "play",
+   "steps": [
+    {
+     "hover": [
+      640,
+      300
+     ]
+    },
+    {
+     "wait": 300
+    },
+    {
+     "click": ".media-play-button:visible >> nth=0"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 600
+    }
+   ]
+  },
+  {
+   "name": "playing 1",
+   "steps": [
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "playing 2",
+   "steps": [
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "playing 3",
+   "steps": [
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "playing 4",
+   "steps": [
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "playing 5",
+   "steps": [
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "playing 6",
+   "steps": [
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 310
+    }
+   ]
+  },
+  {
+   "name": "pause by the button",
+   "steps": [
+    {
+     "click": ".media-play-button:visible >> nth=0"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 670
+    }
+   ]
+  },
+  {
+   "name": "paused",
+   "steps": [
+    {
+     "wait": 1500
+    },
+    {
+     "eval": "window.__finalDump = true"
+    },
+    {
+     "wait": 610
+    }
+   ]
+  }
+ ],
+ "fullscreen-exit": [
+  {
+   "name": "enter the player",
+   "steps": [
+    {
+     "hover": [
+      640,
+      300
+     ]
+    },
+    {
+     "wait": 600
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "button in",
+   "steps": [
+    {
+     "click": ".media-fullscreen-button"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 690
+    }
+   ]
+  },
+  {
+   "name": "button out",
+   "steps": [
+    {
+     "click": ".media-fullscreen-button"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 640
+    }
+   ]
+  },
+  {
+   "name": "key f in",
+   "steps": [
+    {
+     "focus": ".media-container"
+    },
+    {
+     "key": "f"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 920
+    }
+   ]
+  },
+  {
+   "name": "button out of the key's fullscreen",
+   "steps": [
+    {
+     "click": ".media-fullscreen-button"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 650
+    }
+   ]
+  },
+  {
+   "name": "button in again",
+   "steps": [
+    {
+     "click": ".media-fullscreen-button"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "wait": 650
+    }
+   ]
+  },
+  {
+   "name": "api exit",
+   "steps": [
+    {
+     "eval": "document.exitFullscreen()"
+    },
+    {
+     "wait": 1200
+    },
+    {
+     "eval": "window.__finalDump = true"
+    },
+    {
+     "wait": 920
+    }
+   ]
+  }
+ ],
+ "volume": [
+  {
+   "name": "enter the player",
+   "steps": [
+    {
+     "hover": [
+      640,
+      300
+     ]
+    },
+    {
+     "wait": 600
+    },
+    {
+     "wait": 620
+    }
+   ]
+  },
+  {
+   "name": "mute button opens the volume slider",
+   "steps": [
+    {
+     "click": ".media-mute-button"
+    },
+    {
+     "wait": 1000
+    },
+    {
+     "wait": 690
+    }
+   ]
+  },
+  {
+   "name": "click the volume slider while muted",
+   "steps": [
+    {
+     "click": ".media-volume-slider"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "wait": 660
+    }
+   ]
+  },
+  {
+   "name": "drag the volume slider",
+   "steps": [
+    {
+     "hover": [
+      121,
+      625
+     ]
+    },
+    {
+     "wait": 200
+    },
+    {
+     "mousedown": "left"
+    },
+    {
+     "wait": 150
+    },
+    {
+     "hover": [
+      121,
+      600
+     ]
+    },
+    {
+     "wait": 150
+    },
+    {
+     "hover": [
+      121,
+      575
+     ]
+    },
+    {
+     "wait": 300
+    },
+    {
+     "mouseup": "left"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "wait": 3080
+    }
+   ]
+  },
+  {
+   "name": "mute button",
+   "steps": [
+    {
+     "click": ".media-mute-button"
+    },
+    {
+     "wait": 800
+    },
+    {
+     "eval": "window.__finalDump = true"
+    },
+    {
+     "wait": 960
+    }
+   ]
+  }
  ]
 }

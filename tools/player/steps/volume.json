@@ -1,0 +1,7 @@
+[
+ {"name": "enter the player", "steps": [{"hover": [640, 300]}, {"wait": 600}]},
+ {"name": "mute button opens the volume slider", "steps": [{"click": ".media-mute-button"}, {"wait": 1000}]},
+ {"name": "click the volume slider while muted", "steps": [{"click": ".media-volume-slider"}, {"wait": 800}]},
+ {"name": "drag the volume slider", "steps": [{"hover": [121, 625]}, {"wait": 200}, {"mousedown": "left"}, {"wait": 150}, {"hover": [121, 600]}, {"wait": 150}, {"hover": [121, 575]}, {"wait": 300}, {"mouseup": "left"}, {"wait": 800}]},
+ {"name": "mute button", "steps": [{"click": ".media-mute-button"}, {"wait": 800}, {"eval": "window.__finalDump = true"}]}
+]

@@ -123,7 +123,18 @@ impl Page {
             self.hold_late(completion, late);
             return false;
         }
-        self.accept_ready_completion(completion)
+        let changed = self.accept_ready_completion(completion);
+        // A loaded image or style sheet can move the content under the
+        // pointer. The callers that wait for a completion (the event loop's
+        // blocking wait, the media wait) drop the result, so the note is made
+        // here: before, a completion that came in during a wait did not ask for
+        // the hover update that the same completion asks for when `pump` finds
+        // it queued, and the hero's menu test depended on which of the two
+        // happened (M15 step 7b2).
+        if changed {
+            self.note_hover_stale();
+        }
+        changed
     }
 
     /// [`Page::accept_completion`] for a completion that is on time: the

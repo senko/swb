@@ -1,0 +1,16 @@
+{
+ "video": {"ct": 0, "paused": true, "ended": false, "rs": 4, "ns": 2, "dur": 35.95354, "muted": false, "vol": 1, "rate": 1, "vw": 960, "vh": 540, "buf": "0-3.962", "seeking": false, "err": null},
+ "controls": {"r": [62, 658, 1156, 44], "op": "1", "vis": "visible", "disp": "flex", "data": "data-visible= data-user-active= data-interactive="},
+ "poster": {"r": [50, 144, 1180, 570], "op": "1", "vis": "visible", "disp": "block", "data": "data-visible= data-loaded="},
+ "preview": {"r": [90, 678, 192, 4], "op": "1", "vis": "visible", "disp": "block", "data": "data-orientation=horizontal"},
+ "thumb": {"r": [110, 565, 152, 85], "op": "0", "vis": "visible", "disp": "block", "data": ""},
+ "timeValue": "0:00",
+ "current": "0:00",
+ "remaining": "-0:35",
+ "menu": ["QualityAuto (540p)", "AudioDefault (hidden)", "Speed1×", "CaptionsOff (hidden)"],
+ "statusText": "",
+ "dialogs": [],
+ "fsEl": "null",
+ "buffering": {"r": [0, 0, 0, 0], "op": "1", "vis": "visible", "disp": "none", "data": ""},
+ "skin": {"data-theme": "default", "data-preset": "video", "data-controls-visible": ""}
+}

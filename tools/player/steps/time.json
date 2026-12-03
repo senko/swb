@@ -1,0 +1,11 @@
+[
+ {"name": "play", "steps": [{"hover": [640, 300]}, {"wait": 300}, {"click": ".media-play-button:visible >> nth=0"}, {"wait": 1500}]},
+ {"name": "playing 1", "steps": [{"wait": 1500}]},
+ {"name": "playing 2", "steps": [{"wait": 1500}]},
+ {"name": "playing 3", "steps": [{"wait": 1500}]},
+ {"name": "playing 4", "steps": [{"wait": 1500}]},
+ {"name": "playing 5", "steps": [{"wait": 1500}]},
+ {"name": "playing 6", "steps": [{"wait": 1500}]},
+ {"name": "pause by the button", "steps": [{"click": ".media-play-button:visible >> nth=0"}, {"wait": 1500}]},
+ {"name": "paused", "steps": [{"wait": 1500}, {"eval": "window.__finalDump = true"}]}
+]

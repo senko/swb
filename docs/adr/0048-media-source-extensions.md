@@ -2496,3 +2496,68 @@ end `update` or `error`), `mse-tiny-frames` (the frames that `buffered` counts e
 
 **Not covered, for the backlog.** The cases check the counts and the state that the page reads; they do not
 read the display or the pipeline's thread counts after the element leaves the document.
+
+## Implementation notes (M15 step 7b2)
+
+The exit test of M15: each of the 12 works items against its tests (`crates/automation/tests/m15_exit.rs`, one
+module per item; the map is in its module docs and `docs/testing.md` "M15 exit test (step 7b2)"), the gaps
+filled, the other targets with JavaScript on and off, and the build without media.
+
+**A nondeterministic test.** `the_settings_menu_and_the_mute_button_give_chromiums_states` failed in about 2 of 3
+runs alone (also at 6b0cf50): in the group "speed submenu" swb lacked the `div.media-menu-radio-item
+data-highlighted=None` change. The page's `pointerenter` that moves the highlight from the first item (focus) to
+the item under the still pointer came only when something asked for a hover update: a transition that moves the
+submenu under the pointer asks for none (the backlog line of step 6a), so in swb the update came from the page's
+analytics request `POST /ph/i/v0/e/` (the fixture lacks it; the page retries it by a timer, one try completes
+at 13.0 s of page time in this scenario). A completion asks for a hover update (`note_hover_stale`), but only
+when `Page::process_network` handles it (it checks `changed`); the loops that wait for completions
+(`Page::accept_completion` in the event loop's blocking wait and in the media wait) dropped the result. Whether
+the completion was queued when `pump` looked (real time of a worker thread) or came during a wait decided it.
+Fix: `accept_completion` notes the stale hover itself when the completion changed something (the test passed 12
+of 12 runs alone, 3 s each, and again in the whole binary). The match with Chromium in this group is still
+a coincidence (Chromium has no such request and sends the `pointerenter` about 80 ms after the submenu opens);
+the comment of the test says so. An engine test of the completion path was tried and dropped: the virtual clock
+stands still while a request is in flight, so a test could not tell the paths apart (the hero's wait is the media
+wait).
+
+**Gaps filled** (Chromium runs of `tools/player/steps/{digits,time,volume,fullscreen-exit}.json`, three each
+without picture-in-picture, equal except the `readyState` of one `resize` in `digits`; the first view is the first
+group of `menus`):
+- item 1: `the_first_view_has_chromiums_state`: the video (960 x 540, `readyState` 4, `[0, 3.962]`), the controls'
+  rectangle, the poster, the preview, the time display `0:00` and `-0:35`, the menu entries equal Chromium's;
+- item 2: `the_volume_slider_gives_chromiums_states` (the slider opens with the mute button, a click sets 0.5 and
+  unmutes, a drag sets 0.9, `volumechange` events equal), `the_time_display_follows_the_playhead_by_chromiums_rule`
+  (the display shows the whole seconds of the playhead of the last `timeupdate`, so it lags by up to 0.26 s: the
+  rule holds in all 22 of Chromium's rows and in swb's nine groups);
+- item 4: `the_fullscreen_button_leaves_fullscreen_as_in_chromium` (the button leaves, also after `f` entered);
+- item 5: `every_digit_seeks_to_its_tenth_as_in_chromium` (the digits 1 to 9 and 0; the keys test had 5, 9, 0),
+  `the_keys_of_the_player_are_in_the_scenarios` (the 17 keys and the digits);
+- item 11: `every_case_of_the_probe_files_has_an_answer_and_a_test` (14 files, 121 cases);
+- item 12: `the_new_scenarios_have_no_console_error`; `without_media_the_player_shows_its_error_dialog` (default build:
+  `isTypeSupported` false, `loadstart` then `error` code 4, Chromium's dialog).
+
+**Verdicts.** Met: 1, 3, 4 (the GUI's window and Escape checked by hand on Xvfb in step 5, not by a test), 6,
+12 (scores below). Met with departures (each in its test, with its backlog line):
+2 (the playhead after a seek is a jump, not a time: the virtual clock has no decode lag; `data-highlighted=pointer`
+under a still pointer, backlog of step 6a), 5 (`i`: picture-in-picture is unavailable; `>` and `<` set
+`playbackRate` while the playback stays at rate 1, backlog of M14), 7 (the times of the events up to 130 ms earlier,
+the playhead after a stall 3.879 s against Chromium's 3.968 s, `endOfStream()` 4 s earlier, backlog of step 6b),
+11 (the worker case; two cases run by another test; the row departures of the tests: picture-in-picture names,
+`screen.orientation.lock`, `visualViewport`, `outerWidth` in fullscreen, a focus ring, the blur of a closed
+dialog's button, the serialization of a processing instruction in 2 rows). Missed: 8 (25 to 35 frames dropped in
+28 s while the quality menu opens and closes; no stall, no wrong size, no audio gap), 9 (`media - video` 74 to 82
+ms over the stream and after seeks, 106 to 118 ms after quality choices, against 41.7 ms), 10 (the 2160p peak,
++634 to +646 MiB above the page against 600, and the same dropped frames; every other budget and the hostile set
+pass). The misses have their causes and backlog lines in "Backlog from M15", step 7c1.
+
+**Scores.** JavaScript off (`just compare`, default release build): no score below `fixtures/scores.json`
+(ars-technica pixels 0.9992, craigslist-posting 0.9995, senko-net 0.9990, wikipedia-web-browser 0.9978/0.9949; the
+others equal). JavaScript on (`swbtools compare --js --all`, default build): equal to the M14 end (2a40d32) for
+ars-technica (0.9956, 0.9980), bbc (1.0000, 0.9978), craigslist-posting (1.0000, 0.9994), github-swb (1.0000,
+0.9987), hacker-news (1.0000, 0.9986), osm-zagreb (1.0000, 0.9982), senko-net (1.0000, 0.9990),
+wikipedia-web-browser (0.9991, 0.9979), onefm-chilloutlounge (0.9911, 0.9993); craigslist-search (not a target) is 0.0000 and
+0.8754, as at the M14 end. Target 9 with media (`--features media`):
+`videojs` geometry 0.9300, size 0.9524, relative 0.9440, pixels 0.9986; `videojs-player` 0.9300, 0.9524, 0.9440,
+0.9987 (M14 end: 0.8852 and 0.8849). The 9 missing elements are the picture-in-picture button and its icon
+(the one expected departure). In the default build the same fixtures give geometry 0.9300 and pixels 0.8849
+(`videojs`, the error dialog over the hero) and 0.9323 (`videojs-player`).

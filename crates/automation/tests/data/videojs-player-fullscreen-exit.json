@@ -1,0 +1,101 @@
+[
+ {
+  "fsEl": "null",
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "events": []
+ },
+ {
+  "fsEl": "div.media-skin.media-container",
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "events": [
+   "requestFullscreen div.media-skin.media-container",
+   "requestFullscreen resolved",
+   "fullscreenchange div.media-skin.media-container",
+   "attr data-fullscreen=",
+   "attr aria-label=Exit fullscreen"
+  ]
+ },
+ {
+  "fsEl": "null",
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "events": [
+   "exitFullscreen",
+   "exitFullscreen resolved",
+   "fullscreenchange div.media-skin.media-container",
+   "attr data-fullscreen=None",
+   "attr aria-label=Enter fullscreen"
+  ]
+ },
+ {
+  "fsEl": "div.media-skin.media-container",
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "events": [
+   "requestFullscreen div.media-skin.media-container",
+   "requestFullscreen resolved",
+   "fullscreenchange div.media-skin.media-container",
+   "attr data-fullscreen=",
+   "attr aria-label=Exit fullscreen"
+  ]
+ },
+ {
+  "fsEl": "null",
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "events": [
+   "exitFullscreen",
+   "exitFullscreen resolved",
+   "fullscreenchange div.media-skin.media-container",
+   "attr data-fullscreen=None",
+   "attr aria-label=Enter fullscreen"
+  ]
+ },
+ {
+  "fsEl": "div.media-skin.media-container",
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "events": [
+   "requestFullscreen div.media-skin.media-container",
+   "requestFullscreen resolved",
+   "fullscreenchange div.media-skin.media-container",
+   "attr data-fullscreen=",
+   "attr aria-label=Exit fullscreen"
+  ]
+ },
+ {
+  "fsEl": "null",
+  "skin": {
+   "data-theme": "default",
+   "data-preset": "video",
+   "data-controls-visible": ""
+  },
+  "events": [
+   "exitFullscreen",
+   "exitFullscreen resolved",
+   "fullscreenchange div.media-skin.media-container",
+   "attr data-fullscreen=None",
+   "attr aria-label=Enter fullscreen"
+  ]
+ }
+]

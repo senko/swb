@@ -2789,6 +2789,27 @@ spinner's `data-visible` and a ring at the middle of the video 0.5 s later (scre
 `out/m15-f6b/gui-slow-2-stalled-spinner.png`), the end of the stall at 6.0 s, then Settings, Quality and 360p
 by clicks at the playhead 12.2 s: 960 x 540 until 15.96 s, then 640 x 360.
 
+**M15 exit test (step 7b2).** `crates/automation/tests/m15_exit.rs` has one module per works item of M15 (the
+map of the tests, probe files, budgets and hostile cases that check the item, in the module docs) and the tests
+for what the map found missing. Run it with `just test-media` (or `cargo test -p swb-automation --features
+swb/media -p swb --test m15_exit`); the hero tests need `fixtures/js/videojs-player` and the feature `media` and
+print `skipped: ...` otherwise; the test of item 12 for the build without media runs only there (`just test`);
+the probe-file check of item 11 and the key list of item 5 read files and run in every build. Gap tests, each
+against Chromium runs of a scenario of `tools/player/steps/` (`digits`, `time`, `volume`, `fullscreen-exit`; the
+first view is the first group of `menus`), three runs without picture-in-picture: `the_first_view_has_chromiums_state`
+(`data/m15-exit-first-view.json`), `the_volume_slider_gives_chromiums_states`
+(`data/videojs-player-volume.json`, `plog.py groups`), `the_time_display_follows_the_playhead_by_chromiums_rule` (the
+rule of `display_fits`, checked on Chromium's rows in `data/m15-exit-time.json` by
+`the_rule_of_the_time_display_holds_in_chromiums_rows`), `every_digit_seeks_to_its_tenth_as_in_chromium`
+(`data/videojs-player-digits.json`), `the_fullscreen_button_leaves_fullscreen_as_in_chromium`
+(`data/videojs-player-fullscreen-exit.json`, `plog.py fullscreen`). `every_case_of_the_probe_files_has_an_answer_and_a_test`
+reads the case lists of the 14 probe files of M15 (121 cases): each case needs an answer in
+`crates/engine/tests/data/`, and a test that names it or runs the whole file; a case that the test of its file skips
+is listed in the exit test with the reason and the covering test or backlog line. The new scenarios' steps are in
+`data/videojs-player-groups-steps.json` (`swb_run.py group-steps-data`; `GROUP_EXTRAS` has their waits). The
+scores of the other targets with JavaScript on and off are measured with `just compare` and `swbtools compare
+--js --all` (the numbers are in the ADR notes of step 7b2).
+
 ## Hostile-page set
 
 swb must never panic, hang or exhaust memory on content from the network.
