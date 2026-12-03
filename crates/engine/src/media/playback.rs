@@ -350,6 +350,12 @@ impl Media {
         if !live && element.source.is_none() && !meta.seekable {
             target = 0.0;
         }
+        // A live stream whose cache evicted its oldest bytes cannot seek
+        // before the data that it holds: `seekable` starts there, so the
+        // position is clamped to its start (M16 step 3b1).
+        if live && let Some(fetch) = &element.fetch {
+            target = target.max(fetch.stream_start());
+        }
         let position = element.position(now_ms);
         element.commit_played(position);
         element.emulation = None;

@@ -4457,3 +4457,165 @@ element that is not played too).
   1.000 without a stall; a pause of 40 s at 30 s: `waiting` at 61.76 s and 74.48 s,
   `stalled` at 62.90 s, playing again at 70.48 s, no `error` (the numbers of step 2e
   do not change). `swbtools hostile --media`: 33 of 33.
+
+## Implementation notes (M16 step 3b1)
+
+Three parts, all about live streams that go wrong (roadmap M16, works items 4 and 8; the
+diagnosis, `docs/live-audio-diagnosis.md` 9.4 and 9.5, has Chromium's answers). This section
+replaces two statements of the notes of step 3a: "a reset ends the stream" (a departure there) and
+"a seek that the cache cannot serve waits at the missing block" (a backlog item there).
+
+### 1. A TCP reset is a wait, not the end
+
+- **The cause.** `ureq` 3.4.2 reads a response body without a length until the transport fails
+  (`BodyHandler::do_read`, `run.rs`) and takes `ConnectionReset`, `ConnectionAborted` and
+  `UnexpectedEof` for its clean end. A reset after the last byte, and a TLS stream that was cut
+  without `close_notify` (rustls reports `UnexpectedEof`), therefore gave the byte source a
+  clean end: the element fired `durationchange`, `pause` and `ended` where Chromium waits.
+  The step 2c wait (`connection_lost`) already covered the errors that `ureq` does report.
+- **The change** (`swb-net`, `network/lost.rs`). A `ureq` connector, `LostConnectionConnector`,
+  ends the chain of the agents of streams (`Agent::with_parts(config,
+  DefaultConnector::new().chain(..), DefaultResolver::default())`; the same config as before;
+  `HttpClient` has two sets of four agents, `pages` for `fetch` and `streams` for `fetch_stream`).
+  Its transport passes everything
+  through but one case: a read that fails with one of those three kinds after the first byte of
+  the response arrived on this request (the transport counts input since its last
+  `transmit_output`) gets the kind `Other` with the source `LostConnection`. `ureq` does not take
+  that for the end of a body, so the body reader returns an error, which the media job already
+  treats as a lost connection (a wait that a cancel ends; `Job::fill`, `read_block`). An orderly
+  close (a read of 0 bytes, for TLS a `close_notify`) is not an error and stays the end. The
+  wrapper sits after the proxy and TLS connectors, so it sees the TLS error. Why this way: the
+  reader above `ureq` sees only what `ureq` returns (the swallow is inside it), `ureq` has no
+  hook for the decision, and a transport wrapper is its extension point; the change is one file, one
+  line in `build_agent`, and no `unsafe`. Reading `ureq`'s source was allowed (a dependency).
+- **What other loads see.** Before the first byte of a response nothing changes: a pooled
+  connection that the server closed keeps its kind and `is_stale_connection` retries it (it also
+  recognises the marked error, for a response cut inside its head). A page or other load that
+  reads its body to the end (`fetch`, `read_body`) uses the agents without the wrapper, so it
+  sees what `ureq` gave before this step in every case: a body without a length, or a chunked
+  body that a reset ended after its last chunk, is complete (also when empty), and a body *with* a
+  length that the connection cut short is an error (a `warn` and the bytes that arrived when
+  there are some). (The first version of this step marked every agent and made `read_body` undo
+  the mark; that could not tell an empty chunked body that was complete from one cut early, so
+  the pages got their own agents. The cost: a page and a stream do not share pooled
+  connections.) `fetch_stream` has one caller, the media byte source.
+- **TLS.** A truncation (no `close_notify`) of a body without a length on a media stream is a lost
+  connection as well. A station that ends its stream by closing TCP without `close_notify` therefore
+  waits instead of ending (Chromium's behaviour for that case is not measured). There is no TLS
+  server in the tests: the unit test feeds the transport the errors that the TCP transport and
+  rustls return.
+- **No reconnect**, as in step 2c: Chromium reconnects with `Range: bytes=N-`, but a station
+  answers 200 from its live edge and Chromium does not use the answer (its position does not move,
+  9.5), so a reconnect gives the reader nothing.
+- **Tests.** `swb-net`: `network/lost.rs` (the transport marks the three kinds only after input
+  and again after a new request; a reset ends a streamed body without a length with the marked
+  error while the orderly close is its end; a page without a length that a reset ended is the
+  bytes received, and so are an empty body without a length and an empty chunked body after its
+  last chunk (a raw server that resets); a body with a length that a reset cut is an error),
+  `media/tests.rs`
+  `a_reset_of_a_body_without_a_length_is_a_wait_not_the_end` (a real TCP reset from the local
+  server, `Route::resetting`, `SO_LINGER` 0 through `rustix` with the feature `net`, in the
+  dependencies of `swb-net` only; the orderly close is route 0 of
+  `the_end_of_a_body_inside_a_block_ends_the_resource_there`). Engine:
+  `media_live.rs` `a_stream_that_the_connection_loses_is_a_wait_not_the_end` (`Step::Reset` of
+  `live_site.rs` makes the read fail: `waiting`, `stalled` once, no `ended`, no `pause`, no `error`,
+  no `durationchange` beyond the metadata's, no new request). That test covers the element's side
+  only and passes without `lost.rs` (step 2c already handled errors that `ureq` reports); the
+  transport is covered by the `swb-net` tests and by the probe case. The probe case `lost-connection`
+  (a real reset) matches Chromium now: its five `DEPARTURES` entries are gone from
+  `live_compare.py`.
+
+### 2. A seek after the cache evicted the start of a live stream
+
+- **The cache** keeps 64 MiB per element (35 minutes at 256 kbit/s). Before this step a seek on a
+  live stream to a time before the first cached block reopened the demuxer at byte 0, which was gone,
+  and waited for ever. Now: `Cache::first_byte`, `MediaStats::cache_start` (the first byte that the
+  cache holds, for a resource that cannot seek; 0 until eviction), and `MediaHandle::reader()` starts a
+  reader of such a stream there (`MediaResource::start_offset`, `ByteSource::start_offset`). A
+  seekable resource always starts at 0.
+- **Times.** The demuxer's times start at 0 at the first byte of the reopened source, so the pipeline
+  needs the media time of that byte. It is the byte over the average rate of all packets that the demux
+  thread read (`State::packet_bytes`, `packet_us`; each packet counts its bytes and at most 4 s of its
+  duration; a seek does not reset them; none before 10 s of packets): exact for a constant bit rate, an
+  estimate for a variable one (a station's rate varies by a few percent; the error is the same
+  fraction of the evicted time, which only moves where `buffered` starts and where a seek lands), at
+  most the end of what was read (`State::time_of_byte`, `Pipeline::time_of_byte`). The reopened run
+  sets `timeline.offset_us` so that its times are the stream's (`DemuxWorker::set_origin`; a source
+  that begins after byte 0 also at a new open of the pipeline after a suspend), the seek goes to the
+  later of the target and that time, and the owner reads the position from `State::live_origin_us`
+  (`finish_seek`). A stream with video and a finite stream that cannot seek go to the start as before
+  (no origin).
+- **The element.** `Fetch::stream_start` (the time of `cache_start`) is the start of `buffered`
+  (the ranges are cut there) and of `seekable`: `[start, Infinity)` while the stream runs. This follows
+  the HTML text (`seekable` is what the user agent can seek to; "seek" clamps the new position into it);
+  Chromium's cap is not measured, so it is not a departure from a measurement but from nothing known.
+  `do_seek` clamps the target to the start, so `currentTime = 0` after eviction reads the start of
+  `buffered` at once and plays from there. The seek before the evicted start never waits.
+- **Limits.** A format whose demuxer needs headers at the start of the stream (Ogg, a header-first
+  container) cannot open at a later byte: its reopen fails with a media error (a media error, not a
+  hang). A finite stream that cannot seek and lost its start (more than 64 MiB without `Range`) opens at
+  the first cached byte with times from 0 (before: a wait for ever); not worked out. A seek back on
+  a live stream (to the cache start, or to any time far behind the received end) stops the network
+  reads until the reader comes within the read window of the received end again, as during a pause:
+  the job waits at the window, and with a full cache `evict_one` has no victim (the blocks are the
+  run from the reader). The server may then cut the connection, which is a wait
+  (`connection_lost`, part 1). Not tested.
+- **`time_of_byte`** counts the payload bytes of the packets only: exact for MP3 and ADTS, where the
+  packet is the frame; for a container with overhead (Ogg, MP4) the rate comes out low and the start
+  time of a reopened source is estimated late (at most the end of what was read).
+- **A new reader's first block** is protected from `reader()` on: for a stream `reader()` sets the read
+  position of the state to the reader's start under the lock, so that the job (which evicts by that
+  position) cannot evict the block at the start before the first read (a stream cannot fetch it again).
+  Two readers read at once would move the position back and forth; the demuxer reads one reader at
+  a time (the old one is not read during a reopen).
+- **Test hook.** `Page::set_media_cache_limit` (like `set_media_stall_limit`) sets the cache limit
+  of the byte sources that start later, so the tests need no 35 minutes.
+- **Tests.** `swb-net`: `a_new_reader_of_a_stream_starts_at_the_first_cached_byte` (a cap of 4 blocks),
+  `the_first_block_of_a_new_stream_reader_is_not_evicted_before_its_first_read` (a cap of 6 blocks;
+  the test makes the job's reservations itself under the lock).
+  `swb-media`: `the_time_of_a_byte_follows_the_average_rate` (exact rate, the minimum, the cap at the data,
+  hostile packets), `tests/pipeline.rs` `a_live_audio_stream_that_lost_its_start_seeks_to_the_first_byte_that_it_has`
+  (the opener's second source begins at byte 240,000, 20 s of the 96 kbit/s stream: the seek to 3 s
+  lands at 20 s, the playback goes to the stream's end at 60 s). Engine: `media_live.rs`
+  `a_seek_before_the_cached_start_of_a_live_stream_goes_to_the_start_of_buffered` (a cap of 256 KiB, 70 s
+  played: `buffered` and `seekable` start where the cache does, a seek to 2 s lands there and plays on,
+  a seek inside plays from the target).
+
+### 3. Hostile live streams
+
+Eight cases in the hostile-page set (`hostile_cases/media.py`; the stations in `tools/swbtools/hostile_live.py`,
+run by `hostile.StallServer` in the modes `live-*`). All are `media_only` and run in real time. The runner measures
+the peak resident memory of swb (`VmHWM`) and kills it at twice the limit; it has no other probe, and the
+page and the pipeline of one element take 93 to 99 MiB, so each bound is the page's plus a margin.
+The log of the page (`console.warn`) shows the state. The cases, what each shows, the measured peak against the bound:
+
+| Case | Station | Result | Peak / bound |
+|---|---|---|---|
+| `media-live-stream-faster-than-real-time` | MP3, as fast as the client reads, no end | window of 2.25 s; `readyState` 4, plays (media time 7 to 10 s at 9 s of page time) | 95 / 130 MiB |
+| `media-live-stream-stops-after-the-head` | 6 KiB, then nothing, connection open | `stalled` once, no `error`, no `ended`, page timer runs | 97 / 130 MiB |
+| `media-live-mp3-with-garbage-between-frames` | 1 to 400 random bytes after every 12th frame | code 3 (decoder error is fatal, section 11), no hang | 93 / 130 MiB |
+| `media-live-aac-with-garbage-between-frames` | the same on ADTS | code 3 | 94 / 130 MiB |
+| `media-40-live-streams-at-once` | 28 stations, 12 silent (head only) | 16 play, the 12 silent fail with code 2 at 10 s (the rule of step 2b under contention), 12 wait for a place; page timer runs | 277 / 400 MiB |
+| `media-live-aac-at-a-huge-bit-rate` | valid silent AAC frames of 7.7 KB at 96 kHz, 5.8 Mbit/s | plays; the window follows the measured rate to 1.6 MB | 105 / 200 MiB |
+| `media-live-ogg-with-a-jump-of-the-timestamps` | granule positions +3e9 after the first audio page | plays the 2 s, finite position | 94 / 130 MiB |
+| `media-live-stream-that-ends-with-a-reset` | 12 s of audio, then a TCP reset | `waiting`, `stalled` once, no `ended`, no `error` | 97 / 130 MiB |
+
+- **How the bound works.** At the speed of the first case a byte source without a window fills its cache of 64 MiB
+  in about a second, so its peak would be about 160 MiB against the limit of 130 MiB. (A rate of 50 times the bit rate,
+  the first idea, would add 5 MB in the 10 s of the case and prove nothing about memory.) By construction memory is
+  bounded in every case: the window (at least 32 KiB, at most 15 MiB, ADR notes of step 3a), the cache limit
+  (64 MiB per element, within the byte budget of the page), the 16 places of the pipelines and of the byte
+  sources, and the byte budget of the packets.
+- **The cap of the window** is reached only by a rate above 6.7 MB/s (15 MiB over 2.25 s). The rate is measured from the
+  packets, never read from a header, and no container carries packets that fast at an audio rate that decodes; the
+  unit test of `swb-net` (a rate of 1e12 B/s reads 15 MiB at most) is where the cap is tested. The huge-rate case is
+  the fastest decodable stream that the tools make (an ADTS frame is at most 8,191 bytes).
+- **Garbage between frames.** Both formats end the element with code 3 at the first damaged frame (the rule of
+  section 11: a decoder error is fatal). Chromium's answer to such a stream was not measured (no Chromium runs in
+  this step). A real station that sends one bad stretch ends the element in swb where a browser may resync: backlog.
+- **The jump of the timestamps** (the rate window of step 3a, `pipeline/rate.rs`) is tested by its unit tests
+  (a jump of more than 4 s either way starts the stretch again; hostile values do not overflow) and by the case: the
+  Ogg file has five pages, so the jump comes after the first audio page; the element plays the 2 s.
+- **Tests of the tools** (`tools/tests/test_hostile_live.py`): the frames of the test streams, the seeded garbage, the
+  ADTS frames of the huge-rate stream, the Ogg checksum against a real file's pages and the pages after a jump, and
+  every mode of the server against a client (the head, the closed or open connection, the reset).

@@ -210,6 +210,10 @@ pub struct MediaStats {
     /// until the load is cancelled, as for a slow network (M16 step 2c;
     /// Chromium reconnects and fires no `error`). `idle` is false.
     pub connection_lost: bool,
+    /// The first byte that the cache holds, for a resource that cannot seek
+    /// (a stream): 0 until the cache evicted its oldest blocks; the bytes
+    /// before it are gone (M16 step 3b1). Always 0 for a seekable resource.
+    pub cache_start: u64,
 }
 
 /// Where the resource is.
@@ -364,6 +368,18 @@ impl State {
             }
             _ => STREAM_WINDOW_UNKNOWN,
         })
+    }
+
+    /// Where a new reader starts (M16 step 3b1): byte 0, or, for a resource
+    /// that cannot seek (a stream), the first byte that the cache still
+    /// holds. A stream cannot fetch what the cache evicted (a limit of 64
+    /// MiB, 35 minutes at 256 kbit/s), so a reader that started at byte 0
+    /// would wait for ever at the missing block.
+    pub(crate) fn start_offset(&self) -> u64 {
+        if self.seekable {
+            return 0;
+        }
+        self.cache.first_byte().unwrap_or(0)
     }
 
     /// Whether the resource is a live stream for the byte source: no size,
@@ -739,6 +755,7 @@ impl Inner {
             // reader: the network is idle.
             idle: (st.job.is_none() || st.window_full) && !st.connection_lost,
             connection_lost: st.connection_lost,
+            cache_start: st.start_offset(),
         }
     }
 }
@@ -795,6 +812,8 @@ pub struct MediaResource {
     /// `pos`, copied after each `read` and `seek`, for [`ReadyProbe`]s (they
     /// run on the same thread between two reads, but outside the reader).
     shared_pos: Arc<AtomicU64>,
+    /// The byte where this reader began ([`MediaResource::start_offset`]).
+    start: u64,
 }
 
 /// A function that tells whether the next reads of a resource give enough
@@ -818,7 +837,17 @@ impl MediaResource {
             }),
             pos: 0,
             shared_pos: Arc::new(AtomicU64::new(0)),
+            start: 0,
         }
+    }
+
+    /// The byte where this reader began: 0, or for a reader that
+    /// [`MediaHandle::reader`] made over the cache of a stream that evicted
+    /// its oldest blocks, the first byte that the cache held then. The bytes
+    /// of the stream before it are lost; the position of the stream
+    /// (`time of this byte`) is for the owner to work out.
+    pub fn start_offset(&self) -> u64 {
+        self.start
     }
 
     /// A resource over bytes in memory (`blob:` URLs, tests): seekable, with
@@ -998,12 +1027,35 @@ impl MediaHandle {
         }
     }
 
-    /// A new reader at position 0 over the same cache.
+    /// A new reader over the same cache, at position 0; for a stream
+    /// (a resource that cannot seek) whose cache evicted its oldest blocks, at
+    /// the first byte that the cache holds ([`MediaResource::start_offset`],
+    /// M16 step 3b1).
+    ///
+    /// For a stream the read position of the state moves to that start at
+    /// once, under the same lock: until the new reader's first read the job
+    /// would otherwise evict by the old reader's position, and the block at
+    /// the start could go (a stream cannot fetch it again, so the first read
+    /// would wait for ever). The old reader, if it is still read, moves the
+    /// position again with its next read (a reopened demuxer reads only the
+    /// new reader).
     pub fn reader(&self) -> MediaResource {
+        let start = match &self.control.kind {
+            Kind::Net(inner) => {
+                let mut st = inner.lock();
+                let start = st.start_offset();
+                if !st.seekable {
+                    st.pos = start;
+                }
+                start
+            }
+            _ => 0,
+        };
         MediaResource {
             control: Arc::clone(&self.control),
-            pos: 0,
-            shared_pos: Arc::new(AtomicU64::new(0)),
+            pos: start,
+            shared_pos: Arc::new(AtomicU64::new(start)),
+            start,
         }
     }
 
@@ -1076,6 +1128,7 @@ impl MediaHandle {
                 size: Some(*size),
                 idle: true,
                 connection_lost: false,
+                cache_start: 0,
             },
             Kind::Memory(data) => MediaStats {
                 cached_bytes: 0,
@@ -1087,6 +1140,7 @@ impl MediaHandle {
                 size: Some(data.len() as u64),
                 idle: true,
                 connection_lost: false,
+                cache_start: 0,
             },
             Kind::Failed(_) => MediaStats {
                 cached_bytes: 0,
@@ -1098,6 +1152,7 @@ impl MediaHandle {
                 size: None,
                 idle: true,
                 connection_lost: false,
+                cache_start: 0,
             },
         }
     }

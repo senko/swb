@@ -3316,6 +3316,33 @@ hold; 1.6 GiB), `media-100-streams` (MP4 and Ogg fail, WebM keeps 16
 streams), `media-stalled-open` (a server that never sends a byte: since M16 step 2b no
 error, one `stalled` at 3.24 s of page time; before it code 3 after 10 s).
 
+**The live cases of M16 step 3b1** (works item 8; ADR 0047 notes of step 3b1; the module
+`hostile_cases/media.py`, the stations in `tools/swbtools/hostile_live.py`, which `hostile.StallServer`
+runs in the modes `live-*`; tests `tools/tests/test_hostile_live.py`). Eight `media_only` cases on stations
+that misbehave in one way, with the committed streams `live-mp3.mp3` and `live-aac.aac`. The runner has no
+other memory probe than the peak resident memory of the process (`rss_limit_mib`, the high-water mark of the
+kernel); the page and the pipeline of one element take 93 to 99 MiB, so a limit of 130 MiB leaves 30 MiB
+and fails a byte source that reads on into its cache of 64 MiB. Real time: the pages start the audio with
+one click (`play()` of an `audio` element needs user activation; swb's `muted autoplay` is for `video`) and
+wait (`steps_args`); the timers of the page run, so a page that did not stay responsive logs `no-timer`.
+`media-live-stream-faster-than-real-time` (a station that sends as fast as the client reads, for ever: the
+byte source reads a window of 2.25 s of media, the rest stays in the socket; `readyState` 4, the media time
+moves; 95 MiB against 130 MiB; a rate of 50 times the bit rate would add only 5 MB in the 10 s of the case),
+`media-live-stream-stops-after-the-head` (6 KiB and no more, the connection open: `stalled` once, no `error`,
+no `ended`, the page's timer runs), `media-live-mp3-with-garbage-between-frames` and
+`media-live-aac-with-garbage-between-frames` (1 to 400 seeded random bytes between every 12th frame at 4
+times the bit rate: the audio decoder reports the damage and the element fails with code 3, as ADR 0047
+section 11 says; no hang; Chromium's answer to such a stream is not measured), `media-40-live-streams-at-once`
+(28 stations with a burst and then the bit rate, 12 silent ones that send only their head: 16 elements play,
+the 12 silent ones fail with code 2 at 10 s under the contention of the places, 12 wait for a place; the
+page's timer runs; 277 MiB against 400 MiB), `media-live-aac-at-a-huge-bit-rate` (valid silent AAC frames
+of 7.7 KB at 96 kHz, 5.8 Mbit/s, padded with data stream elements: the element plays, 105 MiB against 200
+MiB; the window follows the measured rate to 1.6 MB and is capped at 15 MiB, which only the unit test of
+`swb-net` reaches), `media-live-ogg-with-a-jump-of-the-timestamps` (the granule positions of the Opus pages
+jump by 3e9 after the first page with audio, CRCs made again: plays the 2 s, 94 MiB) and
+`media-live-stream-that-ends-with-a-reset` (12 s of audio and a TCP reset (`SO_LINGER` 0): `waiting` and
+`stalled` once, no `ended`, no `error`, `paused` false).
+
 **The cases of M15 step 7b1** (ADR 0048 sections 4, 5, 8, 9 and 10; modules `hostile_cases/mse.py`, `text_tracks.py`
 and `fullscreen.py`). The pages of `mse.py` write their segments in the script (`LIB`: a fragmented-MP4 writer for
 an H.264 track, and `app`/`rm` that await `updateend`) or embed the test segments of `fixtures/media/mse/` as

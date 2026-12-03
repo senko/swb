@@ -150,6 +150,20 @@ impl Cache {
         ranges
     }
 
+    /// The first byte that the cache holds: the start of its first block
+    /// (the partial block counts). `None` for an empty cache. For a stream
+    /// that evicted its oldest blocks it is where a new reader can start
+    /// (M16 step 3b1).
+    pub(crate) fn first_byte(&self) -> Option<u64> {
+        let first = self.blocks.keys().next().copied();
+        let partial = self.partial.as_ref().map(|p| p.index);
+        first
+            .into_iter()
+            .chain(partial)
+            .min()
+            .map(|index| index * BLOCK_U64)
+    }
+
     /// True when the block `index` is complete in the cache (a partial
     /// block is not).
     pub(crate) fn contains(&self, index: u64) -> bool {

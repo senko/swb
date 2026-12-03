@@ -578,6 +578,15 @@ impl Page {
         self.maker.media.set_stall_limit(limit);
     }
 
+    /// Exists for tests only. Sets the cache limit in bytes of the byte
+    /// sources of media elements that start from now on (default 64 MiB,
+    /// which a live stream fills in 35 minutes at 256 kbit/s; zero restores
+    /// it). M16 step 3b1: the start of a live stream that the cache evicted.
+    #[doc(hidden)]
+    pub fn set_media_cache_limit(&mut self, bytes: usize) {
+        self.maker.media.set_cache_limit(bytes);
+    }
+
     /// The number of media elements of the page whose pipeline runs (not
     /// suspended, failed or waiting for a place): at most 16 run at a time
     /// (ADR 0047 section 6). For the tests.

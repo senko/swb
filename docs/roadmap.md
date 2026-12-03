@@ -8654,7 +8654,31 @@ Steps:
      reset from a close. A seek on a live stream after the cache evicted
      the start (64 MiB, about 35 minutes at 256 kbit/s) waits at the
      missing block: `buffered` and the seek start at the first cached
-     block.
+     block. Two sessions: 3b1, the reset, the seek after eviction and
+     the hostile live streams; 3b2, the stream forms.
+
+     3b1 done (2026-12-03), with one review fix round (ADR 0047
+     "Implementation notes (M16 step 3b1)"):
+     - A TCP reset is a wait: `swb-net` `network/lost.rs`, a `ureq`
+       connector on the agents of media streams, tells a reset (or a TLS
+       stream cut without `close_notify`) after the response started from
+       an orderly close. The media byte source sees an error and waits
+       (`connection_lost`, step 2c). Pages and the other loads have their
+       own agents without it and keep ureq's results (review fix). The probe case `lost-connection` now agrees with Chromium
+       in the events and the end. Two departures stay: Chromium drops the
+       partial 32 KiB block (`waiting` 1.46 s earlier), and it reconnects.
+     - A seek on a live stream after the cache evicted its start:
+       `buffered` and `seekable` start at the first cached byte (its time
+       from the average rate of the packets), a seek before it goes there,
+       and the demuxer opens at that byte.
+     - Eight hostile live cases: faster than real time, a stop after the
+       head, garbage between frames (MP3 and ADTS), 40 streams with 12
+       silent servers, 5.8 Mbit/s, a jump of the timestamps, a reset. The
+       hostile media set passes 41 of 41. The runner's peak memory is 93
+       to 105 MiB (277 MiB for 40 streams), against bounds of 130 to 400
+       MiB.
+     - Works item 3 holds (`playing` 250 ms with the burst, 1,251 ms
+       without, no stall in 40 s); `swbtools live-cases` 23 of 23.
    - 3c, the page (item 1): swb's replay of the fixture with the
      recording served as a live stream; the first view, the spinner and
      the stop button, stop and play again. From the review of step 1b:
@@ -8688,6 +8712,22 @@ Steps:
   the resume sees the window full only sometimes (a race between the
   demux thread and the byte source; inferred). A departure in
   `live_compare.py` (`_CATCH_UP`) for now.
+- Media (step 3b1): garbage between the frames of a live MP3 or ADTS
+  stream ends it with a decode error (code 3); a browser may resync and
+  play on. Chromium is not measured; the hostile cases expect code 3.
+- Media (step 3b1): a TLS station that ends its stream by closing TCP
+  without `close_notify` now waits (a lost connection) instead of
+  ending. Chromium is not measured.
+- Media (step 3b1): a seek after eviction needs a format that can open
+  in the middle (MP3, ADTS); Ogg and other formats with headers give a
+  media error. The time of the first cached byte counts the packets'
+  payload only, so it is late for containers with overhead. A finite
+  stream without ranges that lost its start opens at the cached byte
+  with times from 0.
+- Media (step 3b1): no reconnect with `Range` after a lost connection.
+  Chromium reconnects, but the station answers from its live edge and
+  Chromium's position does not move (`docs/live-audio-diagnosis.md`
+  9.5).
 
 ## Backlog from M15
 
@@ -10884,7 +10924,9 @@ Steps:
   which adds load. `osm_zagreb_without_the_transport_map_matches_chromium`
   failed once in `just check` of M14 feature 8: the first two Leaflet
   markers had the other order (`.leaflet-marker-pane > *` #1 and #2
-  swapped); it passed alone 3 of 3 times. The hostile case
+  swapped); it passed alone 3 of 3 times. The same failure came in the
+  media tests of `just check-media` of M16 step 3b1 (passed alone 3 of 3
+  times). The hostile case
   `large-message-to-a-frame-in-a-loop-js-on` (12 messages of 200 MiB to a
   frame on 20 ms timers, in a 1.5 s settle) is `inactive` when the machine
   is busy: the notes of ADR 0036 and ADR 0044, and M15 step 3b2, where it

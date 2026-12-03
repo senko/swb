@@ -565,3 +565,232 @@ def media_stalled_open() -> Page:
         "document.querySelector('video').addEventListener('stalled',()=>stalled++);</script>"
     )
     return Page(doc(body + script + _report(f"{_STATES}.concat(stalled)", "stalled open", 4500)))
+
+
+# --- M16 step 3b1: hostile live audio streams (roadmap M16, works item 8; ADR 0047 notes of step
+# 3b1). A station that misbehaves in one way (`hostile_live.py`); the bytes are the committed test
+# streams `live-mp3.mp3` (96 kbit/s) and `live-aac.aac` (64 kbit/s). The runner measures the peak
+# resident memory of each run (`rss_limit_mib`): the page and the pipeline of one audio element
+# take about 100 MiB, so a bound below that plus the 64 MiB of a byte source's cache shows that
+# the source did not read ahead. The cases run in real time (a request in flight holds virtual
+# time).
+
+_LIVE_FILES = {"a.mp3": fixture("live-mp3.mp3"), "a.aac": fixture("live-aac.aac")}
+_LIVE_URL = "http://127.0.0.1:__PORT__/"
+_LIVE_STATE = (
+    "[a.readyState, a.error ? 'e' + a.error.code : '', a.paused, Math.round(a.currentTime)]"
+)
+"""The state of the element `a`: `readyState`, the error, and whether the media time moved."""
+
+
+_PLAY = (
+    "document.addEventListener('click',()=>"
+    "{for(const m of document.querySelectorAll('audio'))m.play().catch(()=>{});});"
+)
+"""Starts every audio element at the click (`play()` of an audio element needs user activation;
+swb's `muted autoplay` is for `video`)."""
+
+_SETTLED = (
+    "(a.error || a.currentTime > 1) ? 'settled ' + (a.error ? 'e' + a.error.code : "
+    "'played ' + Math.round(a.currentTime)) : 'stuck ' + a.readyState"
+)
+"""The element moved or failed (and how): it did not hang."""
+
+
+def _live_args(wait_ms: int) -> tuple[str, ...]:
+    """A click that starts the audio, then `wait_ms` of real time (the page's timers run)."""
+    return steps_args([{"click": [20, 20]}, {"wait": wait_ms}])
+
+
+def _live_page(
+    src: str,
+    label: str,
+    at_ms: int,
+    script: str = "",
+    state: str = "",
+    files: dict[str, str | bytes] | None = None,
+) -> Page:
+    """A page with one `<audio id=a>` on the station's `src`, started by the click; `script`
+    runs after it, and the page logs `state` (default: `_LIVE_STATE`) at `at_ms` of page time."""
+    body = f"<audio id=a src={_LIVE_URL}{src} preload=auto></audio>"
+    report = _report(state or _LIVE_STATE, label, at_ms)
+    return Page(doc(body + f"<script>{_PLAY}{script}</script>" + report), files or _LIVE_FILES)
+
+
+@case(
+    "A live MP3 stream that a server sends as fast as the client reads, faster than real time "
+    "by a factor of thousands, and never ends (M16 step 3b1, works item 8; ADR 0047 notes of "
+    "step 3b1; real time, 10 s): the byte source reads only a window of 2.25 s of media "
+    "ahead of the reader (at least 32 KiB, at most 15 MiB), so the rest stays in the socket "
+    "and the server's writes block; no crash or hang, the element plays (`readyState` 4, the "
+    "media time moves) and the peak memory is the page's (97 MiB) plus a few MiB: the limit "
+    "of 130 MiB fails a byte source that reads on until its cache of 64 MiB is full (a stream "
+    "at this speed would fill it in a second)",
+    time_limit_s=30,
+    rss_limit_mib=130,
+    server="live-fast",
+    swb_args=_live_args(10000),
+    expect_log="live fast 4,,false,moved",
+    media_only=True,
+)
+def media_live_stream_faster_than_real_time() -> Page:
+    # The page time of the report is 9 s and playback starts at the click, after the first
+    # packets arrive (a few hundred ms; more under load): a media time from 7 s to 10 s shows
+    # that playback did not stop, and it does not pin the rounded second (it varied by one).
+    state = (
+        "[a.readyState, a.error ? 'e' + a.error.code : '', a.paused, "
+        "a.currentTime > 7 && a.currentTime < 10 ? 'moved' : Math.round(a.currentTime)]"
+    )
+    return _live_page("a.mp3", "live fast", 9000, state=state)
+
+
+@case(
+    "A live MP3 stream that stops after its first 6 KiB and holds the connection open (M16 step "
+    "3b1; real time): `stalled` fires, there is no `error` and no `ended`, and nothing waits "
+    "for ever in the page: the page's own timer still runs (Chromium: `stalled` and no error)",
+    time_limit_s=30,
+    rss_limit_mib=130,
+    server="live-head-only",
+    swb_args=_live_args(10000),
+    expect_log="live head only stalled 1 error none ended false timer",
+    media_only=True,
+)
+def media_live_stream_stops_after_the_head() -> Page:
+    script = (
+        "let stalled=0;a.addEventListener('stalled',()=>stalled++);let ticks=0;"
+        "setInterval(()=>ticks++,500);"
+    )
+    state = (
+        "'stalled '+stalled+' error '+(a.error?a.error.code:'none')+' ended '+a.ended+"
+        "(ticks>10?' timer':' no-timer')"
+    )
+    return _live_page("a.mp3", "live head only", 9000, script, state)
+
+
+@case(
+    "A live MP3 stream with 1 to 400 random bytes between every 12th frame, at 4 times the bit "
+    "rate (M16 step 3b1, works item 8; real time): never a hang: after 9 s the media time "
+    "has moved or `error` is set. Measured: the audio decoder reports the damaged frame and "
+    "the element fails with code 3 (`MEDIA_ERR_DECODE`: a decoder error is fatal, ADR 0047 "
+    "section 11); Chromium's answer to such a stream is not measured (backlog: a station "
+    "that sends a corrupt stretch ends the element where a browser may resync)",
+    time_limit_s=30,
+    rss_limit_mib=130,
+    server="live-garbage",
+    swb_args=_live_args(10000),
+    expect_log="live garbage mp3 settled e3",
+    media_only=True,
+)
+def media_live_mp3_with_garbage_between_frames() -> Page:
+    return _live_page("a.mp3", "live garbage mp3", 9000, state=_SETTLED)
+
+
+@case(
+    "A live ADTS (AAC) stream with 1 to 400 random bytes between every 12th frame, at 4 times "
+    "the bit rate (M16 step 3b1, works item 8; real time): never a hang; measured: the element "
+    "fails with code 3 (as the MP3 case above)",
+    time_limit_s=30,
+    rss_limit_mib=130,
+    server="live-garbage",
+    swb_args=_live_args(10000),
+    expect_log="live garbage aac settled e3",
+    media_only=True,
+)
+def media_live_aac_with_garbage_between_frames() -> Page:
+    return _live_page("a.aac", "live garbage aac", 9000, state=_SETTLED)
+
+
+@case(
+    "40 `<audio>` elements on live streams, 28 stations that send a burst and then the bit rate "
+    "and 12 silent ones that send only their head (M16 step 3b1, works item 8; ADR 0047 section "
+    "11; real time, 22 s): 16 pipelines run at a time, the others wait for a place, and under "
+    "that contention the silent ones fail with code 2 after the limit of 10 s (the silent-server "
+    "rule of step 2b: a departure from Chromium, which plays all 28), which frees their places; "
+    "the page stays responsive (its timer runs) and the memory stays bounded",
+    time_limit_s=40,
+    rss_limit_mib=400,
+    server="live-many",
+    swb_args=_live_args(22000),
+    expect_log="live many playing 16 failed 12 waiting 12 timer",
+    media_only=True,
+)
+def media_40_live_streams_at_once() -> Page:
+    silent = [f"silent-{i}.mp3" for i in range(12)]
+    live = [f"live-{i}.mp3" for i in range(28)]
+    elements = "".join(
+        f"<audio src={_LIVE_URL}{name} preload=auto></audio>" for name in silent + live
+    )
+    script = f"<script>{_PLAY}let ticks=0;setInterval(()=>ticks++,500);</script>"
+    state = (
+        "(() => {const all=[...document.querySelectorAll('audio')];"
+        "const playing=all.filter(m=>m.currentTime>0.5).length;"
+        "const failed=all.filter(m=>m.error&&m.error.code===2).length;"
+        "const waiting=all.filter(m=>!m.error&&m.readyState===0).length;"
+        "return 'playing '+playing+' failed '+failed+' waiting '+waiting+"
+        "(ticks>30?' timer':' no-timer');})()"
+    )
+    return Page(doc(elements + script + _report(state, "live many", 20000)), _LIVE_FILES)
+
+
+@case(
+    "A live ADTS stream of 5.8 Mbit/s (valid silent AAC frames of 7.7 KB, 1,024 samples each at "
+    "96 kHz, the padding in data stream elements; M16 step 3b1, works item 8; real time): the "
+    "rate that the demuxer measures from the packets sizes the byte source's window (2.25 s: "
+    "1.6 MB, 100 times the 1.fm station's); the window is capped at 15 MiB however high the "
+    "rate (the unit test of `swb-net`: 1e12 B/s; no real stream gets to it); the element plays, "
+    "no crash or hang, memory bounded (the limit is the page's plus the window and the "
+    "decoder's frames)",
+    time_limit_s=30,
+    rss_limit_mib=200,
+    server="live-huge-rate",
+    swb_args=_live_args(10000),
+    expect_log="live huge rate settled played",
+    media_only=True,
+)
+def media_live_aac_at_a_huge_bit_rate() -> Page:
+    return _live_page("a.aac", "live huge rate", 9000, state=_SETTLED)
+
+
+@case(
+    "A live Ogg Opus stream whose granule positions jump by 3e9 samples (17 hours) after its "
+    "third page, the first with audio (M16 step 3b1, works item 8; the rate window of step "
+    "3a: a jump of the timestamps of more than 4 s starts it again; real time): never a "
+    "hang, and the position "
+    "stays finite; measured: the element plays the 2 s of the file and waits for more",
+    time_limit_s=30,
+    rss_limit_mib=130,
+    server="live-pts-jump",
+    swb_args=_live_args(10000),
+    expect_log="live pts jump settled played 2",
+    media_only=True,
+)
+def media_live_ogg_with_a_jump_of_the_timestamps() -> Page:
+    state = (
+        "(a.error || a.ended || a.currentTime > 1) && isFinite(a.currentTime)"
+        " ? 'settled ' + (a.error ? 'e' + a.error.code : a.ended ? 'ended' : 'played') "
+        "+ ' ' + Math.round(a.currentTime) : 'stuck ' + a.readyState + ' ' + a.currentTime"
+    )
+    files = {"a.opus": fixture("ogg-opus.opus")}
+    return _live_page("a.opus", "live pts jump", 9000, state=state, files=files)
+
+
+@case(
+    "A live MP3 stream that ends with a TCP reset after 12 s of audio (M16 step 3b1, works item "
+    "4; real time): ureq takes a reset for the end of a body without a length, so before step "
+    "3b1 the element ended (`durationchange`, `pause`, `ended`); now the transport tells the "
+    "two apart: the element waits (`waiting`, `stalled`), no `ended`, no `error`, `paused` "
+    "false (Chromium: the same, and it asks again)",
+    time_limit_s=30,
+    rss_limit_mib=130,
+    server="live-reset-end",
+    swb_args=_live_args(20000),
+    expect_log="live reset stalled 1 ended false error none paused false",
+    media_only=True,
+)
+def media_live_stream_that_ends_with_a_reset() -> Page:
+    script = "let stalled=0;a.addEventListener('stalled',()=>stalled++);"
+    state = (
+        "'stalled '+stalled+' ended '+a.ended+' error '+(a.error?a.error.code:'none')+"
+        "' paused '+a.paused"
+    )
+    return _live_page("a.mp3", "live reset", 18000, script, state)

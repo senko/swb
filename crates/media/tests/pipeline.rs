@@ -378,6 +378,85 @@ fn a_live_audio_stream_seeks_to_its_target_inside_its_bytes() {
     assert!(played.timeupdates.iter().all(|&t| t >= 1_500_000));
 }
 
+/// A memory source that begins at byte `start` of a stream, as a byte source
+/// whose cache evicted the first bytes does (M16 step 3b1).
+struct BeginsAt {
+    inner: swb_media::MemorySource,
+    start: u64,
+}
+
+impl swb_media::ByteSource for BeginsAt {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.inner.read(buf)
+    }
+
+    fn seek(&mut self, pos: u64) -> std::io::Result<u64> {
+        self.inner.seek(pos)
+    }
+
+    fn size(&mut self) -> Option<u64> {
+        self.inner.size()
+    }
+
+    fn start_offset(&self) -> u64 {
+        self.start
+    }
+}
+
+/// M16 step 3b1: a live audio stream whose byte source lost its first bytes
+/// (the opener's second source begins at byte 240,000 of the 96 kbit/s stream,
+/// 20 s): a seek before that time goes to it (the start of `buffered`), the
+/// demuxer's times start there (the time of the byte comes from the average
+/// rate of the packets read), and the playback goes on from there to the end
+/// of the stream, at the same times as without the eviction.
+#[test]
+fn a_live_audio_stream_that_lost_its_start_seeks_to_the_first_byte_that_it_has() {
+    const START: u64 = 240_000;
+    let data: Arc<[u8]> = fixture_bytes("live-mp3.mp3").into();
+    let opens = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let opener = SourceOpener::new(
+        move || {
+            let n = opens.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let start = if n == 0 { 0 } else { START };
+            let rest: Arc<[u8]> = data[usize::try_from(start).unwrap_or(0)..].into();
+            Ok(Box::new(BeginsAt {
+                inner: swb_media::MemorySource::stream(rest),
+                start,
+            }) as Box<dyn swb_media::ByteSource>)
+        },
+        None,
+    );
+    let waker = Arc::new(TestWaker::default());
+    let mut p = Pipeline::open(opener, common::driver::options(&waker));
+    let played = play_virtual(&mut p, &waker, 0, 24_000_000);
+    p.pause(played.now);
+    p.set_live_stream(true);
+    // By the average rate the byte is at 20 s (12,000 bytes a second).
+    let origin = p.time_of_byte(START).expect("10 s of packets were read");
+    assert!(
+        (19_800_000..=20_200_000).contains(&origin),
+        "the time of byte {START}: {origin}"
+    );
+    assert_eq!(p.time_of_byte(0), Some(0));
+    // A seek to 3 s goes to the origin.
+    let r = seek(&mut p, &waker, 3_000_000);
+    let [Report::SeekDone { media_us }] = r[..] else {
+        panic!("{r:?}");
+    };
+    assert_eq!(media_us, origin, "the seek goes to the first byte kept");
+    assert_eq!(p.position(), origin);
+    // The playback goes on from there: the times are the stream's own (the
+    // end is at 60 s), none before the origin.
+    let played = play_virtual(&mut p, &waker, 5_000_000, i64::MAX);
+    assert!(
+        played.timeupdates.iter().all(|&t| t >= origin),
+        "{:?}",
+        played.timeupdates
+    );
+    let end = played.ended.expect("the end");
+    assert!((59_800_000..=60_200_000).contains(&end), "ended at {end}");
+}
+
 /// M16 step 3a fix: one gate decides where a seek of a live stream goes (the
 /// demuxer's), and the owner reports what it did. An element that plays only
 /// the audio of a live stream with a video track (an `audio` element) seeks to

@@ -39,6 +39,11 @@ pub(crate) enum Step {
     },
     /// Close the connection (the end of the body).
     Close,
+    /// The connection is reset: the next read fails (M16 step 3b1; what the
+    /// loader's transport gives for a TCP reset, which `ureq` alone took for
+    /// the end of a body without a length). The real transport is tested in
+    /// `swb-net` and by the probe case `lost-connection`.
+    Reset,
 }
 
 /// The gates that the page opened, and whether the site shut down.
@@ -102,6 +107,9 @@ impl Body {
         loop {
             match self.steps.get(self.at).cloned() {
                 None | Some(Step::Close) => return Ok(0),
+                Some(Step::Reset) => {
+                    return Err(std::io::Error::other("the connection was lost"));
+                }
                 Some(Step::Send(n)) => {
                     if self.left == 0 {
                         self.left = n;

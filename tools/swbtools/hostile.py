@@ -24,7 +24,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from swbtools import paths, swb
+from swbtools import hostile_live, paths, swb
 from swbtools.hostile_cases import CASES, Case
 from swbtools.procfs import status_kib
 
@@ -206,7 +206,10 @@ class StallServer:
     `lie-range` and `lie-total` answer `Range` requests with 206, and from the
     second answer on with a `Content-Range` that starts one byte late, or with
     a total that grows by one at each answer; each answer closes after
-    `LIE_CHUNK` bytes of its body, so that a client asks again."""
+    `LIE_CHUNK` bytes of its body, so that a client asks again. The modes of
+    `hostile_live.MODES` (`live-fast`, `live-head-only`, `live-garbage`,
+    `live-many`, `live-huge-rate`, `live-pts-jump`, `live-reset-end`; M16 step
+    3b1) are live audio stations that misbehave."""
 
     SLOW_S = 2.0
     BIG_MIB = 60
@@ -262,6 +265,8 @@ class StallServer:
                         request.append(line.decode("latin-1"))
                     if mode in ("endless", "endless-skip", "lie-range", "lie-total"):
                         serve_media(self, request)
+                    elif mode in hostile_live.MODES:
+                        hostile_live.serve(self, request, mode, directory or Path())
                     elif mode == "big":
                         size = server.BIG_MIB << 20
                         head = (

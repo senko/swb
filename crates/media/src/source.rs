@@ -24,6 +24,15 @@ pub trait ByteSource: Send {
     /// makes the demuxer read the source as a stream (no seeking).
     fn size(&mut self) -> Option<u64>;
 
+    /// The byte of the stream where this source begins: 0, or for a source
+    /// over a stream whose cache evicted its oldest bytes (a live stream
+    /// after about 35 minutes) the first byte that is still held. The
+    /// demuxer reads the source from its first byte as a stream; the bytes
+    /// before this offset are gone (M16 step 3b1).
+    fn start_offset(&self) -> u64 {
+        0
+    }
+
     /// A function that tells, from any thread, whether the next reads of
     /// this source give `min_bytes` bytes without waiting (or reach the end,
     /// or fail at once): M16 step 2e. The demux thread asks it between two

@@ -35,6 +35,10 @@ impl ByteSource for NetSource {
         self.resource.size()
     }
 
+    fn start_offset(&self) -> u64 {
+        self.resource.start_offset()
+    }
+
     fn ready_probe(&self, min_bytes: usize) -> Option<crate::ReadyProbe> {
         self.resource.ready_probe(min_bytes)
     }

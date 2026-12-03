@@ -1334,6 +1334,52 @@ fn a_lost_connection_of_a_stream_is_a_wait_that_a_cancel_ends() {
     assert_eq!(handle.stats().cached_bytes, 65_536);
 }
 
+/// M16 step 3b1 (works item 4): a body without a length that ends with a TCP
+/// reset (`SO_LINGER` 0) is a lost connection, a wait that a cancel ends:
+/// `ureq` takes the reset for the end of the body, so before this step the
+/// byte source saw the end (the element fired `ended`). The orderly close of
+/// such a body is the end (`the_end_of_a_body_inside_a_block_ends_the_resource_there`,
+/// route 0).
+#[test]
+fn a_reset_of_a_body_without_a_length_is_a_wait_not_the_end() {
+    let server = TestServer::start(vec![(
+        "/s.mp3",
+        Route::bytes(pattern(100_000))
+            .without_ranges()
+            .without_length()
+            .resetting(),
+    )]);
+    let loader = loader();
+    let mut resource = loader.open_media(request(server.url("/s.mp3")));
+    let handle = resource.handle();
+    let reader = thread::spawn(move || {
+        let mut data = Vec::new();
+        let mut buf = vec![0u8; 40_000];
+        let error = loop {
+            match resource.read(&mut buf) {
+                Ok(0) => panic!("the stream ended at {}", data.len()),
+                Ok(n) => data.extend_from_slice(&buf[..n]),
+                Err(error) => break error,
+            }
+        };
+        (data, error)
+    });
+    wait_for("the connection is lost", || handle.stats().connection_lost);
+    thread::sleep(Duration::from_millis(500));
+    assert!(!reader.is_finished(), "the read must wait, not end");
+    let stats = handle.stats();
+    assert!(stats.connection_lost && !stats.idle, "{stats:?}");
+    assert!(handle.error().is_none());
+    assert_eq!(server.requests().len(), 1, "a stream does not reconnect");
+    handle.cancel();
+    wait_for("the cancel ends the wait", || reader.is_finished());
+    let (data, error) = reader.join().unwrap();
+    assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
+    // The bytes that arrived before the reset are readable (a reset may
+    // drop what the kernel had not delivered; none is wrong or repeated).
+    assert!(!data.is_empty() && is_pattern(0, &data));
+}
+
 /// M16 step 2c, fix round: a lost stream connection ends its job and frees
 /// its thread and place in the pool. 17 streams that reset (more than the
 /// pool's 16 places) do not starve an 18th resource.
@@ -1508,6 +1554,117 @@ fn eviction_while_a_block_is_filled_keeps_the_data_and_the_limit() {
     assert!(data == pattern(length), "the data of the stream is wrong");
     let stats = handle.stats();
     assert!(stats.peak_cached_bytes <= 4 * BLOCK, "{stats:?}");
+}
+
+/// M16 step 3b1: a stream whose cache evicted its oldest blocks (a cap of 4
+/// blocks here, 64 MiB in the browser) tells where its cache starts, and a new
+/// reader (the demuxer opened again for a seek) starts there, not at the
+/// missing byte 0 where it would wait for ever. A seekable resource and a
+/// stream that kept its start begin at 0.
+#[test]
+fn a_new_reader_of_a_stream_starts_at_the_first_cached_byte() {
+    let length = 2 * MIB;
+    let server = TestServer::start(vec![
+        (
+            "/live.mp3",
+            Route::bytes(pattern(length))
+                .without_ranges()
+                .paced(Duration::from_millis(2)),
+        ),
+        ("/file.mp4", Route::bytes(pattern(length))),
+    ]);
+    let loader = loader();
+    let opts = options(4 * BLOCK, BLOCK, ReadAhead::Bytes(MIB as u64));
+    let mut resource = loader.open_media_with(request(server.url("/live.mp3")), opts);
+    let handle = resource.handle();
+    // Nothing is evicted at the start.
+    assert_eq!(read_exact(&mut resource, 100_000), pattern(100_000));
+    assert_eq!(handle.stats().cache_start, 0);
+    assert_eq!(handle.reader().start_offset(), 0);
+    // Read on until the cap evicted the first blocks.
+    let at = 1_500_000;
+    let mut rest = read_exact(&mut resource, at - 100_000);
+    assert_eq!(rest.len(), at - 100_000);
+    rest.clear();
+    let start = handle.stats().cache_start;
+    assert!(
+        start > 0 && start.is_multiple_of(BLOCK_U64),
+        "start {start}"
+    );
+    // The cache keeps the newest blocks (at most 4) up to the reader's
+    // position and the blocks that were read ahead.
+    assert!(
+        start + 4 * BLOCK_U64 >= at as u64 - BLOCK_U64,
+        "start {start}"
+    );
+    // A reader made now starts there and reads the stream from that byte.
+    let mut again = handle.reader();
+    assert_eq!(again.start_offset(), start);
+    let got = read_exact(&mut again, 10_000);
+    assert!(is_pattern(start, &got));
+    // A seekable resource always starts at 0.
+    let mut file = loader.open_media_with(
+        request(server.url("/file.mp4")),
+        options(4 * BLOCK, BLOCK, ReadAhead::Bytes(MIB as u64)),
+    );
+    let file_handle = file.handle();
+    read_exact(&mut file, length);
+    assert_eq!(file_handle.stats().cache_start, 0);
+    assert_eq!(file_handle.reader().start_offset(), 0);
+}
+
+/// M16 step 3b1 fix: between `reader()` and the first read of the new reader
+/// the job may add blocks to a cache at its cap. The block at the new reader's
+/// start must not be evicted by the old reader's position (a stream cannot
+/// fetch it again: the first read would wait for ever). The test makes the
+/// job's reservations itself, under the lock, so that nothing depends on the
+/// timing of the job thread.
+#[test]
+fn the_first_block_of_a_new_stream_reader_is_not_evicted_before_its_first_read() {
+    let length = 2 * MIB;
+    let server = TestServer::start(vec![(
+        "/live.mp3",
+        Route::bytes(pattern(length))
+            .without_ranges()
+            .paced(Duration::from_millis(2)),
+    )]);
+    let loader = loader();
+    let opts = options(6 * BLOCK, BLOCK, ReadAhead::Bytes(MIB as u64));
+    let mut resource = loader.open_media_with(request(server.url("/live.mp3")), opts);
+    let handle = resource.handle();
+    let at = 1_500_000;
+    assert_eq!(read_exact(&mut resource, at).len(), at);
+    let start = handle.stats().cache_start;
+    // The cache starts farther behind the old reader than it keeps.
+    assert!(
+        start + 2 * BLOCK_U64 <= at as u64 - at as u64 % BLOCK_U64,
+        "start {start}"
+    );
+    let mut again = handle.reader();
+    assert_eq!(again.start_offset(), start);
+    {
+        let Kind::Net(inner) = &handle.control.kind else {
+            panic!("a network resource");
+        };
+        let mut st = inner.lock();
+        assert_eq!(st.pos, start);
+        // The job's reservations at the cap, as many as the cache holds.
+        let read_block = st.pos / BLOCK_U64;
+        let mut taken = 0;
+        while st.cache.reserve(read_block, BLOCK) {
+            taken += 1;
+            assert!(taken < 64, "the cache has no limit");
+        }
+        for _ in 0..taken {
+            st.cache.unreserve(BLOCK);
+        }
+        assert!(
+            st.cache.contains(start / BLOCK_U64),
+            "the start was evicted"
+        );
+    }
+    let got = read_exact(&mut again, 10_000);
+    assert!(is_pattern(start, &got));
 }
 
 #[test]

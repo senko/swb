@@ -279,6 +279,14 @@ struct DemuxWorker {
     /// The sample ring of this run (with an audio track).
     ring: Option<Arc<SampleRing>>,
     timeline: Timeline,
+    /// `timeline.offset_us` as the stream's own start time gives it; the
+    /// timeline's offset is this less `origin_us`.
+    base_offset_us: i64,
+    /// The media time of the first byte of the byte source of this run (M16
+    /// step 3b1): 0, or, when the source began at the first byte that the
+    /// stream's cache kept, the time of that byte. The demuxer's own times
+    /// start at 0 there.
+    origin_us: i64,
     seekable: bool,
     /// Packets were read since the demuxer opened (a stream that cannot
     /// seek then reopens for a seek).
@@ -334,6 +342,7 @@ impl DemuxWorker {
             video_decoder,
             audio,
             ready,
+            start,
         } = open_input(shared, run)?;
         let video_stream = video_decoder.as_ref().map(VideoDecoder::stream);
         let audio_stream = audio.as_ref().map(AudioDecoder::stream);
@@ -390,7 +399,7 @@ impl DemuxWorker {
             )?),
             None => None,
         };
-        Ok(DemuxWorker {
+        let mut worker = DemuxWorker {
             shared: Arc::clone(shared),
             run,
             input,
@@ -400,6 +409,8 @@ impl DemuxWorker {
             video_thread,
             ring,
             timeline: tl,
+            base_offset_us: tl.offset_us,
+            origin_us: 0,
             seekable: info.seekable,
             read_any: false,
             eof: false,
@@ -419,7 +430,24 @@ impl DemuxWorker {
             audio_done: false,
             last_levels: Instant::now(),
             ready,
-        })
+        };
+        // A source that began after the start of the stream (a pipeline that
+        // opens again after its cache evicted the first bytes of a live audio
+        // stream): its times start at the time of its first byte.
+        if start > 0 && worker.video_stream.is_none() {
+            worker.set_origin(start);
+        }
+        Ok(worker)
+    }
+
+    /// The media time of the first byte of the source that the demuxer
+    /// reads is the time of byte `start` of the stream (0: the stream's
+    /// start). The time comes from the average rate of the packets read so
+    /// far ([`State::time_of_byte`]); without enough of them the origin is 0.
+    fn set_origin(&mut self, start: u64) {
+        let origin = self.shared.lock().time_of_byte(start).unwrap_or(0);
+        self.origin_us = origin;
+        self.timeline.offset_us = self.base_offset_us.saturating_sub(origin);
     }
 
     /// Where a failure of this thread lies in media time: the end of the
@@ -839,6 +867,10 @@ impl DemuxWorker {
             // The bytes are in the stream all the same (the rate counts
             // them).
             self.rate.add_untimed(size);
+            let mut st = self.shared.lock();
+            if st.run == self.run {
+                st.count_packet(size, None);
+            }
             return;
         };
         // Media times start at 0 (an AAC priming packet has a negative
@@ -858,6 +890,7 @@ impl DemuxWorker {
         let mut st = self.shared.lock();
         if st.run == self.run {
             st.add_buffered(s, e);
+            st.count_packet(size, packet.duration_us());
             if rate.is_some() {
                 st.input_rate = rate;
             }
@@ -1154,15 +1187,22 @@ impl DemuxWorker {
             // the element sees it) and only asks for a target inside what the
             // stream delivered. This is the one place that decides it; the
             // owner reads `State::live_seek`.
+            //
+            // When the cache evicted the first bytes of the stream (M16 step
+            // 3b1), the reopened source begins at the first byte that it
+            // kept, and the times of the demuxer start there: `origin_us` is
+            // the time of that byte, a target before it goes to it (the start
+            // of `buffered`), and the owner reads the origin
+            // (`State::live_origin_us`) for the position of the seek.
             live_seek = cmd.live && self.video_stream.is_none();
+            if self.read_any {
+                self.reopen(live_seek)?;
+            }
             target = if live_seek {
-                target.max(self.timeline.start_us)
+                target.max(self.timeline.start_us).max(self.origin_us)
             } else {
                 self.timeline.start_us
             };
-            if self.read_any {
-                self.reopen()?;
-            }
         }
         let stream_target = target.saturating_add(self.timeline.offset_us);
         let dropped = {
@@ -1172,6 +1212,7 @@ impl DemuxWorker {
             }
             st.demux_epoch = cmd.epoch;
             st.live_seek = live_seek;
+            st.live_origin_us = if live_seek { self.origin_us } else { 0 };
             st.ring_base = None;
             st.audio_end_us = None;
             if let Some(ring) = &self.ring {
@@ -1208,15 +1249,20 @@ impl DemuxWorker {
     }
 
     /// Opens the source and the demuxer again (a stream that cannot seek).
-    /// The decoders stay: the streams are the same.
-    fn reopen(&mut self) -> Result<(), MediaError> {
-        let (mut demux, _, _, ready) = open_demux(&self.shared, self.run)?;
+    /// The decoders stay: the streams are the same. `live` is true for the
+    /// seek of a live audio stream, which plays on from the bytes that the
+    /// cache kept: the new source may begin after byte 0 then, and its times
+    /// start at the time of its first byte ([`DemuxWorker::set_origin`]). A
+    /// stream that goes to its start has no such origin.
+    fn reopen(&mut self, live: bool) -> Result<(), MediaError> {
+        let (mut demux, _, _, ready, start) = open_demux(&self.shared, self.run)?;
         let video = self.video_stream.is_some();
         let audio = self.audio_stream.is_some();
         demux.select(video, audio)?;
         self.input = Input::Demux(demux);
         self.ready = ready;
         self.read_any = false;
+        self.set_origin(if live { start } else { 0 });
         Ok(())
     }
 
@@ -1309,6 +1355,9 @@ struct Opened {
     audio: Option<AudioDecoder>,
     /// See [`DemuxWorker::ready`].
     ready: Option<ReadyProbe>,
+    /// The byte of the stream where the byte source begins
+    /// ([`ByteSource::start_offset`]); 0 for a feed.
+    start: u64,
 }
 
 /// Opens the input of `run`: the demuxer of a byte source, or the packet
@@ -1321,7 +1370,7 @@ fn open_input(shared: &Shared, run: u64) -> Result<Opened, MediaError> {
     if let Some(source) = feed {
         return open_feed(shared, &source);
     }
-    let (mut demux, video_on, audio_on, ready) = open_demux(shared, run)?;
+    let (mut demux, video_on, audio_on, ready, start) = open_demux(shared, run)?;
     let info = demux.info().clone();
     let tl = timeline(&info);
     let video_decoder = if video_on {
@@ -1341,6 +1390,7 @@ fn open_input(shared: &Shared, run: u64) -> Result<Opened, MediaError> {
         video_decoder,
         audio,
         ready,
+        start,
     })
 }
 
@@ -1380,6 +1430,7 @@ fn open_feed(shared: &Shared, source: &FeedSource) -> Result<Opened, MediaError>
         video_decoder,
         audio: audio_decoder,
         ready: None,
+        start: 0,
     })
 }
 
@@ -1388,7 +1439,7 @@ fn open_feed(shared: &Shared, source: &FeedSource) -> Result<Opened, MediaError>
 fn open_demux(
     shared: &Shared,
     run: u64,
-) -> Result<(Demux, bool, bool, Option<ReadyProbe>), MediaError> {
+) -> Result<(Demux, bool, bool, Option<ReadyProbe>, u64), MediaError> {
     // A test makes this block, as a thread that makes no progress and is not
     // waiting for input would (M16 step 2b).
     if let Some(hook) = &shared.hang_hook {
@@ -1416,6 +1467,7 @@ fn open_demux(
         return Err(MediaError::Source("the pipeline closed".to_owned()));
     }
     let probe = source.ready_probe(PROBE_MIN_BYTES);
+    let start = source.start_offset();
     let source = Box::new(Counted {
         inner: source,
         progress: Arc::clone(&shared.progress),
@@ -1431,7 +1483,7 @@ fn open_demux(
     let audio_on = has_audio && (want_audio || !has_video);
     let video_on = has_video && (want_video || !audio_on);
     demux.select(video_on, audio_on)?;
-    Ok((demux, video_on, audio_on, probe))
+    Ok((demux, video_on, audio_on, probe, start))
 }
 
 #[cfg(test)]

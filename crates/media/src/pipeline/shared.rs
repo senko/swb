@@ -509,7 +509,28 @@ pub(crate) struct State {
     /// one place that decides it is `DemuxWorker::seek`; the owner reads this
     /// to know where the seek ended (M16 step 3a).
     pub(crate) live_seek: bool,
+    /// The media time of the first byte of the source of the last live
+    /// seek: the demuxer opened again at the first byte that the byte source
+    /// kept, not at byte 0, so the timeline of the stream starts there
+    /// (`DemuxWorker::seek`, M16 step 3b1). 0 when nothing was evicted.
+    pub(crate) live_origin_us: i64,
+    /// The bytes of all packets that the demux thread read, and the media
+    /// time that their durations cover (each counted at most
+    /// [`PACKET_TIME_MAX_US`]), since the pipeline opened: a seek does not
+    /// reset them (the average does not need to). Their ratio is the average
+    /// rate of the stream, which maps a byte to a media time
+    /// ([`State::time_of_byte`]).
+    pub(crate) packet_bytes: u64,
+    pub(crate) packet_us: i64,
 }
+
+/// The media time that one packet adds to [`State::packet_us`] at most: a
+/// hostile duration cannot make the average rate tiny.
+pub(crate) const PACKET_TIME_MAX_US: i64 = 4_000_000;
+
+/// The packets must cover this much media time before the average rate maps
+/// bytes to times ([`State::time_of_byte`]).
+pub(crate) const AVERAGE_MIN_US: i64 = 10_000_000;
 
 /// Counters for tests and measurements.
 #[derive(Default)]
@@ -793,6 +814,9 @@ impl Shared {
                 video_switching: false,
                 eof_duration: None,
                 live_seek: false,
+                live_origin_us: 0,
+                packet_bytes: 0,
+                packet_us: 0,
             }),
             demux_cv,
             video_cv,
@@ -1286,6 +1310,34 @@ impl State {
         std::mem::take(&mut self.wants_notify)
     }
 
+    /// Counts a packet of `size` bytes that covers `duration_us` of media
+    /// time (`None`: it has no duration) for the average rate.
+    pub(crate) fn count_packet(&mut self, size: u64, duration_us: Option<i64>) {
+        self.packet_bytes = self.packet_bytes.saturating_add(size);
+        let time = duration_us.unwrap_or(0).clamp(0, PACKET_TIME_MAX_US);
+        self.packet_us = self.packet_us.saturating_add(time);
+    }
+
+    /// The media time of the byte `byte` of a stream, by the average rate of
+    /// the packets read so far (M16 step 3b1: the time of the first byte
+    /// that a stream's cache still holds). Exact for a constant bit rate, an
+    /// estimate for a variable one. `byte` 0 is time 0. `None` before the
+    /// packets cover [`AVERAGE_MIN_US`]. The time is at most the end of what
+    /// the demuxer read, so a stream that claims odd durations cannot move
+    /// it past the data.
+    pub(crate) fn time_of_byte(&self, byte: u64) -> Option<i64> {
+        if byte == 0 {
+            return Some(0);
+        }
+        if self.packet_us < AVERAGE_MIN_US || self.packet_bytes == 0 {
+            return None;
+        }
+        let covered = u128::try_from(self.packet_us).unwrap_or(0);
+        let us = u128::from(byte) * covered / u128::from(self.packet_bytes);
+        let end = self.buffered.last().map_or(0, |r| r.1);
+        Some(i64::try_from(us).unwrap_or(i64::MAX).min(end))
+    }
+
     /// Adds the media time range `[start, end]` to the buffered ranges,
     /// merging ranges that touch; marks the ranges as changed when a new
     /// range starts or one grows by at least 1 s.
@@ -1542,6 +1594,34 @@ mod tests {
         st.add_buffered(1_040, 2_100_000);
         assert!(st.buffered_dirty);
         assert_eq!(st.buffered, [(0, 2_100_000)]);
+    }
+
+    /// The time of a byte by the average rate (M16 step 3b1): exact for a
+    /// constant rate, none before 10 s of packets, never past the data that
+    /// was read, and a hostile packet cannot make it absurd or overflow.
+    #[test]
+    fn the_time_of_a_byte_follows_the_average_rate() {
+        let mut st = state();
+        assert_eq!(st.time_of_byte(0), Some(0));
+        assert_eq!(st.time_of_byte(1_000), None, "no packets yet");
+        // 12,000 bytes a second: packets of 300 bytes and 25 ms, 30 s.
+        for i in 0..1_200 {
+            st.add_buffered(i * 25_000, (i + 1) * 25_000);
+            st.count_packet(300, Some(25_000));
+            if i == 100 {
+                assert_eq!(st.time_of_byte(1_000), None, "2.5 s: too short");
+            }
+        }
+        assert_eq!(st.time_of_byte(240_000), Some(20_000_000));
+        // Past the data: at most what was read (30 s).
+        assert_eq!(st.time_of_byte(10_000_000), Some(30_000_000));
+        // Hostile packets: one with a duration of years and the biggest
+        // size; nothing overflows, the time stays within what was read.
+        st.count_packet(u64::MAX / 2, Some(i64::MAX));
+        st.count_packet(u64::MAX, Some(i64::MIN));
+        st.count_packet(5, None);
+        let t = st.time_of_byte(u64::MAX).expect("a time");
+        assert!((0..=30_000_000).contains(&t), "{t}");
     }
 
     /// The packets of a test file of `fixtures/media/`.

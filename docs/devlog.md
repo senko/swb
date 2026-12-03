@@ -4,6 +4,25 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-03: M16 step 3b1, robust live streams
+
+- A TCP reset on a live stream is a wait, as in Chromium, not the end:
+  a `ureq` connector marks the reset after the response started, so the
+  byte source can tell it from an orderly close. Other loads keep
+  ureq's results.
+- A seek on a live stream after the 64 MiB cache dropped its start goes
+  to the first cached byte; `buffered` and `seekable` start there.
+- Eight hostile live streams (fast, stopped, garbage, 40 at once, huge
+  bit rate, a timestamp jump, a reset) pass, each with a peak memory
+  bound.
+- The review found a race: a new reader's first block could be evicted
+  before its first read (a wait for ever). Fixed in the fix round.
+- Learned: ureq maps socket errors to a clean end inside its body
+  reader, so only the transport sees the difference. The step 2c test
+  of a lost connection used a body with a length and did not cover it.
+- Next: step 3b2 (the stream forms of Icecast and Shoutcast, measured
+  in Chromium first).
+
 ## 2026-12-03: M16 step 3a, the element on live streams
 
 - The 23 probe cases of step 1b now run on swb in real time against a

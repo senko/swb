@@ -4,6 +4,7 @@
 mod decode;
 mod file;
 mod http;
+mod lost;
 #[cfg(test)]
 mod tests;
 

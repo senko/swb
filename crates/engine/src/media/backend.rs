@@ -44,6 +44,10 @@ pub(crate) struct MediaContext {
     /// after which virtual time goes on ([`crate::Page::set_media_stall_limit`],
     /// a test hook).
     stall_limit_ms: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// The cache limit of the byte sources that start from now on, in bytes;
+    /// 0: the default (64 MiB). A test hook ([`crate::Page::set_media_cache_limit`]):
+    /// the eviction of a live stream's start needs 35 minutes at the default.
+    cache_limit: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl MediaContext {
@@ -64,7 +68,24 @@ impl MediaContext {
                 super::RETAINED_FRAME_BUDGET,
             )),
             stall_limit_ms: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
+            cache_limit: std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         }
+    }
+
+    /// The cache limit of new byte sources, if a test set one.
+    #[cfg_attr(not(feature = "media"), allow(dead_code))]
+    pub(crate) fn cache_limit(&self) -> Option<usize> {
+        match self.cache_limit.load(std::sync::atomic::Ordering::Relaxed) {
+            0 => None,
+            bytes => Some(bytes),
+        }
+    }
+
+    /// Sets the cache limit of the byte sources that start from now on
+    /// (zero: the default).
+    pub(crate) fn set_cache_limit(&self, bytes: usize) {
+        self.cache_limit
+            .store(bytes, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The no-progress limit of new pipelines, if a test set one.
@@ -498,6 +519,11 @@ mod stub {
             Vec::new()
         }
 
+        /// The media time (seconds) where a live stream's data starts: 0.
+        pub(crate) fn stream_start(&self) -> f64 {
+            0.0
+        }
+
         /// Whether the pipeline runs and can suspend.
         pub(crate) fn can_suspend(&self) -> bool {
             false
@@ -743,10 +769,15 @@ mod real {
             video: bool,
             preload: Preload,
         ) -> Fetch {
-            let options = MediaOptions {
+            let mut options = MediaOptions {
                 read_ahead: read_ahead(preload),
                 ..MediaOptions::default()
             };
+            if let Some(bytes) = ctx.cache_limit() {
+                // A quarter of a small cache is kept behind the reader.
+                options.cache_bytes = bytes;
+                options.keep_behind_bytes = options.keep_behind_bytes.min(bytes / 4);
+            }
             let resource = loader.open_media_with(request, options);
             let handle = resource.handle();
             // The element and its page wake up when the byte source makes
@@ -1235,11 +1266,16 @@ mod real {
             {
                 return vec![(0.0, duration)];
             }
+            // A live stream whose cache evicted its oldest bytes (64 MiB: 35
+            // minutes at 256 kbit/s) holds the data from `start` only: the
+            // earlier time is gone (M16 step 3b1; 0 for every other
+            // resource).
+            let start = self.stream_start();
             let mut ranges: Vec<(f64, f64)> = self
                 .pipeline
                 .buffered()
                 .into_iter()
-                .map(|(a, b)| (us_to_seconds(a), us_to_seconds(b).min(duration)))
+                .map(|(a, b)| (us_to_seconds(a).max(start), us_to_seconds(b).min(duration)))
                 .filter(|(a, b)| a < b)
                 .collect();
             // An audio file's `buffered` is the data that the byte source
@@ -1274,6 +1310,22 @@ mod real {
                 ranges = joined;
             }
             ranges
+        }
+
+        /// The media time (seconds) where the data of a live stream starts:
+        /// the time of the first byte that the byte source's cache still
+        /// holds, by the average rate of the packets read so far (exact for a
+        /// constant bit rate); 0 until the cache evicted bytes and for every
+        /// resource that can seek (M16 step 3b1). `buffered` and `seekable`
+        /// start here, and a seek before it goes here.
+        pub(crate) fn stream_start(&self) -> f64 {
+            let Some(handle) = &self.handle else {
+                return 0.0;
+            };
+            match handle.stats().cache_start {
+                0 => 0.0,
+                start => self.pipeline.time_of_byte(start).map_or(0.0, us_to_seconds),
+            }
         }
 
         /// Whether the pipeline runs: it can suspend.

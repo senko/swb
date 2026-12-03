@@ -14,7 +14,7 @@ workspace = true
 [features]
 # A local HTTP server with `Range` for the tests of the media byte source,
 # also for the tests of other crates (`swb-media`).
-test-server = []
+test-server = ["dep:rustix"]
 
 [dependencies]
 brotli-decompressor.workspace = true
@@ -31,3 +31,11 @@ swb-js-text.workspace = true
 thiserror.workspace = true
 ureq.workspace = true
 url.workspace = true
+# The test server's reset (`SO_LINGER`, the feature `net`); optional: only
+# the feature `test-server` and the tests of this crate need it. The feature
+# is set here, not in the workspace entry, so that other crates (the GUI) do
+# not get it.
+rustix = { workspace = true, optional = true, features = ["net"] }
+
+[dev-dependencies]
+rustix = { workspace = true, features = ["net"] }

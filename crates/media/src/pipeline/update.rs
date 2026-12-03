@@ -192,7 +192,9 @@ impl Pipeline {
             Some(m) if !m.info.seekable => {
                 let start = m.timeline.start_us;
                 if st.live_seek {
-                    s.target_us.max(start)
+                    // The target, but not before the first byte that the
+                    // byte source kept (`live_origin_us`, M16 step 3b1).
+                    s.target_us.max(start).max(st.live_origin_us)
                 } else {
                     start
                 }

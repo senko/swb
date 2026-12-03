@@ -341,6 +341,57 @@ fn a_stream_that_the_server_closes_ends_with_its_duration() {
     });
 }
 
+/// M16 step 3b1 (works item 4): the same stream, but the connection is reset
+/// after 400,000 bytes (the transport tells a reset from a close now): a wait,
+/// never the end. `waiting` where the data ends, `stalled` once, no
+/// `durationchange` to a real duration, no `pause`, no `ended`, no `error`,
+/// no new request (Chromium, 9.5: `lost-connection`).
+///
+/// `Step::Reset` makes the simulated fetcher return an I/O error, so this test
+/// covers the element's side only and passes without `lost.rs` (step 2c
+/// already handled the errors that `ureq` reports). The transport is covered by
+/// the swb-net tests (`network/lost.rs`, `media/tests.rs`) and by the probe
+/// case `lost-connection`.
+#[test]
+fn a_stream_that_the_connection_loses_is_a_wait_not_the_end() {
+    on_page_thread(|| {
+        let (mut page, site) = open_page(vec![Step::Send(400_000), Step::Reset]);
+        let got = evaluate(
+            &mut page,
+            "(async () => {
+              t0 = performance.now();
+              const a = new Audio('live');
+              watch(a);
+              await a.play();
+              await sleep(90000);
+              return {log, end: state(a)};
+            })()",
+        );
+        let log = &got["log"];
+        let order = names(log);
+        for name in ["error", "ended", "pause"] {
+            assert!(!order.contains(&name.to_owned()), "{name}: {order:?}");
+        }
+        // Only the change at the metadata (`Infinity`): the duration is not
+        // known, the stream has not ended.
+        assert_eq!(times(log, "durationchange").len(), 1, "{log}");
+        assert!(!times(log, "waiting").is_empty(), "{log}");
+        let stalled = times(log, "stalled");
+        assert_eq!(stalled.len(), 1, "stalled once: {log}");
+        let end = &got["end"];
+        assert_eq!(end["d"], Value::Null, "duration is Infinity: {got}");
+        assert_eq!(end["ended"], false, "{got}");
+        assert_eq!(end["paused"], false, "{got}");
+        assert_eq!(end["err"], Value::Null, "{got}");
+        assert_eq!(end["rs"], 2, "{got}");
+        assert_eq!(end["ns"], 2, "{got}");
+        // The position stopped where the data ends: 400,000 bytes are 33.3 s.
+        let ct = end["ct"].as_f64().unwrap();
+        assert!((32.0..=33.4).contains(&ct), "stopped at {ct}: {got}");
+        assert_eq!(site.requests(), 1, "no reconnect: {got}");
+    });
+}
+
 /// A slow link (M16 step 2b, review: `stalled` counted whole blocks of the
 /// byte source): 2 KiB every 300 ms is 6.8 kB/s for audio of 12 kB/s, so the
 /// stream underruns again and again (`waiting`), but data comes all the
@@ -616,6 +667,96 @@ fn a_seek_on_a_live_stream_plays_inside_buffered_and_waits_past_it() {
         assert_eq!(back["seeking"], false, "{got}");
         assert!((1.5..=2.5).contains(&back["ct"].as_f64().unwrap()), "{got}");
         assert_eq!(back["err"], Value::Null, "{got}");
+        assert_eq!(site.requests(), 1, "no new request: {got}");
+    });
+}
+
+/// M16 step 3b1: the byte source's cache evicted the start of the stream (a
+/// cap of 256 KiB here, 64 MiB in the browser; the stream is 96 kbit/s, so the
+/// cache holds about 20 s). `buffered` and `seekable` start at the first
+/// cached byte (by the average rate), not at 0; a seek before it goes to that
+/// start (HTML "seek": the position is clamped into `seekable`; Chromium's cap
+/// is not measured) and plays on from there at once, not for ever at the
+/// missing block; a seek inside the cache plays from the target.
+#[test]
+fn a_seek_before_the_cached_start_of_a_live_stream_goes_to_the_start_of_buffered() {
+    on_page_thread(|| {
+        let (mut page, site) = open_page(vec![Step::Send(usize::MAX)]);
+        page.set_media_cache_limit(4 * 65_536);
+        let got = evaluate(
+            &mut page,
+            "(async () => {
+              t0 = performance.now();
+              const a = new Audio('live');
+              watch(a);
+              const ev = [];
+              for (const n of ['seeking', 'seeked', 'waiting', 'playing']) a.addEventListener(n, () => ev.push(n));
+              await a.play();
+              await sleep(70000);
+              const rng = () => ({b: [a.buffered.start(0), a.buffered.end(0)], n: a.buffered.length,
+                                  s: [a.seekable.start(0), a.seekable.end(0)], ns: a.seekable.length});
+              const before = {ct: a.currentTime, ...rng()};
+              ev.length = 0;
+              a.currentTime = 2;
+              const now = a.currentTime;
+              await sleep(4000);
+              const after = {ct: a.currentTime, ev: ev.slice(), seeking: a.seeking, rs: a.readyState,
+                             paused: a.paused, err: a.error && a.error.code, ...rng()};
+              ev.length = 0;
+              // (The cache moves on while the position does: 1.5 s after
+              // its start now, inside it.)
+              const inside = a.buffered.start(0) + 1.5;
+              a.currentTime = inside;
+              await sleep(3000);
+              const into = {ct: a.currentTime, target: inside, ev: ev.slice(), seeking: a.seeking};
+              return {log, before, now, after, into};
+            })()",
+        );
+        let before = &got["before"];
+        let start = before["b"][0].as_f64().unwrap();
+        // 70 s played; the cache holds about 20 s up to the read position
+        // and the window: the start is well after 0 and before the position.
+        assert!(
+            (20.0..=65.0).contains(&start),
+            "buffered starts at {start}: {got}"
+        );
+        assert_eq!(before["n"], 1, "{got}");
+        // (Both are the time of the first cached byte by the average rate,
+        // which the demux thread updates between the two reads.)
+        let seekable_start = before["s"][0].as_f64().unwrap();
+        assert!(
+            (seekable_start - start).abs() < 0.05,
+            "seekable starts where buffered does: {got}"
+        );
+        assert_eq!(before["ns"], 1, "{got}");
+        // `seekable` still has no end.
+        assert_eq!(before["s"][1], Value::Null, "Infinity: {got}");
+        // The seek to 2 s: the position is the start of `buffered` at once
+        // (the clamp into `seekable`), then it plays on from there.
+        let now = got["now"].as_f64().unwrap();
+        assert!(now >= start - 0.05, "{now} is before {start}: {got}");
+        let after = &got["after"];
+        assert_eq!(after["seeking"], false, "{got}");
+        assert_eq!(after["err"], Value::Null, "{got}");
+        assert_eq!(after["paused"], false, "{got}");
+        let ct = after["ct"].as_f64().unwrap();
+        assert!(
+            ct >= now + 2.5 && ct <= now + 5.0,
+            "played on from {now}, then {ct}: {got}"
+        );
+        assert_eq!(
+            after["ev"],
+            serde_json::json!(["seeking", "waiting", "seeked", "playing"]),
+            "{got}"
+        );
+        // A seek inside the cache plays from the target.
+        let into = &got["into"];
+        let target = into["target"].as_f64().unwrap();
+        let moved = into["ct"].as_f64().unwrap();
+        // (3 s after the target; a block of the cache that went meanwhile
+        // can move the start, and the target with it, by up to 5.5 s.)
+        assert!((target + 1.8..=target + 9.0).contains(&moved), "{got}");
+        assert_eq!(into["seeking"], false, "{got}");
         assert_eq!(site.requests(), 1, "no new request: {got}");
     });
 }

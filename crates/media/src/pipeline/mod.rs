@@ -865,6 +865,15 @@ impl Pipeline {
         self.shared.lock().input_rate
     }
 
+    /// The media time of the byte `byte` of a stream, by the average rate of
+    /// all the packets that the demuxer read (M16 step 3b1: the time of the
+    /// first byte that the byte source's cache still holds, where `buffered`
+    /// of a live stream starts). Exact for a constant bit rate. `None` before
+    /// the packets cover 10 s; byte 0 is time 0.
+    pub fn time_of_byte(&self, byte: u64) -> Option<i64> {
+        self.shared.lock().time_of_byte(byte)
+    }
+
     /// The counters of the frames shown and dropped, also those that the
     /// video thread dropped because they were late.
     pub fn quality(&self) -> PlaybackQuality {

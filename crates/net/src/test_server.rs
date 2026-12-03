@@ -97,6 +97,9 @@ pub struct Route {
     /// Sends no `Content-Length`: the end of the body is the close of the
     /// connection (HTTP/1.0 style).
     pub no_length: bool,
+    /// The end of the body (its last byte, or `close_after`) is a TCP reset
+    /// (`SO_LINGER` 0), not an orderly close (M16 step 3b1).
+    pub reset: bool,
     /// The number of body responses so far (for [`Lie::ChangingTotal`]).
     pub answered: Arc<AtomicUsize>,
 }
@@ -120,6 +123,7 @@ impl Route {
             lie: None,
             pace: None,
             no_length: false,
+            reset: false,
             answered: Arc::new(AtomicUsize::new(0)),
         }
     }
@@ -133,6 +137,12 @@ impl Route {
     /// Sends no `Content-Length`: the body ends when the connection closes.
     pub fn without_length(mut self) -> Route {
         self.no_length = true;
+        self
+    }
+
+    /// Ends the body with a TCP reset instead of an orderly close.
+    pub fn resetting(mut self) -> Route {
+        self.reset = true;
         self
     }
 
@@ -547,6 +557,15 @@ fn stream_body(
         while !shared.stop.load(Ordering::Relaxed) {
             thread::sleep(Duration::from_millis(10));
         }
+    }
+    if route.reset {
+        // A short wait: the client reads what was sent before the reset
+        // (a reset drops the bytes that it has not read).
+        wait(shared, Duration::from_millis(150));
+        // `SO_LINGER` with a time of 0: closing the socket sends a reset
+        // (the handler drops the stream when it returns).
+        let _ = rustix::net::sockopt::set_socket_linger(stream, Some(Duration::ZERO));
+        return Ok(());
     }
     let _ = stream.shutdown(Shutdown::Both);
     Ok(())

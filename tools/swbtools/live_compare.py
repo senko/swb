@@ -96,6 +96,14 @@ _PAUSE_40 = (
     "`stalled` come 2.2 s later and the position is 2.2 s further; after the catch-up swb is "
     "that much ahead and reaches the end of the 60 s file inside the 80 s of the case"
 )
+_RESET = (
+    "step 3b1: a reset is a wait as in Chromium (`waiting`, `stalled`, no `ended`, no `error`: "
+    "the `events` and `end` checks agree), but Chromium's `waiting` comes at the end of its "
+    "whole 32 KiB blocks (29.93 s of the 31.5 s sent; the 17,556 bytes of the partial block are "
+    "never played) and swb plays the partial block (31.48 s): `waiting` and `stalled` come "
+    "1.5 s later, the position is 1.5 s further, and the rate of the media time is 0.52 against "
+    "0.50 (the same partial block as `pause-40-*`, step 2c)"
+)
 _CLOSE = (
     "step 2b: `durationchange` comes when the demuxer has read the last packet, 3 s before the "
     "end (backlog and ring), Chromium's 2.3 s before it; the duration is the end of the last "
@@ -136,24 +144,20 @@ DEPARTURES: dict[tuple[str, str], str] = {
         "the least lead while playing is 0.0 to 0.01 s, Chromium's 0.07 s: both run dry at "
         "each stall of the slow link (`stats`); the greatest lead and the other checks hold"
     ),
+    ("lost-connection", "event-times"): _RESET,
+    ("lost-connection", "stats"): _RESET,
+    (
+        "lost-connection",
+        "server",
+    ): (
+        "swb does not reconnect: Chromium asks again with `Range: bytes=N-` (4 requests in 60 s), "
+        "a station answers 200 from its live edge and Chromium does not use the answer, so a "
+        "reconnect gives the reader nothing (9.5; step 2c)"
+    ),
     ("end-by-close", "event-times"): _CLOSE,
     ("end-by-close", "end"): _CLOSE,
     ("close-early", "event-times"): _CLOSE,
     ("close-early", "end"): _CLOSE,
-    ("lost-connection", "events"): (
-        "ureq 3.4.2 ends a close-delimited body at a reset (`run.rs`, `do_read`: "
-        "`ConnectionReset`, `UnexpectedEof` and `ConnectionAborted` end the body), so the byte "
-        "source sees a clean end and swb ends the stream (`durationchange`, `pause`, `ended`) "
-        "where Chromium waits and reconnects (4 requests); the wait of step 2c applies to the "
-        "other errors of a connection (a timeout, TLS). Backlog: a transport that tells a "
-        "reset from a close"
-    ),
-    ("lost-connection", "end"): "the reset is the end of the stream in swb (see `events`)",
-    ("lost-connection", "stats"): "the reset is the end of the stream in swb (see `events`)",
-    (
-        "lost-connection",
-        "server",
-    ): "swb does not reconnect (see `events`; Chromium's reconnects fail)",
     ("loadedmetadata-threshold", "extra"): (
         "step 2c: swb opens a stream with 30,000 bytes (the demuxer has enough; Chromium waits "
         "for its first 32 KiB block); its `buffered` is what the demuxer read (1.46 s), "
@@ -167,10 +171,6 @@ DEPARTURES: dict[tuple[str, str], str] = {
     ("seek", "buffered-ahead"): (
         "the greatest lead while playing after the seek is 9.8 s, Chromium's 8.74 s (1.06 s "
         "more): the same two differences as `buffered-lead`; the least lead holds"
-    ),
-    ("lost-connection", "buffered-ahead"): (
-        "the least lead is 0.02 s, Chromium's 0.09 s: the samples cover another run, as swb "
-        "ends the stream at the reset (see `events`)"
     ),
     ("seek", "end"): "networkState after a seek (see `STATE_DEPARTURES`)",
     ("preload-metadata", "end"): (
@@ -213,6 +213,7 @@ STATE_DEPARTURES: dict[tuple[str, str], str] = {
     ("end-by-close", "ct"): _CLOSE,
     ("close-early", "d"): _CLOSE,
     ("close-early", "ct"): _CLOSE,
+    ("lost-connection", "ct"): _RESET,
     ("read-ahead", "rs"): _FAST_LOADER,
     ("read-ahead", "ns"): _FAST_LOADER,
     ("read-ahead-fast", "rs"): _FAST_LOADER,

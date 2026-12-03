@@ -547,8 +547,14 @@ impl Element {
         let seekable = match meta {
             Some(m) if m.seekable => vec![(0.0, m.duration)],
             // A live stream seeks in the data that it delivered: the
-            // range is the whole timeline while the stream runs.
-            Some(_) if live => vec![(0.0, f64::INFINITY)],
+            // range is the whole timeline while the stream runs, from where
+            // its byte source's cache starts (0 until the cache evicted its
+            // oldest bytes: M16 step 3b1; HTML "seekable": the ranges that
+            // the user agent can seek to; Chromium's cap is not measured).
+            Some(_) if live => vec![(
+                self.fetch.as_ref().map_or(0.0, Fetch::stream_start),
+                f64::INFINITY,
+            )],
             Some(_) => vec![(0.0, 0.0)],
             None => Vec::new(),
         };

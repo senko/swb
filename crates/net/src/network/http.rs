@@ -15,8 +15,11 @@ use log::{debug, warn};
 use ureq::RequestExt as _;
 use ureq::http;
 use ureq::tls::{Certificate, RootCerts, TlsConfig, TlsProvider};
+use ureq::unversioned::resolver::DefaultResolver;
+use ureq::unversioned::transport::{Connector as _, DefaultConnector};
 use url::Url;
 
+use super::lost::{LostConnectionConnector, is_lost_connection};
 use super::{MAX_BODY_SIZE, USER_AGENT, decode};
 use crate::cookies::CookieJar;
 use crate::error::NetError;
@@ -57,18 +60,53 @@ const ACCEPT_LANGUAGE: &str = "en-US,en;q=0.9";
 /// `ureq` agents with the browser's settings, and the cookie jar.
 #[derive(Debug)]
 pub(crate) struct HttpClient {
-    /// Uses the proxy, if there is one.
-    agent: ureq::Agent,
-    /// Connects directly, for loopback hosts.
-    direct: ureq::Agent,
-    /// Like `agent` and `direct`, but never reuses a connection: for the
-    /// methods that must not be sent twice (see [`HttpClient::fetch`]).
-    fresh: ureq::Agent,
-    fresh_direct: ureq::Agent,
+    /// The agents of [`HttpClient::fetch`]: `ureq` as it is.
+    pages: Agents,
+    /// The agents of [`HttpClient::fetch_stream`]: their transport marks a
+    /// connection that was lost after the response began (`lost.rs`), so
+    /// that a stream does not take it for the end of its body. A page never
+    /// sees that mark: it keeps what `ureq` does (M16 step 3b1 fix), also
+    /// when a body without a length, or a chunked one, ends with a reset.
+    streams: Agents,
     cookies: CookieJar,
     /// The time limit of a request (a stream: of its head); tests make it
     /// short.
     request_timeout: Duration,
+}
+
+/// The four `ureq` agents of one kind of request.
+#[derive(Debug)]
+struct Agents {
+    /// Uses the proxy, if there is one.
+    agent: ureq::Agent,
+    /// Connects directly, for loopback hosts.
+    direct: ureq::Agent,
+    /// Like `agent` and `direct`, but never reuse a connection: for the
+    /// methods that must not be sent twice (see [`HttpClient::fetch`]).
+    fresh: ureq::Agent,
+    fresh_direct: ureq::Agent,
+}
+
+impl Agents {
+    fn new(proxy: Option<ureq::Proxy>, request_timeout: Duration, marked: bool) -> Agents {
+        Agents {
+            agent: build_agent(proxy.clone(), true, request_timeout, marked),
+            direct: build_agent(None, true, request_timeout, marked),
+            fresh: build_agent(proxy, false, request_timeout, marked),
+            fresh_direct: build_agent(None, false, request_timeout, marked),
+        }
+    }
+
+    /// The agent for `request`: the proxy or the direct one (loopback), the
+    /// pooled one if `pooled`.
+    fn for_request(&self, request: &Request, pooled: bool) -> &ureq::Agent {
+        match (site::is_loopback(&request.url), pooled) {
+            (true, true) => &self.direct,
+            (false, true) => &self.agent,
+            (true, false) => &self.fresh_direct,
+            (false, false) => &self.fresh,
+        }
+    }
 }
 
 impl HttpClient {
@@ -98,10 +136,8 @@ impl HttpClient {
 
     fn with_proxy_and_timeout(proxy: Option<ureq::Proxy>, request_timeout: Duration) -> Self {
         HttpClient {
-            agent: build_agent(proxy.clone(), true, request_timeout),
-            direct: build_agent(None, true, request_timeout),
-            fresh: build_agent(proxy, false, request_timeout),
-            fresh_direct: build_agent(None, false, request_timeout),
+            pages: Agents::new(proxy.clone(), request_timeout, false),
+            streams: Agents::new(proxy, request_timeout, true),
             cookies: CookieJar::new(),
             request_timeout,
         }
@@ -193,7 +229,11 @@ impl HttpClient {
         } else {
             0
         };
-        let agent = self.agent_for(request, retries > 0);
+        let agents = match timing {
+            Timing::Agent => &self.pages,
+            Timing::Stream { .. } => &self.streams,
+        };
+        let agent = agents.for_request(request, retries > 0);
         let mut attempt = 0;
         let result = loop {
             let http_request = build_request(request, cookie.clone())?;
@@ -238,17 +278,6 @@ impl HttpClient {
                 .timeout_recv_response(Some(self.request_timeout))
                 .timeout_recv_body(body)
                 .run(),
-        }
-    }
-
-    /// The agent for `request`: the proxy or the direct one (loopback), the
-    /// pooled one if `pooled`.
-    fn agent_for(&self, request: &Request, pooled: bool) -> &ureq::Agent {
-        match (site::is_loopback(&request.url), pooled) {
-            (true, true) => &self.direct,
-            (false, true) => &self.agent,
-            (true, false) => &self.fresh_direct,
-            (false, false) => &self.fresh,
         }
     }
 }
@@ -300,24 +329,34 @@ fn account(request: &Request, bytes: usize) -> Result<(), NetError> {
 /// True if `error` says that the server closed the connection before the
 /// response (a request on a pooled connection that the server had closed).
 fn is_stale_connection(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::UnexpectedEof
-            | io::ErrorKind::ConnectionReset
-            | io::ErrorKind::ConnectionAborted
-            | io::ErrorKind::BrokenPipe
-    )
+    // A connection lost after the response began (`lost.rs`) is a stale one
+    // too when the response was cut inside its head.
+    is_lost_connection(error)
+        || matches!(
+            error.kind(),
+            io::ErrorKind::UnexpectedEof
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::ConnectionAborted
+                | io::ErrorKind::BrokenPipe
+        )
 }
 
 /// Creates a `ureq` agent with the browser's settings.
 /// With `pooled` false, no connection is kept for a later request.
-fn build_agent(proxy: Option<ureq::Proxy>, pooled: bool, request_timeout: Duration) -> ureq::Agent {
+/// With `marked` true, the transport marks a connection that was lost after
+/// the response began (`lost.rs`): the agents of streams.
+fn build_agent(
+    proxy: Option<ureq::Proxy>,
+    pooled: bool,
+    request_timeout: Duration,
+    marked: bool,
+) -> ureq::Agent {
     let tls = TlsConfig::builder()
         .provider(TlsProvider::Rustls)
         .root_certs(native_root_certs())
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .build();
-    ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .proxy(proxy)
         .max_idle_connections(if pooled { 10 } else { 0 })
         // fetch_following_redirects handles redirects.
@@ -329,8 +368,18 @@ fn build_agent(proxy: Option<ureq::Proxy>, pooled: bool, request_timeout: Durati
         // Sent to proxies; requests set their own User-Agent header.
         .user_agent(USER_AGENT)
         .tls_config(tls)
-        .build()
-        .new_agent()
+        .build();
+    // The default connectors; for streams, then the one that tells a lost
+    // connection from a clean end (`lost.rs`).
+    if marked {
+        ureq::Agent::with_parts(
+            config,
+            DefaultConnector::new().chain(LostConnectionConnector),
+            DefaultResolver::default(),
+        )
+    } else {
+        ureq::Agent::with_parts(config, DefaultConnector::new(), DefaultResolver::default())
+    }
 }
 
 /// Loads the root certificates of the operating system once per process.
