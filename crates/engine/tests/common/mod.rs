@@ -6,6 +6,7 @@
 
 pub(crate) mod damage;
 pub(crate) mod frame_loop;
+pub(crate) mod live_site;
 pub(crate) mod media_probe;
 pub(crate) mod media_site;
 pub(crate) mod probe_rows;

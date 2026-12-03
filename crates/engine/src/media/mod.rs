@@ -336,6 +336,67 @@ pub(crate) struct Element {
     /// `canplaythrough` when the append brought the data that playback
     /// waited for (row `mux-append-order`).
     pub(crate) mse_progress_held: bool,
+    // ----- The network watch (M16 step 2b) -----
+    /// What the element knows of the data that the network delivers, for
+    /// `stalled`.
+    pub(crate) net: NetWatch,
+}
+
+/// The `stalled` event comes this long (microseconds of page time) after the
+/// last data of the network. HTML says 3 s ("the user agent is trying to
+/// fetch media data but data is unexpectedly not forthcoming"); Chromium 148
+/// measured 3.232 to 3.246 s in every case (3.2 s after the last `progress`
+/// of the pause cases, 3.23 s after `loadstart` for a server that sends no
+/// byte; ADR 0047 "Implementation notes (M16 step 2b)").
+pub(crate) const STALLED_AFTER_DATA_US: i64 = 3_240_000;
+
+/// ... and at least this long after `waiting` (the media time reached the
+/// end of the data): Chromium fires it 1.11 to 1.17 s after `waiting`. Its
+/// last read of the stream lies about 2.1 s before the position reaches the
+/// end of the data (it reads about 2.3 s ahead), so 3.24 s after that read is
+/// 1.1 s after `waiting`; swb reads at the end of the data later than that,
+/// so the lower bound reproduces the time.
+pub(crate) const STALLED_AFTER_WAIT_US: i64 = 1_140_000;
+
+/// What an element knows of the network for `stalled` (M16 step 2b).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct NetWatch {
+    /// The bytes that the network delivered, at the last look (the count
+    /// moves with each network read, not by whole blocks).
+    pub(crate) received: u64,
+    /// The page time (microseconds) of the last look that saw the count
+    /// change, or of the start of the load.
+    pub(crate) data_us: i64,
+    /// The page time since which the element waits for data: the start of
+    /// the load until its first data, and each `waiting` of an underrun
+    /// until playback goes on.
+    pub(crate) wait_us: Option<i64>,
+    /// `stalled` was queued and no data has come since.
+    pub(crate) stalled: bool,
+}
+
+impl Element {
+    /// The page time (microseconds) at which `stalled` is due, if it can
+    /// fire: the element waits for data, no `stalled` is out, and the byte
+    /// source's reader waits for the network. It is the later of
+    /// [`STALLED_AFTER_DATA_US`] after the last data and
+    /// [`STALLED_AFTER_WAIT_US`] after the start of the wait.
+    pub(crate) fn stalled_due(&self) -> Option<i64> {
+        let wait = self.net.wait_us?;
+        if self.net.stalled || self.phase != Phase::Fetching {
+            return None;
+        }
+        let fetch = self.fetch.as_ref()?;
+        if fetch.is_suspended() || !fetch.input_waiting() {
+            return None;
+        }
+        Some(
+            self.net
+                .data_us
+                .saturating_add(STALLED_AFTER_DATA_US)
+                .max(wait.saturating_add(STALLED_AFTER_WAIT_US)),
+        )
+    }
 }
 
 impl Element {
@@ -392,6 +453,7 @@ impl Element {
             mse_progress_at: None,
             mse_buffered_seen: Vec::new(),
             mse_progress_held: false,
+            net: NetWatch::default(),
         }
     }
 
@@ -478,14 +540,32 @@ impl Element {
                 if fetch.is_suspended() {
                     return false;
                 }
-                self.loop_pending
+                // A reader that waited for the network for the pipeline's
+                // limit (`input_starved`) leaves nothing that the page waits
+                // for: virtual time goes on, to `stalled` and the timers of
+                // the page (M16 step 2b).
+                let starved = fetch.input_starved();
+                let pending = self.loop_pending
                     || self.autoplay_pending
                     || fetch.has_notes()
                     || fetch.pending()
                     || (self.meta.is_some()
                         && self.ready_state < HAVE_ENOUGH_DATA
-                        && self.damage.is_none())
-                    || (self.meta.is_some() && !self.suspend_sent && !fetch.net_idle())
+                        && self.damage.is_none()
+                        && !starved)
+                    || (self.meta.is_some()
+                        && !self.suspend_sent
+                        && !fetch.net_idle()
+                        && !starved
+                        && !fetch.net_quiet());
+                // The owner that waits for the byte source (the metadata,
+                // `suspend`) has the pipeline wake it after the limit. After
+                // `fetch.pending()`, which withdraws the need of a pipeline
+                // without pending work (M16 step 2b).
+                if fetch.net_held(self.meta.is_some(), self.suspend_sent) {
+                    fetch.await_net();
+                }
+                pending
             }
             // A `MediaSource`'s pipeline: its decoding is pending work, its
             // waits for the page's appends are not (ADR 0048 section 6).
@@ -514,7 +594,8 @@ impl Element {
             .emulation
             .as_ref()
             .map(|e| e.next_due() as f64 / 1000.0);
-        [idle, pipeline, emulation]
+        let stalled = self.stalled_due().map(|t| t as f64 / 1000.0);
+        [idle, pipeline, emulation, stalled]
             .into_iter()
             .flatten()
             .reduce(f64::min)

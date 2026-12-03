@@ -107,6 +107,7 @@ impl Media {
         element.deferred = None;
         element.progress_sent = false;
         element.suspend_sent = false;
+        element.net = super::NetWatch::default();
         element.idle_since = None;
         element.forced = forced;
         // Step 6: the tasks that are queued for the element are dropped (the
@@ -454,6 +455,15 @@ impl Media {
         element.network_state = NETWORK_LOADING;
         element.progress_sent = false;
         element.suspend_sent = false;
+        // The load waits for its first data from now (`stalled` after 3.24 s
+        // without a byte, M16 step 2b).
+        let now_us = super::ms_to_us(cx.now_ms);
+        element.net = super::NetWatch {
+            received: 0,
+            data_us: now_us,
+            wait_us: Some(now_us),
+            stalled: false,
+        };
     }
 
     /// A new `MediaError` for `node`.

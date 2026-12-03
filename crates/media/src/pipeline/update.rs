@@ -8,8 +8,9 @@ use std::sync::Arc;
 
 use super::shared::{self, State, ThreadEvent};
 use super::{
-    AudioOutput, CurrentFrame, Metadata, Phase, Pipeline, RESUME_AHEAD_US, Report, Seeking,
-    TIMEUPDATE_INTERVAL_US, audio_covers, end_reached, seek_ready, watchdog,
+    AudioOutput, CurrentFrame, Metadata, Phase, Pipeline, RESUME_AHEAD_GROWN_US,
+    RESUME_AHEAD_MAX_US, RESUME_AHEAD_US, RESUME_CALM_US, Report, Seeking, TIMEUPDATE_INTERVAL_US,
+    audio_covers, end_reached, seek_ready, watchdog,
 };
 use crate::ring::us_to_frames;
 
@@ -81,6 +82,14 @@ impl Pipeline {
                     }
                 }
             }
+        }
+        if let Some(duration_us) = st.eof_duration.take()
+            && let Some(m) = self.metadata.as_mut()
+            && m.timeline.duration_us.is_none()
+        {
+            m.timeline.duration_us = Some(duration_us);
+            m.info.duration_us = Some(duration_us);
+            out.push(Report::Duration { duration_us });
         }
         if self.phase != Phase::Running || self.metadata.is_none() {
             self.end_update(st);
@@ -243,15 +252,20 @@ impl Pipeline {
                 }
                 self.clock.set(m);
                 self.underrun = true;
+                self.grow_resume_lead(st, m);
                 log::debug!(
-                    "media pipeline: underrun at {m} us (ring starved {starved}, ring {} frames, decoded to {:?} us)",
+                    "media pipeline: underrun at {m} us (ring starved {starved}, ring {} frames, decoded to {:?} us, resume lead {} us)",
                     st.ring.as_ref().map_or(0, |r| r.available()),
                     st.audio_end_us,
+                    self.resume_ahead_us,
                 );
                 out.push(Report::Underrun { media_us: m });
+            } else if m.saturating_sub(self.calm_from_us) >= RESUME_CALM_US {
+                self.reset_resume_lead(m);
             }
         } else if self.underrun && self.playing && (stalled || self.can_resume(st, m)) {
             self.underrun = false;
+            self.calm_from_us = m;
             self.clock.start(now);
             log::debug!(
                 "media pipeline: resumed at {m} us (ring {} frames, decoded to {:?} us)",
@@ -314,8 +328,33 @@ impl Pipeline {
         }
     }
 
+    /// Resets the resume lead (a seek, a new run, a calm stretch); the calm
+    /// stretch counts from the media time `from`.
+    pub(super) fn reset_resume_lead(&mut self, from: i64) {
+        self.resume_ahead_us = RESUME_AHEAD_US;
+        self.calm_from_us = from;
+    }
+
+    /// An underrun at `m` begins. When the network caused it (the demux
+    /// thread waits in the byte source of the pipeline, which is not a feed)
+    /// the lead for the resume doubles, from 250 ms to 500 ms to 1 s: a
+    /// server that sends at the bit rate delivers in pieces, and a resume
+    /// with a small lead runs dry at the next piece (Chromium's lead after a
+    /// stall also grows with each stall: 0.47, 0.99, 1.80, 3.16 s,
+    /// docs/live-audio-diagnosis.md 9.4). Other underruns (a feed, a slow
+    /// decode) keep the lead.
+    fn grow_resume_lead(&mut self, st: &State, m: i64) {
+        self.calm_from_us = m;
+        if !st.feed && self.shared.progress.waiting().is_some() {
+            self.resume_ahead_us = self
+                .resume_ahead_us
+                .saturating_mul(2)
+                .clamp(RESUME_AHEAD_GROWN_US, RESUME_AHEAD_MAX_US);
+        }
+    }
+
     /// Whether playback can go on after an underrun at `m`: the audio has
-    /// `RESUME_AHEAD_US` decoded (or ended, or fills the ring); without
+    /// `self.resume_ahead_us` decoded (or ended, or fills the ring); without
     /// audio, or in an audio gap, a frame is queued. With the packet feed, a
     /// video that waits for data holds the audio back too.
     pub(super) fn can_resume(&self, st: &State, m: i64) -> bool {
@@ -326,7 +365,7 @@ impl Pipeline {
                         && (st.ring_full()
                             || st
                                 .audio_end_us
-                                .is_some_and(|e| e >= m.saturating_add(RESUME_AHEAD_US)))));
+                                .is_some_and(|e| e >= m.saturating_add(self.resume_ahead_us)))));
         }
         !st.video_on
             || st.video_drained == Some(st.epoch)

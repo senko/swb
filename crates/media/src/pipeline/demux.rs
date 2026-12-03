@@ -43,12 +43,22 @@ use crate::mse::{TrackConfig, TrackKind};
 use crate::origin::{Timeline, timeline};
 use crate::ring::{RingBase, SampleRing, frames_to_us, us_to_frames};
 use crate::seek::seek_demux;
-use crate::{ByteSource, MediaError, MediaInfo, OUTPUT_CHANNELS, OUTPUT_RATE};
+use crate::source::PROBE_MIN_BYTES;
+use crate::{ByteSource, MediaError, MediaInfo, Notify, OUTPUT_CHANNELS, OUTPUT_RATE, ReadyProbe};
 
 /// The debug log of the levels (`log_levels`) comes at most this often.
 const LEVELS_INTERVAL: Duration = Duration::from_secs(1);
 /// A read of the demuxer that waits this long for data is logged (debug).
 const READ_WAIT_LOG: Duration = Duration::from_millis(100);
+/// How often the thread looks at the byte source while it waits for room in
+/// the ring with the source not ready ([`DemuxWorker::decode_while_input_is_late`]):
+/// the network does not wake it. The first wait; each later wait of the same
+/// call doubles, up to [`INPUT_POLL_MAX`]. Room in the ring wakes the thread
+/// at once (or by the external consumer's timed wait), so a playing element
+/// does not wait for the look.
+const INPUT_POLL: Duration = Duration::from_millis(25);
+/// The longest wait of [`DemuxWorker::decode_while_input_is_late`].
+const INPUT_POLL_MAX: Duration = Duration::from_millis(200);
 
 /// A gap or overlap of the audio timestamps up to this size is filled with
 /// silence or cut; a larger one starts a new timeline base (a broken file).
@@ -293,6 +303,10 @@ struct DemuxWorker {
     audio_done: bool,
     /// When the levels were last logged (debug log).
     last_levels: Instant,
+    /// Tells whether the byte source gives bytes without waiting
+    /// ([`ByteSource::ready_probe`]); `None` for a source that never waits
+    /// and for a packet feed.
+    ready: Option<ReadyProbe>,
 }
 
 /// Is `run` still the current run (and no seek waiting)?
@@ -314,6 +328,7 @@ impl DemuxWorker {
             tl,
             video_decoder,
             audio,
+            ready,
         } = open_input(shared, run)?;
         let video_stream = video_decoder.as_ref().map(VideoDecoder::stream);
         let audio_stream = audio.as_ref().map(AudioDecoder::stream);
@@ -397,6 +412,7 @@ impl DemuxWorker {
             audio_finishing: false,
             audio_done: false,
             last_levels: Instant::now(),
+            ready,
         })
     }
 
@@ -447,9 +463,15 @@ impl DemuxWorker {
         if let Flow::Interrupted = self.pump_audio(Pump::Free)? {
             return Ok(());
         }
+        if let Flow::Interrupted = self.decode_while_input_is_late()? {
+            return Ok(());
+        }
         let read_started = Instant::now();
         let read = match &mut self.input {
-            Input::Demux(demux) => demux.read(),
+            Input::Demux(demux) => {
+                Counters::add(&self.shared.counters.packet_reads);
+                demux.read()
+            }
             Input::Feed(_) => return self.step_feed(),
         };
         self.log_read_wait(read_started);
@@ -479,6 +501,58 @@ impl DemuxWorker {
         Ok(())
     }
 
+    /// Before a read of the demuxer: while the byte source would make the
+    /// read wait for the network, decodes the audio backlog into the ring as
+    /// the ring has room, and waits for room (a short timed wait) instead of
+    /// blocking in the read, until bytes arrive (M16 step 2e). A read that
+    /// blocks with up to 2 s of packets in the backlog leaves the ring to run
+    /// dry while the audio is there: at a pause of the network `waiting`
+    /// came about 2 s before Chromium's. When nothing waits for the ring
+    /// (the backlog is empty, or the ring has room and the decoder gives no
+    /// more), the thread reads: it has nothing else to do.
+    ///
+    /// FFmpeg may still block inside one read of the demuxer, when the packet
+    /// needs more bytes than are in its buffer and the source has (the probe
+    /// asks for [`PROBE_MIN_BYTES`] bytes: a packet larger than that, or one that
+    /// straddles the end of the bytes that have arrived while the ring is
+    /// not full); `PipelineStats::mid_packet_blocks` counts it. FFmpeg's
+    /// buffer (64 KiB) may hold packets that the thread has not read: it
+    /// reads them when the ring has room, whether the source is ready or not.
+    fn decode_while_input_is_late(&mut self) -> Result<Flow, MediaError> {
+        let Some(ready) = self.ready.clone() else {
+            return Ok(Flow::Continue);
+        };
+        let shared = Arc::clone(&self.shared);
+        let mut poll = INPUT_POLL;
+        loop {
+            if ready() {
+                shared.progress.packet_read_begins(true);
+                return Ok(Flow::Continue);
+            }
+            shared.progress.packet_read_begins(false);
+            if !self.audio_pending() {
+                return Ok(Flow::Continue);
+            }
+            if let Flow::Interrupted = self.pump_audio(Pump::Free)? {
+                return Ok(Flow::Interrupted);
+            }
+            let st = shared.lock();
+            if interrupted(&st, self.run) {
+                return Ok(Flow::Interrupted);
+            }
+            if !(self.audio_pending() && st.ring_full()) {
+                // Everything that could be decoded is in the ring (or the
+                // decoder has nothing to give): the read may wait now.
+                return Ok(Flow::Continue);
+            }
+            // The ring is full and audio waits: room or bytes end the wait.
+            // A paused element on a silent network keeps the thread here:
+            // the looks come less often the longer it lasts.
+            drop(shared.wait_demux_for(st, self.run, DemuxWait::Ring, Some(poll)));
+            poll = (poll * 2).min(INPUT_POLL_MAX);
+        }
+    }
+
     /// The audio of the ring in milliseconds (for the debug log).
     fn ring_ms(&self) -> u64 {
         self.ring
@@ -499,12 +573,18 @@ impl DemuxWorker {
         }
         let audio_end = self.shared.lock().audio_end_us;
         log::debug!(
-            "media levels: ring {} ms, backlog {} packets {} B {} ms, decoded to {:?} us",
+            "media levels: ring {} ms, backlog {} packets {} B {} ms, decoded to {:?} us, \
+             packet reads {}, blocked inside a packet {}",
             self.ring_ms(),
             self.backlog.len(),
             self.backlog.bytes(),
             self.backlog.media_us() / 1000,
             audio_end,
+            self.shared
+                .counters
+                .packet_reads
+                .load(std::sync::atomic::Ordering::Relaxed),
+            self.shared.progress.mid_packet_blocks(),
         );
     }
 
@@ -988,11 +1068,25 @@ impl DemuxWorker {
     fn end_of_stream(&mut self) -> Result<(), MediaError> {
         self.eof = true;
         self.audio_eof = true;
-        {
+        // A stream that told no duration has one now: the end of its
+        // packets (Chromium: `durationchange` when the connection closes,
+        // before the last seconds play).
+        let stream_end = match (&self.input, self.timeline.duration_us, self.range) {
+            (Input::Demux(_), None, Some((_, end))) if end > 0 => Some(end),
+            _ => None,
+        };
+        let notify = {
             let mut st = self.shared.lock();
             if st.run == self.run {
                 st.buffered_dirty = true;
+                if stream_end.is_some() {
+                    st.eof_duration = stream_end;
+                }
             }
+            stream_end.is_some()
+        };
+        if notify {
+            (self.shared.notify)();
         }
         if self.video_stream.is_some()
             && let Flow::Interrupted = self.push_video(VideoItem::End)?
@@ -1081,11 +1175,12 @@ impl DemuxWorker {
     /// Opens the source and the demuxer again (a stream that cannot seek).
     /// The decoders stay: the streams are the same.
     fn reopen(&mut self) -> Result<(), MediaError> {
-        let (mut demux, _, _) = open_demux(&self.shared, self.run)?;
+        let (mut demux, _, _, ready) = open_demux(&self.shared, self.run)?;
         let video = self.video_stream.is_some();
         let audio = self.audio_stream.is_some();
         demux.select(video, audio)?;
         self.input = Input::Demux(demux);
+        self.ready = ready;
         self.read_any = false;
         Ok(())
     }
@@ -1116,27 +1211,56 @@ impl Drop for DemuxWorker {
 }
 
 /// A byte source that records each read as progress of the pipeline (a
-/// slow source that delivers is not a stalled one).
+/// slow source that delivers is not a stalled one), and the time that a
+/// read waits: the demux thread that waits in the source for data is not a
+/// hung thread ([`Progress::waiting_since`], M16 step 2b).
 struct Counted {
     inner: Box<dyn ByteSource>,
     progress: Arc<Progress>,
+    /// The owner's wake-up, called when a read ends a starved wait.
+    notify: Notify,
+    /// Tells whether the source gives [`PROBE_MIN_BYTES`] bytes without waiting
+    /// (a source that can say), for the count of reads that wait inside a
+    /// packet read ([`Progress::note_source_read`]).
+    probe: Option<ReadyProbe>,
 }
 
 impl ByteSource for Counted {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.inner.read(buf)?;
-        if n > 0 {
-            self.progress.mark();
+        if let Some(probe) = &self.probe {
+            self.progress.note_source_read(probe());
         }
-        Ok(n)
+        self.progress.begin_read();
+        let result = self.inner.read(buf);
+        let got = matches!(result, Ok(n) if n > 0);
+        if self.progress.end_read(got) {
+            (self.notify)();
+        }
+        result
     }
 
+    // A seek and the size of a network source wait for a response too (the
+    // open asks for the size before it reads).
     fn seek(&mut self, pos: u64) -> io::Result<u64> {
-        self.inner.seek(pos)
+        self.progress.begin_read();
+        let result = self.inner.seek(pos);
+        if self.progress.end_read(false) {
+            (self.notify)();
+        }
+        result
     }
 
     fn size(&mut self) -> Option<u64> {
-        self.inner.size()
+        self.progress.begin_read();
+        let size = self.inner.size();
+        if self.progress.end_read(false) {
+            (self.notify)();
+        }
+        size
+    }
+
+    fn ready_probe(&self, min_bytes: usize) -> Option<ReadyProbe> {
+        self.inner.ready_probe(min_bytes)
     }
 }
 
@@ -1148,6 +1272,8 @@ struct Opened {
     tl: Timeline,
     video_decoder: Option<VideoDecoder>,
     audio: Option<AudioDecoder>,
+    /// See [`DemuxWorker::ready`].
+    ready: Option<ReadyProbe>,
 }
 
 /// Opens the input of `run`: the demuxer of a byte source, or the packet
@@ -1160,7 +1286,7 @@ fn open_input(shared: &Shared, run: u64) -> Result<Opened, MediaError> {
     if let Some(source) = feed {
         return open_feed(shared, &source);
     }
-    let (mut demux, video_on, audio_on) = open_demux(shared, run)?;
+    let (mut demux, video_on, audio_on, ready) = open_demux(shared, run)?;
     let info = demux.info().clone();
     let tl = timeline(&info);
     let video_decoder = if video_on {
@@ -1179,6 +1305,7 @@ fn open_input(shared: &Shared, run: u64) -> Result<Opened, MediaError> {
         tl,
         video_decoder,
         audio,
+        ready,
     })
 }
 
@@ -1217,17 +1344,33 @@ fn open_feed(shared: &Shared, source: &FeedSource) -> Result<Opened, MediaError>
         },
         video_decoder,
         audio: audio_decoder,
+        ready: None,
     })
 }
 
 /// Opens the source and the demuxer of `run`, and selects the tracks that
 /// play.
-fn open_demux(shared: &Shared, run: u64) -> Result<(Demux, bool, bool), MediaError> {
-    let source = match &mut *shared.input.lock().unwrap_or_else(PoisonError::into_inner) {
+fn open_demux(
+    shared: &Shared,
+    run: u64,
+) -> Result<(Demux, bool, bool, Option<ReadyProbe>), MediaError> {
+    // A test makes this block, as a thread that makes no progress and is not
+    // waiting for input would (M16 step 2b).
+    if let Some(hook) = &shared.hang_hook {
+        hook();
+    }
+    // The open of a network source waits for the response: a server that
+    // sends nothing, not even the head, is a wait for input as well (M16
+    // step 2b).
+    shared.progress.begin_read();
+    let opened = match &mut *shared.input.lock().unwrap_or_else(PoisonError::into_inner) {
         InputSpec::Bytes(opener) => opener.open(),
         InputSpec::Feed(_) => Err(io::Error::other("a media source has no byte source")),
+    };
+    if shared.progress.end_read(false) {
+        (shared.notify)();
     }
-    .map_err(|e| MediaError::Source(format!("cannot open the source: {e}")))?;
+    let source = opened.map_err(|e| MediaError::Source(format!("cannot open the source: {e}")))?;
     if shared.lock().run != run {
         // The run ended while the source opened: its cancel may have come
         // before the open, which undoes a cancel (a net source resumes).
@@ -1237,9 +1380,12 @@ fn open_demux(shared: &Shared, run: u64) -> Result<(Demux, bool, bool), MediaErr
         }
         return Err(MediaError::Source("the pipeline closed".to_owned()));
     }
+    let probe = source.ready_probe(PROBE_MIN_BYTES);
     let source = Box::new(Counted {
         inner: source,
         progress: Arc::clone(&shared.progress),
+        notify: Arc::clone(&shared.notify),
+        probe: probe.clone(),
     });
     let mut demux = Demux::open(source)?;
     let (want_video, want_audio) = shared.tracks;
@@ -1250,7 +1396,7 @@ fn open_demux(shared: &Shared, run: u64) -> Result<(Demux, bool, bool), MediaErr
     let audio_on = has_audio && (want_audio || !has_video);
     let video_on = has_video && (want_video || !audio_on);
     demux.select(video_on, audio_on)?;
-    Ok((demux, video_on, audio_on))
+    Ok((demux, video_on, audio_on, probe))
 }
 
 #[cfg(test)]
@@ -1279,6 +1425,7 @@ mod tests {
                 max_packet_bytes: MAX_PACKET_BYTES,
                 stall_limit: STALL_LIMIT,
                 painted: true,
+                hang_hook: None,
             },
         ));
         let held: Arc<Mutex<Option<Slot>>> = Arc::default();

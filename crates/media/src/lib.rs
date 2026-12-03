@@ -58,7 +58,7 @@ pub use info::{
 };
 pub use origin::{Timeline, timeline};
 pub use ring::{RingBase, SampleRing};
-pub use source::{ByteSource, FileSource, MemorySource};
+pub use source::{ByteSource, FileSource, MemorySource, ReadyProbe};
 
 #[cfg(feature = "net")]
 pub use net_source::NetSource;

@@ -23,7 +23,34 @@ pub trait ByteSource: Send {
     /// The size in bytes, when it is known and the source can seek. `None`
     /// makes the demuxer read the source as a stream (no seeking).
     fn size(&mut self) -> Option<u64>;
+
+    /// A function that tells, from any thread, whether the next reads of
+    /// this source give `min_bytes` bytes without waiting (or reach the end,
+    /// or fail at once): M16 step 2e. The demux thread asks it between two
+    /// reads of the demuxer (the source itself is inside FFmpeg then) and
+    /// decodes its audio backlog instead of blocking in a read that waits
+    /// for the network. `None` (the default): the source never waits, or
+    /// cannot say; the thread reads as before.
+    fn ready_probe(&self, min_bytes: usize) -> Option<ReadyProbe> {
+        let _ = min_bytes;
+        None
+    }
 }
+
+/// See [`ByteSource::ready_probe`]. The same type as
+/// `swb_net::media::ReadyProbe` (this crate must build without `swb-net`,
+/// so it defines its own alias).
+pub type ReadyProbe = Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// The bytes that a source that can say whether it is ready
+/// ([`ByteSource::ready_probe`]) must have for the probe to say yes (M16 step
+/// 2e): more than the audio packets of the streams that swb plays, so that a
+/// few bytes of a packet that has not arrived do not make the demuxer block
+/// in the read of that packet. (Reads are not cut to it: FFmpeg's buffer of
+/// 64 KiB lets the mov demuxer seek back in a small file that a server sends
+/// without `Range`.)
+#[cfg(feature = "ffmpeg")]
+pub(crate) const PROBE_MIN_BYTES: usize = 4096;
 
 /// A local file (seekable).
 pub struct FileSource {

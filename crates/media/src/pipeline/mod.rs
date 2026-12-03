@@ -48,7 +48,16 @@
 //!
 //! **No progress** (ADR 0047 section 11): a pipeline that needs data and
 //! made no progress for 10 s fails with a decode error; its threads are
-//! detached (`watchdog.rs`).
+//! detached (`watchdog.rs`). A demux thread that waits in the byte source
+//! for data that has not come is not a hang (M16 step 2b): it never fails the
+//! run; after the limit the pipeline is *starved*
+//! ([`Pipeline::input_starved`]) and has no pending work, so that an owner
+//! in virtual time goes on ([`Pipeline::input_waiting`] tells that the
+//! thread waits; the owner sees the bytes that arrive in the byte source's
+//! own counter). Under contention the limit applies after all: when another
+//! pipeline waits for a place and none is free, the pipeline whose wait is
+//! the oldest and has lasted for the limit fails with a network error
+//! (`slots.rs`, "Silent servers").
 //!
 //! All times are microseconds: media times on the element's timeline
 //! ([`Timeline`]), clock times on the owner's clock.
@@ -64,8 +73,8 @@ mod update;
 mod video;
 mod watchdog;
 
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use tiny_skia::Pixmap;
@@ -76,6 +85,7 @@ pub use slots::{FRAME_BUDGET_BYTES, MAX_DETACHED_THREADS, MAX_OPEN_PIPELINES, Pi
 
 use self::opener::InputSpec;
 use self::shared::{MAX_PACKET_BYTES, STALL_LIMIT, SeekCmd, Settings, Shared, State, ThreadEvent};
+use self::slots::Reclaim;
 use crate::clock::{ClockSource, MediaClock};
 use crate::feed::FeedSource;
 use crate::mse::FeedWaker;
@@ -88,6 +98,14 @@ pub const TIMEUPDATE_INTERVAL_US: i64 = 250_000;
 /// After an underrun, playback resumes when this much audio is decoded
 /// past the media time (or the audio ended, or the ring is full).
 const RESUME_AHEAD_US: i64 = 250_000;
+/// The most that the resume lead grows to (the ring holds about this much,
+/// and a full ring resumes anyway).
+const RESUME_AHEAD_MAX_US: i64 = 1_000_000;
+/// The least that a lead that grew has (500 ms: the first growth).
+const RESUME_AHEAD_GROWN_US: i64 = 500_000;
+/// Playback this long (media time) without an underrun resets the resume
+/// lead to [`RESUME_AHEAD_US`].
+const RESUME_CALM_US: i64 = 30_000_000;
 
 /// Who consumes the samples of the ring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -140,6 +158,13 @@ pub struct PipelineOptions {
     /// sets false, so that no frame is converted before its first
     /// `set_painted`.
     pub painted: bool,
+    /// Exists for tests only (the product never sets it): called on the
+    /// demux thread before the byte source opens. A test makes it block, to
+    /// simulate a thread that makes no progress and does not wait for input
+    /// (a decoder that hangs): a wait in the byte source is not a hang
+    /// (M16 step 2b), so no source can stand for one.
+    #[doc(hidden)]
+    pub hang_hook: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl PipelineOptions {
@@ -157,6 +182,7 @@ impl PipelineOptions {
             packet_bytes: MAX_PACKET_BYTES,
             stall_limit: STALL_LIMIT,
             painted: true,
+            hang_hook: None,
         }
     }
 }
@@ -216,6 +242,14 @@ pub enum Report {
     Ended {
         /// The media time at the end.
         media_us: i64,
+    },
+    /// A stream that had no duration reached its end: the demuxer read the
+    /// last packet and the byte source ended (a live stream that the server
+    /// closed). `duration_us` is the end of its packets; from now on it is
+    /// the pipeline's duration and its end (`durationchange`, M16 step 2b).
+    Duration {
+        /// The media time at the end of the data.
+        duration_us: i64,
     },
     /// The pipeline failed and stopped; [`MediaError::element_code`] gives
     /// the code of `MediaError`.
@@ -281,6 +315,12 @@ pub struct PipelineStats {
     /// Decoders opened for a new configuration of a media source, video and
     /// audio (M15 step 3b2; not the decoders of the open).
     pub decoder_switches: u64,
+    /// Packet reads of the demuxer (M16 step 2e).
+    pub packet_reads: u64,
+    /// Reads of the byte source that waited for the network inside a packet
+    /// read that had begun when the source was ready: the demuxer needed
+    /// more bytes than were there for one packet (M16 step 2e).
+    pub mid_packet_blocks: u64,
 }
 
 /// Where the pipeline is.
@@ -316,6 +356,17 @@ pub struct Pipeline {
     playing: bool,
     seeking: Option<Seeking>,
     underrun: bool,
+    /// The audio that must be decoded past the position before playback
+    /// resumes after an underrun. It starts at [`RESUME_AHEAD_US`] and
+    /// doubles (up to [`RESUME_AHEAD_MAX_US`]) at an underrun that the network
+    /// caused: a stream that is sent at its bit rate runs dry again with a
+    /// small lead (M16 step 2e fix; Chromium's lead after a stall grows the
+    /// same way). A seek, a new run and [`RESUME_CALM_US`] of playback without
+    /// an underrun reset it.
+    resume_ahead_us: i64,
+    /// The media time of the last underrun, resume or seek: the start of the
+    /// calm stretch for [`RESUME_CALM_US`].
+    calm_from_us: i64,
     /// The clock ran past the audio while the pipeline was stalled on its
     /// owner: until the audio covers the media time again, only the video
     /// can stop the clock.
@@ -434,12 +485,14 @@ impl Pipeline {
             packet_bytes,
             stall_limit,
             painted,
+            hang_hook,
         } = options;
         let settings = Settings {
             tracks: (video, audio),
             max_packet_bytes: packet_bytes,
             stall_limit,
             painted,
+            hang_hook,
         };
         let shared = Arc::new(Shared::new(input, slots, notify, &settings));
         let mut p = Pipeline {
@@ -453,6 +506,8 @@ impl Pipeline {
             playing: false,
             seeking: None,
             underrun: false,
+            resume_ahead_us: RESUME_AHEAD_US,
+            calm_from_us: 0,
             audio_gap: false,
             ended: false,
             output,
@@ -483,6 +538,7 @@ impl Pipeline {
     fn start_run(&mut self) {
         self.phase = Phase::Running;
         self.audio_gap = false;
+        self.reset_resume_lead(self.position);
         let run = {
             let mut st = self.shared.lock();
             st.run += 1;
@@ -496,6 +552,8 @@ impl Pipeline {
             st.run
         };
         let weak = Arc::downgrade(&self.shared);
+        let reclaim: Weak<dyn Reclaim> = weak.clone();
+        self.shared.slots.register(self.shared.id, reclaim);
         self.shared.slots.acquire(
             self.shared.id,
             Arc::clone(&self.shared.notify),
@@ -603,6 +661,27 @@ impl Pipeline {
     /// failure continues the same points.
     pub fn next_timeupdate(&self) -> Option<i64> {
         self.next_timeupdate
+    }
+
+    /// The audio that must be decoded past the position for the next resume
+    /// after an underrun, in microseconds (for tests and measurements).
+    pub fn resume_lead_us(&self) -> i64 {
+        self.resume_ahead_us
+    }
+
+    /// Whether the demux thread waits in the byte source for data now (a
+    /// read that has not returned). It is not a hang: the no-progress limit
+    /// does not fail the pipeline for it (ADR 0047 section 11).
+    pub fn input_waiting(&self) -> bool {
+        self.phase == Phase::Running && self.shared.progress.waiting_since().is_some()
+    }
+
+    /// Whether the demux thread has waited for data for the no-progress
+    /// limit: the pipeline then has no pending work
+    /// ([`Pipeline::has_pending_work`]), so that an owner in virtual time
+    /// goes on; a read that returns clears it and calls the notify.
+    pub fn input_starved(&self) -> bool {
+        self.shared.progress.starved()
     }
 
     /// Whether the pipeline failed.
@@ -796,6 +875,8 @@ impl Pipeline {
             pixmap_bytes: self.shared.pool.live_bytes(),
             frames_over_budget: c.frames_over_budget.load(Ordering::Relaxed),
             decoder_switches: c.decoder_switches.load(Ordering::Relaxed),
+            packet_reads: c.packet_reads.load(Ordering::Relaxed),
+            mid_packet_blocks: self.shared.progress.mid_packet_blocks(),
         }
     }
 
@@ -971,6 +1052,7 @@ impl Pipeline {
         self.position = target_us;
         self.clock.set(target_us);
         self.underrun = false;
+        self.reset_resume_lead(target_us);
         self.audio_gap = false;
         self.ended = false;
         self.next_timeupdate = None;

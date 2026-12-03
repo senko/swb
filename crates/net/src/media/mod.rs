@@ -36,11 +36,22 @@
 //! the page (512 MiB); a job that cannot reserve a block waits (`stalled`
 //! in [`MediaStats`]).
 //!
+//! **Partial blocks (M16 step 2c).** The block that the job fills is
+//! readable up to the bytes that have arrived: a read at the live edge of a
+//! stream (or of a slow body) returns what is there instead of waiting for
+//! 64 KiB. Each network read adds its bytes under the lock and wakes the
+//! readers. The block is the unit of eviction and of the budget only when
+//! it is complete; a job that is replaced or cancelled drops its partial
+//! block (see [`cache`]).
+//!
 //! **Failures.** A body that ends or fails before the end of the file is
 //! requested again at the block that was not complete, up to three times
 //! in a row without a completed block; then the resource fails. A failed
 //! resource still serves the blocks that it has. A stream (no `Range`)
-//! cannot reopen: its failure ends it at that point.
+//! cannot reopen: an error of its connection (not a clean end of the body)
+//! makes the reader wait, as for a slow network, until the load is
+//! cancelled (`connection_lost` in [`MediaStats`]); a clean end of the
+//! body is the end of the resource.
 //!
 //! [`size`]: MediaResource::size
 
@@ -53,7 +64,7 @@ mod tests;
 use std::fs::File;
 use std::io;
 use std::os::unix::fs::FileExt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -145,6 +156,12 @@ pub struct MediaStats {
     pub cached_bytes: usize,
     /// The most bytes that the cache held at one time.
     pub peak_cached_bytes: usize,
+    /// The bytes that the network delivered so far, counted as they arrive
+    /// (also those that a job discards): it never decreases, also at the
+    /// cache's cap, so a stream that delivers moves it (M16 step 2b: an
+    /// owner that asks whether the server is quiet, and the time of the
+    /// last data for `stalled`).
+    pub received_bytes: u64,
     /// The requests sent (HTTP) so far.
     pub requests: u64,
     /// True while a job waits for room in the cache or the page budget.
@@ -159,6 +176,11 @@ pub struct MediaStats {
     /// for bytes in memory (nothing is fetched). The element's `suspend`
     /// event (HTML: the user agent stops fetching) is the first idle.
     pub idle: bool,
+    /// True when the connection of a stream failed (an error, not the end
+    /// of the body). A read at the end of the received bytes then waits
+    /// until the load is cancelled, as for a slow network (M16 step 2c;
+    /// Chromium reconnects and fires no `error`). `idle` is false.
+    pub connection_lost: bool,
 }
 
 /// Where the resource is.
@@ -226,6 +248,9 @@ pub(crate) struct State {
     /// seek that opens a new request starts it at 0; the reopening after a
     /// failed read goes on counting.
     pub(crate) discarded: u64,
+    /// The connection of a stream failed (not a clean end of the body): the
+    /// reader waits as for a slow network until the load is cancelled.
+    pub(crate) connection_lost: bool,
 }
 
 /// The most bytes that a job may read and discard to reach the block that
@@ -238,6 +263,14 @@ pub(crate) struct State {
 pub const MAX_DISCARDED_BYTES: u64 = 256 << 20;
 
 impl State {
+    /// Starts a new epoch: the job of the old one is stale. The block that
+    /// it fills is dropped now, so that no block that did not complete is
+    /// ever read as a complete one, and a stale job never touches the cache.
+    fn next_epoch(&mut self) {
+        self.epoch += 1;
+        self.cache.drop_partial();
+    }
+
     /// The first response arrived.
     pub(crate) fn apply_first(&mut self, url: &Url, response: FirstResponse) {
         self.final_url = url.clone();
@@ -325,7 +358,7 @@ impl State {
             Some(job) => action.release.clone_from(&job.slot),
             None => {}
         }
-        self.epoch += 1;
+        self.next_epoch();
         self.job = Some(JobInfo {
             cur: want,
             sequential: false,
@@ -334,6 +367,16 @@ impl State {
         action.spawn = Some(Job::new(Arc::clone(inner), self.epoch, false));
         action
     }
+}
+
+/// What a read found at its position.
+enum Found {
+    /// This many bytes, copied.
+    Bytes(usize),
+    /// The last block ended at this byte.
+    End(u64),
+    /// The position is at the end of the bytes that have arrived.
+    Edge,
 }
 
 /// Work that the lock holder hands to its caller.
@@ -357,6 +400,9 @@ pub(crate) struct Inner {
     pool: Arc<MediaPool>,
     /// The owner's wake-up ([`MediaHandle::set_notify`]).
     owner: Mutex<Option<OwnerNotify>>,
+    /// The bytes that the network delivered ([`MediaStats::received_bytes`]);
+    /// outside the lock, so that the job counts each read without it.
+    received: AtomicU64,
 }
 
 /// A callback that tells the owner of a resource that its state changed.
@@ -365,6 +411,11 @@ pub type OwnerNotify = Arc<dyn Fn() + Send + Sync>;
 impl Inner {
     pub(crate) fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Counts `n` bytes that the network delivered ([`MediaStats::received_bytes`]).
+    pub(crate) fn count_received(&self, n: usize) {
+        self.received.fetch_add(n as u64, Ordering::Relaxed);
     }
 
     /// Wakes the reader and the owner: a block, the end, a failure, the
@@ -389,7 +440,7 @@ impl Inner {
 
     /// The job that sends the first request, as the current job of `st`.
     fn first_job(this: &Arc<Self>, st: &mut State) -> Job {
-        st.epoch += 1;
+        st.next_epoch();
         st.job = Some(JobInfo {
             cur: 0,
             sequential: false,
@@ -444,7 +495,7 @@ impl Inner {
             st.cancelled = true;
             // The running job is stale for good: a `resume` must not revive
             // a job that sits in a network call (it starts a new one).
-            st.epoch += 1;
+            st.next_epoch();
             st.job.take().and_then(|job| job.slot)
         };
         self.reader_cv.notify_all();
@@ -483,31 +534,45 @@ impl Inner {
                 return Ok(0);
             }
             let (index, offset) = (*pos / BLOCK_U64, (*pos % BLOCK_U64) as usize);
-            if let Some(block) = st.cache.get(index) {
-                if let Some(since) = waiting_since
-                    && since.elapsed() >= READ_WAIT_LOG
-                {
-                    debug!(
-                        "media read waited {} ms for the block at {} (cache {} B)",
-                        since.elapsed().as_millis(),
-                        index * BLOCK_U64,
-                        st.cache.reserved(),
-                    );
+            // The bytes at the position: of a complete block, or of the
+            // partial block up to what has arrived (M16 step 2c).
+            let found = st.cache.readable(index).map(|(block, complete)| {
+                match block.get(offset..).filter(|rest| !rest.is_empty()) {
+                    Some(rest) => {
+                        let n = rest.len().min(buf.len());
+                        buf[..n].copy_from_slice(&rest[..n]);
+                        Found::Bytes(n)
+                    }
+                    // A complete block shorter than `BLOCK` is the last one.
+                    None if complete => Found::End(index * BLOCK_U64 + block.len() as u64),
+                    // The reader is at the live edge: wait for more bytes.
+                    None => Found::Edge,
                 }
-                let Some(rest) = block.get(offset..).filter(|rest| !rest.is_empty()) else {
-                    // A block shorter than `BLOCK` is the last one.
-                    let end = index * BLOCK_U64 + block.len() as u64;
+            });
+            match found {
+                Some(Found::Bytes(n)) => {
+                    if let Some(since) = waiting_since
+                        && since.elapsed() >= READ_WAIT_LOG
+                    {
+                        debug!(
+                            "media read waited {} ms for the bytes at {} (cache {} B)",
+                            since.elapsed().as_millis(),
+                            *pos,
+                            st.cache.reserved(),
+                        );
+                    }
+                    *pos += n as u64;
+                    st.pos = *pos;
+                    let st = self.kick(st);
+                    drop(st);
+                    self.job_cv.notify_all();
+                    return Ok(n);
+                }
+                Some(Found::End(end)) => {
                     st.end.get_or_insert(end);
                     return Ok(0);
-                };
-                let n = rest.len().min(buf.len());
-                buf[..n].copy_from_slice(&rest[..n]);
-                *pos += n as u64;
-                st.pos = *pos;
-                let st = self.kick(st);
-                drop(st);
-                self.job_cv.notify_all();
-                return Ok(n);
+                }
+                Some(Found::Edge) | None => {}
             }
             if let Status::Failed(error) = &st.status {
                 return Err(io::Error::other(error.to_string()));
@@ -520,6 +585,50 @@ impl Inner {
                 .wait(st)
                 .unwrap_or_else(PoisonError::into_inner);
         }
+    }
+
+    /// Whether reads from `pos` give `min_bytes` bytes without waiting for
+    /// the network (M16 step 2e): the bytes of the complete blocks and of the
+    /// partial block up to what has arrived, in a row from `pos`; or `pos`
+    /// reaches the end of the resource within them, or a read fails at once
+    /// (cancelled, failed). False while the first response is on its way and
+    /// at the end of the bytes that have arrived when fewer than `min_bytes`
+    /// are left. It starts no job: a read that waits does.
+    fn ready_at(&self, pos: u64, min_bytes: usize) -> bool {
+        let st = self.lock();
+        if st.cancelled || matches!(st.status, Status::Failed(_)) {
+            return true;
+        }
+        if matches!(st.status, Status::Opening) {
+            return false;
+        }
+        let mut have = 0usize;
+        let mut at = pos;
+        while have < min_bytes {
+            if st.end.is_some_and(|end| at >= end) {
+                return true;
+            }
+            let (index, offset) = (at / BLOCK_U64, (at % BLOCK_U64) as usize);
+            let Some((block, complete)) = st.cache.readable(index) else {
+                return false;
+            };
+            let rest = block.len().saturating_sub(offset);
+            if rest == 0 {
+                // A complete block that is shorter than `BLOCK` is the last.
+                return complete;
+            }
+            have += rest;
+            at += rest as u64;
+            if !complete {
+                break;
+            }
+            if block.len() < BLOCK {
+                // The last block of the resource: its end is the end of
+                // the bytes (also when `st.end` is not known yet).
+                return true;
+            }
+        }
+        have >= min_bytes
     }
 
     fn seek(self: &Arc<Self>, pos: u64) -> io::Result<u64> {
@@ -555,11 +664,14 @@ impl Inner {
         MediaStats {
             cached_bytes: st.cache.reserved(),
             peak_cached_bytes: st.cache.peak(),
+            received_bytes: self.received.load(Ordering::Relaxed),
             requests: st.requests,
             stalled: st.stalled,
             seekable: st.seekable,
             size: st.size,
-            idle: st.job.is_none(),
+            // A lost stream has no job but still waits (it is not idle).
+            idle: st.job.is_none() && !st.connection_lost,
+            connection_lost: st.connection_lost,
         }
     }
 }
@@ -613,7 +725,14 @@ impl Drop for Control {
 pub struct MediaResource {
     control: Arc<Control>,
     pos: u64,
+    /// `pos`, copied after each `read` and `seek`, for [`ReadyProbe`]s (they
+    /// run on the same thread between two reads, but outside the reader).
+    shared_pos: Arc<AtomicU64>,
 }
+
+/// A function that tells whether the next reads of a resource give enough
+/// bytes without waiting for the network ([`MediaResource::ready_probe`]).
+pub type ReadyProbe = Arc<dyn Fn() -> bool + Send + Sync>;
 
 /// The owner's handle to a resource: cancel from any thread, the read-ahead,
 /// the state, and more readers. Dropping the last handle and reader
@@ -631,6 +750,7 @@ impl MediaResource {
                 cancelled: AtomicBool::new(false),
             }),
             pos: 0,
+            shared_pos: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -676,6 +796,7 @@ impl MediaResource {
                 requests: 0,
                 stalled: false,
                 discarded: 0,
+                connection_lost: false,
             }),
             reader_cv: Condvar::new(),
             job_cv: Condvar::new(),
@@ -684,6 +805,7 @@ impl MediaResource {
             template: request,
             pool,
             owner: Mutex::new(None),
+            received: AtomicU64::new(0),
         });
         inner.start();
         MediaResource::new(Kind::Net(inner))
@@ -701,7 +823,11 @@ impl MediaResource {
     pub fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let control = Arc::clone(&self.control);
         match &control.kind {
-            Kind::Net(inner) => inner.read(&mut self.pos, buf),
+            Kind::Net(inner) => {
+                let result = inner.read(&mut self.pos, buf);
+                self.shared_pos.store(self.pos, Ordering::Relaxed);
+                result
+            }
             Kind::File { file, .. } => {
                 if control.cancelled.load(Ordering::Relaxed) {
                     return Err(cancelled());
@@ -741,7 +867,26 @@ impl MediaResource {
             Kind::Failed(error) => return Err(io::Error::other(error.to_string())),
         }
         self.pos = pos;
+        self.shared_pos.store(pos, Ordering::Relaxed);
         Ok(pos)
+    }
+
+    /// A function that tells whether the next reads of this reader give
+    /// `min_bytes` bytes without waiting for the network (M16 step 2e; see
+    /// `Inner::ready_at`): the bytes are there (also those of a block that
+    /// is still arriving), the end is within them, or a read fails at once.
+    /// It may run on any thread, but it follows the position of this
+    /// reader; `None` for a resource that never waits (a file, bytes in
+    /// memory, a failed one).
+    pub fn ready_probe(&self, min_bytes: usize) -> Option<ReadyProbe> {
+        let Kind::Net(inner) = &self.control.kind else {
+            return None;
+        };
+        let inner = Arc::clone(inner);
+        let pos = Arc::clone(&self.shared_pos);
+        Some(Arc::new(move || {
+            inner.ready_at(pos.load(Ordering::Relaxed), min_bytes)
+        }))
     }
 
     /// The size in bytes, when known and the resource can seek. Waits for
@@ -789,6 +934,7 @@ impl MediaHandle {
         MediaResource {
             control: Arc::clone(&self.control),
             pos: 0,
+            shared_pos: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -827,29 +973,35 @@ impl MediaHandle {
             Kind::File { size, .. } => MediaStats {
                 cached_bytes: 0,
                 peak_cached_bytes: 0,
+                received_bytes: 0,
                 requests: 0,
                 stalled: false,
                 seekable: true,
                 size: Some(*size),
                 idle: true,
+                connection_lost: false,
             },
             Kind::Memory(data) => MediaStats {
                 cached_bytes: 0,
                 peak_cached_bytes: 0,
+                received_bytes: 0,
                 requests: 0,
                 stalled: false,
                 seekable: true,
                 size: Some(data.len() as u64),
                 idle: true,
+                connection_lost: false,
             },
             Kind::Failed(_) => MediaStats {
                 cached_bytes: 0,
                 peak_cached_bytes: 0,
+                received_bytes: 0,
                 requests: 0,
                 stalled: false,
                 seekable: false,
                 size: None,
                 idle: true,
+                connection_lost: false,
             },
         }
     }

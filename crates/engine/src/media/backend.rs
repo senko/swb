@@ -38,6 +38,12 @@ pub(crate) struct MediaContext {
     /// The budget of retained frames of each document, in bytes (M14
     /// feature 10a; [`crate::Page::set_retained_frame_budget`] for tests).
     retained_budget: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// The no-progress limit of the pipelines that start from now on, in
+    /// milliseconds; 0: the default (10 s, ADR 0047 section 11). With a
+    /// source that waits for the network the limit is also the real time
+    /// after which virtual time goes on ([`crate::Page::set_media_stall_limit`],
+    /// a test hook).
+    stall_limit_ms: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl MediaContext {
@@ -57,7 +63,28 @@ impl MediaContext {
             retained_budget: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(
                 super::RETAINED_FRAME_BUDGET,
             )),
+            stall_limit_ms: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
+    }
+
+    /// The no-progress limit of new pipelines, if a test set one.
+    #[cfg_attr(not(feature = "media"), allow(dead_code))]
+    pub(crate) fn stall_limit(&self) -> Option<std::time::Duration> {
+        match self
+            .stall_limit_ms
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            0 => None,
+            ms => Some(std::time::Duration::from_millis(ms)),
+        }
+    }
+
+    /// Sets the no-progress limit of the pipelines that start from now on
+    /// (zero: the default).
+    pub(crate) fn set_stall_limit(&self, limit: std::time::Duration) {
+        let ms = u64::try_from(limit.as_millis()).unwrap_or(u64::MAX);
+        self.stall_limit_ms
+            .store(ms, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The budget of retained frames of each document, in bytes.
@@ -205,6 +232,9 @@ pub(crate) enum Note {
     Resumed,
     /// Playback reached the end of the media.
     Ended,
+    /// A stream that had no duration ended: its duration in seconds
+    /// (`durationchange`; M16 step 2b).
+    Duration(f64),
     /// A frame of this natural size became current (a `MediaSource`: the
     /// size can change at a new initialization segment; M15 step 3b2).
     Resize((u32, u32)),
@@ -421,6 +451,37 @@ mod stub {
             false
         }
 
+        /// No byte source, no bytes.
+        pub(crate) fn net_received(&self) -> u64 {
+            0
+        }
+
+        /// No byte source, nothing to observe.
+        pub(crate) fn observe_net(&mut self) {}
+
+        /// No byte source, the owner waits for none.
+        pub(crate) fn net_held(&self, _meta_known: bool, _suspend_sent: bool) -> bool {
+            false
+        }
+
+        /// No byte source, nothing to wait for.
+        pub(crate) fn await_net(&self) {}
+
+        /// No pipeline, nothing waits for input.
+        pub(crate) fn input_waiting(&self) -> bool {
+            false
+        }
+
+        /// No pipeline, nothing waits for input.
+        pub(crate) fn input_starved(&self) -> bool {
+            false
+        }
+
+        /// No byte source, nothing is quiet.
+        pub(crate) fn net_quiet(&self) -> bool {
+            false
+        }
+
         /// Whether the data is enough to play through (it needs data
         /// otherwise).
         pub(crate) fn enough(&self) -> bool {
@@ -615,12 +676,49 @@ mod real {
         /// `play()` came and the output was not asked since: the next
         /// request may try a failed output again.
         retry_output: bool,
+        /// What the owner saw of the bytes that the network delivered
+        /// ([`Fetch::observe_net`], [`Fetch::net_quiet`]).
+        quiet: QuietWatch,
+        /// The pipeline's no-progress limit.
+        stall_limit: std::time::Duration,
     }
 
     fn read_ahead(preload: Preload) -> ReadAhead {
         match preload {
             Preload::Metadata => ReadAhead::METADATA,
             Preload::Auto => ReadAhead::AUTO,
+        }
+    }
+
+    /// The bytes that the network delivered as the owner last saw them, and
+    /// the (real) time of the look at which that number last changed. The
+    /// count never decreases and moves with every network read, so a stream
+    /// that delivers (also at the cache's cap, or a few KiB at a time) is
+    /// never quiet; one that stopped is, a limit after its last byte.
+    #[derive(Default)]
+    struct QuietWatch(Option<(u64, std::time::Instant)>);
+
+    impl QuietWatch {
+        /// Records a look at `now` that saw `received` bytes.
+        fn observe(&mut self, received: u64, now: std::time::Instant) {
+            match self.0 {
+                Some((last, _)) if last == received => {}
+                _ => self.0 = Some((received, now)),
+            }
+        }
+
+        /// Whether the count stood still for `limit` up to `now`. `received`
+        /// is the count now: bytes that came after the last look end the
+        /// quiet (the look may be older than the query).
+        fn quiet(
+            &self,
+            now: std::time::Instant,
+            limit: std::time::Duration,
+            received: u64,
+        ) -> bool {
+            self.0.is_some_and(|(last, since)| {
+                last == received && now.saturating_duration_since(since) >= limit
+            })
         }
     }
 
@@ -649,6 +747,10 @@ mod real {
             // Painted from the open; the first layout without a box for the
             // element says otherwise (`DocumentState::update_media_visibility`).
             options.painted = true;
+            if let Some(limit) = ctx.stall_limit() {
+                options.stall_limit = limit;
+            }
+            let stall_limit = options.stall_limit;
             let pipeline = Pipeline::open(SourceOpener::net(handle.clone()), options);
             Fetch {
                 pipeline,
@@ -664,6 +766,8 @@ mod real {
                 waker: loader.waker(),
                 audio: None,
                 retry_output: false,
+                quiet: QuietWatch::default(),
+                stall_limit,
             }
         }
 
@@ -706,6 +810,9 @@ mod real {
                 waker: loader.waker(),
                 audio: None,
                 retry_output: false,
+                quiet: QuietWatch::default(),
+                // No byte source: nothing is quiet.
+                stall_limit: std::time::Duration::ZERO,
             })
         }
 
@@ -873,6 +980,10 @@ mod real {
                     Report::Underrun { .. } => self.notes.push_back(Note::Underrun),
                     Report::Resumed { .. } => self.notes.push_back(Note::Resumed),
                     Report::Ended { .. } => self.notes.push_back(Note::Ended),
+                    Report::Duration { duration_us } => {
+                        self.notes
+                            .push_back(Note::Duration(us_to_seconds(duration_us)));
+                    }
                     Report::Resize { size } => self.notes.push_back(Note::Resize(size)),
                     // Buffered ranges are read live.
                     Report::Buffered(_) => {}
@@ -947,13 +1058,96 @@ mod real {
                 return false;
             };
             let stats = handle.stats();
-            !(stats.idle || stats.cached_bytes >= SETTLE_BYTES)
+            // A source that delivers nothing for the pipeline's limit has
+            // settled too: nothing more comes (M16 step 2b). Until then the
+            // owner waits, and the limit applies.
+            !(stats.idle
+                || stats.cached_bytes >= SETTLE_BYTES
+                || self.pipeline.input_starved()
+                || self.net_quiet())
+        }
+
+        /// The owner's look at the byte source (called at each step of the
+        /// element, M16 step 2b): records the bytes that the network
+        /// delivered, for [`Fetch::net_quiet`]. It changes nothing else.
+        pub(crate) fn observe_net(&mut self) {
+            if let Some(handle) = &self.handle {
+                self.quiet
+                    .observe(handle.stats().received_bytes, std::time::Instant::now());
+            }
+        }
+
+        /// Whether the owner waits for the byte source (in virtual time it
+        /// holds the page while the source is neither idle, starved nor
+        /// quiet): the metadata waits for the source to settle
+        /// ([`Fetch::net_unsettled`]), or the `suspend` of the network is due
+        /// (`meta_known`: the element has its metadata; `suspend_sent`: it
+        /// sent `suspend`). A query.
+        pub(crate) fn net_held(&self, meta_known: bool, suspend_sent: bool) -> bool {
+            let Some(handle) = &self.handle else {
+                return false;
+            };
+            let stats = handle.stats();
+            let holds = if meta_known {
+                !suspend_sent
+            } else {
+                matches!(self.notes.front(), Some(Note::Metadata(_)))
+                    && stats.cached_bytes < SETTLE_BYTES
+            };
+            holds && !stats.idle && !self.pipeline.input_starved() && !self.net_quiet()
+        }
+
+        /// The owner waits for the byte source ([`Fetch::net_held`]): the
+        /// pipeline's no-progress limit applies as for pending work, and its
+        /// watchdog wakes the owner after the limit (virtual time then goes
+        /// on). Like [`Fetch::pending`] it registers the owner's need, so it
+        /// comes after it in the owner's question: `pending` withdraws the
+        /// need when the pipeline has no pending work.
+        pub(crate) fn await_net(&self) {
+            self.pipeline.await_input();
+        }
+
+        /// Whether the byte source has delivered no byte for the pipeline's
+        /// no-progress limit of real time, as the last looks
+        /// ([`Fetch::observe_net`]) saw it, while the connection is open.
+        /// The owner that waits for the source in virtual time (the metadata
+        /// and the data that are held until the source settles, the
+        /// `suspend` of the network) stops waiting then: a server that
+        /// stopped is no work for the page (M16 step 2b). It changes nothing.
+        pub(crate) fn net_quiet(&self) -> bool {
+            self.handle.as_ref().is_some_and(|h| {
+                self.quiet.quiet(
+                    std::time::Instant::now(),
+                    self.stall_limit,
+                    h.stats().received_bytes,
+                )
+            })
         }
 
         /// Whether the byte source stopped fetching (a media source has
         /// none: true).
         pub(crate) fn net_idle(&self) -> bool {
             self.handle.as_ref().is_none_or(|h| h.stats().idle)
+        }
+
+        /// The bytes that the network delivered so far (the count grows by
+        /// each network read, not by whole blocks: a stream that trickles
+        /// moves it; a media source has no network: 0).
+        pub(crate) fn net_received(&self) -> u64 {
+            self.handle.as_ref().map_or(0, |h| h.stats().received_bytes)
+        }
+
+        /// Whether the pipeline's demux thread waits in the byte source for
+        /// data now.
+        pub(crate) fn input_waiting(&self) -> bool {
+            !self.suspended && self.pipeline.input_waiting()
+        }
+
+        /// Whether the demux thread has waited for data for the pipeline's
+        /// limit: the pipeline has no pending work then (virtual time goes
+        /// on).
+        pub(crate) fn input_starved(&self) -> bool {
+            self.pipeline.input_starved()
         }
 
         /// Whether the pipeline has not decoded what the owner needs next
@@ -1240,6 +1434,51 @@ mod real {
                 decoded: stats.frames_decoded,
                 converted: stats.frames_converted,
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod quiet_tests {
+        use std::time::{Duration, Instant};
+
+        use super::QuietWatch;
+
+        /// A stream that delivers is never quiet, however small its pieces
+        /// (a trickle of 2 KiB every 300 ms) and however long it goes on; one
+        /// that stopped is quiet a limit after its last byte; a byte
+        /// ends the quiet.
+        #[test]
+        fn a_stream_that_delivers_is_not_quiet_and_one_that_stopped_is() {
+            let limit = Duration::from_secs(10);
+            let start = Instant::now();
+            let mut watch = QuietWatch::default();
+            // Before the first look nothing is known.
+            assert!(!watch.quiet(start + limit * 5, limit, 0));
+            let mut received = 0u64;
+            for i in 0..200u32 {
+                received += 2048;
+                let now = start + Duration::from_millis(300) * i;
+                watch.observe(received, now);
+                assert!(!watch.quiet(now, limit, received));
+                // Looks in between that see no new byte do not start a count
+                // that outlasts the next one.
+                assert!(!watch.quiet(now + Duration::from_millis(299), limit, received));
+            }
+            let last = start + Duration::from_millis(300) * 199;
+            // The stream stops: the count stands, the looks go on.
+            for secs in 1..10 {
+                watch.observe(received, last + Duration::from_secs(secs));
+                assert!(!watch.quiet(last + Duration::from_secs(secs), limit, received));
+            }
+            watch.observe(received, last + limit);
+            assert!(watch.quiet(last + limit, limit, received));
+            // Bytes that came after the last look end the quiet at once,
+            // before the next look.
+            assert!(!watch.quiet(last + limit, limit, received + 1));
+            // A byte ends it.
+            received += 1;
+            watch.observe(received, last + limit + Duration::from_secs(1));
+            assert!(!watch.quiet(last + limit + Duration::from_secs(1), limit, received));
         }
     }
 }

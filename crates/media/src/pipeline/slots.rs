@@ -8,6 +8,16 @@
 //! once, and its threads count as detached until they end. While 16 or more
 //! detached threads run, new pipelines fail.
 //!
+//! **Silent servers** (M16 step 2b). A pipeline whose demux thread waits in
+//! the byte source is never failed for it: a live stream waits for its next
+//! block as long as the station needs. Silent servers could hold all the
+//! places then. So when a pipeline waits for a place and no place is free,
+//! the slots fail the pipeline whose wait in the byte source is the oldest
+//! and has lasted for its no-progress limit, with a network error (code 2;
+//! its byte source is cancelled, so its thread and its place go on at
+//! once). Without a waiter for a place nothing is failed. See
+//! [`PipelineSlots::check_silent`].
+//!
 //! **Handover** (M14 feature 6a). A run that ends (the pipeline suspends,
 //! closes or fails) keeps its place until its threads have ended; the last
 //! one hands it to the first waiter. From the end of the run until the
@@ -37,10 +47,11 @@
 //! ([`RunPlace::grow_frames`]).
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
+use super::shared::STALL_LIMIT;
 use crate::Notify;
 
 /// The most open pipelines per process (ADR 0047 section 6).
@@ -84,6 +95,41 @@ struct FrameWaiter {
 /// many run, new pipelines fail.
 pub const MAX_DETACHED_THREADS: usize = 16;
 
+/// A running pipeline that the slots may fail when it waits in its byte
+/// source and another pipeline waits for a place (see the module text).
+pub(crate) trait Reclaim: Send + Sync {
+    /// When the wait of the run's demux thread in the byte source reaches
+    /// the pipeline's limit; `None` when the pipeline holds no place or its
+    /// demux thread does not wait in the source.
+    fn silent_due(&self) -> Option<Instant>;
+    /// The pipeline's no-progress limit.
+    fn silent_limit(&self) -> Duration;
+    /// Fails the run with a network error and cancels its byte source, if
+    /// its wait has lasted for the limit at `now`; false when it did not
+    /// (the wait ended meanwhile).
+    fn fail_silent(&self, now: Instant) -> bool;
+}
+
+/// A handle that the watchdog holds to check the places for silent servers.
+pub(crate) struct SlotsRef(Weak<Inner>);
+
+impl SlotsRef {
+    pub(crate) fn new(slots: &PipelineSlots) -> SlotsRef {
+        SlotsRef(Arc::downgrade(&slots.0))
+    }
+
+    /// The scheduled check ([`PipelineSlots::check_silent`]); the time of
+    /// the next one, if it is needed.
+    pub(crate) fn check(&self) -> Option<Instant> {
+        let slots = PipelineSlots(self.0.upgrade()?);
+        slots.0.silent_scheduled.store(false, Ordering::SeqCst);
+        let next = slots.reclaim_silent()?;
+        // Another check was scheduled meanwhile (a waiter came): it goes on
+        // instead of this one.
+        (!slots.0.silent_scheduled.swap(true, Ordering::SeqCst)).then_some(next)
+    }
+}
+
 /// A pipeline that waits for a place: it gets the place, or gives it back
 /// (`Some`) when it no longer wants it (closed or suspended meanwhile).
 pub(crate) type Waiter = Box<dyn FnOnce(Slot) -> Option<Slot> + Send>;
@@ -119,12 +165,17 @@ struct Inner {
     handover_delay_ms: AtomicU64,
     /// The budget of decoded frames, in bytes.
     frame_budget: u64,
+    /// A check for silent servers is scheduled in the watchdog.
+    silent_scheduled: AtomicBool,
 }
 
 #[derive(Default)]
 struct State {
     open: usize,
     peak_open: usize,
+    /// The pipelines that use the places, by id, for
+    /// [`PipelineSlots::check_silent`].
+    runs: Vec<(u64, Weak<dyn Reclaim>)>,
     /// The waiters with the id and the notify of their pipeline.
     waiting: VecDeque<(u64, Notify, Waiter)>,
     /// The frame bytes that the places hold now, and the most at once.
@@ -161,6 +212,7 @@ impl PipelineSlots {
             transit: AtomicUsize::new(0),
             handover_delay_ms: AtomicU64::new(0),
             frame_budget,
+            silent_scheduled: AtomicBool::new(false),
         }))
     }
 
@@ -257,6 +309,10 @@ impl PipelineSlots {
                 Some(Slot::new(self.clone()))
             } else {
                 st.waiting.push_back((owner, notify, waiter));
+                drop(st);
+                // No place is free: a pipeline that waits in a silent
+                // server's byte source gives its place up.
+                self.check_silent();
                 return;
             }
         };
@@ -280,6 +336,68 @@ impl PipelineSlots {
             gone
         };
         drop(gone);
+    }
+
+    /// Registers the pipeline `id` (replacing its older entry) as one that
+    /// [`PipelineSlots::check_silent`] may fail.
+    pub(crate) fn register(&self, id: u64, run: Weak<dyn Reclaim>) {
+        let mut st = self.lock();
+        st.runs.retain(|(i, w)| *i != id && w.strong_count() > 0);
+        st.runs.push((id, run));
+    }
+
+    /// Fails pipelines that wait in a silent server's byte source for as
+    /// long as pipelines wait for a place with none free (see the module
+    /// text), and schedules the next check in the watchdog while a pipeline
+    /// still waits: a wait in a source that begins later is found by the
+    /// next check, at most one limit after it reached its own.
+    pub(crate) fn check_silent(&self) {
+        if let Some(due) = self.reclaim_silent()
+            && !self.0.silent_scheduled.swap(true, Ordering::SeqCst)
+        {
+            super::watchdog::watch_slots(self, due);
+        }
+    }
+
+    /// One check: fails the oldest silent pipeline for each waiter that has
+    /// no place on the way. Returns when to check again, or `None` when no
+    /// pipeline waits for a place.
+    fn reclaim_silent(&self) -> Option<Instant> {
+        loop {
+            let candidates: Vec<Arc<dyn Reclaim>> = {
+                let mut st = self.lock();
+                // A waiter whose place is in transit has one on the way.
+                if st.waiting.len() <= self.0.transit.load(Ordering::SeqCst) {
+                    return None;
+                }
+                st.runs.retain(|(_, w)| w.strong_count() > 0);
+                st.runs.iter().filter_map(|(_, w)| w.upgrade()).collect()
+            };
+            // Without the slots' lock: the pipelines' locks come first.
+            let now = Instant::now();
+            let mut poll = STALL_LIMIT;
+            let mut oldest: Option<(Instant, &Arc<dyn Reclaim>)> = None;
+            let mut next: Option<Instant> = None;
+            for run in &candidates {
+                poll = poll.min(run.silent_limit());
+                let Some(due) = run.silent_due() else {
+                    continue;
+                };
+                if due > now {
+                    next = Some(next.map_or(due, |n| n.min(due)));
+                } else if oldest.is_none_or(|(d, _)| due < d) {
+                    oldest = Some((due, run));
+                }
+            }
+            let Some((_, victim)) = oldest else {
+                return Some(next.map_or(now + poll, |n| n.min(now + poll)));
+            };
+            if !victim.fail_silent(now) {
+                // Data came meanwhile: look again later.
+                return Some(now + poll);
+            }
+            // Its place is in transit now: look again for the next waiter.
+        }
     }
 
     /// Removes the frame waiters of the pipeline `owner` (its run ended);

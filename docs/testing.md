@@ -99,6 +99,7 @@ strategy and its reasons are in [ADR 0005](adr/0005-testing-strategy.md).
 | Cookie and storage page tests | `crates/engine/tests/script_storage.rs` (M8 feature 8b: `HttpOnly` cookies, the cookies of later requests, storage across the documents of a page, the jar of a replayed fixture; the probes `web-cookies.json` and `web-storage.json` have the values for the script side) | no |
 | Deep nesting test      | `crates/layout/tests/deep_nesting.rs` (documents nested beyond the box depth limit lay out and drop on a 2 MiB stack) | no |
 | Bundled fonts.conf test | `crates/text/tests/fontconfig_bundled.rs` (system mode with `fixtures/fonts/fonts.conf` picks the fonts of directory mode with the bundled map; runs itself again in a child process with `FONTCONFIG_FILE`) | no |
+| Engine.IO polling tests (M16 step 2d, ADR 0028 "Implementation notes (M16 step 2d)") | `crates/engine/tests/engineio_polling.rs`: a local Engine.IO v4 server over HTTP long polling (a `Fetcher` with the open packet and its `sid`, a GET that waits for a packet or the ping interval, a POST of packets, a ping and its pong; the exchange of Chromium against the real 1.fm server, `out/m16-s2d/chromium-visit2-polling.json`) and three tests: a page that makes the XHR calls of Engine.IO's polling transport (the messages in order, a held GET answered later, the pong), the 1.fm page's own Socket.IO client with `transports: ["polling"]` (needs the local fixture `fixtures/js/onefm-chilloutlounge`; prints `skipped` without it), and the same client with the page's `["websocket", "polling"]` (no request and `connect_error` `timeout`, as in the page: swb has no `WebSocket`). No network | no |
 | Measurement probes     | Probe files in `tools/probes/` whose Chromium values went into tests or code and that no test reads at run time (run them with `swbtools probe`): `aspect-ratio.json` (the `aspect-ratio` property in block, flex, grid and inline-block boxes), `details.json`, `details-2.json` and `details-marker.json` (the `details` and `summary` boxes, the marker), `flex-auto-margins.json` (auto margins of flex items), `glyph-positions.json` (letter spacing, subpixel columns), `grid-button.json` (buttons as grid containers and items), `host-sizes-auto.json` (cases `host-*`: `:host`, `:host()` and `:host-context()`; `auto-box-*`: the box of an image with `sizes=auto`; `contain-*`: flex items with `contain`), `inline-svg.json` (inline `<svg>` sizes, baselines and descendants), `svg-symbol.json` (M12 feature 3b: `use` of a `symbol` as a viewport, `var()` in presentation attributes, the pins of the OSM sprite, `z-index` of flex and grid items, `appearance: none` on selects; `--with-swb` compares), `web-cookies.json` and `web-storage.json` (the script side of cookies and Web Storage), `web-embedding.json` (interface objects and brand checks of the embedding API), `web-fetch.json` (`Headers`, `Request`, `Response`, abort), `web-fonts-2.json` (variable font settings and font descriptors), `web-scripting.json` (the scripting flag: `noscript`, `@media (scripting)`) | no |
 
 `cargo test` needs no network, no Python and no Chromium. Python and
@@ -2455,13 +2456,25 @@ change no behaviour): `swb_media::pipeline::demux` prints `media levels: ring N 
 backlog N packets N B, decoded to T us` once a second while an audio track plays, and
 `the demuxer waited N ms for data (ring ..., backlog ...)` when a read of the byte source
 waited 100 ms or more (while the thread waits nothing refills the ring);
-`swb_net::media` prints `media read waited N ms for the block at P (cache N B)` for the
-same wait seen from the byte source; `swb_media::pipeline::update` prints `underrun at T us
+`swb_net::media` prints `media read waited N ms for the bytes at P (cache N B)` for the
+same wait seen from the byte source (before M16 step 2c: `for the block at P`); `swb_media::pipeline::update` prints `underrun at T us
 (ring starved ..., ring N frames, decoded to T us)` and `resumed at ...`; the output prints
 `ran N ms, N frames (N a second), delay N frames, cycle N frames` when a stream stops.
 
 The live server serves one connection per request, with the recorded `Set-Cookie` of the
 station (swb rejects it: another domain; one `warn!` line a run).
+
+**A live stream in the engine tests (M16 step 2b).** `crates/engine/tests/common/live_site.rs`
+(`LiveSite`) is a `Fetcher` that serves a committed test stream (`fixtures/media/live-mp3.mp3`
+or `live-aac.aac`, repeated if wanted) as a station does: `200`, no length, no ranges, in the
+steps of a script: `Send(n)` bytes, `Gate(name)` (a wait until the page runs
+`fetch('__open/NAME')`: a pause, or no byte at all), `Close`. `fetch('__wait')` holds virtual
+time for 25 ms of real time while the page's request is in flight, so that data that a gate
+released reaches the pipeline before the page's timers go on. `Page::set_media_stall_limit`
+(a test hook) sets the pipeline's no-progress limit; with a source that waits it is also the
+real time after which virtual time goes on (default 10 s). `crates/engine/tests/media_live.rs`
+uses them; at the pipeline level `crates/media/tests/pipeline_threads.rs` has a source with a
+gate, and `crates/media/tests/live_end.rs` plays the streams to their end.
 
 ### Live streams in Chromium (M16 step 1b)
 
@@ -3228,15 +3241,15 @@ declares 16 x 16 and switches to 8192 x 4352: three runs grow their
 reservation, 13 fail with code 3; limit 3,072 MiB, 2.0 to 2.2 GiB
 measured), `media-frame-size-above-the-limit` (16400 x 16 and 8192 x 4416:
 code 4), `media-endless-body` (the file in a 200 without a length, then an
-open connection: code 3 after 10 s, read at 12 s; real time),
+open connection: no error at 12 s since M16 step 2b, `readyState` 0; before it code 3 after 10 s; real time),
 `media-endless-skip-body` (the file, then endless MP4 `free` boxes: within
 the byte budget), `media-range-lie-start` and `media-range-lie-total`
 (`Content-Range` lies from the second answer on; the cases check the
 final state), `media-1000-videos-that-decode` (1,000 paused 1280 x 720
 videos through the 16 places in 1,000 s of virtual time: both budgets
 hold; 1.6 GiB), `media-100-streams` (MP4 and Ogg fail, WebM keeps 16
-streams), `media-stalled-open` (a server that never sends a byte: code 3
-after 10 s).
+streams), `media-stalled-open` (a server that never sends a byte: since M16 step 2b no
+error, one `stalled` at 3.24 s of page time; before it code 3 after 10 s).
 
 **The cases of M15 step 7b1** (ADR 0048 sections 4, 5, 8, 9 and 10; modules `hostile_cases/mse.py`, `text_tracks.py`
 and `fullscreen.py`). The pages of `mse.py` write their segments in the script (`LIB`: a fragmented-MP4 writer for

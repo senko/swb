@@ -91,6 +91,12 @@ pub struct Route {
     pub pause_after: Option<(u64, Duration)>,
     /// A broken range answer.
     pub lie: Option<Lie>,
+    /// Waits this long after each chunk of 16 KiB (a live source that sends
+    /// at its bit rate).
+    pub pace: Option<Duration>,
+    /// Sends no `Content-Length`: the end of the body is the close of the
+    /// connection (HTTP/1.0 style).
+    pub no_length: bool,
     /// The number of body responses so far (for [`Lie::ChangingTotal`]).
     pub answered: Arc<AtomicUsize>,
 }
@@ -112,8 +118,22 @@ impl Route {
             ok_requests: None,
             pause_after: None,
             lie: None,
+            pace: None,
+            no_length: false,
             answered: Arc::new(AtomicUsize::new(0)),
         }
+    }
+
+    /// Waits `time` after each chunk of 16 KiB.
+    pub fn paced(mut self, time: Duration) -> Route {
+        self.pace = Some(time);
+        self
+    }
+
+    /// Sends no `Content-Length`: the body ends when the connection closes.
+    pub fn without_length(mut self) -> Route {
+        self.no_length = true;
+        self
     }
 
     /// Breaks the rules of range requests after the first answer.
@@ -459,7 +479,7 @@ fn respond_body(
     for (name, value) in &route.headers {
         push_header(&mut text, name, value);
     }
-    if let Some(count) = count {
+    if let Some(count) = count.filter(|_| !route.no_length) {
         push_header(&mut text, "Content-Length", &count.to_string());
     }
     text.push_str(&head);
@@ -516,6 +536,11 @@ fn stream_body(
         stream.write_all(buffer)?;
         sent += n;
         shared.sent.fetch_add(n, Ordering::Relaxed);
+        if let Some(pace) = route.pace
+            && count.is_none_or(|count| sent < count)
+        {
+            wait(shared, pace);
+        }
     }
     if route.stall_after.is_some_and(|limit| sent >= limit) {
         // Hold the connection open until the server drops.

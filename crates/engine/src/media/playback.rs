@@ -462,7 +462,26 @@ impl Media {
             return;
         }
         element.ready_state = HAVE_CURRENT_DATA;
+        // The wait for data that `stalled` counts from (M16 step 2b).
+        element.net.wait_us = Some(self.now_us);
         self.queue(node, "waiting");
+    }
+
+    /// A stream that had no duration ended at `duration` seconds: the
+    /// element's `duration` is it from now on, `durationchange` (M16 step
+    /// 2b; Chromium fires it when the connection closes, before the last
+    /// seconds play, then `pause` and `ended` at the duration).
+    pub(super) fn note_duration(&mut self, node: NodeId, duration: f64) {
+        let Some(meta) = self
+            .elements
+            .get_mut(&node)
+            .and_then(|e| e.meta.as_mut())
+            .filter(|m| m.duration != duration)
+        else {
+            return;
+        };
+        meta.duration = duration;
+        self.queue(node, "durationchange");
     }
 
     /// Playback goes on after an underrun: `canplay`, `playing`; for a
@@ -476,6 +495,7 @@ impl Media {
             return;
         }
         element.ready_state = HAVE_ENOUGH_DATA;
+        element.net.wait_us = None;
         let playing = !element.paused;
         let source = element.source.is_some();
         self.queue(node, "canplay");
@@ -563,6 +583,7 @@ impl Media {
         };
         element.first_data = true;
         element.ready_state = HAVE_ENOUGH_DATA;
+        element.net.wait_us = None;
         element.idle_since = None;
         let autoplay = element.paused
             && element.can_autoplay

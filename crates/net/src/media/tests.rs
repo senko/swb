@@ -243,7 +243,8 @@ fn read_ahead_in_seconds_uses_the_bit_rate_and_the_limits() {
 
 #[test]
 fn cancel_from_another_thread_ends_a_blocked_read_at_once() {
-    // The body stalls after 1,000 bytes: no block is complete.
+    // The body stalls after 1,000 bytes: they are readable (a partial
+    // block), the next read waits.
     let server = TestServer::start(vec![(
         "/v.mp4",
         Route::bytes(pattern(300_000)).stalling_after(1000),
@@ -251,6 +252,7 @@ fn cancel_from_another_thread_ends_a_blocked_read_at_once() {
     let loader = loader();
     let mut resource = loader.open_media(request(server.url("/v.mp4")));
     assert_eq!(resource.size(), Some(300_000));
+    assert_eq!(read_exact(&mut resource, 1000), pattern(1000));
     let handle = resource.handle();
     let canceller = thread::spawn(move || {
         thread::sleep(Duration::from_millis(200));
@@ -584,7 +586,18 @@ fn a_server_that_always_closes_early_fails_the_resource() {
     let loader = loader();
     let mut resource = loader.open_media(request(server.url("/v.mp4")));
     let start = Instant::now();
-    assert!(resource.read(&mut [0; 10]).is_err());
+    // The 100 bytes of a request are readable while they are in the partial
+    // block (a retry drops it: the reader may see all, some or none); then
+    // the resource fails.
+    let mut got = 0;
+    loop {
+        match resource.read(&mut [0; 10]) {
+            Ok(0) => panic!("the resource ended"),
+            Ok(n) => got += n,
+            Err(_) => break,
+        }
+    }
+    assert!(got <= 100, "{got}");
     assert!(start.elapsed() < Duration::from_secs(10));
     // The first request, two more, then it gives up.
     assert_eq!(server.requests().len(), 3);
@@ -983,7 +996,8 @@ fn dropping_the_last_owner_frees_the_cache_while_a_job_waits_in_the_network() {
     let mut resource = loader.open_media(request(server.url("/v.mp4")));
     let handle = resource.handle();
     read_exact(&mut resource, 10);
-    wait_for("cached", || handle.stats().cached_bytes >= 3 * MIB);
+    // 48 complete blocks and the empty partial block after them.
+    wait_for("cached", || handle.stats().cached_bytes >= 3 * MIB + BLOCK);
     let budget = Arc::clone(loader.media_budget());
     assert!(budget.used() >= 3 * MIB);
     // A cancel keeps the cache for a resume.
@@ -1136,9 +1150,11 @@ fn a_retry_gives_back_the_block_that_did_not_complete() {
     });
 }
 
+/// M16 step 2c: the connection of a stream fails (a body that ends before
+/// its `Content-Length`): the bytes that arrived are read, then the reader
+/// waits (Chromium: `waiting`, no `error`) until the load is cancelled.
 #[test]
-fn a_stream_failure_gives_back_the_block_that_did_not_complete() {
-    // A body that ends before its `Content-Length`; no `Range`: a stream.
+fn a_lost_connection_of_a_stream_is_a_wait_that_a_cancel_ends() {
     let server = TestServer::start(vec![(
         "/v.mp4",
         Route::bytes(pattern(300_000))
@@ -1148,24 +1164,214 @@ fn a_stream_failure_gives_back_the_block_that_did_not_complete() {
     let loader = loader();
     let mut resource = loader.open_media(request(server.url("/v.mp4")));
     let handle = resource.handle();
-    let mut buf = vec![0u8; 40_000];
-    let mut got = 0;
-    let error = loop {
-        match resource.read(&mut buf) {
-            Ok(0) => panic!("the stream ended without an error at {got}"),
-            Ok(n) => got += n,
-            Err(error) => break error,
-        }
-    };
-    assert_eq!(got, 65_536, "{error}");
-    assert!(handle.error().is_some());
-    wait_for("only the complete block is reserved", || {
-        handle.stats().cached_bytes == 65_536
+    let reader = thread::spawn(move || {
+        let mut data = Vec::new();
+        let mut buf = vec![0u8; 40_000];
+        let error = loop {
+            match resource.read(&mut buf) {
+                Ok(0) => panic!("the stream ended at {}", data.len()),
+                Ok(n) => data.extend_from_slice(&buf[..n]),
+                Err(error) => break error,
+            }
+        };
+        (data, error)
     });
+    // All 100,000 bytes are readable (one complete block, one partial).
+    wait_for("the connection is lost", || handle.stats().connection_lost);
+    thread::sleep(Duration::from_millis(1200));
+    assert!(!reader.is_finished(), "the read must wait, not end");
+    let stats = handle.stats();
+    assert!(stats.connection_lost && !stats.idle, "{stats:?}");
+    assert!(handle.error().is_none());
+    assert_eq!(server.requests().len(), 1, "a stream does not reconnect");
+    handle.cancel();
+    wait_for("the cancel ends the wait", || reader.is_finished());
+    let (data, error) = reader.join().unwrap();
+    assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
+    assert_eq!(data, pattern(100_000));
+    // The partial block was dropped with the job: only the complete block
+    // is held.
+    assert_eq!(handle.stats().cached_bytes, 65_536);
+}
+
+/// M16 step 2c, fix round: a lost stream connection ends its job and frees
+/// its thread and place in the pool. 17 streams that reset (more than the
+/// pool's 16 places) do not starve an 18th resource.
+#[test]
+fn lost_stream_connections_do_not_hold_pool_places() {
+    let loader = loader();
+    let mut servers = Vec::new();
+    let mut resources = Vec::new();
+    for _ in 0..17 {
+        let server = TestServer::start(vec![(
+            "/v.mp4",
+            Route::bytes(pattern(300_000))
+                .without_ranges()
+                .closing_after(1_000, 1),
+        )]);
+        let mut resource = loader.open_media(request(server.url("/v.mp4")));
+        let handle = resource.handle();
+        assert_eq!(read_exact(&mut resource, 1_000), pattern(1_000));
+        wait_for("the connection is lost", || handle.stats().connection_lost);
+        let stats = handle.stats();
+        assert!(!stats.idle, "{stats:?}");
+        assert!(handle.error().is_none());
+        servers.push(server);
+        resources.push((resource, handle));
+    }
+    // The 18th gets its bytes in time.
+    let server = TestServer::start(vec![("/ok.mp4", Route::bytes(pattern(200_000)))]);
+    let mut resource = loader.open_media(request(server.url("/ok.mp4")));
+    let read = within(Duration::from_secs(10), move || {
+        let data = read_to_end(&mut resource);
+        (data, resource)
+    });
+    let (data, _resource) = read.expect("the 18th resource waited for a place");
+    assert_eq!(data, pattern(200_000));
+    // The lost streams still wait (no end, no error) until their cancel.
+    for (_, handle) in &resources {
+        assert!(handle.stats().connection_lost && handle.error().is_none());
+        handle.cancel();
+    }
+}
+
+/// A clean close of a body without `Content-Length` is the end of the
+/// stream, also inside a block; a `Content-Length` body and a seekable body
+/// end where they end, too (M16 step 2c).
+#[test]
+fn the_end_of_a_body_inside_a_block_ends_the_resource_there() {
+    let length = 100_000;
+    let pace = Duration::from_millis(30);
+    let routes = [
+        Route::bytes(pattern(length))
+            .without_ranges()
+            .without_length(),
+        Route::bytes(pattern(length)).without_ranges(),
+        Route::bytes(pattern(length)),
+    ];
+    for (i, route) in routes.into_iter().enumerate() {
+        let server = TestServer::start(vec![("/v.mp4", route.paced(pace))]);
+        let loader = loader();
+        let mut resource = loader.open_media(request(server.url("/v.mp4")));
+        let handle = resource.handle();
+        assert_eq!(read_to_end(&mut resource), pattern(length), "route {i}");
+        assert_eq!(resource.read(&mut [0; 10]).unwrap(), 0);
+        assert!(!handle.stats().connection_lost, "route {i}");
+        assert!(handle.error().is_none(), "route {i}");
+        wait_for("the job ends", || handle.stats().idle);
+        assert_eq!(handle.stats().cached_bytes, length, "route {i}");
+    }
+}
+
+/// M16 step 2c: a read at the live edge returns the bytes that have
+/// arrived; it does not wait for a whole 64 KiB block.
+#[test]
+fn a_stream_gives_its_bytes_before_the_block_is_full() {
+    let length = 6 * 16 * 1024;
+    let server = TestServer::start(vec![(
+        "/live.mp3",
+        Route::bytes(pattern(length))
+            .without_ranges()
+            // The pace is long, so that the asserts on the bytes that the
+            // server has sent do not depend on the scheduling of the test.
+            .paced(Duration::from_secs(1)),
+    )]);
+    let loader = loader();
+    let mut resource = loader.open_media(request(server.url("/live.mp3")));
+    let handle = resource.handle();
+    // The first read returns the first part (16 KiB), when the server has
+    // sent less than a block.
+    let mut buf = vec![0u8; BLOCK];
+    let n = resource.read(&mut buf).unwrap();
+    assert!(n > 0 && n < BLOCK, "{n}");
+    assert!(
+        server.bytes_sent() < BLOCK as u64,
+        "{}",
+        server.bytes_sent()
+    );
+    let mut data = buf[..n].to_vec();
+    // Each later read waits for the next part only: its bytes are there
+    // before the block is complete.
+    while data.len() < 3 * 16 * 1024 {
+        let n = resource.read(&mut buf).unwrap();
+        assert!(n > 0, "the stream ended at {}", data.len());
+        data.extend_from_slice(&buf[..n]);
+    }
+    // A reader that waits for whole blocks gets these 48 KiB only after
+    // the fourth part (64 KiB) was sent.
+    assert!(
+        server.bytes_sent() < BLOCK as u64,
+        "{}",
+        server.bytes_sent()
+    );
+    assert_eq!(data, pattern(3 * 16 * 1024));
+    handle.cancel();
+}
+
+/// M16 step 2c: a seekable resource with a slow body reads partial blocks;
+/// a seek out of the block and back never serves the dropped partial block
+/// as a complete one.
+#[test]
+fn a_seek_out_of_a_partial_block_and_back_refetches_the_block() {
+    let length = 4 * MIB;
+    let server = TestServer::start(vec![(
+        "/v.mp4",
+        // The pace is long, so that the asserts on the bytes that the
+        // server has sent do not depend on the scheduling of the test.
+        Route::bytes(pattern(length)).paced(Duration::from_secs(1)),
+    )]);
+    let loader = loader();
+    let mut resource = loader.open_media(request(server.url("/v.mp4")));
+    assert_eq!(resource.size(), Some(length as u64));
+    // A partial read: 16 KiB (less than a block) are in.
+    let first = read_exact(&mut resource, 100);
+    assert!(is_pattern(0, &first));
+    assert!(server.bytes_sent() < BLOCK as u64);
+    // A far seek replaces the job: the partial block 0 is dropped.
+    let far = 3 * MIB as u64 + 7;
+    resource.seek(far).unwrap();
+    assert!(is_pattern(far, &read_exact(&mut resource, 1000)));
+    // Back: block 0 must be fetched again (a dropped partial block that
+    // served as a complete one would end the resource at its 16 KiB).
+    resource.seek(0).unwrap();
+    let back = read_exact(&mut resource, 20_000);
+    assert_eq!(back, pattern(20_000));
+    let log = ranges(&server);
+    assert_eq!(log[0], "/v.mp4 bytes=0-");
+    assert_eq!(log[1], format!("/v.mp4 bytes={}-", 3 * MIB));
+    assert_eq!(log[2], "/v.mp4 bytes=0-", "{log:?}");
+}
+
+/// M16 step 2c: blocks are evicted while the next one is filled; the block
+/// that is filled is never evicted and the data stays right.
+#[test]
+fn eviction_while_a_block_is_filled_keeps_the_data_and_the_limit() {
+    let length = 2 * MIB;
+    let server = TestServer::start(vec![(
+        "/live.mp3",
+        Route::bytes(pattern(length))
+            .without_ranges()
+            .paced(Duration::from_millis(2)),
+    )]);
+    let loader = loader();
+    let opts = options(4 * BLOCK, BLOCK, ReadAhead::Bytes(MIB as u64));
+    let mut resource = loader.open_media_with(request(server.url("/live.mp3")), opts);
+    let handle = resource.handle();
+    let mut data = Vec::new();
+    let mut buf = vec![0u8; 5_000];
+    loop {
+        match resource.read(&mut buf).unwrap() {
+            0 => break,
+            n => data.extend_from_slice(&buf[..n]),
+        }
+    }
+    assert!(data == pattern(length), "the data of the stream is wrong");
+    let stats = handle.stats();
+    assert!(stats.peak_cached_bytes <= 4 * BLOCK, "{stats:?}");
 }
 
 #[test]
-fn a_stale_job_gives_back_its_block_when_its_read_ends() {
+fn a_cancelled_job_gives_back_its_partial_block_at_once() {
     let server = TestServer::start(vec![(
         "/v.mp4",
         Route::new(Body::Pattern(64 * MIB as u64)).stalling_after(100_000),
@@ -1178,13 +1384,15 @@ fn a_stale_job_gives_back_its_block_when_its_read_ends() {
     wait_for("the second block is reserved", || {
         handle.stats().cached_bytes == 2 * 65_536
     });
+    // The bytes of the partial block are readable.
+    assert_eq!(read_exact(&mut resource, 99_990).len(), 99_990);
     handle.cancel();
-    // The server stops: the stale job's read ends and it gives its block
-    // back (the resource and its cache are still there).
+    // The partial block goes with the cancel, though the stale job still
+    // waits for the server.
+    assert_eq!(handle.stats().cached_bytes, 65_536);
     drop(server);
-    wait_for("the stale job's block is back", || {
-        handle.stats().cached_bytes == 65_536
-    });
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(handle.stats().cached_bytes, 65_536);
 }
 
 #[test]
@@ -1228,4 +1436,113 @@ fn replay_drops_the_stored_length_and_range_headers_of_a_partial_answer() {
     assert_eq!(whole.headers.get("content-length"), Some("10000"));
     assert_eq!(whole.headers.get_all("accept-ranges").count(), 1);
     assert_eq!(whole.headers.get("accept-ranges"), Some("bytes"));
+}
+
+/// M16 step 2b: `received_bytes` counts what the network delivered. It never
+/// decreases, and at the cache's cap, where `peak_cached_bytes` stands still,
+/// it still grows with every byte that comes (the quiet check of the owner
+/// and `stalled` rely on it).
+#[test]
+fn received_bytes_grow_while_the_cache_stands_at_its_cap() {
+    let length = 3 * MIB;
+    let server = TestServer::start(vec![(
+        "/live.mp3",
+        Route::bytes(pattern(length)).without_ranges(),
+    )]);
+    let loader = loader();
+    let opts = options(MIB, 256 * 1024, ReadAhead::Bytes(MIB as u64));
+    let mut resource = loader.open_media_with(request(server.url("/live.mp3")), opts);
+    let handle = resource.handle();
+    let mut buf = vec![0u8; 40_000];
+    let mut total = 0usize;
+    let mut last = 0;
+    let mut at_cap_from = None;
+    while total < length {
+        let n = resource.read(&mut buf).unwrap();
+        assert!(n > 0, "the stream ended at {total}");
+        total += n;
+        let stats = handle.stats();
+        assert!(stats.received_bytes >= last, "{stats:?}");
+        assert!(stats.received_bytes >= total as u64, "{stats:?}");
+        last = stats.received_bytes;
+        if stats.peak_cached_bytes >= MIB && at_cap_from.is_none() {
+            at_cap_from = Some((stats.peak_cached_bytes, stats.received_bytes));
+        }
+    }
+    let stats = handle.stats();
+    // The peak reached the cap and stayed; the count went on to the end.
+    let (peak, received) = at_cap_from.expect("the cache reached its cap");
+    assert_eq!(stats.peak_cached_bytes, peak, "{stats:?}");
+    assert!(stats.peak_cached_bytes <= MIB + BLOCK, "{stats:?}");
+    assert!(stats.received_bytes > received, "{stats:?}");
+    assert_eq!(stats.received_bytes, length as u64, "{stats:?}");
+}
+
+/// M16 step 2e fix round: the last block of a resource that has a size is
+/// short and complete; a probe for more bytes than are left is ready there
+/// (the end is within them) before any read has met the end.
+#[test]
+fn the_ready_probe_treats_a_short_complete_block_as_the_end() {
+    let length = BLOCK + 3_000;
+    let server = TestServer::start(vec![("/a.bin", Route::bytes(pattern(length)))]);
+    let loader = loader();
+    let mut resource = loader.open_media(request(server.url("/a.bin")));
+    let probe = resource.ready_probe(4_096).expect("a network resource");
+    let mut buf = vec![0u8; BLOCK];
+    let mut got = 0;
+    while got < BLOCK {
+        let n = resource.read(&mut buf[..BLOCK - got]).unwrap();
+        assert!(n > 0);
+        got += n;
+    }
+    // 3,000 bytes are left, fewer than the probe asks for.
+    wait_for("the last block", || probe());
+}
+
+/// M16 step 2e: the ready probe tells whether the next read would wait.
+#[test]
+fn the_ready_probe_tells_whether_the_next_read_would_wait() {
+    let length = 6 * 16 * 1024;
+    let server = TestServer::start(vec![(
+        "/live.mp3",
+        Route::bytes(pattern(length))
+            .without_ranges()
+            // A long pace: the probe at the edge must not see the next part.
+            .paced(Duration::from_secs(1)),
+    )]);
+    let loader = loader();
+    let mut resource = loader.open_media(request(server.url("/live.mp3")));
+    let probe = resource.ready_probe(1).expect("a network resource");
+    // A probe for more bytes than a part of 16 KiB.
+    let probe_20k = resource.ready_probe(20_000).expect("a network resource");
+    let handle = resource.handle();
+    wait_for("the first part", || probe());
+    // The part that has arrived is readable, also while its block is not
+    // complete; one part is not 20,000 bytes.
+    assert!(!probe_20k());
+    let mut buf = vec![0u8; BLOCK];
+    let mut got = 0;
+    while probe() {
+        let n = resource.read(&mut buf).unwrap();
+        assert!(n > 0);
+        got += n;
+    }
+    assert!((1..BLOCK).contains(&got), "{got}");
+    assert!(server.bytes_sent() < BLOCK as u64);
+    // The next part arrives: ready again, and the read returns at once.
+    wait_for("the next part", || probe());
+    assert!(!probe_20k(), "less than 20,000 bytes are left");
+    // The next part brings the bytes left over 20,000.
+    wait_for("20,000 bytes", || probe_20k());
+    assert!(resource.read(&mut buf).unwrap() > 0);
+    // A cancelled resource fails its read at once: ready.
+    handle.cancel();
+    assert!(probe() && probe_20k());
+    assert!(resource.read(&mut buf).is_err());
+    // Files and memory never wait: no probe.
+    assert!(
+        MediaResource::from_bytes(vec![1u8; 10])
+            .ready_probe(1)
+            .is_none()
+    );
 }

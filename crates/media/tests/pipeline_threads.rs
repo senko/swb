@@ -119,6 +119,32 @@ fn stalling_with(
     gate: &Arc<Gate>,
     cancel: Option<Arc<dyn Fn() + Send + Sync>>,
 ) -> SourceOpener {
+    stalling_in(name, limit, gate, cancel)
+}
+
+/// An opener of `name` for a demux thread that hangs at the gate before the
+/// source opens (`options.hang_hook`): a thread outside the source's calls
+/// that makes no progress (M16 step 2b: a thread that waits in the source
+/// is not hung; this one is). `cancel` as for [`stalling_with`].
+fn hanging_with(
+    name: &str,
+    gate: &Arc<Gate>,
+    cancel: Option<Arc<dyn Fn() + Send + Sync>>,
+    options: &mut swb_media::pipeline::PipelineOptions,
+) -> SourceOpener {
+    let hook_gate = Arc::clone(gate);
+    options.hang_hook = Some(Arc::new(move || {
+        let _ = hook_gate.pass();
+    }));
+    stalling_in(name, u64::MAX, gate, cancel)
+}
+
+fn stalling_in(
+    name: &str,
+    limit: u64,
+    gate: &Arc<Gate>,
+    cancel: Option<Arc<dyn Fn() + Send + Sync>>,
+) -> SourceOpener {
     let data: Arc<[u8]> = fixture_bytes(name).into();
     let open_gate = Arc::clone(gate);
     SourceOpener::new(
@@ -397,12 +423,14 @@ fn a_seek_drops_the_frame_that_waits_for_room_unconverted() {
 }
 
 #[test]
-fn a_source_that_stalls_forever_fails_after_the_limit() {
+fn a_source_that_waits_for_data_is_not_a_hang() {
+    // M16 step 2b: the demux thread waits in the source for data that has
+    // not come. The no-progress limit does not fail it, however long: after
+    // the limit the owner has no pending work (virtual time goes on), and
+    // when the data comes the playback goes on where it stopped.
     let name = "mp4-h264-high-aac.mp4";
     let size = fixture_bytes(name).len() as u64;
     let limit = Duration::from_millis(300);
-    // Virtual time: the clock does not move while work is pending, and no
-    // thread wakes the owner; the watchdog does.
     let gate = Arc::new(Gate::default());
     let waker = Arc::new(TestWaker::default());
     let slots = PipelineSlots::new(4);
@@ -411,17 +439,83 @@ fn a_source_that_stalls_forever_fails_after_the_limit() {
     o.stall_limit = limit;
     let mut p = Pipeline::open(stalling(name, size * 6 / 10, &gate), o);
     let started = Instant::now();
+    // Virtual time: the clock does not move while work is pending, and no
+    // thread wakes the owner; the watchdog does, at the limit, by marking
+    // the pipeline starved.
     let played = play_virtual(&mut p, &waker, 0, i64::MAX);
     assert!(started.elapsed() >= limit);
-    assert_eq!(error_code(&played.reports), Some(3), "{played:?}");
-    assert!(p.is_failed());
+    assert_eq!(error_code(&played.reports), None, "{played:?}");
+    assert!(
+        played
+            .reports
+            .iter()
+            .any(|r| matches!(r, Report::Underrun { .. })),
+        "{played:?}"
+    );
+    assert!(p.input_waiting() && p.input_starved());
+    assert!(!p.has_pending_work());
     assert!(played.ended.is_none());
-    // The cancel ended the blocked read: the threads end.
+    // Three more limits: still no error.
+    std::thread::sleep(3 * limit);
+    let later = p.update(played.now);
+    assert_eq!(error_code(&later), None, "{later:?}");
+    assert!(!p.is_failed());
+    // The data comes: the starved flag goes, the owner is woken, and the
+    // playback ends at the end of the file.
+    let seen = waker.count();
+    gate.open();
+    waker.wait_past(seen, HANG);
+    assert!(!p.input_starved());
+    let mut resumed = Vec::new();
+    let waited = Instant::now();
+    while !resumed.iter().any(|r| matches!(r, Report::Resumed { .. })) {
+        assert!(waited.elapsed() < HANG, "no resume: {resumed:?}");
+        let seen = waker.count();
+        resumed.extend(p.update(played.now));
+        if !resumed.iter().any(|r| matches!(r, Report::Resumed { .. })) {
+            waker.wait_past(seen, Duration::from_millis(20));
+        }
+    }
+    assert_eq!(error_code(&resumed), None, "{resumed:?}");
+    let rest = play_virtual(&mut p, &waker, played.now, i64::MAX);
+    assert_eq!(error_code(&rest.reports), None, "{rest:?}");
+    assert_eq!(rest.ended, Some(2_000_000), "{rest:?}");
+}
+
+#[test]
+fn a_source_that_never_delivers_is_cancelled_by_the_owner() {
+    // The load can still be freed: the waiting read returns at the cancel
+    // (closing the pipeline), also after the limit, with the threads gone.
+    let name = "mp4-h264-high-aac.mp4";
+    let limit = Duration::from_millis(200);
+    let gate = Arc::new(Gate::default());
+    let waker = Arc::new(TestWaker::default());
+    let slots = PipelineSlots::new(4);
+    let mut o = options(&waker);
+    o.slots = slots.clone();
+    o.stall_limit = limit;
+    // No byte at all: the open waits.
+    let mut p = Pipeline::open(stalling(name, 0, &gate), o);
+    let mut reports = Vec::new();
+    settle_update(&mut p, &waker, 0, &mut reports);
+    assert!(p.input_starved(), "{reports:?}");
+    assert_eq!(error_code(&reports), None, "{reports:?}");
+    std::thread::sleep(3 * limit);
+    assert_eq!(error_code(&p.update(0)), None);
+    drop(p);
     wait_until("the threads end", || slots.live_threads() == 0);
     assert_eq!(slots.open_count(), 0);
     assert_eq!(slots.detached_threads(), 0);
-    // Real time: an underrun, then the error.
+}
+
+#[test]
+fn a_source_that_waits_gives_an_underrun_and_no_error_in_real_time() {
+    // Real time: an underrun, and no error for five limits.
+    let name = "mp4-h264-high-aac.mp4";
+    let size = fixture_bytes(name).len() as u64;
+    let limit = Duration::from_millis(200);
     let gate = Arc::new(Gate::default());
+    let waker = Arc::new(TestWaker::default());
     let mut o = options(&waker);
     o.stall_limit = limit;
     let mut p = Pipeline::open(stalling(name, size * 6 / 10, &gate), o);
@@ -430,23 +524,90 @@ fn a_source_that_stalls_forever_fails_after_the_limit() {
     p.play(0);
     let mut now = 0;
     let started = Instant::now();
-    while error_code(&reports).is_none() {
-        assert!(started.elapsed() < HANG, "no error: {reports:?}");
+    while started.elapsed() < 5 * limit {
         let seen = waker.count();
         now += 40_000;
         reports.extend(p.update(now));
         waker.wait_past(seen, Duration::from_millis(20));
     }
+    assert_eq!(error_code(&reports), None, "{reports:?}");
+    assert!(
+        reports.iter().any(|r| matches!(r, Report::Underrun { .. })),
+        "{reports:?}"
+    );
+    // The data comes: `Resumed`, then the playback goes on.
+    gate.open();
+    let started = Instant::now();
+    while !reports.contains(&Report::Ended {
+        media_us: 2_000_000,
+    }) {
+        assert!(started.elapsed() < HANG, "no end: {reports:?}");
+        let seen = waker.count();
+        now += 40_000;
+        reports.extend(p.update(now));
+        waker.wait_past(seen, Duration::from_millis(20));
+    }
+    assert!(
+        reports.iter().any(|r| matches!(r, Report::Resumed { .. })),
+        "{reports:?}"
+    );
+    assert_eq!(error_code(&reports), None, "{reports:?}");
+}
+
+#[test]
+fn a_thread_that_hangs_outside_the_source_fails_after_the_limit() {
+    // The limit stays for what it was made for: a thread that does not
+    // advance and is not waiting for input (here the test hook of the
+    // options blocks the demux thread before the source opens, as a decoder
+    // that makes no progress would).
+    let name = "mp4-h264-high-aac.mp4";
+    let limit = Duration::from_millis(300);
+    let gate = Arc::new(Gate::default());
+    let waker = Arc::new(TestWaker::default());
+    let slots = PipelineSlots::new(4);
+    let mut o = options(&waker);
+    o.slots = slots.clone();
+    o.stall_limit = limit;
+    let cancel_gate = Arc::clone(&gate);
+    let opener = hanging_with(
+        name,
+        &gate,
+        Some(Arc::new(move || cancel_gate.cancel())),
+        &mut o,
+    );
+    let mut p = Pipeline::open(opener, o);
+    let started = Instant::now();
+    let played = play_virtual(&mut p, &waker, 0, i64::MAX);
+    assert!(started.elapsed() >= limit);
+    assert_eq!(error_code(&played.reports), Some(3), "{played:?}");
+    assert!(p.is_failed());
+    assert!(played.ended.is_none());
+    // The cancel ended the blocked call: the threads end.
+    wait_until("the threads end", || slots.live_threads() == 0);
+    assert_eq!(slots.open_count(), 0);
+    assert_eq!(slots.detached_threads(), 0);
+    // Real time: the owner needs the metadata and gets the error.
+    let gate = Arc::new(Gate::default());
+    let mut o = options(&waker);
+    o.stall_limit = limit;
+    let cancel_gate = Arc::clone(&gate);
+    let opener = hanging_with(
+        name,
+        &gate,
+        Some(Arc::new(move || cancel_gate.cancel())),
+        &mut o,
+    );
+    let mut p = Pipeline::open(opener, o);
+    let mut reports = Vec::new();
+    let started = Instant::now();
+    while error_code(&reports).is_none() {
+        assert!(started.elapsed() < HANG, "no error: {reports:?}");
+        let seen = waker.count();
+        let _ = p.has_pending_work();
+        reports.extend(p.update(0));
+        waker.wait_past(seen, Duration::from_millis(20));
+    }
     assert_eq!(error_code(&reports), Some(3));
-    let underrun = reports
-        .iter()
-        .position(|r| matches!(r, Report::Underrun { .. }))
-        .expect("an underrun first");
-    let error = reports
-        .iter()
-        .position(|r| matches!(r, Report::Error(_)))
-        .expect("an error");
-    assert!(underrun < error);
     assert!(started.elapsed() >= limit);
 }
 
@@ -462,7 +623,8 @@ fn stuck_threads_are_detached_and_bounded() {
         let mut o = options(&waker);
         o.slots = slots.clone();
         o.stall_limit = Duration::from_millis(200);
-        Pipeline::open(stalling_with(name, 0, &gate, None), o)
+        let opener = hanging_with(name, &gate, None, &mut o);
+        Pipeline::open(opener, o)
     };
     let mut stuck: Vec<Pipeline> = (0..16).map(|_| open()).collect();
     let mut failed = vec![None; stuck.len()];
@@ -597,8 +759,11 @@ fn a_pipeline_stalled_on_its_owner_survives_a_busy_owner() {
 fn the_limit_counts_from_when_the_owner_needs_data() {
     // Audio alone: after the first data the demux thread blocks in a read
     // of the source (at 60 % of the file), so nothing makes progress. The
-    // owner idles for three limits, then plays: when it reaches the end of
-    // the data, the limit counts from then, not from the open.
+    // owner idles for three limits (the pipeline is not starved: nobody
+    // needs data), then plays: when it reaches the end of the data, the
+    // limit counts from then, not from the open or from the start of the
+    // read. At the limit the pipeline is starved (no error: it waits for
+    // input).
     let name = "mp4-h264-high-aac.mp4";
     let size = fixture_bytes(name).len() as u64;
     let limit = Duration::from_millis(200);
@@ -613,15 +778,88 @@ fn the_limit_counts_from_when_the_owner_needs_data() {
     wait_until("a read blocks", || gate.reached());
     std::thread::sleep(3 * limit);
     assert_eq!(error_code(&p.update(0)), None);
+    assert!(!p.input_starved(), "nobody needed data");
     let started = Instant::now();
     let played = play_virtual(&mut p, &waker, 0, i64::MAX);
-    assert_eq!(error_code(&played.reports), Some(3), "{played:?}");
+    assert_eq!(error_code(&played.reports), None, "{played:?}");
     assert!(played.timeupdates.len() >= 2, "{played:?}");
+    assert!(p.input_starved(), "{played:?}");
     assert!(
         started.elapsed() >= limit,
-        "failed after {:?}",
+        "starved after {:?}",
         started.elapsed()
     );
+}
+
+#[test]
+fn silent_servers_give_their_places_to_pipelines_that_wait_for_one() {
+    // M16 step 2b (review): a pipeline that waits in a silent server's byte
+    // source is never failed for it, so 16 of them would hold all 16 places
+    // and starve every other media load. When a 17th pipeline waits for a
+    // place and no place is free, the pipeline whose wait is the oldest and
+    // has lasted for the limit fails with a network error (code 2) and
+    // gives its place up; the 17th plays. Without a waiter nothing fails
+    // (the tests above wait for 5 limits).
+    let name = "mp4-h264-high-aac.mp4";
+    let limit = Duration::from_millis(300);
+    let slots = PipelineSlots::new(16);
+    let waker = Arc::new(TestWaker::default());
+    let mut silent = Vec::new();
+    let mut gates = Vec::new();
+    for _ in 0..16 {
+        let gate = Arc::new(Gate::default());
+        let mut o = options(&waker);
+        o.slots = slots.clone();
+        o.stall_limit = limit;
+        // No byte at all: the open of the demuxer waits.
+        silent.push(Pipeline::open(stalling(name, 0, &gate), o));
+        gates.push(gate);
+    }
+    wait_until("16 pipelines wait in their sources", || {
+        slots.open_count() == 16 && gates.iter().all(|g| g.reached())
+    });
+    // Sixteen silent servers for three limits: nothing fails, nobody waits
+    // for a place.
+    std::thread::sleep(3 * limit);
+    assert_eq!(slots.open_count(), 16);
+    assert!(
+        silent
+            .iter_mut()
+            .all(|p| error_code(&p.update(0)).is_none())
+    );
+    // The 17th waits for a place.
+    let mut o = options(&waker);
+    o.slots = slots.clone();
+    o.stall_limit = limit;
+    let mut q = open_fixture_with(name, o);
+    assert!(q.is_waiting());
+    assert_eq!(slots.waiting_count(), 1);
+    let started = Instant::now();
+    let played = play_virtual(&mut q, &waker, 0, i64::MAX);
+    // It got a place within a limit or two of its wait, not after 10 s (the
+    // bound is wide: the decode of the 2 s file counts on a loaded machine).
+    assert!(
+        started.elapsed() < 10 * limit,
+        "the place came after {:?}",
+        started.elapsed()
+    );
+    assert_eq!(error_code(&played.reports), None, "{played:?}");
+    assert_eq!(played.ended, Some(2_000_000), "{played:?}");
+    // Exactly one silent pipeline gave its place up, with a network error;
+    // the others still wait (15 + the 17th's finished run's place).
+    let failed: Vec<u16> = silent
+        .iter_mut()
+        .filter_map(|p| error_code(&p.update(0)))
+        .collect();
+    assert_eq!(failed, [2], "one failed with MEDIA_ERR_NETWORK");
+    assert_eq!(silent.iter().filter(|p| p.input_waiting()).count(), 15);
+    assert_eq!(slots.waiting_count(), 0);
+    // Closing frees everything.
+    drop(q);
+    drop(silent);
+    wait_until("the threads end", || slots.live_threads() == 0);
+    assert_eq!(slots.open_count(), 0);
+    assert_eq!(slots.detached_threads(), 0);
 }
 
 #[test]
@@ -752,7 +990,14 @@ fn a_run_that_the_watchdog_detaches_wakes_every_waiter() {
     let mut oa = options(&waker_a);
     oa.slots = slots.clone();
     oa.stall_limit = Duration::from_millis(200);
-    let a = Pipeline::open(stalling(name, 0, &gate), oa);
+    let cancel_gate = Arc::clone(&gate);
+    let opener = hanging_with(
+        name,
+        &gate,
+        Some(Arc::new(move || cancel_gate.cancel())),
+        &mut oa,
+    );
+    let a = Pipeline::open(opener, oa);
     let open_waiter = |waker: &Arc<TestWaker>| {
         let mut o = options(waker);
         o.slots = slots.clone();

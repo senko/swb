@@ -5668,6 +5668,58 @@ the setter). Chromium 148 has `Element.prototype.ariaNotify` and
 GitHub's live-region polyfill runs only when they are missing, so swb has them as
 no-ops that convert and check their arguments as Chromium does.
 
+### Implementation notes (M16 step 2d): Socket.IO over HTTP long polling
+
+The 1.fm station page (target 10) opens a Socket.IO connection after the click on play, for
+its "now playing" data: `io({transports: ["websocket", "polling"], reconnection: true, ...})`.
+swb has no `WebSocket` for pages, and its console showed `[Socket.IO] Connection error:
+timeout` about every 21 s. The step asked why the polling fallback fails. **It does not fail:
+the client never starts it.** The measurements (Chromium 148, muted, headless; swb headless
+with `--js` and the media build; `out/m16-s2d/`):
+
+- **Cause** (the page's bundle `564da13f65ea5881.js`, Engine.IO's client). The socket opens
+  the first transport of the list (`websocket`): `_open()` calls `t.open()` and only then
+  `setTransport(t)`, which adds the transport's `error` listener. The WebSocket transport's
+  `doOpen()` catches the throw of `new WebSocket` (not a constructor in swb) and emits
+  `error` at once, inside `t.open()`, before the listener exists: the error is lost,
+  `Socket._onError` never runs, and the socket stays `opening`. (So the option
+  `tryAllTransports`, which `_onError` reads, would not help either.) The Socket.IO manager
+  reports `connect_error` `timeout` when its connect timeout (20 s) is over and reconnects
+  after its backoff (`reconnectionDelay` 1 s, growing to 5 s; the page allows 10 attempts):
+  `Connection error: timeout` at about 20, 41 and 64 s, then less often, then no more.
+  Polling is the fallback for an upgrade, not for a failed first transport. The same page in
+  Chromium with `delete window.WebSocket` makes no request of `/socket.io/` and logs the
+  same error at 20.0, 41.1 and 64.0 s after `Connecting` (one visit); swb makes no request
+  and logs it at 20 and 42 s. swb and Chromium without `WebSocket` behave alike.
+- **Polling in Chromium** (the page's script rewritten to `transports: ["polling"]` on its
+  way in; one visit): `GET /socket.io/?EIO=4&transport=polling&t=X` answers `0{"sid":...,
+  "upgrades":["websocket"],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}`;
+  a `POST ...&sid=S` of `40` (`Content-Type: text/plain;charset=UTF-8`, `Origin`, no
+  `Cookie` in either direction) answers `OK`; the `GET ...&sid=S` that waits answers `40{"sid":
+  ...}` at once; then `POST 42["join","chilloutlounge"]`, a GET with `42["joined",...]`, a
+  GET with `42["played_update",{...}]` 0.18 s later, and then a GET that the server holds for
+  24.5 s and answers with `2` (the ping), which the client answers with `POST 3` while it
+  starts the next GET. `Connected!` 0.36 s after `Connecting`; the page's now-playing text
+  (`songTitle`, `songArtist`) is set. The exchange is in
+  `out/m16-s2d/chromium-visit2-polling.json`.
+- **Polling in swb** (the same rewrite in a copy of the fixture, served with the live server
+  behind it): the same requests in the same order, `Connected!` 1 s, `Joined channel` and `Song
+  update received` 2 s after `Connecting` (the log has whole seconds). `XMLHttpRequest` needed no change: the
+  held GET, the POSTs, the headers and the events work (a GET that the server holds for up to
+  25 s is inside the 60 s request limit and needs one of the 6 places per host).
+- **So the only fix is `WebSocket` for pages** (in the backlog by the owner's decision of
+  2026-12-03): its client is a new subsystem (the handshake with `Upgrade`, framing and
+  masking, `ping` and `close`, TLS, a thread for the connection, the events on the
+  page's event loop, `bufferedAmount`, binary types, limits and hostile-input tests). A
+  fallback that is smaller does not help: with `WebSocket` present but failing, the same page
+  logic stops the same way.
+- **Tests** (`crates/engine/tests/engineio_polling.rs`, no network): a local Engine.IO v4
+  server that speaks the polling side of the protocol; a page that makes the calls of the
+  polling transport; the page's own Socket.IO client from the local fixture with
+  `transports: ["polling"]` (connects, joins, gets the update, answers the ping) and with the
+  page's list (no request, `connect_error` `timeout`: the documented effect of the missing
+  `WebSocket`; this test changes when swb gets one).
+
 ## Consequences
 
 - The engine gets the structure that scripts need: a resumable parser,

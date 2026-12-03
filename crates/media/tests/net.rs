@@ -252,10 +252,12 @@ fn a_pipeline_plays_and_seeks_over_the_server() {
 #[test]
 fn cancel_ends_a_demuxer_that_waits_for_a_stalled_server() {
     let name = "mp4-h264-high-aac.mp4";
-    // 50,000 bytes of the file arrive, then nothing.
+    // 1,000 bytes of the file arrive, then nothing: the demuxer has the
+    // bytes (a partial block is readable, M16 step 2c) but not enough for
+    // the metadata, and waits for more.
     let server = TestServer::start(vec![(
         "/mp4-h264-high-aac.mp4",
-        Route::file(fixture(name)).stalling_after(50_000),
+        Route::file(fixture(name)).stalling_after(1_000),
     )]);
     let loader = loader();
     let resource = loader.open_media(Request::get(

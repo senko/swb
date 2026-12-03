@@ -3,6 +3,12 @@
 //! cache, and ends when the cache holds enough, the resource is cancelled
 //! or the reader needs another place (ADR 0047 section 5).
 //!
+//! Each network read adds its bytes to the partial block of the cache and
+//! wakes the readers (`Job::fill`). A job that is replaced or cancelled
+//! never touches the cache again: the change of the epoch dropped its
+//! partial block. A lost connection of a stream ends the job (the bytes
+//! that arrived stay readable; the reader waits until the cancel).
+//!
 //! A resource has at most one current job (its *epoch*). When the reader
 //! seeks away, the resource starts a job with the next epoch; the old job,
 //! which may wait for the network, ends at its next check without touching
@@ -26,6 +32,10 @@ use crate::response::Response;
 /// How often a read of a block fails without completing a block before the
 /// resource fails (a server that closes the connection again and again).
 const MAX_FAILURES: u32 = 3;
+
+/// The most bytes of one network read (a read returns what has arrived, up
+/// to this size).
+const CHUNK: usize = 32 * 1024;
 
 /// How long a job that waits for room or for the reader sleeps at most
 /// before it looks again (the page budget changes without a signal).
@@ -121,6 +131,7 @@ impl Job {
     fn work(&self) -> Result<(), NetError> {
         let inner = &*self.inner;
         let mut conn: Option<Conn> = None;
+        let mut buf = vec![0u8; CHUNK];
         let mut failures = 0;
         // The connection was lost and the next one continues the same seek:
         // the bytes that it discards count with those of the lost one.
@@ -211,7 +222,7 @@ impl Job {
             let Some(open) = conn.as_mut() else {
                 continue;
             };
-            match self.read_block(open, want)? {
+            match self.read_block(open, want, &mut buf)? {
                 Step::Block => failures = 0,
                 Step::Retry => {
                     failures += 1;
@@ -219,15 +230,18 @@ impl Job {
                     conn = None;
                 }
                 Step::Wait => {}
-                Step::Gone => return Ok(()),
+                // `read_block` ended the job (`State::job` is `None`): the
+                // thread and the place of the pool are free.
+                Step::Lost | Step::Gone => return Ok(()),
             }
         }
     }
 
     /// Reads the block `conn.next` into the cache (or skips it when it is
     /// there already, or, for a body from byte 0, when it is before the
-    /// block `want` that the reader needs).
-    fn read_block(&self, conn: &mut Conn, want: u64) -> Result<Step, NetError> {
+    /// block `want` that the reader needs). `buf` is the read buffer of the
+    /// job.
+    fn read_block(&self, conn: &mut Conn, want: u64, buf: &mut [u8]) -> Result<Step, NetError> {
         let inner = &*self.inner;
         let index = conn.next;
         let skip = {
@@ -252,19 +266,20 @@ impl Job {
                     let _ = inner.job_cv.wait_timeout(st, WAIT);
                     return Ok(Step::Wait);
                 }
+                st.cache.begin_partial(index);
             }
             skip
         };
-        let mut data = Vec::with_capacity(if skip { 0 } else { BLOCK });
-        let (filled, read) = fill(conn.body.as_mut(), &mut data, skip);
+        let Some((filled, read)) = self.fill(conn.body.as_mut(), skip, buf) else {
+            return Ok(Step::Gone);
+        };
         let mut st = inner.lock();
         if skip && conn.sequential {
             st.discarded = st.discarded.saturating_add(read as u64);
         }
+        // A job that is not current has no partial block any more: the
+        // change of the epoch dropped it (`State::next_epoch`).
         if !self.current(&st) {
-            if !skip {
-                st.cache.unreserve(BLOCK);
-            }
             return Ok(Step::Gone);
         }
         let step = match filled {
@@ -285,20 +300,27 @@ impl Job {
                     "media {}: read failed at block {index}: {error}",
                     st.final_url
                 );
-                if !st.seekable {
-                    if !skip {
-                        st.cache.unreserve(BLOCK);
-                    }
-                    return Err(NetError::Io(error));
+                if st.seekable {
+                    Step::Retry
+                } else {
+                    // A stream cannot reopen: a lost connection is a wait
+                    // (Chromium: `waiting`, no `error`), not the end. The
+                    // job ends and frees its thread and place; the reader
+                    // waits on `reader_cv` until the cancel.
+                    warn!("media {}: the connection was lost: {error}", st.final_url);
+                    st.connection_lost = true;
+                    st.job = None;
+                    Step::Lost
                 }
-                Step::Retry
             }
         };
         if !skip {
-            if matches!(step, Step::Block) && !data.is_empty() {
-                st.cache.insert(index, data);
-            } else {
-                st.cache.unreserve(BLOCK);
+            match step {
+                Step::Block => st.cache.finish_partial(),
+                // The bytes that arrived stay readable; the block never
+                // completes.
+                Step::Lost => {}
+                _ => st.cache.drop_partial(),
             }
         }
         if matches!(step, Step::Block) {
@@ -357,6 +379,9 @@ enum Step {
     Retry,
     /// No room: look again.
     Wait,
+    /// The connection of a stream was lost: the job has ended (no job is
+    /// current; the bytes that arrived stay readable).
+    Lost,
     /// The job is not current any more.
     Gone,
 }
@@ -378,35 +403,53 @@ impl Drop for Job {
     }
 }
 
-/// Reads up to `BLOCK` bytes into `data` (or discards them when `skip`).
-/// Returns how it ended and the bytes read.
-fn fill(body: &mut dyn Read, data: &mut Vec<u8>, skip: bool) -> (Filled, usize) {
-    let mut chunk = vec![0u8; if skip { 8192 } else { 0 }];
-    if !skip {
-        data.resize(BLOCK, 0);
-    }
-    let mut total = 0;
-    while total < BLOCK {
-        let buffer = if skip {
-            let n = chunk.len().min(BLOCK - total);
-            &mut chunk[..n]
-        } else {
-            &mut data[total..]
-        };
-        match body.read(buffer) {
-            Ok(0) => {
-                data.truncate(total);
-                return (Filled::End, total);
-            }
-            Ok(n) => total += n,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => {
-                data.truncate(total);
-                return (Filled::Failed(error), total);
+impl Job {
+    /// Reads up to `BLOCK` bytes of the body. Each network read adds its
+    /// bytes to the partial block of the cache and wakes the readers (or,
+    /// when `skip`, discards them: no partial block exists). Returns how it
+    /// ended and the bytes read, or `None` when the job is not current any
+    /// more. `buf` is the job's read buffer.
+    fn fill(&self, body: &mut dyn Read, skip: bool, buf: &mut [u8]) -> Option<(Filled, usize)> {
+        let mut total = 0;
+        while total < BLOCK {
+            let n = buf.len().min(BLOCK - total);
+            match body.read(&mut buf[..n]) {
+                Ok(0) => return Some((Filled::End, total)),
+                Ok(n) => {
+                    total += n;
+                    // Counted for every network read, also of a job that a
+                    // seek made stale and bytes that are discarded: the
+                    // count tells that the network delivers (the engine's
+                    // `stalled` and quiet checks), not that the bytes are
+                    // used. A stale job ends at its next `append`.
+                    self.inner.count_received(n);
+                    if !skip && !self.append(&buf[..n]) {
+                        return None;
+                    }
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Some((Filled::Failed(error), total)),
             }
         }
+        Some((Filled::Full, total))
     }
-    (Filled::Full, total)
+
+    /// Adds bytes to the partial block and wakes the readers (not the
+    /// owner: the owner hears of complete blocks). False when the job is not
+    /// current.
+    fn append(&self, bytes: &[u8]) -> bool {
+        {
+            let mut st = self.inner.lock();
+            if !self.current(&st) {
+                return false;
+            }
+            st.cache.append_partial(bytes);
+        }
+        // Every read that adds bytes wakes the readers: a reader waits on
+        // this condition variable for the bytes at its position.
+        self.inner.reader_cv.notify_all();
+        true
+    }
 }
 
 /// The `Content-Length` of a 200 that says `Accept-Ranges: bytes`: the

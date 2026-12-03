@@ -8,6 +8,17 @@
 //! the farthest first; then the rest of those behind. The blocks that run
 //! without a gap from the read position are never evicted: the reader needs
 //! them next.
+//!
+//! **The partial block (M16 step 2c).** The block that the fetch job reads
+//! now is not in the map yet: it is the *partial block*, which grows with
+//! each network read and which a reader may read up to the bytes that have
+//! arrived ([`Cache::readable`]). It holds its [`BLOCK`] bytes in `reserved`
+//! from the start, and eviction never sees it (eviction works on the map
+//! only). It moves into the map when it is full or when the body ended in
+//! it ([`Cache::finish_partial`]). A job that is replaced or cancelled drops
+//! it ([`Cache::drop_partial`]), so a block that did not complete is never
+//! served as a complete one. A stream whose connection was lost keeps it
+//! (the bytes are valid, and the block stays partial).
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
@@ -27,9 +38,19 @@ pub(crate) const BLOCK_U64: u64 = BLOCK as u64;
 /// excess is below 32 MiB).
 pub(crate) const FLOOR_BYTES: usize = 2 << 20;
 
+/// The block that a fetch job fills now.
+struct Partial {
+    index: u64,
+    /// The bytes that arrived (fewer than [`BLOCK`]).
+    data: Vec<u8>,
+}
+
 /// The cache of one resource.
 pub(crate) struct Cache {
     blocks: BTreeMap<u64, Vec<u8>>,
+    /// The block that the job fills ([`Cache::begin_partial`]). It holds
+    /// [`BLOCK`] bytes of `reserved` while it exists.
+    partial: Option<Partial>,
     /// The bytes taken from the budget: the blocks in the map and the blocks
     /// that a fetch thread fills now ([`Cache::reserve`]).
     reserved: usize,
@@ -47,6 +68,7 @@ impl Cache {
     pub(crate) fn new(limit: usize, keep_behind: usize, budget: Arc<ByteBudget>) -> Cache {
         Cache {
             blocks: BTreeMap::new(),
+            partial: None,
             reserved: 0,
             peak: 0,
             limit,
@@ -57,13 +79,72 @@ impl Cache {
         }
     }
 
-    /// The block with index `index`.
-    pub(crate) fn get(&self, index: u64) -> Option<&[u8]> {
-        self.blocks.get(&index).map(Vec::as_slice)
+    /// What a reader may read of the block `index`: the bytes, and whether
+    /// the block is complete. A complete block shorter than [`BLOCK`] is the
+    /// last one of the resource; the bytes of a partial block end where the
+    /// network is now.
+    pub(crate) fn readable(&self, index: u64) -> Option<(&[u8], bool)> {
+        if let Some(block) = self.blocks.get(&index) {
+            return Some((block.as_slice(), true));
+        }
+        self.partial
+            .as_ref()
+            .filter(|partial| partial.index == index)
+            .map(|partial| (partial.data.as_slice(), false))
     }
 
+    /// True when the block `index` is complete in the cache (a partial
+    /// block is not).
     pub(crate) fn contains(&self, index: u64) -> bool {
         self.blocks.contains_key(&index)
+    }
+
+    /// Starts the partial block `index`; the caller reserved [`BLOCK`] bytes
+    /// for it ([`Cache::reserve`]). A partial block that is there is dropped
+    /// first.
+    pub(crate) fn begin_partial(&mut self, index: u64) {
+        if self.closed {
+            return;
+        }
+        self.drop_partial();
+        self.partial = Some(Partial {
+            index,
+            data: Vec::with_capacity(BLOCK),
+        });
+    }
+
+    /// Adds bytes that arrived to the partial block. The caller adds at most
+    /// [`BLOCK`] bytes in all (`Job::fill` reads no more).
+    pub(crate) fn append_partial(&mut self, bytes: &[u8]) {
+        if let Some(partial) = self.partial.as_mut() {
+            debug_assert!(partial.data.len() + bytes.len() <= BLOCK);
+            partial.data.extend_from_slice(bytes);
+        }
+    }
+
+    /// Ends the partial block: a block with bytes goes into the map (a short
+    /// one is the end of the resource); an empty one is dropped.
+    pub(crate) fn finish_partial(&mut self) {
+        let Some(partial) = self.partial.take() else {
+            return;
+        };
+        if partial.data.is_empty() {
+            self.unreserve(BLOCK);
+            return;
+        }
+        let mut data = partial.data;
+        if data.len() < BLOCK {
+            data.shrink_to_fit();
+        }
+        self.insert(partial.index, data);
+    }
+
+    /// Drops the partial block and gives its bytes back: its job ended
+    /// before the block was complete.
+    pub(crate) fn drop_partial(&mut self) {
+        if self.partial.take().is_some() {
+            self.unreserve(BLOCK);
+        }
     }
 
     /// The first block at or after `from` that is not in the cache.
@@ -147,6 +228,7 @@ impl Cache {
     /// while a job thread still holds the cache.
     pub(crate) fn close(&mut self) {
         self.blocks.clear();
+        self.partial = None;
         self.budget.sub(self.reserved);
         self.reserved = 0;
         self.closed = true;
@@ -232,7 +314,7 @@ mod tests {
         assert_eq!(cache.first_missing(0), 0);
         assert_eq!(cache.first_missing(2), 5);
         assert_eq!(cache.first_missing(7), 8);
-        assert!(cache.get(3).is_some() && cache.get(5).is_none());
+        assert!(cache.contains(3) && !cache.contains(5));
     }
 
     #[test]
@@ -325,13 +407,98 @@ mod tests {
         cache.close();
         assert_eq!(budget.used(), 0);
         assert_eq!(cache.reserved(), 0);
-        assert!(cache.get(0).is_none());
+        assert!(cache.readable(0).is_none());
         // The thread ends later: it gives its block back, or inserts it.
         cache.unreserve(BLOCK);
         cache.insert(2, block(2));
         assert!(!cache.reserve(0, BLOCK));
         assert_eq!(budget.used(), 0);
         drop(cache);
+        assert_eq!(budget.used(), 0);
+    }
+
+    #[test]
+    fn a_partial_block_is_readable_up_to_its_bytes_and_not_complete() {
+        let budget = ByteBudget::new(1 << 30);
+        let mut cache = Cache::new(1 << 30, 0, Arc::clone(&budget));
+        assert!(cache.reserve(0, BLOCK));
+        cache.begin_partial(4);
+        assert_eq!(cache.readable(4), Some((&[][..], false)));
+        cache.append_partial(&[1, 2, 3]);
+        cache.append_partial(&[4]);
+        assert_eq!(cache.readable(4), Some((&[1u8, 2, 3, 4][..], false)));
+        assert!(!cache.contains(4));
+        assert!(cache.readable(5).is_none());
+        assert_eq!(cache.first_missing(4), 4);
+        assert_eq!(budget.used(), BLOCK);
+        // The end of the resource inside the block: a short complete block.
+        cache.finish_partial();
+        assert_eq!(cache.readable(4), Some((&[1u8, 2, 3, 4][..], true)));
+        assert_eq!(budget.used(), 4);
+        assert_eq!(cache.reserved(), 4);
+    }
+
+    #[test]
+    fn a_full_partial_block_completes_and_an_empty_or_dropped_one_leaves_nothing() {
+        let budget = ByteBudget::new(1 << 30);
+        let mut cache = Cache::new(1 << 30, 0, Arc::clone(&budget));
+        assert!(cache.reserve(0, BLOCK));
+        cache.begin_partial(0);
+        cache.append_partial(&vec![7; BLOCK]);
+        cache.finish_partial();
+        assert_eq!(
+            cache.readable(0).map(|(b, c)| (b.len(), c)),
+            Some((BLOCK, true))
+        );
+        assert_eq!(budget.used(), BLOCK);
+        // Empty: gives its bytes back.
+        assert!(cache.reserve(0, BLOCK));
+        cache.begin_partial(1);
+        cache.finish_partial();
+        assert!(cache.readable(1).is_none());
+        assert_eq!(budget.used(), BLOCK);
+        // Dropped with bytes in it: not readable, not complete.
+        assert!(cache.reserve(0, BLOCK));
+        cache.begin_partial(2);
+        cache.append_partial(&[9; 100]);
+        cache.drop_partial();
+        assert!(cache.readable(2).is_none() && !cache.contains(2));
+        assert_eq!(budget.used(), BLOCK);
+        cache.drop_partial();
+        assert_eq!(budget.used(), BLOCK);
+    }
+
+    #[test]
+    fn eviction_never_takes_the_partial_block() {
+        let budget = ByteBudget::new(1 << 30);
+        let mut cache = Cache::new(3 * BLOCK, 0, budget);
+        fill(&mut cache, 5, &[2, 3]);
+        assert!(cache.reserve(5, BLOCK));
+        cache.begin_partial(5);
+        cache.append_partial(&[1; 50]);
+        // The next block needs room: block 2 goes, the partial stays.
+        assert!(cache.reserve(5, BLOCK));
+        assert_eq!(indexes(&cache), [3]);
+        assert_eq!(cache.readable(5).map(|(b, _)| b.len()), Some(50));
+        // Only the partial and one reserved block are left to take from:
+        // nothing may be evicted, and the partial is still there.
+        assert!(cache.reserve(5, BLOCK));
+        assert!(!cache.reserve(5, BLOCK));
+        assert_eq!(cache.readable(5).map(|(b, _)| b.len()), Some(50));
+    }
+
+    #[test]
+    fn close_drops_the_partial_block() {
+        let budget = ByteBudget::new(1 << 30);
+        let mut cache = Cache::new(1 << 30, 0, Arc::clone(&budget));
+        assert!(cache.reserve(0, BLOCK));
+        cache.begin_partial(0);
+        cache.append_partial(&[1]);
+        cache.close();
+        assert!(cache.readable(0).is_none());
+        assert_eq!(budget.used(), 0);
+        cache.begin_partial(0);
+        cache.finish_partial();
         assert_eq!(budget.used(), 0);
     }
 

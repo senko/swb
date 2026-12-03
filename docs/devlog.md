@@ -4,6 +4,34 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-03: M16 steps 2b to 2e, a live stream that waits
+
+- A stream whose network pauses is no longer a media error: `waiting`,
+  `stalled` 1.1 s later, and playback again where it stopped when the
+  data comes, as in Chromium (40 s pause on the recording: `waiting`
+  61.76 s, Chromium 61.75 s; `stalled` 62.90 s, 62.84 s; resume 70.5 s,
+  70.75 s). A lost connection is a wait, not `ended`; a close by the
+  server gives `durationchange` and `ended`.
+- The byte source hands out the bytes of a block as they arrive (2c), so
+  the recording without the burst plays without a stall and starts
+  1,250 ms after the click (Chromium 1,555 ms).
+- The page's Socket.IO polling works in swb, but the page's client never
+  tries it: its WebSocket transport reports the failed `new WebSocket`
+  before anyone listens, and the client waits for its connect timeout.
+  Chromium without `WebSocket` does the same. The fix is `WebSocket` for
+  pages (backlog; owner to decide).
+- Silent servers can no longer hold all 16 pipeline places: under
+  contention the stream that waited longest fails with a network error.
+- Learned: fixing one early event can remove a hidden margin. Step 2e
+  made `waiting` come at Chromium's time by decoding the packets that
+  waited in the backlog, and the 2 s lead that those packets gave after
+  a resume went with them: a server that sends at the bit rate after a
+  pause then ran dry three more times. The resume now waits for a lead
+  that grows at each network underrun (0.25, 0.5, 1 s), as Chromium's
+  does; one later `waiting`, as in Chromium.
+- Next: step 3 (the element's states on live streams, the probe cases on
+  swb, the other stream forms, hostile live streams).
+
 ## 2026-12-03: M16 steps 1b and 2a, live audio without stutter
 
 - Step 2a fixed the stutter: the demux thread of an audio-only pipeline

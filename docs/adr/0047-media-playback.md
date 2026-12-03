@@ -399,12 +399,39 @@ server cannot serve ranges), and `cancel()` from any thread. Behind it:
   section 5). Redirects are followed once; later range requests go to
   the final URL.
 - **Chunks.** A fetch thread per resource reads the open response in
-  chunks of 64 KiB into a block cache (64 KiB blocks at 64 KiB offsets).
-  `read` blocks on a condition variable until the block at its position
-  is there, or the end, an error or a cancellation. A read outside the
-  cached blocks that is more than 1 MiB ahead of the running request, or
-  behind it, cancels that request and opens `bytes=N-` at the block
-  boundary. There is no 64 MiB limit on the size of a media resource.
+  chunks into a block cache (64 KiB blocks at 64 KiB offsets). The block
+  that it fills is readable up to the bytes that have arrived (M16 step
+  2c; before, a block was readable only when its 64 KiB were in, which
+  made a read at the live edge of a stream wait for the next block: 2 s
+  of a 256 kbit/s station, 5.5 s of 96 kbit/s). `read` blocks on a
+  condition variable until the byte at its position is there (in a
+  complete block or in the block that is being filled), or the end, an
+  error or a cancellation; each network read that adds bytes wakes it. The
+  block is the unit of eviction and of the budget when it is complete; the
+  block being filled is held out of the cache's map, so eviction never
+  takes it, and a job that is replaced or cancelled drops it, so that a
+  block that did not complete is never read as a complete one (a short
+  complete block is the end of the resource). A read outside the cached
+  blocks that is more than 1 MiB ahead of the running request, or behind
+  it, cancels that request and opens `bytes=N-` at the block boundary.
+  There is no 64 MiB limit on the size of a media resource.
+- **Would a read wait?** (M16 step 2e.) `ByteSource::ready_probe(min_bytes)`
+  returns, for a source that can say, a function that tells whether the next
+  reads give `min_bytes` bytes without waiting for the network (or reach the
+  end, or fail at once); `None` for the others (files, memory, the media
+  source's feed). The demux thread asks it between two reads of the
+  demuxer. Details in "Implementation notes (M16 step 2b)", step 2e.
+- **Failures of a stream.** A stream (a 200 that cannot seek) cannot
+  reopen. When its connection fails (an error, not a clean end of the
+  body), the reader waits as if the network were slow, and does not get
+  the end of the data, until the load is cancelled (`connection_lost` in
+  `MediaStats`; the pipeline's no-progress limit decides when that is
+  an error). The fetch job ends at the failure and frees its thread and
+  its place in the pool: only the reader waits, so streams that reset do
+  not starve the other media loads. Chromium does the same (`waiting`, `stalled`, a reconnect with
+  `Range: bytes=N-` that a station answers with a 200 it cannot use, no
+  `error`). A clean end of the body (the close of a connection without
+  `Content-Length`) is the end of the resource.
 - **Read-ahead per `preload`** (Chromium: about 15 s buffered at `auto`,
   3 to 6 s at `metadata`, nothing at `none`): `none` sends nothing until
   `play()` or a load is needed; `metadata` reads until `loadeddata` and
@@ -834,9 +861,28 @@ probe rows (`format-metadata-table`).
   no progress for 10 s while the element needs data gets code 3, and its
   threads are detached (at most 16 detached threads per process; beyond
   that, new media loads fail with code 3). A blocked read returns at
-  cancellation. An open that gets no byte fails the same way after 10 s;
-  Chromium fires `stalled` after 3 s and waits (no error after 14 s;
-  measured in feature 10a, a departure in the backlog).
+  cancellation. **A thread that waits in the byte source for data that has
+  not come is not a thread without progress** (M16 step 2b, which replaced
+  the rule of feature 10a that an open that gets no byte fails after 10 s):
+  the limit never fails the run for it, however long the wait, and the
+  element fires `stalled` and waits, as Chromium does (no `error` in 75 s
+  without a byte, in 23 s of a pause; diagnosis section 9.4). The limit
+  stays for what it was made for: a thread that is not in a read of the
+  source and does not advance (a decoder that hangs, a lost wake-up). What
+  the page can free is unchanged: `load()`, a new `src` and the removal of
+  the element cancel the byte source, and the waiting read returns. A
+  hostile server that sends nothing therefore holds one place of the 16
+  (section 6) and one thread until the page frees it, **unless another
+  pipeline waits for a place: swb's rule, a departure from Chromium (which
+  has no places and no such bound), only under contention.** When a pipeline
+  waits for a place and none is free, the pipeline whose wait in the byte
+  source is the oldest and has lasted for the limit fails with code 2
+  (`MEDIA_ERR_NETWORK`); its byte source is cancelled, so its thread, its
+  place and its fetch place go on. A fetch that waits in the queue of the
+  net fetch places counts as a silent wait too: under contention it fails with
+  code 2 as well. A live stream without contention is not affected. Sixteen silent elements can therefore not starve the media of
+  the process for longer than the limit (10 s) plus one check period (the
+  limit again, at most).
 - The hostile-page set gets the hostile files of `fixtures/media/` plus
   new ones made by the generator (feature 10): a frame size above the
   limit, an endless stream (a server that never ends the body), 1,000
@@ -3353,7 +3399,7 @@ with `stall`, `endless`, `endless-skip`, `lie-range` and `lie-total`):
 | 16 x 16 declared, 8192 x 4352 in the stream from 0.2 s (VP8 WebM, 86 KB; review fixes) | plays to the end; `resize` at the metadata (16 x 16) and again during the playback; `videoWidth` 8192 at the end | the run grows its reservation to 713 MB, or fails with code 3 when the budget has not the bytes free (16 such videos: three play, 13 fail); no `resize` and `videoWidth` stays 16 (backlog) |
 | 640 x 360, then 1280 x 720 in the stream (VP8 WebM; review fixes) | plays; `resize` during the playback, `videoWidth` 1280 at the end | plays to the end (the reservation grows from 8.3 to 33 MB); no `resize`, `videoWidth` stays 640 (backlog) |
 | 100 streams: MP4 (1 video, 99 AAC), WebM (1 video, 99 Opus), Ogg (100 Opus) | plays all three | WebM plays (16 streams kept); MP4 and Ogg fail the open (code 4) |
-| Endless body: the 55 KB file in a 200 without a length, then the connection stays open | plays to 0.88 s, `waiting`, `stalled` at 6 s; no error | no byte reaches the demuxer (a block is readable only when its 64 KiB are in), code 3 after 10 s |
+| Endless body: the 55 KB file in a 200 without a length, then the connection stays open | plays to 0.88 s, `waiting`, `stalled` at 6 s; no error | no byte reaches the demuxer (a block is readable only when its 64 KiB are in), code 3 after 10 s (M16 step 2c: the bytes that arrived reach the demuxer: `readyState` 2, about 1.0 s played, code 3 after 10 s; M16 step 2b: no error, the element waits) |
 | Endless skip: the file, then MP4 `free` boxes without end | reads about 9 GB in a few seconds (it asks again with `Range` at 4 MB and 8.9 GB), plays to 1.98 s and waits; no error | the skipped bytes count as progress; reads on within the byte budget (174 MiB peak); plays to 1.0 s and waits there (`readyState` 2, no error; measured in the review fixes from 1.5 s to 8 s, the same with the code before them; backlog) |
 | Stalled open: no byte | `loadstart`, `stalled` after 3 s, no error after 14 s (`networkState` 2, `readyState` 0); a `play()` stays pending (`waiting`) | code 3 after 10 s (the no-progress limit) |
 | A stalled video in a frame | the frame's `load` event comes after 3 s (the stall delays it) | media do not delay `load` (backlog of 6a) |
@@ -3894,3 +3940,310 @@ ring of 1 s: 1 s of sound, 1 s of silence, every 2 s.
   earlier run under the load of other measurements gave 55.6 ms: a video
   pipeline does not have the time bound), and `swbtools hostile --media`
   passes 33 of 33 cases.
+
+## Implementation notes (M16 step 2c)
+
+The byte source hands out the bytes of a block as they arrive, and the lost
+connection of a stream is a wait (roadmap M16, works item 2; diagnosis fix B,
+sections 3, 9.3 and 9.4; `crates/net/src/media/`). Section 5 has the rules; this
+is how they hold.
+
+- **The partial block** (`cache.rs`). `Cache` has one `partial` next to the
+  map of complete blocks: the block that the job fills (index, bytes so far).
+  `begin_partial` follows the `reserve` of 64 KiB (the whole block counts for
+  `reserved` and the budget from the start, as before); `append_partial` adds
+  the bytes of one network read; `finish_partial` moves it into the map when
+  it is full, or when the body ended in it (a short block: the end of the
+  resource; the difference is given back; an empty one is dropped);
+  `drop_partial` gives its 64 KiB back. `readable(index)` returns the bytes
+  and whether the block is complete, for a complete block or the partial one.
+  Eviction looks at the map only, so it never takes the partial block; the
+  blocks of the run from the read position keep their rule.
+- **The job** (`job.rs`). `read_block` reads the body in chunks of at most
+  32 KiB (`Job::fill`): each read that returns bytes locks the state, checks
+  that the job is current, appends the bytes, unlocks and calls
+  `reader_cv.notify_all()`. The owner's callback (`signal`) is called when a
+  block is complete, the body ends, or the connection is lost, not for each
+  chunk (a page task per network read would cost more than it gives; the
+  owner needs no partial bytes). A discarded block (a server that ignores
+  `Range`, or a block that is cached already) has no partial block and takes
+  no lock per read.
+- **The reader** (`Inner::read`). It takes the bytes at its position from the
+  complete block or the partial one (`Found::Bytes`). At the end of a partial
+  block it waits on `reader_cv` (`Found::Edge`: the live edge). The end of the
+  resource is a complete block that is shorter than 64 KiB, or `end` (a
+  stream whose body ended). A partial block that is short is never the end.
+- **Lock and wake-up.** One mutex (`State`) holds the map, the partial block
+  and the epoch; the network read is outside it, as before (no lock is held
+  while the job waits for the network). A reader sleeps on `reader_cv` with
+  its position in the state; every change that it may wait for happens under
+  the lock and is followed by `notify_all`: bytes appended (`Job::append`), a
+  block complete or the end (`read_block`, with `signal`), a failure
+  (`finish`), a cancel (`cancel`). The check of the position and the wait are
+  one critical section (`Condvar::wait` releases the lock), so a wake-up
+  between them cannot be lost.
+- **Replace and cancel.** `State::next_epoch` (a new job, a seek that replaces
+  the job, a cancel) drops the partial block under the same lock that makes
+  the old job stale. A stale job never touches the cache again (each of its
+  appends and its last step check `current` under the lock), so it cannot
+  put its bytes into the block of the new job, and no block that did not
+  complete is read as a complete one. The 64 KiB go back to the budget at
+  the cancel, not when the thread's read returns (before, the stale job gave
+  them back at the end of its read). A retry of a seekable resource (a body
+  that ended early or failed) drops the partial block as well and opens at the
+  block boundary again: the bytes of the dropped block are fetched twice (a
+  request for the rest of a block would need a start that is not a block
+  boundary; backlog if a server ever shows it).
+- **A lost connection of a stream.** The failed read of a stream (no `Range`)
+  does not fail the resource. The job sets `State::connection_lost`
+  (`MediaStats::connection_lost`), keeps the partial block (its bytes are
+  valid and stay readable) and ends: `State::job` is `None`, the thread and
+  the pool place are free (a first version parked the job until the cancel;
+  16 resetting streams would then have held all 16 places). `idle` is
+  `job.is_none() && !connection_lost`, so it stays false. `plan` starts no
+  job for a stream. A reader at the end of the received bytes waits on
+  `reader_cv` as for a slow network; the cancel (or `load()`, a new `src`,
+  the end of the document) ends the wait with `ConnectionAborted`. A
+  `resume` after the cancel starts no job: the reader waits until the next
+  cancel. The pipeline's
+  own limit (10 s without progress, code 3) still ends a load in which the
+  demuxer waits; step 2b changes that to Chromium's rule. A reconnect (as
+  Chromium's `Range: bytes=N-`, which a station answers with a 200 that it
+  cannot use) would be a request after `connection_lost` that is dropped
+  when the answer is a 200; it gives the reader nothing, so it is not built.
+  The seekable resources keep their retry (three failures in a row).
+- **`MediaStats`.** New field `connection_lost` (a stream's connection failed).
+- **Tests** (`tests.rs`, `cache.rs`; the local server got `Route::paced` (16 KiB
+  and a wait) and `Route::without_length` (the end is the close)):
+  `a_stream_gives_its_bytes_before_the_block_is_full` (16 KiB every second: each
+  part is read before the 64 KiB are sent; the long pace keeps the asserts
+  independent of the scheduling);
+  `a_seek_out_of_a_partial_block_and_back_refetches_the_block` (a slow seekable
+  body, 1 s pace: a partial read, a far seek, back to block 0 and 20,000 bytes
+  read: three requests at block boundaries);
+  `lost_stream_connections_do_not_hold_pool_places` (17 resetting streams, an
+  18th resource gets its bytes within 10 s; the lost ones still wait);
+  `the_end_of_a_body_inside_a_block_ends_the_resource_there` (a stream with and
+  without `Content-Length` and a seekable body, 100,000 bytes);
+  `eviction_while_a_block_is_filled_keeps_the_data_and_the_limit` (2 MiB through
+  a 4-block cache); `a_lost_connection_of_a_stream_is_a_wait_that_a_cancel_ends`
+  (the read waits more than 1.2 s, `connection_lost`, no new request, the cancel
+  ends it with `ConnectionAborted`); `a_cancelled_job_gives_back_its_partial_block_at_once`;
+  four unit tests of the cache. Eight runs of all tests of the crate pass.
+  Tests that read a short body at the start (a cancel of a read that waited for
+  a block, a server that closes early) changed: the first bytes are readable
+  now, the next read waits or fails.
+- **Numbers** (release media build, `swbtools live-headless`; the step 2b
+  session built and measured on the same machine at times). The recording
+  without the burst, 120 s: **no stall** (Chromium: none), `ct_rate` 1.000, one
+  `waiting` at the start, `playing` 1,025 ms after the click (Chromium 1,555 ms,
+  the budget 1,920 ms; step 2a: stalls of 1,250 ms at 2.75 s and 1,000 ms at
+  4.75 s); with the burst: `ct_rate` 1.000, no stall, `playing` at 240 ms
+  (unchanged). The committed streams without a burst, 30 s: the MP3 (96
+  kbit/s) and the AAC stream (64 kbit/s) **no stall**, `ct_rate` 1.000 (Chromium:
+  stalls every 5.5 s for the MP3, twice in 30 s for the AAC stream). The media
+  tests of `swb-net`, `swb-media` and `swb-engine` pass; `swbtools hostile
+  --media` passes 33 of 33 cases after the expectation of
+  `media-endless-body` changed (the 55 KB file now reaches the demuxer: `readyState`
+  2 and about 1.0 s played instead of nothing; the error after 10 s remains until step
+  2b, which removes it).
+
+## Implementation notes (M16 step 2b)
+
+A live stream that waits for the network is not an error (roadmap M16, works
+items 4 and 6; the diagnosis, `docs/live-audio-diagnosis.md` sections 3, 6 fix C
+and 9.4 to 9.5, has Chromium's answers). Before this step a stream whose data
+stopped for 10 s while the element needed it failed with `MediaError` code 3
+and `pause` (section 11), the end of a stream by close gave `ended` with
+`duration` `Infinity`, and no `stalled` event existed.
+
+- **The wait for input** (`pipeline/shared.rs`, `pipeline/demux.rs`). The
+  byte source that the demux thread reads is wrapped (`Counted`); the wrapper
+  counts the calls that have begun and not returned (`read`, `seek`, `size`,
+  and the open of the source, which waits for the response head:
+  `Progress::begin_read`, `end_read`, with the start time of the oldest) and
+  the number of the wait (`Progress::episode`, so that a mark of a wait that
+  ended never applies to the next one). All four wait for the
+  network: FFmpeg asks `size` before it reads, and the hostile server that
+  sends nothing blocked there first (the hostile case `media-stalled-open`
+  found it). `Shared::check_progress` (the watchdog) asks first
+  whether a read waits: then it never fails the run. At the limit of such a
+  wait (the pipeline's `stall_limit`, 10 s) it marks the pipeline *starved*
+  and leaves the watch; the owner is notified. A starved pipeline has no
+  pending work (`Pipeline::has_pending_work` is false) and has enough data
+  (`has_enough_data`), so an owner in virtual time goes on; a read that
+  returns (bytes, the end, a failure or a cancel) clears the flag and calls
+  the notify. The state is a counter and a time, not a wait state under the
+  pipeline's lock: the read is in FFmpeg's callback, which holds no lock.
+  Everything else in `check_progress` is as before: a thread that is not in a
+  call of the source (a decoder that hangs) fails the run after the limit with
+  code 3 and is detached. No source can stand for such a thread in a test, so
+  `PipelineOptions::hang_hook` (hidden, for tests) is called on the demux
+  thread before the source opens, and a test makes it block.
+- **Why not a longer limit.** Chromium has none: 75 s without a byte after
+  the head, 23 s of a pause with data behind the position, no `error`
+  (diagnosis 9.4). A limit of any size would be wrong for a station whose
+  network stops for longer, and a stream has no other end than the server's
+  close.
+- **What the page can free.** `load()`, a new `src`, `src = ""` and the
+  removal of the element cancel the byte source (`MediaHandle::cancel`), and
+  the waiting read returns, as before. The tests (`media_live.rs`) check that
+  after 30 s of page time without a byte `load()` fires `abort` and `emptied`
+  with no error and no pipeline stays, and that a new `src` plays; the
+  pipeline tests check that a cancelled wait (the owner drops the pipeline,
+  also after the limit) ends the threads and frees the place.
+- **The bound that the change removes, and what remains.** A server that
+  sends nothing holds one of the 16 places (section 6) and a thread until the
+  page frees them; before it was 10 s. The review of this step found that 16
+  such elements starve the media of the whole process, so the fix round added
+  the rule of section 11: under contention (a pipeline waits for a place, none
+  is free) the pipeline with the oldest wait of at least the limit fails with
+  code 2 (`slots.rs`, `PipelineSlots::check_silent`; the watchdog repeats the
+  check each limit while a pipeline waits for a place). Test: 16 silent
+  pipelines, a 17th that waits; exactly one fails with code 2 and the 17th
+  plays.
+- **`stalled`** (`engine/src/media/`, `NetWatch`). The element watches the
+  network through the byte source's own count of the bytes that the network
+  delivered (`MediaStats::received_bytes`, counted at each network read; the
+  fix round replaced the count of whole 64 KiB blocks, which moved once per
+  4.1 s at 128 kbit/s) and `Pipeline::input_waiting`. Chromium's
+  data (probes of step 1b, `out/m16-s1b/`): `stalled` comes 3.232 to 3.246 s
+  after `loadstart` for a server that sends no byte, 3.234 s after the last
+  `progress` in the pause cases and the reset case (the data of the socket
+  that Chromium reads up to 2.1 s before the position reaches the end of the
+  data), that is 1.11 to 1.17 s after `waiting`; it never fires while data
+  trickles in (`slow-link`: waits of 1.8 to 8.3 s, no `stalled`); `progress`
+  comes with the data after it, then `canplay` and `playing`; `networkState` is
+  2 throughout. swb's rule: `stalled` fires once, at the later of 3.24 s after
+  the last data that the element saw (the start of the load when none came) and
+  1.14 s after the start of the wait (the start of the load until its first
+  data, or the `waiting` of an underrun until playback goes on), while the
+  demux thread waits in the byte source; it sets `networkState` to
+  `NETWORK_LOADING`. Data that comes after it queues one `progress`
+  (before `canplay`, as Chromium) and arms the next `stalled`. The page time
+  of the last data is the time of the element's last look that saw the read
+  count change (a look is a step: in real time every 250 ms of a playing
+  element, in virtual time one at each due time), so in virtual time the
+  `stalled` that follows an underrun comes 3.24 s after `waiting` (the lower
+  bound of 1.14 s is the rule of the real-time page). The due time is one of
+  the element's media due times (`Element::stalled_due`), so a real-time page
+  wakes for it.
+- **Virtual time and a source that waits.** The lockstep rules of section 10
+  make the page wait for the byte source (the metadata until the source has
+  read 1 MiB or stopped, `suspend` until it is idle, `readyState` below 4).
+  For a server that stops they wait for ever. They now give up when the
+  pipeline is starved (a read has waited for the limit) or the source has
+  delivered nothing for the limit (`Fetch::net_quiet`: `received_bytes` did
+  not change between the looks of the element for the limit of real time; the
+  look is `Fetch::observe_net`, called at each step; `net_quiet` and
+  `net_held` only read, and `net_quiet` also compares the count of the
+  moment of the query with the last look, so bytes that came after the last
+  look end the quiet; `Element::pending` asks the pipeline to wake the
+  owner after the limit (`Fetch::await_net`) after it has asked
+  `fetch.pending()`, which withdraws the owner's need when the pipeline has no
+  pending work: the arming cannot be in the step, the question that follows
+  it would undo it). The
+  limit is the page's hook `Page::set_media_stall_limit` (tests set 300 ms;
+  the default stays 10 s, so the hostile pages in virtual time wait 10 s of
+  real time once and then go on).
+- **The end by close** (`demux.rs` `end_of_stream`, `update.rs`). A stream
+  that told no duration and reaches the end of the byte source reports
+  `Report::Duration` with the end of its packets (the media time of the last
+  packet's end, 60.029 s for `live-mp3.mp3` against Chromium's 60.003 s, which
+  reads FFmpeg's estimate; 60.024 s for `live-aac.aac`); the pipeline's
+  duration is that from then on (`Timeline::duration_us`), so `Ended` comes at
+  it (before, at the end of the decoded audio). The element sets `duration`
+  and fires `durationchange` (`Note::Duration`), then `timeupdate`, `pause` and
+  `ended` follow as before. `durationchange` comes when the demux thread has
+  read the last packet: 2 to 3 s before the end in real time (the audio backlog
+  and the ring), as Chromium's 2.3 s; in virtual time the thread lags the
+  owner, so the distance is not fixed (the order is). A file that has a
+  duration reports nothing. `seekable` stays `[0, 0]` for a stream, as
+  Chromium's after the end; `buffered` is the step 3 work.
+- **Chromium's `waiting` position (step 2e).** Chromium's `waiting` comes
+  where its data ends (27.23 s of 27.27 s buffered). Before step 2e swb's
+  came up to the audio backlog (2 s) earlier: the demux thread waited in the
+  read of the next block and decoded nothing meanwhile. Now `ByteSource` has
+  `ready_probe(min_bytes)`, answered by the net cache (`MediaResource::
+  ready_probe`: the bytes in a row at the reader's position, complete blocks
+  and the partial block, reach `min_bytes`, or the end is within them, or the
+  read fails at once). Before each read of the demuxer the demux thread asks
+  it (`decode_while_input_is_late`): while the read would wait it decodes the
+  backlog into the ring as long as the ring has room, and waits for room (a
+  timed wait of 25 ms, doubling to 200 ms) instead of blocking in the read;
+  with nothing left to decode, or with room in the ring, it reads (the
+  packets that FFmpeg's 64 KiB buffer holds are read whether the source is
+  ready or not). The probe asks for 4 KiB (`PROBE_MIN_BYTES`), more than an audio
+  packet: bytes below that at the end of the data wait until more come or the
+  ring has room; then the read takes them. A cut of the reads to 4 KiB, which
+  keeps FFmpeg's buffer small, was tried and dropped: FFmpeg's mov demuxer
+  seeks back inside its buffer in a small file that a server sends without
+  `Range` (moov at the end), and the cut broke two probe cases. FFmpeg can
+  still block inside one packet read when the packet is larger than the bytes
+  that arrived (`PipelineStats::mid_packet_blocks` against `packet_reads`).
+- **The resume lead (step 2e fix round).** With step 2e `waiting` comes where
+  the data ends, and a resume with 250 ms of audio (`RESUME_AHEAD_US`) ran
+  dry again at the next send of a server that sends at the bit rate (extra
+  `waiting` events at 74.5, 84.5 and 121.5 s of the shifted pause; Chromium
+  has one at 73.7 s and none later: its lead before `canplay` grows with each
+  stall, 0.47, 0.99, 1.80, 3.16 s, diagnosis 9.4). Each pipeline has a resume
+  lead (`Pipeline::resume_ahead_us`): it starts at 250 ms, doubles at an
+  underrun that the network caused (the demux thread waits in the byte source
+  and the pipeline is not a media source's feed; 500 ms, then 1 s, which the
+  ring holds, a full ring resumes anyway), and goes back to 250 ms at a seek,
+  at a new run and after 30 s of playback without an underrun. Underruns of a
+  feed and the first `playing` after the load (not an underrun resume) keep
+  their rules. Test: `live_backlog.rs`
+  `an_underrun_that_the_network_caused_raises_the_resume_lead`.
+- **Tests.** `crates/media/tests/pipeline_threads.rs`: a source that waits for
+  data is no hang (virtual time: no error after three limits, the pipeline
+  starved and without pending work; the data comes, `Resumed`, the end),
+  a source that never delivers is cancelled by dropping the pipeline (threads
+  end, no detached thread), the same in real time (underrun, no error in five
+  limits, `Resumed`), a thread that hangs outside the read still fails after
+  the limit (virtual and real time; the hang is the test hook) and the detach
+  and bound tests use it (`stuck_threads_are_detached_and_bounded`,
+  `a_run_that_the_watchdog_detaches_wakes_every_waiter`), and the limit counts
+  from when the owner needs data. `crates/media/tests/live_end.rs`: the
+  committed live streams end with `Duration` then `Ended`. `crates/engine/tests/media_live.rs`
+  (the live server of `tests/common/live_site.rs`: a burst, a gate, a close;
+  the page opens the gates with `fetch`): a pause of 22 s after a burst of
+  92.8 s (no `error`, `waiting`, one `stalled` 1.14 s after it, `readyState` 2
+  and `networkState` 2 meanwhile, then `progress`, `canplay`, `playing`, the
+  position on where it stopped, the end by close), no byte after the head (30 s
+  of page time, one `stalled` at 3.2 s, no error, `load()` frees it, a new `src`
+  plays), the end by close (`durationchange` before `ended`). Without the change
+  the first and second fail with `error` and `pause` (the experiment: the
+  read check disabled).
+- **Hostile cases.** `media-stalled-open` expects no error and one `stalled`
+  (was code 3), `media-endless-body` no error and `readyState` 0 (was code 3 at
+  12 s). The 33 cases of `swbtools hostile --media` pass (numbers below).
+- **Edges.** The count of waiting reads is per pipeline, not per run: a thread
+  of a run that was detached while it waited (a source that ignores the cancel)
+  keeps a read open, so a later run of the same pipeline (a reopen) would
+  count as waiting until that read returns. It needs a source that ignores
+  `cancel`, which `NetSource` does not. A virtual-time page with a server that
+  stops at less than 1 MiB waits for the limit once (real time).
+- **Numbers** (release media build, `swbtools live-headless` on the recording
+  of the 1.fm stream, real time, silent output, 130 s; the plan `--pause 30:40`
+  of step 1a; Chromium 148 muted, `swbtools live-chromium` with the same plan;
+  other sessions ran their checks on the machine; the element is sampled every
+  250 ms). Pause, shifted: swb has no `error`; `waiting` at 59.75 s, `stalled`
+  at 61.01 s (1.26 s after), the data comes at 70 s and the playback goes on at
+  71.75 s (the next block of 64 KiB), the second `waiting` at 73.62 s (the
+  64 KiB blocks again, step 2c). Chromium: `waiting` 61.75 s, `stalled` 62.84 s
+  (+1.09 s), playing again at 70.75 s, the second `waiting` at 73.70 s. Pause,
+  with catch-up: swb `waiting` 59.75 s, `stalled` 61.00 s, playing again at
+  70.25 s; Chromium 61.69 s, 62.76 s (+1.07 s), 70.25 s. So the wait from
+  `waiting` to `stalled` agrees within 0.2 s and the end of the wait with the
+  data within 1 s, but **`waiting` is 1.9 to 2.0 s earlier than Chromium's**,
+  outside the aim of 0.5 s: the audio backlog of step 2a that the blocked read
+  does not decode (up to 2 s) and the 64 KiB blocks (up to 2.05 s of this
+  stream, against Chromium's 1.0 s). Both go away with the work of the byte
+  source (step 2c) and the decoding of the backlog while the read waits (backlog
+  item). No byte after the head (`--silent`, 40 s): `stalled` at 3.240 s
+  (Chromium 3.237 to 3.246 s), no `error`. End by close (`--close-at 20`, 75
+  s): `durationchange` at 49.00 s with 51.5396 s, `pause` and `ended` at 51.78 s
+  (2.8 s later; Chromium 2.3 s), `seekable` `[0, 0]`. `swbtools hostile
+  --media`: 33 of 33 pass (the two cases of the notes above included). The
+  pause run used 0.33 % CPU and 83 to 89 MiB.

@@ -41,7 +41,7 @@ const DEPARTURES: &[(&str, &str, &str)] = &[
     (
         "fetch-ogg-vorbis-no-ranges-preload-metadata",
         "s0.dur",
-        "a resource that cannot seek: Chromium knows the size from `Content-Length` and estimates 1.986757 s; swb gives FFmpeg no size for a stream, so the duration is `Infinity` (backlog: give FFmpeg the length of a 200 as `avio_size`)",
+        "a resource that cannot seek: Chromium knows the size from `Content-Length` and estimates 1.986757 s; swb gives FFmpeg no size for a stream, so the duration is `Infinity` until the stream ends and then the end of its packets (M16 step 2b: `durationchange`; the WAV files now equal Chromium's; backlog: give FFmpeg the length of a 200 as `avio_size`)",
     ),
     (
         "fetch-ogg-vorbis-no-ranges-preload-auto",
@@ -57,16 +57,6 @@ const DEPARTURES: &[(&str, &str, &str)] = &[
         "fetch-mp3-no-ranges-preload-auto",
         "s0.dur",
         "an MP3 file that cannot seek (see above)",
-    ),
-    (
-        "fetch-wav-no-ranges-preload-metadata",
-        "s0.dur",
-        "a WAV file that cannot seek: Chromium has 2 from the size, swb `Infinity` (see above)",
-    ),
-    (
-        "fetch-wav-no-ranges-preload-auto",
-        "s0.dur",
-        "a WAV file that cannot seek (see above)",
     ),
 ];
 

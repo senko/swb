@@ -8510,15 +8510,84 @@ Steps:
      `stalled` about 1.1 s after `waiting`, a reset is a wait (and a
      reconnect at the next byte if the server allows it), never `ended`
      (ADR 0047 section 11).
+
+     Done (2026-12-03; the reset went to 2c): a demux thread inside a
+     call of the byte source is not a hang, so the no-progress limit never
+     fails it (a thread outside the byte source still fails with code 3);
+     after the limit the pipeline counts as starved, so virtual time goes
+     on. `stalled` 3.24 s after the last data and at least 1.14 s after
+     `waiting`, once per stall (from Chromium's data). A stream closed by
+     the server: `durationchange` with the end of its packets, then
+     `ended`. Tests in `crates/media/tests/pipeline_threads.rs`,
+     `live_end.rs` and `crates/engine/tests/media_live.rs`. The pause of
+     40 s at 30 s: no `error`, `stalled` 1.26 s after `waiting` (Chromium
+     1.09 s), playback again; with no byte after the head `stalled` at
+     3.240 s (Chromium 3.237 to 3.246 s). Missed: `waiting` comes 1.9 to
+     2.0 s earlier than Chromium's, because the demux thread blocks in a
+     read while up to 2 s of packets wait undecoded in the backlog (step
+     2e).
    - 2c: the byte source hands out the bytes of a block as they arrive
      (a read at the live edge waits for the next read of the network, not
      for 64 KiB): needed for works item 2 without the burst (swb stalls
      twice in the first 5 s where Chromium plays through) and for the
      test streams of lower bit rate. 2b and 2c change different crates
      (`swb-media` and the engine; `swb-net`) and can run side by side.
+
+     Done (2026-12-03): the block being filled (`Cache.partial`, outside
+     the eviction map) is readable up to the bytes that arrived; a
+     replaced or cancelled job drops it under the same lock that makes the
+     job stale. A lost connection of a stream (an error, not a clean end)
+     is a wait: the job ends and frees its place, the reader waits until
+     the cancel (`connection_lost` in `MediaStats`); a review fix round
+     removed a parked job that held a pool place. The recording without
+     the burst: no stall, `playing` 1,025 ms after the click (Chromium
+     1,555 ms); the test streams of 96 and 64 kbit/s without a burst: no
+     stall (Chromium stalls on them).
    - 2d (owner, 2026-12-03): why the page's Socket.IO polling fails in
      swb, and the fix if it is small (works item 9); it changes neither
      the media crates nor the media element and runs beside 2b and 2c.
+
+     Done (2026-12-03): polling works in swb, but the page's client never
+     tries it. Its WebSocket transport reports the failed `new WebSocket`
+     inside `open()`, before the socket listens for the error, so the
+     socket waits for its 20 s connect timeout; Chromium without
+     `WebSocket` does the same. With polling forced, swb connects and gets
+     the song as Chromium does. The only fix is `WebSocket` for pages
+     (backlog). No source change; `crates/engine/tests/engineio_polling.rs`
+     (a local Engine.IO server) and ADR 0028 "Implementation notes (M16
+     step 2d)".
+   - 2e: `waiting` at a long pause comes about 2 s early (step 2b): the
+     audio in the backlog is not decoded while the demux thread waits in a
+     read. Fix from 2b's review.
+
+     Done (2026-12-03), with two fix rounds of 2b's review:
+     - The byte source says whether its next read would wait
+       (`ByteSource::ready_probe`, answered by the net cache: 4 KiB in a
+       row at the position, the end, or a failure). Before each read of
+       the demuxer the demux thread decodes the audio backlog into the
+       ring while the read would wait, and waits for room in the ring (25
+       to 200 ms) instead of blocking. FFmpeg blocked inside a packet 0
+       times in 4,618 reads of the recording.
+     - The resume after `waiting` needs a lead that grows at each
+       underrun from the network (250 ms, 500 ms, 1 s; reset by a seek, a
+       new run and 30 s without an underrun); without it a server that
+       sends at the bit rate after a pause ran dry three more times.
+     - Recording, `--pause 30:40`: `waiting` 61.76 s and 74.48 s
+       (Chromium 61.75 s and 73.70 s; before 59.76 s), `stalled` 62.90 s
+       (62.84 s), resume 70.5 s (70.75 s); with catch-up `waiting` 62.00 s
+       (61.69 s), resume 70.25 s (70.25 s). Burst and no-burst, 120 s:
+       rate 1.000, no stall, `playing` 250 ms and 1,250 ms (was 1,025 ms;
+       Chromium 1,555 ms).
+     - Review fixes of 2b: under contention for pipeline places the
+       pipeline whose byte source waited longest (at least the limit)
+       fails with code 2 and its source is cancelled (ADR 0047 section
+       11); `MediaStats::received_bytes`, a monotonic count, for `stalled`
+       and the quiet check (a trickle gives `waiting` but no `stalled`, as
+       in Chromium); the quiet check is a query; the races of the read
+       start and the starved mark.
+     - The hostile case `media-endless-body` now plays the whole 2 s
+       (Chromium 0.88 s; a departure from the partial blocks of 2c and the
+       backlog decode).
 3. The element on live streams (item 6: `buffered`, `seekable`,
    `durationchange` and `ended` at the end, `src = ""`, a `new Audio(url)`
    that is not played reads about 2.25 s; the probe cases of step 1b run
@@ -8551,6 +8620,11 @@ Steps:
   proxies), frames and masking, `binaryType`, close codes, limits on
   message size and count, the events in the event loop, and the replay
   tool (which intercepts HTTP only; step 1b's review).
+- Media (step 2c's review): the hostile case `media-endless-body` (a 55
+  KB file of 2 s, then an open connection) plays to about 1.0 s in swb
+  since step 2c (the case reports the position rounded to 0.1 s),
+  Chromium to 0.88 s, and both wait without an error (since step 2b).
+  Where each stops in the 2 s file is not explained.
 
 ## Backlog from M15
 
@@ -8971,7 +9045,9 @@ Steps:
   test file in a 200 without a length, then an open connection) never
   reaches the demuxer (a block is readable only when its 64 KiB are in,
   backlog of feature 4), and the pipeline fails with code 3 after 10 s.
-  Chromium plays it to 0.88 s and waits.
+  Chromium plays it to 0.88 s and waits. Since M16 step 2c the bytes reach
+  the demuxer (the hostile case's expectation is `2,false,3,1`); the
+  error after 10 s is step 2b's.
 - Media (feature 10a): an endless stream of bytes that the demuxer skips
   (the 2 s test file, then MP4 `free` boxes) plays to 1.0 s and waits
   there (`readyState` 2, no error); Chromium plays to 1.98 s and waits.
@@ -9176,7 +9252,8 @@ Steps:
   64 KiB are in, so a slow live-like server shows data up to 64 KiB late.
   Guessed on 2026-11-27 as the cause of the stutter of live audio that
   the owner reported; not the cause alone for target 10, whose server
-  sends 34 s of audio at once (M16, 2026-12-03).
+  sends 34 s of audio at once (M16, 2026-12-03). Done in M16 step 2c:
+  the block being filled is readable up to the bytes that arrived.
 - Media byte source (feature 4): the readers of one handle share the read
   position; one reader at a time is meant to read.
 - Media byte source (feature 4): media requests carry no `Referer` and
@@ -9444,7 +9521,8 @@ Steps:
   `contents-extract` in the GC stress mode exceeds the task time limit of
   5 s. It passes on an idle machine, so the case runs close to the limit.
   Give the stress mode a larger limit in the test, or list the case in
-  `NO_STRESS`.
+  `NO_STRESS`. Again in the `just check` of M16 step 2d (load average
+  about 16 from three parallel sessions): failed twice, passed alone.
 - CSSOM (feature 2a): `element.style` writes a specified shadow as
   given; Chromium writes the color first and drops trailing zero
   lengths.
@@ -10747,7 +10825,11 @@ Steps:
   frame on 20 ms timers, in a 1.5 s settle) is `inactive` when the machine
   is busy: the notes of ADR 0036 and ADR 0044, and M15 step 3b2, where it
   ran next to a media build (alone on a quiet machine: ok, 1.6 s, 676
-  MiB).
+  MiB). In the checks of M16 step 2c, with two other sessions building
+  and measuring (load average about 16): `network_frames` (passed alone
+  3 of 3), `osm_zagreb` (3 of 3), `probe_net` module graph (failed once
+  alone, then 2 of 2) and `bbc.rs` "time limit exceeded" in the media
+  tests (3 of 3 alone).
 - `:focus-visible`: in Chromium a Shift key alone sets the keyboard
   modality, Control and Alt alone do not; swb sets it for every key.
   No input path sends a modifier key alone today.

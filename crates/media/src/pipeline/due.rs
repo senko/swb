@@ -278,7 +278,14 @@ impl Pipeline {
             && self.seeking.is_none()
             && !self.underrun
             && st.events.is_empty();
-        let enough = live && (st.stalled_on_owner() || st.stalled_on_feed() || drained(&st));
+        // A demux thread that has waited for input for the limit (a live
+        // stream at its edge, a server that stopped) leaves no more data to
+        // wait for: what is decoded is all there is for now (M16 step 2b).
+        let enough = live
+            && (st.stalled_on_owner()
+                || st.stalled_on_feed()
+                || drained(&st)
+                || self.shared.progress.starved());
         if live && !enough {
             st.wants_notify = true;
             let watch = self.note_needs(&mut st, true);
@@ -288,6 +295,20 @@ impl Pipeline {
             }
         }
         enough
+    }
+
+    /// The owner waits for the byte source (it holds an event until the
+    /// source has read enough or settled): the no-progress limit applies as
+    /// for pending work, and after the limit of a read that waits for input
+    /// the pipeline is starved ([`Pipeline::input_starved`]). M16 step 2b.
+    pub fn await_input(&self) {
+        let mut st = self.shared.lock();
+        st.wants_notify = true;
+        let watch = self.note_needs(&mut st, true);
+        drop(st);
+        if let Some(due) = watch {
+            watchdog::watch(&self.shared, due);
+        }
     }
 
     /// With an external consumer, which takes samples outside the lock and
@@ -324,7 +345,14 @@ impl Pipeline {
 
     /// See [`Pipeline::has_pending_work`].
     pub(super) fn pending(&self, st: &State) -> bool {
-        if self.phase != Phase::Running || waits(st) || !st.events.is_empty() {
+        // A pipeline whose demux thread has waited for input for the limit
+        // has no work that time or the owner could move: the data has not
+        // come (M16 step 2b; the owner's events do not wait for the network).
+        if self.phase != Phase::Running
+            || waits(st)
+            || !st.events.is_empty()
+            || self.shared.progress.starved()
+        {
             return false;
         }
         let needs = if st.info.is_none() {

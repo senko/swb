@@ -137,8 +137,16 @@ impl Media {
             return false;
         }
         fetch.poll(now_us);
+        // The look at the network (`net_quiet` and `Element::pending` only
+        // read what it recorded).
+        fetch.observe_net();
         let has_notes = fetch.has_notes();
         self.adopt_damage(node);
+        // `progress` and `stalled` come before the notes of the data that
+        // the poll took (Chromium: `progress`, then `canplay`).
+        if self.step_net(node, now_us) {
+            return true;
+        }
         if has_notes {
             return self.step_note(cx, node, strict);
         }
@@ -213,6 +221,43 @@ impl Media {
         }
     }
 
+    /// The network watch of `node` (M16 step 2b): data that came after a
+    /// `stalled` is a `progress` (Chromium: `stalled`, then `progress` and
+    /// `canplay` when the data comes); an element that waits for data and
+    /// whose reader waits for the network gets `stalled` once at
+    /// [`Element::stalled_due`], with `networkState` `NETWORK_LOADING` (the
+    /// user agent fetches again). True when it queued an event.
+    fn step_net(&mut self, node: NodeId, now_us: i64) -> bool {
+        let Some(element) = self.elements.get_mut(&node) else {
+            return false;
+        };
+        let Some(fetch) = element.fetch.as_ref() else {
+            return false;
+        };
+        let received = fetch.net_received();
+        let mut event = None;
+        if received != element.net.received {
+            element.net.received = received;
+            element.net.data_us = now_us;
+            if std::mem::take(&mut element.net.stalled) {
+                event = Some("progress");
+            }
+        }
+        if event.is_none()
+            && let Some(due) = element.stalled_due()
+            && now_us >= due
+        {
+            element.net.stalled = true;
+            element.network_state = NETWORK_LOADING;
+            event = Some("stalled");
+        }
+        let Some(name) = event else {
+            return false;
+        };
+        self.queue(node, name);
+        true
+    }
+
     /// Handles the first note of the fetch of `node`, if it can be handled
     /// now. With `strict` (virtual time) the metadata waits for the byte
     /// source to settle, and the first data and the end of a seek for enough
@@ -259,6 +304,7 @@ impl Media {
             Note::Underrun => self.note_underrun(node),
             Note::Resumed => self.note_resumed(node),
             Note::Ended => self.note_ended(cx, node),
+            Note::Duration(duration) => self.note_duration(node, duration),
             Note::Resize(size) => self.mse_resize(node, size),
         }
         true

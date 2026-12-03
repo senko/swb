@@ -13,7 +13,10 @@
 //! owner (virtual time, where the page clock does not move while work is
 //! pending).
 //!
-//! It also checks the place of each run that ended a limit after the end:
+//! It also checks the places for silent servers while a pipeline waits for
+//! one (`slots.rs`, M16 step 2b).
+//!
+//! And it checks the place of each run that ended a limit after the end:
 //! a place still in transit then (a thread of the run does not end) is
 //! detached, so that the waiters, whose owners wait for it, go on.
 
@@ -22,7 +25,7 @@ use std::thread;
 use std::time::Instant;
 
 use super::shared::Shared;
-use super::slots::RunPlace;
+use super::slots::{PipelineSlots, RunPlace, SlotsRef};
 
 /// What to check.
 enum Target {
@@ -30,6 +33,9 @@ enum Target {
     Pipeline(Weak<Shared>),
     /// The place of a run that ended (it must leave its transit).
     Place(Weak<RunPlace>),
+    /// The places: a pipeline waits for one while the others wait for
+    /// silent servers ([`PipelineSlots::check_silent`], M16 step 2b).
+    Slots(SlotsRef),
 }
 
 /// A pipeline or a place to check at `due`.
@@ -84,6 +90,14 @@ pub(crate) fn watch_place(place: &Arc<RunPlace>, due: Instant) {
     });
 }
 
+/// Checks `slots` for silent servers at `due`.
+pub(crate) fn watch_slots(slots: &PipelineSlots, due: Instant) {
+    add(Entry {
+        target: Target::Slots(SlotsRef::new(slots)),
+        due,
+    });
+}
+
 fn add(entry: Entry) {
     let w = watchdog();
     w.lock().push(entry);
@@ -126,6 +140,13 @@ fn run(w: &Watchdog) {
                 Target::Place(weak) => {
                     weak.upgrade()?.check_transit();
                     None
+                }
+                Target::Slots(slots) => {
+                    let due = slots.check()?;
+                    Some(Entry {
+                        target: Target::Slots(slots),
+                        due,
+                    })
                 }
             })
             .collect();

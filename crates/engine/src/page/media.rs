@@ -567,6 +567,17 @@ impl Page {
         self.maker.media.isolate(handover_delay);
     }
 
+    /// Exists for tests only (the product never calls it). Sets the
+    /// no-progress limit of the pipelines of media elements that start from
+    /// now on (default 10 s, ADR 0047 section 11). A pipeline whose byte
+    /// source waits for the network never fails at the limit (M16 step 2b);
+    /// after the limit of real time it only has no pending work, so that
+    /// virtual time goes on, and a test does not wait 10 s for it.
+    #[doc(hidden)]
+    pub fn set_media_stall_limit(&mut self, limit: std::time::Duration) {
+        self.maker.media.set_stall_limit(limit);
+    }
+
     /// The number of media elements of the page whose pipeline runs (not
     /// suspended, failed or waiting for a place): at most 16 run at a time
     /// (ADR 0047 section 6). For the tests.

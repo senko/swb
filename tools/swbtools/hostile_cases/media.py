@@ -399,14 +399,21 @@ def media_frame_size_above_the_limit() -> Page:
 @case(
     "A server that sends a valid 2 s MP4 file (55 KB) in a 200 without a length and then holds "
     "the connection open (an endless body; M14 feature 10a; real time: a request in flight "
-    "holds virtual time): the byte source makes a block readable only when its 64 KiB are in, "
-    "so the demuxer gets no byte and the pipeline fails with code 3 after the no-progress "
-    "limit (10 s). Chromium plays 0.88 s and waits (`waiting`, `stalled`; probe "
-    "`media-hostile.json`; a departure in the backlog)",
+    "holds virtual time): the byte source gives the demuxer the bytes that arrived (M16 step "
+    "2c; before, a block was readable only when its 64 KiB were in and the demuxer got none), "
+    "so the video has its metadata (`readyState` 2) and plays; since M16 step 2b a thread that "
+    "waits in the byte source is not a hang, so there is no error at 12 s (before: code 3 "
+    "after the 10 s no-progress limit) and the element waits, as Chromium's does (it plays "
+    "0.88 s and waits, `waiting`, `stalled`; probe `media-hostile.json`). `currentTime` 2.0 is "
+    "a departure from Chromium (0.88 s). Chromium hands the decoder whole 32 KiB blocks and "
+    "leaves the partial last block of this 55 KB file unread. swb hands the demuxer the bytes "
+    "that arrived (M16 step 2c, partial blocks) and, since step 2e, decodes its backlog before "
+    "it waits for the next byte, so it plays the whole 2 s that arrived and waits at its end; "
+    "before 2e it stopped at about 1 s with the audio in the backlog (also a departure)",
     time_limit_s=30,
     server="endless",
     swb_args=("--js", "--settle-ms", "13000"),
-    expect_log="endless body 0,false,3,0",
+    expect_log="endless body 2,false,,2",
     media_only=True,
 )
 def media_endless_body() -> Page:
@@ -425,7 +432,10 @@ def media_endless_body() -> Page:
     "no-progress limit does not fail the pipeline, and the byte budget bounds the memory of "
     "the endless body. Measured (fix round of 10a, also before it): the video plays to 1.0 s "
     "and waits there (`readyState` 2, no error) from 1.5 s to at least 8 s; Chromium plays to "
-    "1.98 s and waits (a departure in the backlog)",
+    "1.98 s and waits (a departure in the backlog). M16 step 2e does not change it: the "
+    "byte source is always ready here (the skipped bytes arrive), and the demuxer's single "
+    "read does not return while it skips the boxes, so the thread never gets to decode the "
+    "backlog",
     time_limit_s=30,
     server="endless-skip",
     swb_args=("--js", "--settle-ms", "4000"),
@@ -536,16 +546,22 @@ def media_100_streams() -> Page:
 
 
 @case(
-    "A media server that never sends a byte (a stalled open, M14 feature 10a): the pipeline "
-    "needs the metadata and makes no progress, so it fails with code 3 after the no-progress "
-    "limit (10 s of real time); virtual time waits for it meanwhile. Chromium fires `stalled` "
-    "after 3 s and waits (probe `media-hostile.json`; a departure in the backlog)",
+    "A media server that never sends a byte (a stalled open, M14 feature 10a; M16 step 2b): "
+    "the pipeline waits in the byte source for the metadata. That is not a hang: no error "
+    "(before step 2b: code 3 after the no-progress limit of 10 s of real time). Virtual time "
+    "waits for the first 10 s of real time (the pipeline is starved then and has no pending "
+    "work), then goes on: `stalled` once at 3.24 s of page time (Chromium: 3.23 to 3.25 s, no "
+    "error in 75 s; probe `media-hostile.json`), `readyState` 0 at 4.5 s",
     time_limit_s=30,
     server="never",
-    swb_args=virtual_run(2000),
-    expect_log="stalled open e3",
+    swb_args=virtual_run(5000),
+    expect_log="stalled open 0,1",
     media_only=True,
 )
 def media_stalled_open() -> Page:
     body = "<video src=http://127.0.0.1:__PORT__/a.mp4 preload=auto></video>"
-    return Page(doc(body + _report(_STATES, "stalled open", 1500)))
+    script = (
+        "<script>let stalled=0;"
+        "document.querySelector('video').addEventListener('stalled',()=>stalled++);</script>"
+    )
+    return Page(doc(body + script + _report(f"{_STATES}.concat(stalled)", "stalled open", 4500)))
