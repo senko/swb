@@ -3859,6 +3859,39 @@ ADR 0048 adds Media Source Extensions (M15). What changes in this ADR:
 - **Section 3, without the feature**: `MediaSource` exists and supports no
   type (ADR 0048 section 1).
 
+## What holds now (M16)
+
+The notes of the M16 steps below are in the order of the steps, and a later
+step replaced some statements of an earlier one (they are marked there). These
+are the rules after step 4, for live audio streams:
+
+- **The window of the byte source** (step 3a). The job of a stream (no size, no
+  ranges) does not read the network while the cache holds
+  `STREAM_WINDOW_SECONDS` (2.25 s) of media ahead of the reader, by the rate that
+  the owner tells (`set_stream_rate`).
+- **Partial blocks** (step 2c). A reader gets the bytes of the block that the job
+  fills as they arrive; the end of a partial block is the live edge.
+- **A lost connection is a wait** (steps 2c and 3b1). A reset or a TLS stream cut
+  without `close_notify` (`network/lost.rs`) sets `State::connection_lost`; the
+  job ends, the thread and the place are free, and the reader waits until the
+  cancel.
+- **`idle`** (step 3a): `(job is none or window_full) and not connection_lost`.
+- **No hang while the source waits** (step 2b). A demux thread that waits in the
+  byte source for data is not a hung thread; after the limit the owner has no
+  pending work (`Progress::starved`) and virtual time goes on.
+- **`ready_probe`** (step 2e). The demux thread asks whether the next read would
+  wait (`PROBE_MIN_BYTES`) and decodes the backlog into the ring instead.
+- **The resume lead** (step 2e): 250 ms, doubled by an underrun that the network
+  caused (500 ms, 1 s), back to 250 ms at a seek, at a new run and after 30 s
+  without an underrun.
+- **The start and `seekable`** (step 3b1). A seek before the cached start goes to
+  `MediaStats::cache_start` (`ByteSource::start_offset`); `seekable` is
+  `[stream_start, Infinity)` while the stream runs.
+- **Shoutcast and `reach`** (step 3b2). `network/icy.rs` rewrites the status line
+  `ICY 200 OK`; on a resource that ignores `Range`, a seek that the job cannot
+  reach within `REACH_MAX_SECONDS` (10 s; `State::reach_distance`) fails and the
+  resource goes on.
+
 ## Implementation notes (M16 step 2a)
 
 Live audio without stutter (roadmap M16, works item 2; the diagnosis is
@@ -3924,7 +3957,9 @@ ring of 1 s: 1 s of sound, 1 s of silence, every 2 s.
   `canplaythrough`, the suspend and the watchdog do not depend on it;
   `progress` events follow it, so a paused audio file gets a few and then
   none. `buffered` from the byte source's data, as Chromium's, for streams
-  and files, is step 3 (diagnosis fix E).
+  and files, is step 3 (diagnosis fix E) (done in step 3a for live streams:
+  `Fetch::buffered`, from the byte source's cache; a file's `buffered` stays the
+  range of the packets that the demux thread read).
 - **Numbers** (release media build, the recording of the 1.fm stream, the
   local live server; step 1a's numbers with the experiment in brackets).
   `live-headless`, 120 s: burst `ct_rate` 1.000, 0 stalls, one `waiting` at the
@@ -3944,113 +3979,6 @@ ring of 1 s: 1 s of sound, 1 s of silence, every 2 s.
   pipeline does not have the time bound), and `swbtools hostile --media`
   passes 33 of 33 cases.
 
-## Implementation notes (M16 step 2c)
-
-The byte source hands out the bytes of a block as they arrive, and the lost
-connection of a stream is a wait (roadmap M16, works item 2; diagnosis fix B,
-sections 3, 9.3 and 9.4; `crates/net/src/media/`). Section 5 has the rules; this
-is how they hold.
-
-- **The partial block** (`cache.rs`). `Cache` has one `partial` next to the
-  map of complete blocks: the block that the job fills (index, bytes so far).
-  `begin_partial` follows the `reserve` of 64 KiB (the whole block counts for
-  `reserved` and the budget from the start, as before); `append_partial` adds
-  the bytes of one network read; `finish_partial` moves it into the map when
-  it is full, or when the body ended in it (a short block: the end of the
-  resource; the difference is given back; an empty one is dropped);
-  `drop_partial` gives its 64 KiB back. `readable(index)` returns the bytes
-  and whether the block is complete, for a complete block or the partial one.
-  Eviction looks at the map only, so it never takes the partial block; the
-  blocks of the run from the read position keep their rule.
-- **The job** (`job.rs`). `read_block` reads the body in chunks of at most
-  32 KiB (`Job::fill`): each read that returns bytes locks the state, checks
-  that the job is current, appends the bytes, unlocks and calls
-  `reader_cv.notify_all()`. The owner's callback (`signal`) is called when a
-  block is complete, the body ends, or the connection is lost, not for each
-  chunk (a page task per network read would cost more than it gives; the
-  owner needs no partial bytes). A discarded block (a server that ignores
-  `Range`, or a block that is cached already) has no partial block and takes
-  no lock per read.
-- **The reader** (`Inner::read`). It takes the bytes at its position from the
-  complete block or the partial one (`Found::Bytes`). At the end of a partial
-  block it waits on `reader_cv` (`Found::Edge`: the live edge). The end of the
-  resource is a complete block that is shorter than 64 KiB, or `end` (a
-  stream whose body ended). A partial block that is short is never the end.
-- **Lock and wake-up.** One mutex (`State`) holds the map, the partial block
-  and the epoch; the network read is outside it, as before (no lock is held
-  while the job waits for the network). A reader sleeps on `reader_cv` with
-  its position in the state; every change that it may wait for happens under
-  the lock and is followed by `notify_all`: bytes appended (`Job::append`), a
-  block complete or the end (`read_block`, with `signal`), a failure
-  (`finish`), a cancel (`cancel`). The check of the position and the wait are
-  one critical section (`Condvar::wait` releases the lock), so a wake-up
-  between them cannot be lost.
-- **Replace and cancel.** `State::next_epoch` (a new job, a seek that replaces
-  the job, a cancel) drops the partial block under the same lock that makes
-  the old job stale. A stale job never touches the cache again (each of its
-  appends and its last step check `current` under the lock), so it cannot
-  put its bytes into the block of the new job, and no block that did not
-  complete is read as a complete one. The 64 KiB go back to the budget at
-  the cancel, not when the thread's read returns (before, the stale job gave
-  them back at the end of its read). A retry of a seekable resource (a body
-  that ended early or failed) drops the partial block as well and opens at the
-  block boundary again: the bytes of the dropped block are fetched twice (a
-  request for the rest of a block would need a start that is not a block
-  boundary; backlog if a server ever shows it).
-- **A lost connection of a stream.** The failed read of a stream (no `Range`)
-  does not fail the resource. The job sets `State::connection_lost`
-  (`MediaStats::connection_lost`), keeps the partial block (its bytes are
-  valid and stay readable) and ends: `State::job` is `None`, the thread and
-  the pool place are free (a first version parked the job until the cancel;
-  16 resetting streams would then have held all 16 places). `idle` is
-  `job.is_none() && !connection_lost`, so it stays false. `plan` starts no
-  job for a stream. A reader at the end of the received bytes waits on
-  `reader_cv` as for a slow network; the cancel (or `load()`, a new `src`,
-  the end of the document) ends the wait with `ConnectionAborted`. A
-  `resume` after the cancel starts no job: the reader waits until the next
-  cancel. The pipeline's
-  own limit (10 s without progress, code 3) still ends a load in which the
-  demuxer waits; step 2b changes that to Chromium's rule. A reconnect (as
-  Chromium's `Range: bytes=N-`, which a station answers with a 200 that it
-  cannot use) would be a request after `connection_lost` that is dropped
-  when the answer is a 200; it gives the reader nothing, so it is not built.
-  The seekable resources keep their retry (three failures in a row).
-- **`MediaStats`.** New field `connection_lost` (a stream's connection failed).
-- **Tests** (`tests.rs`, `cache.rs`; the local server got `Route::paced` (16 KiB
-  and a wait) and `Route::without_length` (the end is the close)):
-  `a_stream_gives_its_bytes_before_the_block_is_full` (16 KiB every second: each
-  part is read before the 64 KiB are sent; the long pace keeps the asserts
-  independent of the scheduling);
-  `a_seek_out_of_a_partial_block_and_back_refetches_the_block` (a slow seekable
-  body, 1 s pace: a partial read, a far seek, back to block 0 and 20,000 bytes
-  read: three requests at block boundaries);
-  `lost_stream_connections_do_not_hold_pool_places` (17 resetting streams, an
-  18th resource gets its bytes within 10 s; the lost ones still wait);
-  `the_end_of_a_body_inside_a_block_ends_the_resource_there` (a stream with and
-  without `Content-Length` and a seekable body, 100,000 bytes);
-  `eviction_while_a_block_is_filled_keeps_the_data_and_the_limit` (2 MiB through
-  a 4-block cache); `a_lost_connection_of_a_stream_is_a_wait_that_a_cancel_ends`
-  (the read waits more than 1.2 s, `connection_lost`, no new request, the cancel
-  ends it with `ConnectionAborted`); `a_cancelled_job_gives_back_its_partial_block_at_once`;
-  four unit tests of the cache. Eight runs of all tests of the crate pass.
-  Tests that read a short body at the start (a cancel of a read that waited for
-  a block, a server that closes early) changed: the first bytes are readable
-  now, the next read waits or fails.
-- **Numbers** (release media build, `swbtools live-headless`; the step 2b
-  session built and measured on the same machine at times). The recording
-  without the burst, 120 s: **no stall** (Chromium: none), `ct_rate` 1.000, one
-  `waiting` at the start, `playing` 1,025 ms after the click (Chromium 1,555 ms,
-  the budget 1,920 ms; step 2a: stalls of 1,250 ms at 2.75 s and 1,000 ms at
-  4.75 s); with the burst: `ct_rate` 1.000, no stall, `playing` at 240 ms
-  (unchanged). The committed streams without a burst, 30 s: the MP3 (96
-  kbit/s) and the AAC stream (64 kbit/s) **no stall**, `ct_rate` 1.000 (Chromium:
-  stalls every 5.5 s for the MP3, twice in 30 s for the AAC stream). The media
-  tests of `swb-net`, `swb-media` and `swb-engine` pass; `swbtools hostile
-  --media` passes 33 of 33 cases after the expectation of
-  `media-endless-body` changed (the 55 KB file now reaches the demuxer: `readyState`
-  2 and about 1.0 s played instead of nothing; the error after 10 s remains until step
-  2b, which removes it).
-
 ## Implementation notes (M16 step 2b)
 
 A live stream that waits for the network is not an error (roadmap M16, works
@@ -4060,8 +3988,10 @@ stopped for 10 s while the element needed it failed with `MediaError` code 3
 and `pause` (section 11), the end of a stream by close gave `ended` with
 `duration` `Infinity`, and no `stalled` event existed.
 
-- **The wait for input** (`pipeline/shared.rs`, `pipeline/demux.rs`). The
-  byte source that the demux thread reads is wrapped (`Counted`); the wrapper
+- **The wait for input** (`pipeline/progress.rs`, `pipeline/demux/open.rs`). The
+  byte source that the demux thread reads is wrapped (`WaitTracked`; `Counted`
+  before the maintenance of M16, and the code was in `shared.rs` and
+  `demux.rs`); the wrapper
   counts the calls that have begun and not returned (`read`, `seek`, `size`,
   and the open of the source, which waits for the response head:
   `Progress::begin_read`, `end_read`, with the start time of the oldest) and
@@ -4162,7 +4092,8 @@ and `pause` (section 11), the end of a stream by close gave `ended` with
   and the ring), as Chromium's 2.3 s; in virtual time the thread lags the
   owner, so the distance is not fixed (the order is). A file that has a
   duration reports nothing. `seekable` stays `[0, 0]` for a stream, as
-  Chromium's after the end; `buffered` is the step 3 work.
+  Chromium's after the end; `buffered` is the step 3 work (done in step 3a:
+  `Fetch::buffered`).
 - **Chromium's `waiting` position (step 2e).** Chromium's `waiting` comes
   where its data ends (27.23 s of 27.27 s buffered). Before step 2e swb's
   came up to the audio backlog (2 s) earlier: the demux thread waited in the
@@ -4244,12 +4175,125 @@ and `pause` (section 11), the end of a stream by close gave `ended` with
   does not decode (up to 2 s) and the 64 KiB blocks (up to 2.05 s of this
   stream, against Chromium's 1.0 s). Both go away with the work of the byte
   source (step 2c) and the decoding of the backlog while the read waits (backlog
-  item). No byte after the head (`--silent`, 40 s): `stalled` at 3.240 s
+  item) (done in steps 2c and 2e: see "Chromium's `waiting` position (step 2e)"
+  above for the numbers after it). No byte after the head (`--silent`, 40 s): `stalled` at 3.240 s
   (Chromium 3.237 to 3.246 s), no `error`. End by close (`--close-at 20`, 75
   s): `durationchange` at 49.00 s with 51.5396 s, `pause` and `ended` at 51.78 s
   (2.8 s later; Chromium 2.3 s), `seekable` `[0, 0]`. `swbtools hostile
   --media`: 33 of 33 pass (the two cases of the notes above included). The
   pause run used 0.33 % CPU and 83 to 89 MiB.
+
+## Implementation notes (M16 step 2c)
+
+The byte source hands out the bytes of a block as they arrive, and the lost
+connection of a stream is a wait (roadmap M16, works item 2; diagnosis fix B,
+sections 3, 9.3 and 9.4; `crates/net/src/media/`). Section 5 has the rules; this
+is how they hold. (A later step replaced some statements below: they are
+marked. "What holds now (M16)" above lists the current rules.)
+
+- **The partial block** (`cache.rs`). `Cache` has one `partial` next to the
+  map of complete blocks: the block that the job fills (index, bytes so far).
+  `begin_partial` follows the `reserve` of 64 KiB (the whole block counts for
+  `reserved` and the budget from the start, as before); `append_partial` adds
+  the bytes of one network read; `finish_partial` moves it into the map when
+  it is full, or when the body ended in it (a short block: the end of the
+  resource; the difference is given back; an empty one is dropped);
+  `drop_partial` gives its 64 KiB back. `readable(index)` returns the bytes
+  and whether the block is complete, for a complete block or the partial one.
+  Eviction looks at the map only, so it never takes the partial block; the
+  blocks of the run from the read position keep their rule.
+- **The job** (`job.rs`). `read_block` reads the body in chunks of at most
+  32 KiB (`Job::fill`): each read that returns bytes locks the state, checks
+  that the job is current, appends the bytes, unlocks and calls
+  `reader_cv.notify_all()`. The owner's callback (`signal`) is called when a
+  block is complete, the body ends, or the connection is lost, not for each
+  chunk (a page task per network read would cost more than it gives; the
+  owner needs no partial bytes). A discarded block (a server that ignores
+  `Range`, or a block that is cached already) has no partial block and takes
+  no lock per read.
+- **The reader** (`Inner::read`). It takes the bytes at its position from the
+  complete block or the partial one (`Found::Bytes`). At the end of a partial
+  block it waits on `reader_cv` (`Found::Edge`: the live edge). The end of the
+  resource is a complete block that is shorter than 64 KiB, or `end` (a
+  stream whose body ended). A partial block that is short is never the end.
+- **Lock and wake-up.** One mutex (`State`) holds the map, the partial block
+  and the epoch; the network read is outside it, as before (no lock is held
+  while the job waits for the network). A reader sleeps on `reader_cv` with
+  its position in the state; every change that it may wait for happens under
+  the lock and is followed by `notify_all`: bytes appended (`Job::append`), a
+  block complete or the end (`read_block`, with `signal`), a failure
+  (`finish`), a cancel (`cancel`). The check of the position and the wait are
+  one critical section (`Condvar::wait` releases the lock), so a wake-up
+  between them cannot be lost.
+- **Replace and cancel.** `State::next_epoch` (a new job, a seek that replaces
+  the job, a cancel) drops the partial block under the same lock that makes
+  the old job stale. A stale job never touches the cache again (each of its
+  appends and its last step check `current` under the lock), so it cannot
+  put its bytes into the block of the new job, and no block that did not
+  complete is read as a complete one. The 64 KiB go back to the budget at
+  the cancel, not when the thread's read returns (before, the stale job gave
+  them back at the end of its read). A retry of a seekable resource (a body
+  that ended early or failed) drops the partial block as well and opens at the
+  block boundary again: the bytes of the dropped block are fetched twice (a
+  request for the rest of a block would need a start that is not a block
+  boundary; backlog if a server ever shows it).
+- **A lost connection of a stream.** The failed read of a stream (no `Range`)
+  does not fail the resource. The job sets `State::connection_lost`
+  (`MediaStats::connection_lost`), keeps the partial block (its bytes are
+  valid and stay readable) and ends: `State::job` is `None`, the thread and
+  the pool place are free (a first version parked the job until the cancel;
+  16 resetting streams would then have held all 16 places). `idle` is
+  `job.is_none() && !connection_lost`, so it stays false (replaced in step 3a:
+  `idle` is `(job.is_none() || window_full) && !connection_lost`, so that a
+  live stream whose window is full is idle). `plan` starts no
+  job for a stream. A reader at the end of the received bytes waits on
+  `reader_cv` as for a slow network; the cancel (or `load()`, a new `src`,
+  the end of the document) ends the wait with `ConnectionAborted`. A
+  `resume` after the cancel starts no job: the reader waits until the next
+  cancel. The pipeline's
+  own limit (10 s without progress, code 3) still ends a load in which the
+  demuxer waits; step 2b changes that to Chromium's rule (replaced in step
+  2b: a demux thread that waits in the byte source for data is not a hang and
+  the limit never ends such a load). A reconnect (as
+  Chromium's `Range: bytes=N-`, which a station answers with a 200 that it
+  cannot use) would be a request after `connection_lost` that is dropped
+  when the answer is a 200; it gives the reader nothing, so it is not built.
+  The seekable resources keep their retry (three failures in a row).
+- **`MediaStats`.** New field `connection_lost` (a stream's connection failed).
+- **Tests** (`tests.rs`, `cache.rs`; the local server got `Route::paced` (16 KiB
+  and a wait) and `Route::without_length` (the end is the close)):
+  `a_stream_gives_its_bytes_before_the_block_is_full` (16 KiB every second: each
+  part is read before the 64 KiB are sent; the long pace keeps the asserts
+  independent of the scheduling);
+  `a_seek_out_of_a_partial_block_and_back_refetches_the_block` (a slow seekable
+  body, 1 s pace: a partial read, a far seek, back to block 0 and 20,000 bytes
+  read: three requests at block boundaries);
+  `lost_stream_connections_do_not_hold_pool_places` (17 resetting streams, an
+  18th resource gets its bytes within 10 s; the lost ones still wait);
+  `the_end_of_a_body_inside_a_block_ends_the_resource_there` (a stream with and
+  without `Content-Length` and a seekable body, 100,000 bytes);
+  `eviction_while_a_block_is_filled_keeps_the_data_and_the_limit` (2 MiB through
+  a 4-block cache); `a_lost_connection_of_a_stream_is_a_wait_that_a_cancel_ends`
+  (the read waits more than 1.2 s, `connection_lost`, no new request, the cancel
+  ends it with `ConnectionAborted`); `a_cancelled_job_gives_back_its_partial_block_at_once`;
+  four unit tests of the cache. Eight runs of all tests of the crate pass.
+  Tests that read a short body at the start (a cancel of a read that waited for
+  a block, a server that closes early) changed: the first bytes are readable
+  now, the next read waits or fails.
+- **Numbers** (release media build, `swbtools live-headless`; the step 2b
+  session built and measured on the same machine at times). The recording
+  without the burst, 120 s: **no stall** (Chromium: none), `ct_rate` 1.000, one
+  `waiting` at the start, `playing` 1,025 ms after the click (Chromium 1,555 ms,
+  the budget 1,920 ms; step 2a: stalls of 1,250 ms at 2.75 s and 1,000 ms at
+  4.75 s); with the burst: `ct_rate` 1.000, no stall, `playing` at 240 ms
+  (unchanged). The committed streams without a burst, 30 s: the MP3 (96
+  kbit/s) and the AAC stream (64 kbit/s) **no stall**, `ct_rate` 1.000 (Chromium:
+  stalls every 5.5 s for the MP3, twice in 30 s for the AAC stream). The media
+  tests of `swb-net`, `swb-media` and `swb-engine` pass; `swbtools hostile
+  --media` passes 33 of 33 cases after the expectation of
+  `media-endless-body` changed (the 55 KB file now reaches the demuxer: `readyState`
+  2 and about 1.0 s played instead of nothing; the error after 10 s remains until step
+  2b, which removes it).
 
 ## Implementation notes (M16 step 3a)
 
@@ -4259,6 +4303,12 @@ no size, no ranges and no duration (`duration` is `Infinity`); `Element::is_live
 (`engine/src/media/mod.rs`) is that, for a source that no `MediaSource` feeds and
 whose byte source has no size (the window of the byte source is off for a resource
 with a size, so the element does not treat it as live either).
+The same predicate has three names in three layers: `State::is_live_stream`
+(`swb-net`: no size, no ranges, no duration), `Element::is_live` and
+`is_live_with` (the engine: no duration, not seekable, no size, no source) and
+`SeekCmd.live`, `Pipeline::set_live_stream` and `State::live_seek`
+(`swb-media`). They keep their names; `output::is_live` (`swb-media`, a mixer
+source) is another thing.
 After the end by close the duration is known and the resource is a file that
 cannot seek. Chromium's answers to the 23 probe cases of step 1b are committed
 (`tools/probes/live-audio-chromium.json`), and `swbtools live-cases` runs the
@@ -4290,8 +4340,8 @@ element that is not played too).
   when the owner tells a finite duration (`MediaHandle::set_duration`: a file
   served without ranges, which the demuxer knows). The cache keeps the played
   data as before (seeks back).
-- **The rate** (`swb-media`, `pipeline/rate.rs` `RateWindow`, `pipeline/demux.rs`
-  `add_buffered`, `Pipeline::input_rate`). The bytes of the packets of the last 4 s
+- **The rate** (`swb-media`, `pipeline/rate.rs` `RateWindow`, `pipeline/demux/mod.rs`
+  `note_packet` (`add_buffered` before the maintenance of M16), `Pipeline::input_rate`). The bytes of the packets of the last 4 s
   of media time that the demux thread read, over the media time that they cover,
   once that is 0.5 s (FFmpeg's buffer would mislead a shorter span; 256 kbit/s:
   32,000 B/s; 96 kbit/s: 12,000 B/s). A stream that changes its rate is followed
@@ -4321,7 +4371,8 @@ element that is not played too).
   metadata has no `progress` and `suspend` for a live stream. `buffered` is empty
   until the first data (Chromium: empty at `loadedmetadata`), then the demuxer's
   range. `seekable` is `[0, Infinity)` while the stream runs and `[0, 0]` after
-  the end. Virtual time does not wait for a live element at 3
+  the end (replaced in step 3b1: `[stream_start, Infinity)`, where `stream_start`
+  is 0 until the cache evicted its oldest blocks). Virtual time does not wait for a live element at 3
   (`Element::enough_state`).
 - **Seeks** (`playback.rs` `do_seek`, `swb-media` `pipeline/demux.rs` `seek`,
   `update.rs` `finish_seek`). A live audio stream seeks inside the bytes that the
@@ -4345,7 +4396,9 @@ element that is not played too).
   seek (Chromium, 9.6). Virtual time does not wait for that state
   (`Element::waits_past_buffered`). A seek that the cache cannot serve (the start
   was evicted at the cap of 64 MiB, 35 minutes at 256 kbit/s) waits at the
-  missing block; backlog for step 3b (hostile streams).
+  missing block; backlog for step 3b (hostile streams) (replaced in step 3b1,
+  part 2: the reader of such a stream starts at the first byte that the cache
+  holds, and the seek lands there).
 - **An element that is not played** (`new Audio(url)`, `preload` `metadata` or
   `auto`; the 1.fm page's stop makes one): the same window. It reads what the
   demuxer needs to open the stream, the window and the demuxer's backlog and ring
@@ -4408,7 +4461,9 @@ element that is not played too).
     swb fires `durationchange`, `pause`, `ended` where Chromium waits and reconnects.
     Step 2c's wait applies to the other errors of the connection (a timeout). This
     contradicts works item 4 for a reset; the fix needs the transport (a connector
-    under ureq that records the reset, or a reader that sees the socket's error): backlog.
+    under ureq that records the reset, or a reader that sees the socket's error): backlog
+    (replaced in step 3b1, part 1: the connector `network/lost.rs` records the reset, and
+    a reset is a wait).
   - Chromium's loader fetches again after a seek and after the `play()` of an element
     that waited idle (`networkState` 2 for the rest of the run); swb's stays 1. When the
     server is fast (`read-ahead` cases) Chromium's loader is idle before the first frame
@@ -4535,7 +4590,8 @@ replaces two statements of the notes of step 3a: "a reset ends the stream" (a de
   seekable resource always starts at 0.
 - **Times.** The demuxer's times start at 0 at the first byte of the reopened source, so the pipeline
   needs the media time of that byte. It is the byte over the average rate of all packets that the demux
-  thread read (`State::packet_bytes`, `packet_us`; each packet counts its bytes and at most 4 s of its
+  thread read (`State::average`, `AverageRate` in `rate.rs`; `packet_bytes` and `packet_us` of
+  `State` before the maintenance of M16; each packet counts its bytes and at most 4 s of its
   duration; a seek does not reset them; none before 10 s of packets): exact for a constant bit rate, an
   estimate for a variable one (a station's rate varies by a few percent; the error is the same
   fraction of the evicted time, which only moves where `buffered` starts and where a seek lands), at

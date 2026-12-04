@@ -8,7 +8,7 @@
 mod common;
 
 use std::io;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::driver::{
@@ -16,57 +16,11 @@ use common::driver::{
     settle_within, wait_until,
 };
 use common::fixture_bytes;
+use common::gate::Gate;
 use swb_media::pipeline::{
     AudioOutput, Pipeline, PipelineSlots, PipelineStats, Report, SourceOpener,
 };
 use swb_media::{ByteSource, MemorySource};
-
-/// A gate that a stalling source waits at. A cancelled gate fails the
-/// waiting read; one that ignores cancels holds it until it opens (a read
-/// that does not return).
-#[derive(Default)]
-struct Gate {
-    /// (open, cancelled).
-    state: Mutex<(bool, bool)>,
-    cv: Condvar,
-    reached: std::sync::atomic::AtomicBool,
-}
-
-impl Gate {
-    fn open(&self) {
-        self.state.lock().expect("lock").0 = true;
-        self.cv.notify_all();
-    }
-
-    fn cancel(&self) {
-        self.state.lock().expect("lock").1 = true;
-        self.cv.notify_all();
-    }
-
-    /// Whether a read has waited at the gate.
-    fn reached(&self) -> bool {
-        self.reached.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    /// Waits until the gate opens; fails when it is cancelled.
-    fn pass(&self) -> io::Result<()> {
-        self.reached
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        let guard = self.state.lock().expect("lock");
-        let guard = self
-            .cv
-            .wait_while(guard, |(open, cancelled)| !*open && !*cancelled)
-            .expect("lock");
-        if guard.1 {
-            // Not `Interrupted`: that one means "read again".
-            return Err(io::Error::new(
-                io::ErrorKind::ConnectionAborted,
-                "cancelled",
-            ));
-        }
-        Ok(())
-    }
-}
 
 /// Bytes in memory whose reads past `limit` wait at the gate.
 struct Stalling {
@@ -104,7 +58,7 @@ impl ByteSource for Stalling {
 /// An opener of `name` whose reads stall after `limit` bytes.
 fn stalling(name: &str, limit: u64, gate: &Arc<Gate>) -> SourceOpener {
     let cancel_gate = Arc::clone(gate);
-    stalling_with(
+    stalling_in(
         name,
         limit,
         gate,
@@ -112,20 +66,10 @@ fn stalling(name: &str, limit: u64, gate: &Arc<Gate>) -> SourceOpener {
     )
 }
 
-/// An opener of `name` whose reads stall after `limit` bytes, with `cancel`.
-fn stalling_with(
-    name: &str,
-    limit: u64,
-    gate: &Arc<Gate>,
-    cancel: Option<Arc<dyn Fn() + Send + Sync>>,
-) -> SourceOpener {
-    stalling_in(name, limit, gate, cancel)
-}
-
 /// An opener of `name` for a demux thread that hangs at the gate before the
 /// source opens (`options.hang_hook`): a thread outside the source's calls
 /// that makes no progress (M16 step 2b: a thread that waits in the source
-/// is not hung; this one is). `cancel` as for [`stalling_with`].
+/// is not hung; this one is). `cancel` as for [`stalling_in`].
 fn hanging_with(
     name: &str,
     gate: &Arc<Gate>,
@@ -139,6 +83,8 @@ fn hanging_with(
     stalling_in(name, u64::MAX, gate, cancel)
 }
 
+/// An opener of `name` whose reads stall after `limit` bytes, with `cancel`
+/// (called when the pipeline cancels the source).
 fn stalling_in(
     name: &str,
     limit: u64,

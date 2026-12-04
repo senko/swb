@@ -26,9 +26,11 @@
 //!   [`LATE_BOUND_MS`] after the greatest time of Chromium's runs (no lower window: the test
 //!   must hold under load); the pixels after play (the player bar) equal Chromium's.
 //!
-//! The page's Socket.IO client opens a `WebSocket` after the click for the "now playing" data;
-//! swb has none, so the data is a known miss (works item 9, backlog `WebSocket` for pages). The
-//! test does not look at it.
+//! The page's Socket.IO client opens a `WebSocket` after the click for the "now playing" data.
+//! swb has the polling transport only (Engine.IO over XHR long polling, tested in the engine's
+//! `engineio_polling.rs`, M16 step 2d) and no `WebSocket` for pages, so the client never tries
+//! polling and the data is a known miss (works item 9, backlog `WebSocket` for pages). The test
+//! does not look at it.
 
 // Test helpers outside `#[test]` functions unwrap too.
 #![allow(clippy::unwrap_used)]
@@ -36,7 +38,7 @@
 mod common;
 
 use std::io::{Read, Write};
-use std::net::{Shutdown, TcpListener};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -69,6 +71,7 @@ const RECT_TOLERANCE: f64 = 0.5;
 
 /// Landmarks whose rectangle differs from Chromium's by more than [`RECT_TOLERANCE`]: the
 /// selector and the index, with the cause. A listed landmark that now agrees fails the test.
+/// Empty since step 4 (no landmark differs now); the mechanism stays for a later page change.
 const RECT_DEPARTURES: &[(&str, u64, &str)] = &[];
 
 /// The most that an event of a phase may come after the greatest time of Chromium's runs, in
@@ -104,44 +107,10 @@ impl Station {
             let file = Arc::new(file);
             while !flag.load(Ordering::Relaxed) {
                 match listener.accept() {
-                    Ok((mut stream, _)) => {
+                    Ok((stream, _)) => {
                         count.fetch_add(1, Ordering::Relaxed);
                         let (file, flag) = (file.clone(), flag.clone());
-                        std::thread::spawn(move || {
-                            stream.set_nonblocking(false).unwrap();
-                            let mut head = Vec::new();
-                            let mut byte = [0u8; 1];
-                            while !head.ends_with(b"\r\n\r\n") {
-                                match stream.read(&mut byte) {
-                                    Ok(1) => head.push(byte[0]),
-                                    _ => return,
-                                }
-                            }
-                            let status = "HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\n\
-                                          Cache-Control: no-cache\r\nAccept-Ranges: none\r\n\
-                                          Connection: close\r\n\r\n";
-                            // A client that stops reading (the page dropped the element) makes
-                            // the write fail or block; the timeout and the flag end it.
-                            stream
-                                .set_write_timeout(Some(Duration::from_millis(500)))
-                                .unwrap();
-                            if stream.write_all(status.as_bytes()).is_err() {
-                                return;
-                            }
-                            for part in file.chunks(16 * 1024) {
-                                while let Err(error) = stream.write_all(part) {
-                                    let timed_out = matches!(
-                                        error.kind(),
-                                        std::io::ErrorKind::WouldBlock
-                                            | std::io::ErrorKind::TimedOut
-                                    );
-                                    if !timed_out || flag.load(Ordering::Relaxed) {
-                                        return;
-                                    }
-                                }
-                            }
-                            let _ = stream.shutdown(Shutdown::Both);
-                        });
+                        std::thread::spawn(move || serve_connection(stream, &file, &flag));
                     }
                     Err(_) => std::thread::sleep(Duration::from_millis(5)),
                 }
@@ -153,6 +122,44 @@ impl Station {
             requests,
         }
     }
+}
+
+/// Answers one connection of the station: reads the request head, sends the head of a
+/// station's answer and the whole file, and closes. Ends early when `flag` is set and a write
+/// times out.
+fn serve_connection(mut stream: TcpStream, file: &[u8], flag: &AtomicBool) {
+    stream.set_nonblocking(false).unwrap();
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        match stream.read(&mut byte) {
+            Ok(1) => head.push(byte[0]),
+            _ => return,
+        }
+    }
+    let status = "HTTP/1.0 200 OK\r\nContent-Type: audio/mpeg\r\n\
+                  Cache-Control: no-cache\r\nAccept-Ranges: none\r\n\
+                  Connection: close\r\n\r\n";
+    // A client that stops reading (the page dropped the element) makes the write fail or
+    // block; the timeout and the flag end it.
+    stream
+        .set_write_timeout(Some(Duration::from_millis(500)))
+        .unwrap();
+    if stream.write_all(status.as_bytes()).is_err() {
+        return;
+    }
+    for part in file.chunks(16 * 1024) {
+        while let Err(error) = stream.write_all(part) {
+            let timed_out = matches!(
+                error.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+            );
+            if !timed_out || flag.load(Ordering::Relaxed) {
+                return;
+            }
+        }
+    }
+    let _ = stream.shutdown(Shutdown::Both);
 }
 
 impl Drop for Station {

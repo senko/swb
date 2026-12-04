@@ -2423,8 +2423,8 @@ suites on an idle machine and say what else ran: `--suite hero --runs 3 --check`
 Report: docs/live-audio-diagnosis.md. The tools make a live audio stream a test
 input: a recording of a real station, a local server that serves it as the station
 did, a page that does what the 1.fm page does, and a check of the sound that came
-out. Code: `tools/swbtools/live_stream.py` (recorder, plan, server),
-`live_audio.py` (the page, the headless run, the analysis of the marks), `live_gui.py`
+out. Code: `tools/swbtools/live_stream.py` (recorder, plan, server), `cli_live.py` (the commands
+and the plan options), `live_audio.py` (the page, the headless run, the analysis of the marks), `live_gui.py`
 (the GUI case), `audio_gaps.py` (the gap finder); tests `tools/tests/test_live_stream.py`,
 `test_live_audio.py`, `test_audio_gaps.py` (localhost only, no network).
 
@@ -2434,11 +2434,13 @@ out. Code: `tools/swbtools/live_stream.py` (recorder, plan, server),
 | `swbtools live-describe DIR` | The same facts of an existing recording. |
 | `swbtools live-serve DIR [plan options]` | A local HTTP server on `127.0.0.1` (a free port; the URL is printed) that serves the recording as the station did: the recorded head, the recorded burst and timeline, then the end by close; the same answer to a `Range` request. Plan options: `--no-burst` (the bit rate from the start, with `--initial-s` seconds at time 0, else one 16 KiB chunk), `--rate F` (every time divided by F: a slow link), `--pause AT:SECONDS` (repeatable; from time AT nothing is sent for SECONDS and every later time moves by it: a source that stalls), `--catch-up` (the delayed data is sent at the end of the pause at once, later data keeps its time: a network that stalls), `--loop` (the body again from its first MP3 frame, at the steady rate). |
 | `swbtools live-headless DIR --seconds 120 [plan options]` | The release media binary `--headless --js` in real time (headless waits on the real clock; the `wait` step runs the page's timers) against the local server, on the page of `live_audio.page_html` (`new Audio(url)`, `volume`, `play()` after a click; every media event; a sample of the element every 250 ms). Prints the events with times, the media time against the wall clock (`ct_rate`, the stalls, `max_lag_s`), `readyState` and `networkState` values, the buffered end ahead of the media time, `duration`, `seekable`, and the server's view (bytes sent, sends that were late because the client did not read). The output is silent. Files in `--out-dir`: page, swb log (`RUST_LOG=warn,swb_media=debug,swb_net=debug`), marks JSON. |
-| `swbtools media-gui live:playing:full:SECONDS --audio pw-private --live-dir DIR [plan options] [--quantum N]` | The same page in the GUI with sound on the private PipeWire daemon (its isolation proof first): a click starts it; the null sink's monitor is recorded (`--record-dir`); the marks come through the console into the log (no automation server in a run with sound); the gap finder compares the record with the recording decoded by `ffmpeg`. `--live-url URL` plays another stream (the real station: network) and `--live-page URL --live-click X,Y` runs a real page and clicks at a point of its viewport; both have no reference, so the result lists the silent runs only. `--quantum N` starts the daemon with a fixed cycle of N frames (512 default; Bluetooth sinks run 1024 to 8192). `--rust-log-extra swb_media=debug,swb_net::media=debug` adds the levels (below). `--lean` (M16 step 4a2): the tool's page keeps no history (`window.__m.s` holds the last sample only, `ev` leaves out `progress`, `suspend` and `timeupdate`, which `n` only counts) and writes one sample per minute and no quiet event to the console, so that a 30-minute run measures the browser and not the page. The analysis then has one sample per minute: the stalls shorter than a minute and the buffered end between samples are not seen (the gap finder on the record still finds every gap; `waiting` events are kept). `--bare` goes further: the page has no listener and no sampler (`new Audio`, `play()` only; no media analysis, the record's gap check stays). A page that reads `buffered` every second and handles `timeupdate` makes engine garbage that grows the resident memory by 0.3 to 0.5 MiB a minute in steps (a headless page with only the audio element grew 0.9 MiB in 14 minutes, the same page with the sampler 7 MiB: step 4a2 notes), so a memory budget of a stream is measured with `--bare`. The result has `before_click` (RSS and PSS of swb after the page loaded, before the click: the sampler starts at the click) and `cache`: the byte source's cache size per minute from the `media cache N B (...)` line (`crates/net/src/media/job.rs`, `debug!`, once per minute per running fetch job; needs `--rust-log-extra swb_net::media=debug`). |
+| `swbtools media-gui live:playing:full:SECONDS --audio pw-private --live-dir DIR [plan options] [--quantum N]` | The same page in the GUI with sound on the private PipeWire daemon (its isolation proof first): a click starts it; the null sink's monitor is recorded (`--record-dir`); the marks come through the console into the log (no automation server in a run with sound); the gap finder compares the record with the recording decoded by `ffmpeg`. `--live-url URL` plays another stream (the real station: network) and `--live-page URL --live-click X,Y` runs a real page and clicks at a point of its viewport; both have no reference, so the result lists the silent runs only. `--quantum N` starts the daemon with a fixed cycle of N frames (512 default; Bluetooth sinks run 1024 to 8192). `--rust-log-extra swb_media=debug,swb_net::media=debug` adds the levels (below). `--lean` and `--bare` (below) make the tool's page lighter for the runs of 30 minutes. |
 | `swbtools live-chromium RECORDING --seconds 300 [plan options] [--idle-s 20]` | M16 step 1b: Chromium (muted) plays the stream on the same page; the time to `playing`, the events, the media time, and the CPU and the resident memory of the Chromium process tree (idle page, then every 5 s). `RECORDING` is a recording directory or a plain audio file ("Live streams in Chromium" below). |
 | `swbtools live-analyze PROBE_JSON [--case NAME] [--events]` | The analysis of the cases of `swbtools probe tools/probes/live-audio.json --json` output, with the same numbers as `live-headless`. |
-| `swbtools live-answers RUN.json...` / `swbtools live-cases [--case NAME] [--jobs N]` | M16 step 3a: the committed answers of Chromium to the 23 probe cases (`tools/probes/live-audio-chromium.json`) and swb's run of the cases against them, in real time ("Live streams in swb" below); step 3b2 adds the 38 cases of the stream forms (`live-forms.json`, `live-forms-chromium.json`; "Live stream forms" below), which `live-cases` runs too, and `live-answers --merge` (adds cases to an answers file). |
+| `swbtools live-answers RUN.json...` / `swbtools live-cases [--case NAME] [--jobs N]` | M16 step 3a: the committed answers of Chromium to the probe cases (`tools/probes/live-audio-chromium.json`) and swb's run of the cases against them, in real time ("Live streams in swb" below); step 3b2 adds the cases of the stream forms (`live-forms.json`, `live-forms-chromium.json`; "Live stream forms" below), which `live-cases` runs too, and `live-answers --merge` (adds cases to an answers file). |
 | `swbtools audio-gaps RECORD REFERENCE [--repeat N] [--json]` | The gap finder: `RECORD` is the WAV of `pw-private record` (32-bit float), `REFERENCE` the stream's bytes (or any file `ffmpeg` reads), decoded to 48 kHz stereo. Exit 1 when the record is not clean. |
+
+**`--lean` and `--bare`** (M16 step 4a2) of the `live:` cases of `media-gui`. `--lean`: the tool's page keeps no history (`window.__m.s` holds the last sample only, `ev` leaves out `progress`, `suspend` and `timeupdate`, which `n` only counts) and writes one sample per minute and no quiet event to the console, so that a 30-minute run measures the browser and not the page. The analysis then has one sample per minute: the stalls shorter than a minute and the buffered end between samples are not seen (the gap finder on the record still finds every gap; `waiting` events are kept). `--bare` goes further: the page has no listener and no sampler (`new Audio`, `play()` only; no media analysis, the record's gap check stays). A page that reads `buffered` every second and handles `timeupdate` makes engine garbage that grows the resident memory by 0.3 to 0.5 MiB a minute in steps (a headless page with only the audio element grew 0.9 MiB in 14 minutes, the same page with the sampler 7 MiB: step 4a2 notes), so a memory budget of a stream is measured with `--bare`. The result has `before_click` (RSS and PSS of swb after the page loaded, before the click: the sampler starts at the click) and `cache`: the byte source's cache size per minute from the `media cache N B (...)` line (`crates/net/src/media/job.rs`, `debug!`, once per minute per running fetch job; needs `--rust-log-extra swb_net::media=debug`).
 
 **The gap finder** cuts the record into segments of sound at its runs of digital
 silence (every channel below 1e-4 for at least 2 ms) and aligns each segment with the
@@ -2560,6 +2562,44 @@ live-serve DIR` prints. Chromium refuses a public page's request to the loopback
 network access), so the replay turns `LocalNetworkAccessChecks` off then (`browser.disable_features`).
 With `--init-script tools/player/player-log.js` the log has every call and event of the element.
 
+- **The process sampler** (`tools/swbtools/procsample.py`, works item 5 of M16 for step 4): every sample has
+  the proportional set size `Pss` (`/proc/PID/smaps_rollup`; `procfs.pss_kib`) beside the resident memory.
+  `summarize` (swb) and `summarize_tree` (Chromium's processes, from `live_cpu.process_table`: one CDP call
+  gives the type, the CPU time, `VmRSS` and `Pss` of each process by id) add `pss_start_mib`, `pss_end_mib`,
+  `pss_peak_mib`, `pss_series_mib`, the CPU of each interval between two samples as a share of one core
+  (`cpu_series_pct`), and `at`: the memory at 600 and 1,800 s after the first sample (`procsample.AT_S`; a time
+  that the run did not reach is `null` in `at`: a run shorter than a mark is visible in the report). A sample
+  whose PSS cannot be read (`pss_kib` is `None`: no `smaps_rollup`, permission, the process has gone; in a
+  tree, one process without it) is left out of `pss_series_mib` and `pss_peak_mib`, and its `pss_mib` in
+  `at` is `null`. The tree has the CPU of each process as the sum of the deltas of that
+  process (`cpu_pct_by_process`: `{id: [type, pct]}`, a process that starts or ends counts for the time it lived;
+  `cpu_pct_procs` is their sum). `live-chromium`, `live-headless` and `media-gui live:...` print them.
+
+### Replay offline (M16 step 3c)
+
+**The replay is offline also for WebSockets.** `swbtools replay` answers every HTTP request from the
+fixture, but the Fetch domain does not see a `WebSocket`: a page's `new WebSocket(url)` reached the real
+host (four runs of the 1.fm page reached its Socket.IO server in step 1b). `browser.OFFLINE_ARGS` is now
+in Chromium's arguments through one parameter, `browser.session(..., offline=True)` (`browser.chromium_args`
+builds the list). Every `swbtools` path that runs Chromium on a replay (a `Replayer`) or a local server
+passes it: `replay`, `reference` and `reference --js` (with and without `--js-route`), `js-survey` (all four
+runs), `animation-survey` (both functions), `live` (`capture_live`), `media_cpu`, `live_cpu`
+(`chromium_run`; not with `--url`, the real network) and `tools/player/player_budget.py`. A test
+(`test_every_chromium_run_on_a_replay_is_offline`) fails when a `browser.session` call in a module with a
+`Replayer` lacks `offline=`. The paths that load the real network on purpose do not have the switches:
+`capture` and `capture-missing` (they download the page). The probe tool, the layout references and the
+measure commands load local files or the probe's loopback server only and keep Chromium's default network.
+The switches are `--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 ,
+EXCLUDE localhost"` (host names do not resolve), `--proxy-server=http://127.0.0.1:9` with
+`--proxy-bypass-list=127.0.0.1;localhost;[::1]` (an address that needs no name, `ws://192.0.2.1`, goes to
+a proxy that refuses; any other loopback address, `127.0.0.2`, too). The loopback (the live server, a
+test's server) works. The WebSocket of the 1.fm page now fails with `ERR_PROXY_CONNECTION_FAILED` and
+Socket.IO logs `websocket error` (twelve console errors in a run; they are not compared).
+`tools/tests/test_replay_offline.py` opens sockets to a `.test` name, to `192.0.2.1`, to `127.0.0.2` (the
+server listens on all addresses: it shows that the rules act) and to `127.0.0.1` in a replay: the first
+three fail within 2 s with code 1006 and the server sees only the loopback request; without the switches
+`127.0.0.2` connects.
+
 ### Live streams in swb (M16 step 3a)
 
 Chromium's answers to the live probe cases are committed, and swb runs the same cases and
@@ -2614,8 +2654,8 @@ compares with them. Code: `tools/swbtools/live_compare.py` (the answers and the 
   up to the first `playing`; what follows is the stalls of a link that is slower than the media,
   compared as a count in `stats`). A listed difference is printed as `~` with its reason and does
   not fail the run; a difference that is not listed fails (`!`). The list is in the notes of ADR
-  0047, "Implementation notes (M16 step 3a)". The committed answers are the median of three
-  runs of Chromium (the diagnosis, `docs/live-audio-diagnosis.md` 9.10, made six).
+  0047, "Implementation notes (M16 step 3a)". All committed answers, those of the forms too,
+  are the median of three runs of Chromium (`live-answers` of three `probe --json` outputs).
 
 ### Live stream forms (M16 step 3b2)
 
@@ -2680,28 +2720,6 @@ script), `tools/probes/onefm-steps.json`, `tools/onefm_records.py`, `crates/net/
   `out/js-reference-routed/` and `out/compare/js-routed-NAME/`, so that the plain references stay. The page
   makes no `Audio` before the click, so the first view equals the one without a route: 1.fm after the fix
   of step 3c below, geometry 0.9978, pixels 0.9993 (before: 0.9911 and 0.9993).
-- **The replay is offline also for WebSockets.** `swbtools replay` answers every HTTP request from the
-  fixture, but the Fetch domain does not see a `WebSocket`: a page's `new WebSocket(url)` reached the real
-  host (four runs of the 1.fm page reached its Socket.IO server in step 1b). `browser.OFFLINE_ARGS` is now
-  in Chromium's arguments through one parameter, `browser.session(..., offline=True)` (`browser.chromium_args`
-  builds the list). Every `swbtools` path that runs Chromium on a replay (a `Replayer`) or a local server
-  passes it: `replay`, `reference` and `reference --js` (with and without `--js-route`), `js-survey` (all four
-  runs), `animation-survey` (both functions), `live` (`capture_live`), `media_cpu`, `live_cpu`
-  (`chromium_run`; not with `--url`, the real network) and `tools/player/player_budget.py`. A test
-  (`test_every_chromium_run_on_a_replay_is_offline`) fails when a `browser.session` call in a module with a
-  `Replayer` lacks `offline=`. The paths that load the real network on purpose do not have the switches:
-  `capture` and `capture-missing` (they download the page). The probe tool, the layout references and the
-  measure commands load local files or the probe's loopback server only and keep Chromium's default network.
-  The switches are `--host-resolver-rules="MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 ,
-  EXCLUDE localhost"` (host names do not resolve), `--proxy-server=http://127.0.0.1:9` with
-  `--proxy-bypass-list=127.0.0.1;localhost;[::1]` (an address that needs no name, `ws://192.0.2.1`, goes to
-  a proxy that refuses; any other loopback address, `127.0.0.2`, too). The loopback (the live server, a
-  test's server) works. The WebSocket of the 1.fm page now fails with `ERR_PROXY_CONNECTION_FAILED` and
-  Socket.IO logs `websocket error` (twelve console errors in a run; they are not compared).
-  `tools/tests/test_replay_offline.py` opens sockets to a `.test` name, to `192.0.2.1`, to `127.0.0.2` (the
-  server listens on all addresses: it shows that the rules act) and to `127.0.0.1` in a replay: the first
-  three fail within 2 s with code 1006 and the server sees only the loopback request; without the switches
-  `127.0.0.2` connects.
 - **The test `crates/automation/tests/onefm.rs`** (`cargo test -p swb-automation --features swb-engine/media
   --test onefm`; skips without the fixture and without media; about 14 s). A server on 127.0.0.1 in the test
   serves the committed `fixtures/media/live-mp3.mp3` as a station does (the whole file at once, no length, a
@@ -2735,19 +2753,6 @@ script), `tools/probes/onefm-steps.json`, `tools/onefm_records.py`, `crates/net/
   one whenever the station is set; it loads as `auto` without playing) and shows `playStation` in the same
   task; play again is the same as the first click (`playing` at 252 to 257 ms; swb 260). On the committed
   stream (the test): Chromium `playing` at 59 to 68 ms and 42 to 45 ms, swb 34 to 42 ms (three runs).
-- **The process sampler** (`tools/swbtools/procsample.py`, works item 5 of M16 for step 4): every sample has
-  the proportional set size `Pss` (`/proc/PID/smaps_rollup`; `procfs.pss_kib`) beside the resident memory.
-  `summarize` (swb) and `summarize_tree` (Chromium's processes, from `live_cpu.process_table`: one CDP call
-  gives the type, the CPU time, `VmRSS` and `Pss` of each process by id) add `pss_start_mib`, `pss_end_mib`,
-  `pss_peak_mib`, `pss_series_mib`, the CPU of each interval between two samples as a share of one core
-  (`cpu_series_pct`), and `at`: the memory at 600 and 1,800 s after the first sample (`procsample.AT_S`; a time
-  that the run did not reach is `null` in `at`: a run shorter than a mark is visible in the report). A sample
-  whose PSS cannot be read (`pss_kib` is `None`: no `smaps_rollup`, permission, the process has gone; in a
-  tree, one process without it) is left out of `pss_series_mib` and `pss_peak_mib`, and its `pss_mib` in
-  `at` is `null`. The tree has the CPU of each process as the sum of the deltas of that
-  process (`cpu_pct_by_process`: `{id: [type, pct]}`, a process that starts or ends counts for the time it lived;
-  `cpu_pct_procs` is their sum). `live-chromium`, `live-headless` and `media-gui live:...` print them.
-
 ### The videojs.org player (M15 step 1a)
 
 Report: docs/player-diagnosis.md. The tools are in `tools/player/` (own
@@ -3177,12 +3182,10 @@ build: `cargo test -p swb-automation --test m16_exit` (with media: `cargo test -
 swb/media -p swb --test m16_exit`; `just test` and `just test-media` run it). Items 2, 3 and 5 are
 real-time runs with sound on the private daemon (`media-gui`, `live-headless`, `live-chromium`: "Live
 streams (M16 step 1a)"), so their modules name the runs and the
-numbers. Three guards: `every_test_of_the_maps_exists` (each test, tool test and file that a map names is
-defined: a renamed test fails it), `every_probe_case_of_m16_has_an_answer_and_an_item` (the 23 cases of
-`live-audio.json` and the 38 of `live-forms.json` each have a committed answer from Chromium with events or
-values, are named by `live_cases.py`, and are listed in a module as the check of a works item; the comparison is
-`swbtools live-cases`, real time, 61 cases) and `the_hostile_live_cases_are_in_the_set` (the eight hostile live
-cases of item 8 are the cases of the M16 block of `hostile_cases/media.py`, each media only). A new case in a probe file needs its
+numbers. Three guards (their rules are in the module docs of the file): `every_test_of_the_maps_exists`,
+`every_probe_case_of_m16_has_an_answer_and_an_item` (the cases of `live-audio.json` and `live-forms.json`:
+the counts are in "Live streams in swb" and "Live stream forms"; the comparison is `swbtools live-cases`)
+and `the_hostile_live_cases_are_in_the_set`. A new case in a probe file needs its
 answer (`swbtools live-answers`) and an entry in a module's `CASES`. The scores of the other targets with
 JavaScript on and off and the hostile sets are run by `just compare`, `swbtools compare --js --all` (and `--js
 --swb TARGET/release/swb videojs videojs-player` for target 9 with media) and `just hostile` and `just

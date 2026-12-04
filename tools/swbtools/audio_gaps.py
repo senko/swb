@@ -34,7 +34,7 @@ from typing import Any
 
 import numpy as np
 
-from swbtools.media_gui_hero import read_wav
+from swbtools.media_gui_hero import mask_runs, read_wav
 
 RATE = 48000
 FIRST_BLOCK_S = 1.0
@@ -246,11 +246,7 @@ def _silent_runs_of(samples: np.ndarray, threshold: float, minimum: int) -> list
     """`(start, end)` of the runs of at least `minimum` samples that are below
     `threshold` in every channel."""
     mask = np.abs(samples).max(axis=1) < threshold
-    if mask.size == 0:
-        return []
-    edges = np.diff(np.concatenate(([0], mask.astype(np.int8), [0])))
-    starts, ends = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
-    return [(int(s), int(e)) for s, e in zip(starts, ends, strict=True) if e - s >= minimum]
+    return [(s, e) for s, e in mask_runs(mask) if e - s >= minimum]
 
 
 def _change_point(rec: np.ndarray, ref: np.ndarray, a: int, b: int, o1: int, o2: int) -> int:

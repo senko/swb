@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+from conftest import read_response
 
 from swbtools import paths
 from swbtools.browser import in_chromium
@@ -163,12 +164,8 @@ def small_stream(tmp_path: Path) -> Path:
 
 def get_all(origin: str, path: str) -> tuple[bytes, bytes]:
     """The head and the body of a response that has no length: read to the close."""
-    parts = urlsplit(origin)
-    with socket.create_connection((parts.hostname, parts.port), timeout=20) as sock:
-        sock.sendall(f"GET {path} HTTP/1.1\r\nHost: x\r\nRange: bytes=0-\r\n\r\n".encode())
-        data = b""
-        while chunk := sock.recv(65536):
-            data += chunk
+    request = f"GET {path} HTTP/1.1\r\nHost: x\r\nRange: bytes=0-\r\n\r\n".encode()
+    data, _ = read_response(urlsplit(origin).port or 0, request, timeout=20)
     head, _, body = data.partition(b"\r\n\r\n")
     return head, body
 

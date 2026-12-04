@@ -7,6 +7,8 @@ mod http;
 mod icy;
 mod lost;
 #[cfg(test)]
+mod test_util;
+#[cfg(test)]
 mod tests;
 
 use log::debug;

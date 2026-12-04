@@ -455,11 +455,7 @@ impl Media {
         // `canplaythrough` (Chromium, M16 step 3a: the byte source is idle
         // already, so no edge brings a 4).
         let live = element.is_live();
-        element.ready_state = if live {
-            HAVE_FUTURE_DATA
-        } else {
-            HAVE_ENOUGH_DATA
-        };
+        element.ready_state = element.enough_state();
         let playing = !element.paused;
         self.queue(node, "canplay");
         if playing {
@@ -570,9 +566,7 @@ impl Media {
         let playing = !element.paused;
         let source = element.source.is_some();
         if idle {
-            element.suspend_sent = true;
-            element.network_state = NETWORK_IDLE;
-            self.queue(node, "suspend");
+            self.send_suspend(node);
         }
         self.queue(node, "canplay");
         if playing {
@@ -662,11 +656,7 @@ impl Media {
         // `canplaythrough` come when the byte source stops reading ahead
         // (`step.rs`, M16 step 3a; Chromium).
         let live = element.is_live();
-        element.ready_state = if live {
-            HAVE_FUTURE_DATA
-        } else {
-            HAVE_ENOUGH_DATA
-        };
+        element.ready_state = element.enough_state();
         element.net.wait_us = None;
         element.idle_since = None;
         let autoplay = element.paused

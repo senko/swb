@@ -13,7 +13,8 @@ use std::thread::{self, JoinHandle};
 
 use super::demux::{PanicGuard, apply_share, over_budget};
 use super::pool::Taken;
-use super::shared::{Counters, FrameShare, QueuedFrame, Shared, State, VideoItem, VideoWait};
+use super::progress::Counters;
+use super::shared::{FrameShare, QueuedFrame, Shared, State, VideoItem, VideoWait};
 use super::slots::PlaceGuard;
 use crate::MediaError;
 use crate::decode::{Packet, RawVideoFrame, Receive, VideoDecoder};

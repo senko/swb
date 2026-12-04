@@ -25,6 +25,8 @@ from swbtools.procsample import AT_S, ProcessSampler, summarize
 log = logging.getLogger(__name__)
 
 SAMPLE_MS = 250
+# The list is kept apart from `EVENTS` of `tools/probes/live-audio.js` (the page of the probe
+# cases): that one has `play` and not `timeupdate`; this one has `timeupdate` and not `play`.
 EVENTS = [
     *("loadstart", "durationchange", "loadedmetadata", "loadeddata", "canplay"),
     *("canplaythrough", "playing", "waiting", "stalled", "suspend", "progress", "pause"),
@@ -285,14 +287,5 @@ def run_headless(
     (work / f"{name}.marks.json").write_text(json.dumps(marks), encoding="utf-8")
     result.update(analyze(marks, seconds))
     if server is not None and server.connections:
-        result["server"] = [
-            {
-                "request": c.request.splitlines()[0] if c.request else "",
-                "sent_bytes": c.sent[-1][1] if c.sent else 0,
-                "sends": len(c.sent),
-                "late": c.late[:20],
-                "closed_by": c.closed_by,
-            }
-            for c in server.connections
-        ]
+        result["server"] = [c.summary(sends=True) for c in server.connections]
     return result

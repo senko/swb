@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 import pytest
+from conftest import read_response
 
 from swbtools.live_stream import (
     LiveServer,
@@ -20,7 +21,6 @@ from swbtools.live_stream import (
     burst,
     describe,
     file_recording,
-    lead_seconds,
     load_recording,
     load_stream,
     mp3_frame_length,
@@ -174,15 +174,11 @@ def test_body_slice_wraps_around_the_body() -> None:
     assert body_slice(b"", 0, 5) == b""
 
 
-def test_burst_and_lead_from_the_timeline(tmp_path: Path) -> None:
+def test_burst_from_the_timeline(tmp_path: Path) -> None:
     rec = make_recording(tmp_path)
     facts = burst(rec.timeline, steady_rate(rec.timeline))
     assert facts["burst_bytes"] == 40 * KB
     assert facts["burst_seconds_of_audio"] == pytest.approx(2.0, rel=0.15)
-    assert lead_seconds(rec, 0.35, 20 * KB) == pytest.approx(2.0 - 0.35)
-    assert lead_seconds(rec, 5.0, 20 * KB) == pytest.approx(
-        next(b for t, b in reversed(rec.timeline) if t <= 5.0) / (20 * KB) - 5.0
-    )
 
 
 def mp3_frames(count: int, bitrate_index: int = 13) -> bytes:
@@ -203,17 +199,6 @@ def test_mp3_trim_finds_whole_frames() -> None:
     data = b"\x12\x34\x56" + frames + frames[:300]
     assert mp3_trim(data) == (3, 3 + 6 * 835)
     assert mp3_trim(b"not an mp3 stream at all") == (0, len(b"not an mp3 stream at all"))
-
-
-def read_response(port: int, request: bytes = b"GET /x HTTP/1.1\r\n\r\n") -> tuple[bytes, float]:
-    """Connects, sends the request, reads to the close. Returns the bytes and the time."""
-    start = time.monotonic()
-    with socket.create_connection(("127.0.0.1", port), timeout=10) as sock:
-        sock.sendall(request)
-        data = b""
-        while chunk := sock.recv(65536):
-            data += chunk
-    return data, time.monotonic() - start
 
 
 def fast_recording(tmp_path: Path) -> Recording:
@@ -357,9 +342,7 @@ def test_a_file_stream_has_a_burst_then_the_bit_rate() -> None:
     assert times == sorted(times)
     facts = burst(rec.timeline, rec.steady)
     assert facts["burst_bytes"] == 240_000 and facts["burst_arrival_s"] < 0.3
-    # After the burst: the bit rate. 20 s of audio ahead at 0.3 s, still 20 s at 30 s.
-    assert lead_seconds(rec, 0.3, 12000) == pytest.approx(20.0 - 0.3, abs=0.6)
-    assert lead_seconds(rec, 30.0, 12000) == pytest.approx(20.0, abs=0.6)
+    # After the burst: the bit rate.
     assert steady_rate(rec.timeline) == pytest.approx(12000, rel=0.02)
 
 

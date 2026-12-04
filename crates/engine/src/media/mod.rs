@@ -517,6 +517,17 @@ impl Element {
         }
     }
 
+    /// `buffered` of an element that plays from the network: the ranges of
+    /// its byte source. Before the first data a live stream has no range
+    /// (Chromium: `buffered` is empty at `loadedmetadata`).
+    fn net_buffered(&self) -> Vec<(f64, f64)> {
+        match (&self.fetch, &self.meta) {
+            (Some(_), Some(_)) if self.is_live() && !self.first_data => Vec::new(),
+            (Some(fetch), Some(m)) => fetch.buffered(m.duration),
+            _ => Vec::new(),
+        }
+    }
+
     /// The silent state that the autoplay policy accepts for a `video`:
     /// muted, or a volume of 0.
     pub(crate) fn silent(&self) -> bool {
@@ -537,13 +548,7 @@ impl Element {
     fn info(&self, now_ms: f64) -> MediaInfo {
         let meta = self.meta.as_ref();
         let live = self.is_live();
-        let buffered = match (&self.fetch, meta) {
-            // Before the first data a live stream has no range (Chromium:
-            // `buffered` is empty at `loadedmetadata`).
-            (Some(_), Some(_)) if live && !self.first_data => Vec::new(),
-            (Some(fetch), Some(m)) => fetch.buffered(m.duration),
-            _ => Vec::new(),
-        };
+        let buffered = self.net_buffered();
         let seekable = match meta {
             Some(m) if m.seekable => vec![(0.0, m.duration)],
             // A live stream seeks in the data that it delivered: the
@@ -947,11 +952,7 @@ impl Media {
         if let Some(id) = element.source {
             return self.mse_element_buffered(id);
         }
-        match (&element.fetch, &element.meta) {
-            (Some(_), Some(_)) if element.is_live() && !element.first_data => Vec::new(),
-            (Some(fetch), Some(m)) => fetch.buffered(m.duration),
-            _ => Vec::new(),
-        }
+        element.net_buffered()
     }
 
     /// Whether virtual time must wait for a media element.

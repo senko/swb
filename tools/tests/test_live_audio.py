@@ -3,11 +3,11 @@ console parser of the GUI run (no swb, no network)."""
 
 import json
 import shutil
-import struct
 import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import write_wav
 
 from swbtools import pw_private
 from swbtools.live_audio import (
@@ -157,13 +157,8 @@ def test_a_record_without_a_reference_lists_the_long_silent_runs(tmp_path: Path)
     quiet = np.zeros((rate // 2, 2), dtype=np.float32)
     short = np.zeros((rate // 100, 2), dtype=np.float32)  # 10 ms: the stream's own
     samples = np.concatenate([sound, quiet, sound, short, sound])
-    data = samples.astype("<f4").tobytes()
-    fmt = struct.pack("<HHIIHH", 3, 2, rate, rate * 8, 8, 32)
-    chunks = (
-        b"WAVE" + b"fmt " + struct.pack("<I", 16) + fmt + b"data" + struct.pack("<I", len(data))
-    )
     wav = tmp_path / "a.wav"
-    wav.write_bytes(b"RIFF" + struct.pack("<I", len(chunks) + len(data)) + chunks + data)
+    write_wav(wav, samples, rate)
     report = _silent_report(wav)
     assert report["silent_runs_2ms"] == 2
     assert report["silent_runs"] == 1

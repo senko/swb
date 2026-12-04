@@ -8,6 +8,9 @@
 //! (more than the stretch, either way) starts the stretch again and keeps the
 //! old rate until the new packets cover [`RATE_MIN_SPAN_US`]: a broken
 //! timestamp cannot make the rate tiny or huge for long.
+//!
+//! [`AverageRate`] is the other estimate of the packets' rate: all packets
+//! since the open, used to map a byte of the stream to a media time.
 
 use std::collections::VecDeque;
 
@@ -79,9 +82,85 @@ impl RateWindow {
     }
 }
 
+/// The media time that one packet adds to [`AverageRate`] at most: a hostile
+/// duration cannot make the average rate tiny.
+pub(crate) const PACKET_TIME_MAX_US: i64 = 4_000_000;
+
+/// The packets must cover this much media time before the average rate maps
+/// bytes to times ([`AverageRate::time_of`]).
+pub(crate) const AVERAGE_MIN_US: i64 = 10_000_000;
+
+/// The average rate of all packets since the open: the bytes of the packets
+/// and the media time that their durations cover (each counted at most
+/// [`PACKET_TIME_MAX_US`]). It is another estimate than [`RateWindow`]: it
+/// has no window and answers a different question, the media time of a byte
+/// (M16 step 3b1).
+#[derive(Debug, Default)]
+pub(crate) struct AverageRate {
+    bytes: u64,
+    us: i64,
+}
+
+impl AverageRate {
+    /// Counts a packet of `size` bytes that covers `duration_us` of media
+    /// time (`None`: it has no duration).
+    pub(crate) fn count(&mut self, size: u64, duration_us: Option<i64>) {
+        self.bytes = self.bytes.saturating_add(size);
+        let time = duration_us.unwrap_or(0).clamp(0, PACKET_TIME_MAX_US);
+        self.us = self.us.saturating_add(time);
+    }
+
+    /// The media time of the byte `byte` of a stream by this rate: exact for
+    /// a constant bit rate, an estimate for a variable one, at most `end_us`
+    /// (the end of what the demuxer read). `byte` 0 is time 0. `None` before
+    /// the packets cover [`AVERAGE_MIN_US`].
+    pub(crate) fn time_of(&self, byte: u64, end_us: i64) -> Option<i64> {
+        if byte == 0 {
+            return Some(0);
+        }
+        if self.us < AVERAGE_MIN_US || self.bytes == 0 {
+            return None;
+        }
+        let covered = u128::try_from(self.us).unwrap_or(0);
+        let us = u128::from(byte) * covered / u128::from(self.bytes);
+        Some(i64::try_from(us).unwrap_or(i64::MAX).min(end_us))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The time of a byte by the average rate (M16 step 3b1): exact for a
+    /// constant rate, none before 10 s of packets, never past the data that
+    /// was read, and a hostile packet cannot make it absurd or overflow.
+    #[test]
+    fn the_time_of_a_byte_follows_the_average_rate() {
+        let mut average = AverageRate::default();
+        assert_eq!(average.time_of(0, 0), Some(0));
+        assert_eq!(average.time_of(1_000, 0), None, "no packets yet");
+        // 12,000 bytes a second: packets of 300 bytes and 25 ms, 30 s.
+        for i in 0..1_200 {
+            average.count(300, Some(25_000));
+            if i == 100 {
+                assert_eq!(
+                    average.time_of(1_000, (i + 1) * 25_000),
+                    None,
+                    "2.5 s: too short"
+                );
+            }
+        }
+        assert_eq!(average.time_of(240_000, 30_000_000), Some(20_000_000));
+        // Past the data: at most what was read (30 s).
+        assert_eq!(average.time_of(10_000_000, 30_000_000), Some(30_000_000));
+        // Hostile packets: one with a duration of years and the biggest
+        // size; nothing overflows, the time stays within what was read.
+        average.count(u64::MAX / 2, Some(i64::MAX));
+        average.count(u64::MAX, Some(i64::MIN));
+        average.count(5, None);
+        let t = average.time_of(u64::MAX, 30_000_000).expect("a time");
+        assert!((0..=30_000_000).contains(&t), "{t}");
+    }
 
     /// Feeds `seconds` of packets of 20 ms with `bytes` each from `from_us`.
     fn feed(w: &mut RateWindow, from_us: i64, seconds: i64, bytes: u64) {

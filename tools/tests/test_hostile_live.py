@@ -8,6 +8,7 @@ import pytest
 
 from swbtools import hostile, hostile_live, paths
 from swbtools.hostile_cases import CASES
+from swbtools.live_stream import adts_frame_length, frames, mp3_frame_length
 
 
 @pytest.fixture(scope="module")
@@ -21,29 +22,29 @@ def aac() -> bytes:
 
 
 def test_the_frames_of_the_test_streams_are_found(mp3, aac):
-    mp3_frames = hostile_live.frames(mp3)
+    mp3_frames = frames(mp3)
     assert len(mp3_frames) > 2000
-    assert all(hostile_live.mp3_frame_length(f[:4]) == len(f) for f in mp3_frames)
-    aac_frames = hostile_live.frames(aac)
+    assert all(mp3_frame_length(f[:4]) == len(f) for f in mp3_frames)
+    aac_frames = frames(aac)
     assert len(aac_frames) > 2000
-    assert all(hostile_live.adts_frame_length(f[:7]) == len(f) for f in aac_frames)
+    assert all(adts_frame_length(f[:7]) == len(f) for f in aac_frames)
 
 
 def test_garbage_goes_between_frames_and_is_the_same_every_time(mp3, aac):
     for data in (mp3, aac):
-        clean = b"".join(hostile_live.frames(data))
+        clean = b"".join(frames(data))
         dirty = hostile_live.with_garbage(data)
         assert dirty == hostile_live.with_garbage(data)
         assert len(dirty) > len(clean) + 100
         # The first 12 frames are intact: the garbage comes after them.
-        assert dirty.startswith(b"".join(hostile_live.frames(data)[:12]))
+        assert dirty.startswith(b"".join(frames(data)[:12]))
 
 
 def test_the_huge_rate_stream_is_made_of_valid_adts_frames():
     data = hostile_live.huge_rate_adts(1)
     position, count = 0, 0
     while position < len(data):
-        length = hostile_live.adts_frame_length(data[position : position + 7])
+        length = adts_frame_length(data[position : position + 7])
         assert length is not None and 7_000 < length <= 8_191
         position += length
         count += 1

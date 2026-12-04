@@ -6,12 +6,12 @@ import ast
 import io
 import json
 import math
-import struct
 import threading
 from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import write_wav
 
 from swbtools import media_gui as mg
 from swbtools import media_gui_hero as mh
@@ -373,14 +373,6 @@ def test_the_places_where_frames_dropped_are_listed() -> None:
         MediaLine(102.0, 5, 58, 5, 0, 0),
     ]
     assert mh.drop_events(media, 99.0) == [[2.0, 4, 34], [3.0, 1, 58]]
-
-
-def write_wav(path: Path, samples: np.ndarray, rate: int = 48000, size: int | None = None) -> None:
-    data = samples.astype("<f4").tobytes()
-    fmt = struct.pack("<HHIIHH", 3, samples.shape[1], rate, rate * 8, 8, 32)
-    header = b"WAVEfmt " + struct.pack("<I", 16) + fmt + b"data"
-    header += struct.pack("<I", len(data) if size is None else size)
-    path.write_bytes(b"RIFF" + struct.pack("<I", 4 + len(header) - 4 + len(data)) + header + data)
 
 
 def tone(seconds: float, rate: int = 48000) -> np.ndarray:

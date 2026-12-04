@@ -2,11 +2,11 @@
 
 import json
 import shutil
-import struct
 from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import write_wav
 
 from swbtools.audio_gaps import GapError, audio_gaps, find_gaps, format_report
 
@@ -27,14 +27,6 @@ def silence(seconds: float) -> np.ndarray:
 
 def seg(ref: np.ndarray, a: float, b: float) -> np.ndarray:
     return ref[int(a * RATE) : int(b * RATE)]
-
-
-def write_wav(path: Path, samples: np.ndarray) -> None:
-    """A 32-bit float stereo WAV file."""
-    data = samples.astype("<f4").tobytes()
-    fmt = struct.pack("<HHIIHH", 3, 2, RATE, RATE * 8, 8, 32)
-    body = b"WAVE" + b"fmt " + struct.pack("<I", 16) + fmt + b"data" + struct.pack("<I", len(data))
-    path.write_bytes(b"RIFF" + struct.pack("<I", len(body) + len(data)) + body + data)
 
 
 def test_a_clean_record_is_clean() -> None:

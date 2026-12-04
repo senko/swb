@@ -18,6 +18,45 @@ pub(crate) struct ContentSizes {
     pub(crate) max: f32,
 }
 
+/// The content width for a `width` that is an intrinsic size keyword
+/// (`min-content`, `max-content`, `fit-content` and
+/// `fit-content(<length-percentage>)`), from the content sizes of the box
+/// (`sizes`, called only for a keyword): the keyword's size, and for
+/// `fit-content` the content's maximum, limited by the argument and not
+/// below its minimum. `fallback` is the limit when the argument is missing
+/// or does not resolve; `edge_sum` is the horizontal padding and border.
+/// `None` for any other `width`, which the caller resolves.
+///
+/// <https://www.w3.org/TR/css-sizing-3/#width-height-keywords>
+pub(crate) fn keyword_width(
+    style: &ComputedStyle,
+    cb_width: f32,
+    edge_sum: f32,
+    fallback: f32,
+    sizes: impl FnOnce() -> ContentSizes,
+) -> Option<f32> {
+    match &style.width {
+        Size::MinContent => Some(sizes().min),
+        Size::MaxContent => Some(sizes().max),
+        Size::FitContent(limit) => {
+            let sizes = sizes();
+            let limit = limit
+                .as_ref()
+                .and_then(|lp| {
+                    resolve_size(
+                        &Size::LengthPercentage(lp.clone()),
+                        Some(cb_width),
+                        style.box_sizing,
+                        edge_sum,
+                    )
+                })
+                .unwrap_or(fallback);
+            Some(sizes.max.min(limit).max(sizes.min))
+        }
+        _ => None,
+    }
+}
+
 impl ContentSizes {
     fn max_with(self, other: ContentSizes) -> ContentSizes {
         ContentSizes {

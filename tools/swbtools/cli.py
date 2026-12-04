@@ -1,20 +1,16 @@
 """Command line: `uv run swbtools <command>`. See docs/testing.md."""
 
 import argparse
-import asyncio
-import contextlib
 import json
 import logging
 import os
-import signal
 import sys
-import threading
 from pathlib import Path
 
 from swbtools import paths, pw_private, swb
 from swbtools.animation_survey import animation_cpu, animation_survey
-from swbtools.audio_gaps import GapError, audio_gaps, format_report
 from swbtools.capture import DEFAULT_MAX_RESPONSES, capture, capture_missing, directory_size
+from swbtools.cli_live import Commands, add_live_commands, add_plan_arguments, plan_from_args
 from swbtools.compare import Options, compare_fixture, update_scores
 from swbtools.cssom_cases import write_cssom_cases
 from swbtools.gui_latency import Options as GuiOptions
@@ -30,26 +26,7 @@ from swbtools.layout_refs import layout_refs
 from swbtools.lazy_cases import write_lazy_cases
 from swbtools.linebreak_tables import write_tables
 from swbtools.linebreaks import linebreaks
-from swbtools.live_audio import QUIET_EVENTS, analyze, event_lines, probe_values, run_headless
-from swbtools.live_cases import compare_cases
-from swbtools.live_compare import (
-    ANSWERS_FILE,
-    build_answers,
-    format_reports,
-    load_answers,
-    write_answers,
-)
-from swbtools.live_cpu import chromium_run
 from swbtools.live_gui import LiveSetup, live_runner
-from swbtools.live_stream import (
-    LiveServer,
-    Plan,
-    RecordError,
-    describe,
-    load_recording,
-    load_stream,
-    record_stream,
-)
 from swbtools.manifest import FILES_DIR, read_manifest
 from swbtools.measure import MEASUREMENTS, SLOW_MEASUREMENTS, measure
 from swbtools.media_cpu import media_cpu
@@ -74,6 +51,8 @@ from swbtools.traces import TraceError, load_trace
 from swbtools.web_cases import write_web_cases
 
 log = logging.getLogger("swbtools")
+
+fonts_help = "use the system fonts instead of fixtures/fonts"
 
 
 def _names(args: argparse.Namespace) -> list[str] | None:
@@ -359,219 +338,6 @@ def cmd_media_gui(args: argparse.Namespace) -> int:
     return media_gui(cases, options, args.check, args.json)
 
 
-def cmd_live_record(args: argparse.Namespace) -> int:
-    out = Path(args.out)
-    try:
-        recording = record_stream(args.url, args.seconds, out)
-    except RecordError as error:
-        log.error("%s", error)
-        return 1
-    print(json.dumps(describe(recording), indent=2))
-    return 0
-
-
-def cmd_live_describe(args: argparse.Namespace) -> int:
-    try:
-        print(json.dumps(describe(load_recording(Path(args.recording))), indent=2))
-    except RecordError as error:
-        log.error("%s", error)
-        return 2
-    return 0
-
-
-def cmd_live_chromium(args: argparse.Namespace) -> int:
-    try:
-        recording = load_stream(Path(args.recording), args.burst_s)
-    except RecordError as error:
-        log.error("%s", error)
-        return 2
-    result = asyncio.run(
-        chromium_run(recording, plan_from_args(args), args.seconds, args.out_dir, args.idle_s)
-    )
-    print(json.dumps(result, indent=2))
-    return 0
-
-
-def cmd_live_analyze(args: argparse.Namespace) -> int:
-    try:
-        values = probe_values(Path(args.probe_json).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
-        log.error("%s: %s", args.probe_json, error)
-        return 2
-    names = args.case or list(values)
-    unknown = [name for name in names if name not in values]
-    if unknown:
-        log.error("no live marks for the case %r (known: %s)", unknown[0], ", ".join(values))
-        return 2
-    for name in names:
-        value = values[name]
-        marks = value["m"]
-        seconds = (value.get("end") or 0) / 1000
-        print(f"== {name}")
-        print(json.dumps({**analyze(marks, seconds), "server": value.get("log")}, indent=1))
-        if args.events:
-            print("\n".join(event_lines(marks, () if args.all_events else QUIET_EVENTS)))
-    return 0
-
-
-def cmd_live_answers(args: argparse.Namespace) -> int:
-    try:
-        texts = [Path(f).read_text(encoding="utf-8") for f in args.runs]
-        answers = build_answers(texts, args.source or "; ".join(Path(f).name for f in args.runs))
-    except (OSError, ValueError, KeyError) as error:
-        log.error("%s", error)
-        return 2
-    out = Path(args.out) if args.out else paths.repo_root() / ANSWERS_FILE
-    if args.merge and out.exists():
-        # The cases of these runs replace those of the file; the others stay.
-        kept = load_answers(out)
-        kept["cases"].update(answers["cases"])
-        answers = {**kept, "runs": max(kept["runs"], answers["runs"])}
-    write_answers(out, answers)
-    print(f"{len(answers['cases'])} cases from {len(texts)} runs written to {out}")
-    return 0
-
-
-def cmd_live_cases(args: argparse.Namespace) -> int:
-    binary = swb.find_swb(args.swb)
-    if binary is None:
-        log.error("no swb binary: build one (release, with --features media) or give --swb")
-        return 2
-    try:
-        reports = compare_cases(
-            binary, args.case or [], args.answers, args.jobs, Path(args.out) if args.out else None
-        )
-    except (OSError, ValueError) as error:
-        log.error("%s", error)
-        return 2
-    print(format_reports(reports, args.verbose))
-    return 1 if any(r.failed for r in reports) else 0
-
-
-def cmd_audio_gaps(args: argparse.Namespace) -> int:
-    try:
-        report = audio_gaps(Path(args.record), Path(args.reference), args.repeat)
-    except GapError as error:
-        log.error("%s", error)
-        return 2
-    print(json.dumps(report.as_dict(), indent=2) if args.json else format_report(report))
-    return 0 if report.clean else 1
-
-
-def parse_pause(text: str) -> tuple[float, float]:
-    """`AT:SECONDS` of `--pause`."""
-    at, _, length = text.partition(":")
-    try:
-        return float(at), float(length)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"{text!r}: expected AT:SECONDS") from None
-
-
-def add_plan_arguments(p: argparse.ArgumentParser) -> None:
-    """The options of a live delivery plan (`live_stream.Plan`)."""
-    p.add_argument(
-        "--no-burst",
-        action="store_true",
-        help="the bit rate from the start, not the recorded burst",
-    )
-    p.add_argument(
-        "--initial-s",
-        type=float,
-        default=0.0,
-        help="with --no-burst: seconds of audio sent at time 0 (default 0: one chunk)",
-    )
-    p.add_argument(
-        "--rate",
-        type=float,
-        default=1.0,
-        help="link speed factor: below 1 every time stretches (default 1)",
-    )
-    p.add_argument(
-        "--pause",
-        type=parse_pause,
-        action="append",
-        default=[],
-        metavar="AT:SECONDS",
-        help="from time AT (seconds after the head) nothing is sent for SECONDS (repeatable)",
-    )
-    p.add_argument(
-        "--catch-up",
-        action="store_true",
-        help="a pause sends the delayed data at its end at once and later data keeps its time "
-        "(a stalled network); else the later times move by the pause (a stalled source)",
-    )
-    p.add_argument(
-        "--loop", action="store_true", help="send the body again after its end (MP3: whole frames)"
-    )
-    p.add_argument(
-        "--close-at",
-        type=float,
-        help="stop sending at this time and close the connection (the end of a stream)",
-    )
-    p.add_argument(
-        "--reset", action="store_true", help="with --close-at: close with a TCP reset (a lost link)"
-    )
-    p.add_argument(
-        "--silent", action="store_true", help="send the head and no body byte (a dead server)"
-    )
-    p.add_argument(
-        "--burst-s",
-        type=float,
-        default=20.0,
-        help="when the stream is a plain audio file, not a recording: the seconds of audio "
-        "in the burst (default 20); the bit rate comes from the file",
-    )
-
-
-def plan_from_args(args: argparse.Namespace) -> Plan:
-    """The `Plan` of the options that `add_plan_arguments` added."""
-    return Plan(
-        burst=not args.no_burst,
-        initial_s=args.initial_s,
-        rate=args.rate,
-        pauses=tuple(args.pause),
-        catch_up=args.catch_up,
-        loop=args.loop,
-        close_at=args.close_at,
-        reset=args.reset,
-        silent=args.silent,
-    )
-
-
-def cmd_live_headless(args: argparse.Namespace) -> int:
-    binary = media_gui_binary(args.swb)
-    if binary is None:
-        log.error("swb binary not found; build it (`just build-media`) or pass --swb PATH")
-        return 1
-    try:
-        recording = load_stream(Path(args.recording), args.burst_s)
-    except RecordError as error:
-        log.error("%s", error)
-        return 2
-    result = run_headless(
-        binary, recording, plan_from_args(args), args.seconds, args.out_dir, args.name, args.url
-    )
-    print(json.dumps(result, indent=2))
-    return 0
-
-
-def cmd_live_serve(args: argparse.Namespace) -> int:
-    try:
-        recording = load_stream(Path(args.recording), args.burst_s)
-    except RecordError as error:
-        log.error("%s", error)
-        return 2
-    plan = plan_from_args(args)
-    server = LiveServer(recording, plan, port=args.port)
-    done = threading.Event()
-    signal.signal(signal.SIGTERM, lambda *_: done.set())
-    with server:
-        print(server.url, flush=True)
-        with contextlib.suppress(KeyboardInterrupt):
-            done.wait(args.seconds or None)
-    return 0
-
-
 def cmd_media_fixture(args: argparse.Namespace) -> int:
     return media_fixture(Path(args.fixture), args.url, Path(args.file), args.content_type)
 
@@ -639,10 +405,47 @@ def build_parser() -> argparse.ArgumentParser:
         "with a live stream; Chromium is offline; the output goes to out/js-reference-routed "
         "(repeatable)",
     )
-    commands = parser.add_subparsers(dest="command", required=True)
+    _add_commands(parser.add_subparsers(dest="command", required=True))
+    return parser
 
-    fonts_help = "use the system fonts instead of fixtures/fonts"
 
+def _add_commands(commands: Commands) -> None:
+    """Adds the subcommands in the order of `swbtools --help`."""
+    _add_capture(commands)
+    _add_capture_missing(commands)
+    _add_reference(commands)
+    _add_compare(commands)
+    _add_hostile(commands)
+    _add_jsdiff(commands)
+    _add_jsbench(commands)
+    _add_layout_refs(commands)
+    _add_perf(commands)
+    _add_gui_latency(commands)
+    _add_measure(commands)
+    _add_probe(commands)
+    _add_lazy_cases(commands)
+    _add_web_cases(commands)
+    _add_cssom_cases(commands)
+    _add_probe_net_cases(commands)
+    _add_linebreaks(commands)
+    _add_linebreak_tables(commands)
+    _add_js_unicode_tables(commands)
+    _add_js_time_zone_names(commands)
+    _add_js_intl_data(commands)
+    _add_substitute(commands)
+    _add_js_survey(commands)
+    _add_animation_survey(commands)
+    _add_animation_cpu(commands)
+    _add_media_cpu(commands)
+    _add_pw_private(commands)
+    _add_media_gui(commands)
+    _add_media_fixture(commands)
+    add_live_commands(commands)
+    _add_replay(commands)
+    _add_list(commands)
+
+
+def _add_capture(commands: Commands) -> None:
     p = commands.add_parser("capture", help="download a page into fixtures/pages/NAME")
     p.add_argument("url")
     p.add_argument("name")
@@ -694,6 +497,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_capture)
 
+
+def _add_capture_missing(commands: Commands) -> None:
     p = commands.add_parser(
         "capture-missing", help="add the responses that fixtures/pages/NAME does not have"
     )
@@ -702,6 +507,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--system-fonts", action="store_true", help=fonts_help)
     p.set_defaults(func=cmd_capture_missing)
 
+
+def _add_reference(commands: Commands) -> None:
     p = commands.add_parser("reference", help="write Chromium's boxes and screenshot")
     p.add_argument("names", nargs="*", metavar="NAME")
     p.add_argument("--all", action="store_true", help="all fixtures in fixtures/pages")
@@ -714,6 +521,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_reference)
 
+
+def _add_compare(commands: Commands) -> None:
     p = commands.add_parser("compare", help="run swb on fixtures and compare with Chromium")
     p.add_argument("names", nargs="*", metavar="NAME")
     p.add_argument("--all", action="store_true", help="all fixtures in fixtures/pages")
@@ -762,6 +571,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_compare)
 
+
+def _add_hostile(commands: Commands) -> None:
     p = commands.add_parser(
         "hostile", help="run swb on the hostile-page set and check time and memory limits"
     )
@@ -777,6 +588,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_hostile)
 
+
+def _add_jsdiff(commands: Commands) -> None:
     p = commands.add_parser(
         "jsdiff",
         help="run JavaScript files in swb-js and Node.js and diff stdout and the uncaught error",
@@ -785,6 +598,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--swb-js", type=Path, help="path of swb-js (default: $SWB_JS, target/release)")
     p.set_defaults(func=cmd_jsdiff)
 
+
+def _add_jsbench(commands: Commands) -> None:
     p = commands.add_parser(
         "jsbench",
         help="benchmark the JavaScript engine against node --jitless (docs/performance.md)",
@@ -795,11 +610,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--runs", type=int, default=5, help="runs of the lexer measurement (default 5)")
     p.set_defaults(func=cmd_jsbench)
 
+
+def _add_layout_refs(commands: Commands) -> None:
     p = commands.add_parser("layout-refs", help="write tests/layout/*.boxes.json with Chromium")
     p.add_argument("names", nargs="*", metavar="NAME")
     p.add_argument("--system-fonts", action="store_true", help=fonts_help)
     p.set_defaults(func=cmd_layout_refs)
 
+
+def _add_perf(commands: Commands) -> None:
     p = commands.add_parser("perf", help="time swb's pipeline stages for fixtures")
     p.add_argument("names", nargs="*", metavar="NAME")
     p.add_argument("--all", action="store_true", help="all fixtures (the default)")
@@ -812,6 +631,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--swb", type=Path, help="path of the swb binary")
     p.set_defaults(func=cmd_perf)
 
+
+def _add_gui_latency(commands: Commands) -> None:
     p = commands.add_parser(
         "gui-latency",
         help="play an input trace into the GUI on a private Xvfb and report the input latency",
@@ -850,6 +671,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_gui_latency)
 
+
+def _add_measure(commands: Commands) -> None:
     p = commands.add_parser(
         "measure", help="measure the Chromium behaviour that swb's data comes from"
     )
@@ -864,6 +687,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_measure)
 
+
+def _add_probe(commands: Commands) -> None:
     p = commands.add_parser(
         "probe",
         help="ask Chromium (and swb) about the cases of JSON files (see docs/testing.md)",
@@ -905,6 +730,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_probe)
 
+
+def _add_lazy_cases(commands: Commands) -> None:
     p = commands.add_parser(
         "lazy-cases",
         help="write crates/automation/tests/lazy_loading/cases.rs from web-lazy-loading.json",
@@ -916,6 +743,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_lazy_cases)
 
+
+def _add_web_cases(commands: Commands) -> None:
     p = commands.add_parser(
         "web-cases",
         help="write the Rust cases of a probe file for crates/web/tests",
@@ -927,6 +756,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_web_cases)
 
+
+def _add_cssom_cases(commands: Commands) -> None:
     p = commands.add_parser(
         "cssom-cases",
         help="write crates/engine/tests/cssom_sheets/cases.rs from web-cssom-sheets.json",
@@ -938,6 +769,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_cssom_cases)
 
+
+def _add_probe_net_cases(commands: Commands) -> None:
     for name, (probe_file, cases_file) in PROBE_NET_CASES.items():
         p = commands.add_parser(
             name,
@@ -950,6 +783,8 @@ def build_parser() -> argparse.ArgumentParser:
         )
         p.set_defaults(func=cmd_probe_net_cases, probe_file=probe_file, cases_file=cases_file)
 
+
+def _add_linebreaks(commands: Commands) -> None:
     p = commands.add_parser(
         "linebreaks", help="measure Chromium's line break opportunities (text crate test data)"
     )
@@ -958,28 +793,38 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_linebreaks)
 
+
+def _add_linebreak_tables(commands: Commands) -> None:
     p = commands.add_parser(
         "linebreak-tables", help="write crates/text/src/linebreak/tables.rs (UCD, measurements)"
     )
     p.set_defaults(func=cmd_linebreak_tables)
 
+
+def _add_js_unicode_tables(commands: Commands) -> None:
     p = commands.add_parser(
         "js-unicode-tables", help="write crates/js-text/src/unicode/tables.rs (UCD)"
     )
     p.set_defaults(func=cmd_js_unicode_tables)
 
+
+def _add_js_time_zone_names(commands: Commands) -> None:
     p = commands.add_parser(
         "js-time-zone-names",
         help="write crates/js/src/date/zone_names_data.rs (CLDR time zone names)",
     )
     p.set_defaults(func=cmd_js_time_zone_names)
 
+
+def _add_js_intl_data(commands: Commands) -> None:
     p = commands.add_parser(
         "js-intl-data",
         help="write crates/js/src/intl/data.rs (CLDR locale data of Intl: en-US, en-GB)",
     )
     p.set_defaults(func=cmd_js_intl_data)
 
+
+def _add_substitute(commands: Commands) -> None:
     p = commands.add_parser(
         "substitute",
         help="replace images and non-free fonts of fixtures/pages/NAME (public repository)",
@@ -990,6 +835,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_substitute)
 
+
+def _add_js_survey(commands: Commands) -> None:
     p = commands.add_parser(
         "js-survey",
         help="measure what the scripts of fixtures/js/NAME do in Chromium (docs/js-survey.md)",
@@ -1000,6 +847,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--system-fonts", action="store_true", help=fonts_help)
     p.set_defaults(func=cmd_js_survey)
 
+
+def _add_animation_survey(commands: Commands) -> None:
     p = commands.add_parser(
         "animation-survey",
         help="count the CSS animations and transitions that run in the first view in Chromium",
@@ -1017,6 +866,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_animation_survey)
 
+
+def _add_animation_cpu(commands: Commands) -> None:
     p = commands.add_parser(
         "animation-cpu",
         help="measure the CPU use of Chromium while only endless animations run",
@@ -1035,6 +886,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", default="out/animations", help="output directory")
     p.set_defaults(func=cmd_animation_cpu)
 
+
+def _add_media_cpu(commands: Commands) -> None:
     p = commands.add_parser(
         "media-cpu",
         help="measure the CPU use and the memory of Chromium while it plays a media file",
@@ -1051,6 +904,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", default="out/media/cpu.json", help="output file")
     p.set_defaults(func=cmd_media_cpu)
 
+
+def _add_pw_private(commands: Commands) -> None:
     p = commands.add_parser(
         "pw-private",
         help="start and stop a private PipeWire daemon (a null sink, no device) for audio runs",
@@ -1076,6 +931,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", help="record: the WAV file (32-bit float, stereo, 48 kHz)")
     p.set_defaults(func=cmd_pw_private)
 
+
+def _add_media_gui(commands: Commands) -> None:
     p = commands.add_parser(
         "media-gui",
         help="measure media playback in swb's GUI on a private Xvfb (CPU, memory, frames, sync)",
@@ -1178,6 +1035,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_plan_arguments(p)
     p.set_defaults(func=cmd_media_gui)
 
+
+def _add_media_fixture(commands: Commands) -> None:
     p = commands.add_parser(
         "media-fixture",
         help="record a media file as one whole response in a fixture directory",
@@ -1197,178 +1056,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_media_fixture)
 
-    p = commands.add_parser(
-        "live-record",
-        help="record a live HTTP stream: the head, the body and the arrival time of each read",
-        description=(
-            "Records SECONDS of a live HTTP(S) stream (an Icecast or Shoutcast station) into "
-            "the directory OUT: head.json (the status line and headers), body.bin and "
-            "timeline.json (the seconds since the head and the bytes received, per read), and "
-            "prints the facts (ffprobe, the burst). Never commit the recording "
-            "(docs/testing.md, 'Live streams')."
-        ),
-    )
-    p.add_argument("url", metavar="URL")
-    p.add_argument("--seconds", type=float, default=600.0, help="how long (default 600)")
-    p.add_argument(
-        "--out",
-        default=str(paths.js_fixtures_dir() / "onefm-live"),
-        help="the recording directory (default fixtures/js/onefm-live)",
-    )
-    p.set_defaults(func=cmd_live_record)
 
-    p = commands.add_parser(
-        "live-describe",
-        help="print the facts of a recording of live-record (ffprobe, the burst)",
-    )
-    p.add_argument("recording", metavar="DIR")
-    p.set_defaults(func=cmd_live_describe)
-
-    p = commands.add_parser(
-        "live-serve",
-        help="serve a recording as a live HTTP stream on 127.0.0.1",
-        description=(
-            "Serves the recording DIR as the server did: the recorded head (HTTP/1.0 200, no "
-            "Content-Length, the same answer to a Range request), the burst and the recorded "
-            "arrival times, then the end by close. Options change the delivery: no burst, a "
-            "slower link, network pauses, a loop. Prints the URL; runs until SIGTERM or "
-            "--seconds."
-        ),
-    )
-    p.add_argument("recording", metavar="DIR")
-    p.add_argument("--port", type=int, default=0, help="the port (default: a free one)")
-    p.add_argument("--seconds", type=float, default=0.0, help="stop after this long (0: never)")
-    add_plan_arguments(p)
-    p.set_defaults(func=cmd_live_serve)
-
-    p = commands.add_parser(
-        "live-headless",
-        help="play a recording as a live stream in swb headless (real time) and measure it",
-        description=(
-            "Starts the live server for the recording DIR (the plan options as for live-serve) "
-            "and runs the release media binary `--headless --js` in real time on a page that "
-            "does what the 1.fm page does (`new Audio(url)`, `volume`, `play()`), for SECONDS. "
-            "Prints the media events with times, the media time against the wall clock, the "
-            "stalls and the buffered end. The output is silent (headless never opens PipeWire)."
-        ),
-    )
-    p.add_argument("recording", metavar="DIR")
-    p.add_argument("--seconds", type=float, default=120.0, help="how long (default 120)")
-    p.add_argument("--swb", type=Path, help="path of the swb binary (a release build with media)")
-    p.add_argument(
-        "--out-dir",
-        type=Path,
-        default=paths.repo_root() / "out" / "live",
-        help="where the page, the log and the marks go (default out/live)",
-    )
-    p.add_argument("--name", default="live", help="the name of the run's files")
-    p.add_argument("--url", help="play this URL (the real stream: network) instead of the server")
-    add_plan_arguments(p)
-    p.set_defaults(func=cmd_live_headless)
-
-    p = commands.add_parser(
-        "live-chromium",
-        help="play a recording or an audio file as a live stream in Chromium and measure it",
-        description=(
-            "Starts the live server for RECORDING (a recording directory or a plain audio file; "
-            "the plan options as for live-serve) and plays it in Chromium (muted) on a page "
-            "that does what the 1.fm page does, for SECONDS after a click. Prints the time to "
-            "the first `playing`, the events, the media time against the wall clock, and the "
-            "CPU and the resident memory of Chromium's process tree: of the idle page before "
-            "the click and every few seconds during the run (docs/testing.md, 'Live streams')."
-        ),
-    )
-    p.add_argument("recording", metavar="RECORDING")
-    p.add_argument("--seconds", type=float, default=300.0, help="how long (default 300)")
-    p.add_argument("--idle-s", type=float, default=20.0, help="the idle page's seconds (20)")
-    p.add_argument(
-        "--out-dir",
-        type=Path,
-        default=paths.repo_root() / "out" / "live",
-        help="where the page and the marks go (default out/live)",
-    )
-    add_plan_arguments(p)
-    p.set_defaults(func=cmd_live_chromium)
-
-    p = commands.add_parser(
-        "live-analyze",
-        help="analyze the output of `probe --json tools/probes/live-audio.json`",
-        description=(
-            "Prints, for each live case of the probe output, the analysis of its marks "
-            "(the first time of each event, the media time against the wall clock, the "
-            "stalls, readyState, networkState, buffered, duration, seekable: the same "
-            "numbers as live-headless) and the server's view (bytes sent, late sends, how "
-            "the connection ended); with --events the events with their states."
-        ),
-    )
-    p.add_argument("probe_json", metavar="PROBE_JSON")
-    p.add_argument("--case", action="append", help="only this case (repeatable)")
-    p.add_argument("--events", action="store_true", help="list the events with their states")
-    p.add_argument("--all-events", action="store_true", help="with --events: `progress` too")
-    p.set_defaults(func=cmd_live_analyze)
-
-    p = commands.add_parser(
-        "live-answers",
-        help="make the committed answers of Chromium to the live probe cases from probe runs",
-        description=(
-            "Reads the outputs of `swbtools probe tools/probes/live-audio.json --json` (several "
-            "runs of the same cases) and writes tools/probes/live-audio-chromium.json: for each "
-            "case the events in order (the median time of the runs, the least and the greatest), "
-            "the states at each event, the end state, the buffered range ahead of the position, "
-            "the server's view and the values that the case measures itself."
-        ),
-    )
-    p.add_argument("runs", nargs="+", metavar="PROBE_JSON")
-    p.add_argument("--out", help=f"the answers file (default {ANSWERS_FILE})")
-    p.add_argument("--source", help="the text of the file's `source` field")
-    p.add_argument(
-        "--merge",
-        action="store_true",
-        help="add the cases of these runs to the answers file (replacing those of the same "
-        "name) instead of writing the file anew: for cases that were run later",
-    )
-    p.set_defaults(func=cmd_live_answers)
-
-    p = commands.add_parser(
-        "live-cases",
-        help="run the live probe cases on swb (real time) and compare with Chromium's answers",
-        description=(
-            "Runs the cases of tools/probes/live-audio.json and live-forms.json on the swb "
-            "binary (headless, JavaScript, real time: the cases wait with timers against the "
-            "live server's clock; Chromium is not started) and compares each with the committed "
-            f"answers ({ANSWERS_FILE}, live-forms-chromium.json): the events and their order, "
-            "the times (50 ms), readyState, "
-            "networkState, duration, seekable and buffered at each event (0.05 s), the end "
-            "state, the server's view and the case's own values. A difference that "
-            "live_compare.DEPARTURES lists does not fail the run. Exit 1 on an unlisted "
-            "difference. The whole file takes about 17 minutes in one job."
-        ),
-    )
-    p.add_argument("--case", action="append", default=[], help="only this case (repeatable)")
-    p.add_argument("--swb", type=Path, help="path of the swb binary (default: $SWB, target/)")
-    p.add_argument("--answers", type=Path, help=f"the answers file (default {ANSWERS_FILE})")
-    p.add_argument("--jobs", type=int, default=1, help="cases to run at a time (default 1)")
-    p.add_argument("--out", help="the directory of swb's raw values (default out/live-cases)")
-    p.add_argument("--verbose", action="store_true", help="also list the checks that agree")
-    p.set_defaults(func=cmd_live_cases)
-
-    p = commands.add_parser(
-        "audio-gaps",
-        help="find underruns and jumps in the record of the private daemon's null sink",
-        description=(
-            "Compares RECORD (the WAV of `pw-private record`) with REFERENCE (the stream's "
-            "bytes or a WAV: decoded by ffmpeg to 48 kHz stereo) and reports the silent runs "
-            "that the stream does not have (underruns) and the changes of the alignment "
-            "(jumps: later = silence or a repeat, earlier = skipped samples). Exit 1 when "
-            "the record is not clean (docs/testing.md, 'Live streams')."
-        ),
-    )
-    p.add_argument("record", metavar="RECORD")
-    p.add_argument("reference", metavar="REFERENCE")
-    p.add_argument("--repeat", type=int, default=1, help="the reference repeated (a looped stream)")
-    p.add_argument("--json", action="store_true", help="print the report as JSON")
-    p.set_defaults(func=cmd_audio_gaps)
-
+def _add_replay(commands: Commands) -> None:
     p = commands.add_parser(
         "replay",
         help="replay fixtures/js/NAME in Chromium, run step groups, record the page after each",
@@ -1484,9 +1173,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--system-fonts", action="store_true", help=fonts_help)
     p.set_defaults(func=cmd_replay)
 
+
+def _add_list(commands: Commands) -> None:
     p = commands.add_parser("list", help="list the page fixtures and their sizes")
     p.set_defaults(func=cmd_list)
-    return parser
 
 
 def main(argv: list[str] | None = None) -> None:

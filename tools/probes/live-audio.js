@@ -6,6 +6,11 @@
 // reads them: `ev` (events: the state plus `e2`, the event's name, and `t`, ms
 // since the page loaded), `s` (samples), `play` (the promise of `play()`), `t0`
 // (ms of the click), and `marks` (labelled states that a case adds).
+//
+// The page of `live_audio.page_html` (JavaScript in a Python string) is kept apart from this
+// file: the cases need more of the state (`pl`, `er`, `v`, `mu`) and its `lean` and `bare` forms
+// do not exist here. Their lists of events differ in one name each: this list has `play` and no
+// `timeupdate`, that one has `timeupdate` and no `play`.
 const EVENTS = [
   'loadstart', 'durationchange', 'loadedmetadata', 'loadeddata', 'canplay',
   'canplaythrough', 'playing', 'waiting', 'stalled', 'suspend', 'progress', 'pause', 'play',

@@ -1084,24 +1084,9 @@ fn solve_width(
     let available = axis.available();
     let mut sizes = || crate::intrinsic::independent_content_sizes(ctx, ib);
     // The intrinsic size keywords (CSS Sizing 3 §3.2) are not `auto`.
-    let specified = match &style.width {
-        StyleSize::MinContent => Some(sizes().min),
-        StyleSize::MaxContent => Some(sizes().max),
-        StyleSize::FitContent(limit) => {
-            let s = sizes();
-            let limit = limit.as_ref().map_or(available, |lp| {
-                resolve_size(
-                    &StyleSize::LengthPercentage(lp.clone()),
-                    Some(cb_width),
-                    style.box_sizing,
-                    edge_sum,
-                )
-                .unwrap_or(available)
-            });
-            Some(s.max.min(limit).max(s.min))
-        }
-        other => resolve_size(other, Some(cb_width), style.box_sizing, edge_sum),
-    };
+    let specified =
+        crate::intrinsic::keyword_width(style, cb_width, edge_sum, available, &mut sizes)
+            .or_else(|| resolve_size(&style.width, Some(cb_width), style.box_sizing, edge_sum));
     // Tables size as fit-content (see `layout_absolute`).
     let table = matches!(ib.contents, IndependentContents::Table(_));
     // `auto` fills the inset-modified containing block only with

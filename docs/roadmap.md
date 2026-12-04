@@ -8303,7 +8303,7 @@ Later (backlog): native HLS (`<video src="x.m3u8">`; libavformat's HLS
 demuxer through swb's loader has no adaptive switching), WebM in Media
 Source Extensions, AV1 (dav1d), YouTube.
 
-## M16: Live audio streams (1.fm) — in progress
+## M16: Live audio streams (1.fm) — done
 
 Owner decisions (2026-11-27 and 2026-12-03, ground rules): M16 is live
 audio streams. The target is the station page
@@ -8762,7 +8762,32 @@ Steps:
      naming the tests, probe files and runs that cover it, and new tests
      for the gaps), the other targets with JavaScript on and off against
      the M15 end, the build without media, and the verdict per item.
-     Then the owner listens to the station in the GUI.
+     Then the owner listens to the station in the GUI. Done 2026-12-04:
+     the owner listened; it works.
+
+Then the maintenance review of M16. Done 2026-12-04: two read-only
+reviews (the media, network and engine media code with ADR 0047; the
+tests, Python tools and testing docs) listed 57 items and no bug. One
+implementer session applied most of them: `pipeline/shared.rs` (1,684
+lines) gives the watchdog's progress and waits to `pipeline/progress.rs`
+and the average packet rate to `rate.rs`; `pipeline/demux.rs` (1,541) is
+`demux/` with five files; `engine/src/media/backend.rs` (1,639) is
+`backend/{mod,stub,real}.rs`; one width-keyword helper for blocks and
+positioned boxes (`intrinsic::keyword_width`); one copy of the media
+tests' `Gate` and stream, of the net crate's test servers, of the live
+tools' connection summary, WAV writer, socket reader, frame parsers and
+TCP reset; `cli.py`'s parser in one function per command, the live
+commands in `cli_live.py`; names (`ReplayRoute`, `OpenedDemux`,
+`WaitTracked`, `note_packet`); dead code (`lead_seconds`); `m16_exit.rs`'s
+`defines()` matches only the start of a line; ADR 0047 "What holds now
+(M16)" with the replaced statements marked, `live-audio-diagnosis.md`
+marked as the report of step 1, `architecture.md`, `testing.md` and
+`performance.md`. Not applied (backlog): the split of
+`net/src/media/tests.rs`, and the items listed there. Behaviour
+unchanged: the snapshot of 384 files equals 02c4701's, every score with
+JavaScript on and off is equal, the hostile media set passes 41 of 41,
+`live-cases` 61 of 61, the `--help` texts of all 44 tool commands are
+equal, and `just check` and the media checks (with the sanitizers) pass.
 
      4a, 4a2 and 4b done (2026-12-04):
      - 4a: item 2 met (the three GUI runs: 0 silent runs, 0 jumps, 0
@@ -8899,6 +8924,26 @@ Steps:
   below the M15-end scores for 4 targets (`just update-scores` raises
   it); the rise of ars-technica's JS-on pixels (0.9980 to 0.9990) is not
   explained.
+- M16 maintenance review, not applied: `crates/net/src/media/tests.rs`
+  (1,942 lines) could split into helpers, ranges, live, lost, replay and
+  lying servers (test code only). `route.rs` `ReplayRoute::parse` has its
+  own loopback test; `site::is_secure` would do, but it also accepts
+  `localhost.` (new behaviour). Long functions with clear steps:
+  `Shared::check_progress` (105 lines), `Job::work` (113),
+  `Element::step_element` (106). `tools/swbtools/media_cpu.py` reads
+  `VmRSS` by hand and its `cpu_seconds` repeats `live_cpu.process_table`,
+  and `media_gui.snapshot` is a second process sampler beside
+  `procsample`; they differ in their keys and in what they do when a
+  process has gone. Four `reply` helpers in the engine tests
+  (`live_site.rs`, `media_site.rs`, `engineio_polling.rs`,
+  `probe_net.rs`).
+- Tests (M16 maintenance review): `m16_exit.rs` `answers()` changes every
+  `NaN` and `Infinity` in the answers file to `null`, also inside a
+  string (no case has one now).
+- Tools (M16 maintenance review): `procfs.status_kib` gives 0 for a
+  process that has gone, so `procsample.snapshot` reports `rss_mib` 0.0
+  for it, a false low point (no result has one today: the caller skips
+  it).
 
 ## Backlog from M15
 

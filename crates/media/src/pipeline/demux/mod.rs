@@ -22,35 +22,32 @@
 //! `DemuxWorker::switch_config`), or waits for the page
 //! (`DemuxWait::Feed`).
 
-use std::io;
-use std::sync::{Arc, PoisonError};
+mod audio;
+mod debug_log;
+mod feed;
+mod open;
+
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use super::backlog::{AUDIO_ONLY_BACKLOG_US, AudioBacklog, AudioItem};
-use super::opener::InputSpec;
+use self::audio::Rest;
+use self::open::{Opened, OpenedDemux, open_demux, open_input, reserve_frames};
+use super::backlog::{AUDIO_ONLY_BACKLOG_US, AudioBacklog};
+use super::progress::Counters;
 use super::rate::RateWindow;
 use super::shared::{
-    Counters, DemuxWait, FrameShare, Progress, RING_FRAMES, SeekCmd, Shared, State, ThreadEvent,
-    VideoItem,
+    DemuxWait, FrameShare, RING_FRAMES, SeekCmd, Shared, State, ThreadEvent, VideoItem,
 };
-use super::slots::{FrameWake, Reserve, RunPlace, Slot};
+use super::slots::{RunPlace, Slot};
 use super::video;
-use crate::decode::{
-    AudioChunk, AudioDecoder, Demux, Input, Packet, Receive, VideoDecoder, mse_info,
-};
-use crate::feed::{Feed, FeedRead, FeedSource};
-use crate::mse::{TrackConfig, TrackKind};
-use crate::origin::{Timeline, timeline};
-use crate::ring::{RingBase, SampleRing, frames_to_us, us_to_frames};
+use crate::decode::{AudioDecoder, Input, Packet, VideoDecoder};
+use crate::mse::TrackConfig;
+use crate::origin::Timeline;
+use crate::ring::SampleRing;
 use crate::seek::seek_demux;
-use crate::source::PROBE_MIN_BYTES;
-use crate::{ByteSource, MediaError, MediaInfo, Notify, OUTPUT_CHANNELS, OUTPUT_RATE, ReadyProbe};
+use crate::{MediaError, ReadyProbe};
 
-/// The debug log of the levels (`log_levels`) comes at most this often.
-const LEVELS_INTERVAL: Duration = Duration::from_secs(1);
-/// A read of the demuxer that waits this long for data is logged (debug).
-const READ_WAIT_LOG: Duration = Duration::from_millis(100);
 /// How often the thread looks at the byte source while it waits for room in
 /// the ring with the source not ready ([`DemuxWorker::decode_while_input_is_late`]):
 /// the network does not wake it. The first wait; each later wait of the same
@@ -61,12 +58,6 @@ const INPUT_POLL: Duration = Duration::from_millis(25);
 
 /// The longest wait of [`DemuxWorker::decode_while_input_is_late`].
 const INPUT_POLL_MAX: Duration = Duration::from_millis(200);
-
-/// A gap or overlap of the audio timestamps up to this size is filled with
-/// silence or cut; a larger one starts a new timeline base (a broken file).
-const AUDIO_MAX_GAP_US: i64 = 10_000_000;
-/// Timestamp jitter that is not a gap (WebM times blocks in milliseconds).
-const AUDIO_JITTER_US: i64 = 1_000;
 
 /// How a step of the thread ended.
 enum Flow {
@@ -85,24 +76,6 @@ enum Pump {
     Bounded,
     /// Waits for room until the decoder has drained (the end of the data).
     All,
-}
-
-/// The result of one write into the ring.
-enum Write {
-    /// Samples were written (or nothing was left).
-    Progress,
-    /// The ring is full.
-    Full,
-    Interrupted,
-}
-
-/// Samples of a decoded chunk that wait for room in the ring.
-struct Rest {
-    /// Silence before the samples (a gap in the times).
-    silence: u64,
-    samples: Vec<f32>,
-    /// The next sample value to write.
-    at: usize,
 }
 
 /// Spawns the demux thread of `run`, which holds `slot` (with its video
@@ -174,78 +147,6 @@ fn main(shared: &Arc<Shared>, run: u64, place: &Arc<RunPlace>) {
         shared.fail_at(run, e, at);
     }
     // Dropping the worker ends and joins the video thread.
-}
-
-/// Reserves the frames of the run in the frame budget of the slots (M14
-/// feature 10a, `slots.rs`) and sets the frame cap and the pool's limit for
-/// a video of `size` (coded) pixels: the queue that its bounds want (2 to 6
-/// frames within 96 MiB) and [`EXTRA_PIXMAPS`], or a shorter queue when the
-/// budget is short, never below [`MIN_FRAMES`]. When even that does not fit,
-/// the thread waits (the pipeline waits as for a place, without pending
-/// work) until the bytes come or the run ends.
-fn reserve_frames(
-    shared: &Arc<Shared>,
-    run: u64,
-    place: &Arc<RunPlace>,
-    size: (u32, u32),
-) -> Result<(), MediaError> {
-    let share = FrameShare::of(size.0, size.1);
-    let weak = Arc::downgrade(shared);
-    let wake: FrameWake = Box::new(move || {
-        if let Some(shared) = weak.upgrade() {
-            let mut st = shared.lock();
-            if st.run == run {
-                st.frame_wait = false;
-            }
-            drop(st);
-            shared.demux_cv.notify_all();
-        }
-    });
-    let closed = || MediaError::Source("the pipeline closed".to_owned());
-    let mut st = shared.lock();
-    if st.run != run {
-        return Err(closed());
-    }
-    // Under the pipeline's lock: an owner never sees the wait flag of a
-    // reservation that is granted at once.
-    let answer = place.reserve_frames(
-        shared.id,
-        share.min(),
-        share.want(),
-        Arc::clone(&shared.notify),
-        wake,
-    );
-    let granted = if let Reserve::Granted(bytes) = answer {
-        bytes
-    } else if answer == Reserve::Refused {
-        return Err(over_budget(size));
-    } else {
-        st.frame_wait = true;
-        // The run waits as for a place: the no-progress limit does not
-        // apply (the owner may have seen pending work and armed it before
-        // the wait began), and the owner learns that it has no pending work
-        // now (review of 10a).
-        st.watch.needs_data = false;
-        st.watch.lost = None;
-        drop(st);
-        (shared.notify)();
-        st = shared.lock();
-        loop {
-            if st.run != run {
-                return Err(closed());
-            }
-            if let Some(bytes) = place.take_frame_grant() {
-                st.frame_wait = false;
-                break bytes;
-            }
-            st = shared
-                .demux_cv
-                .wait(st)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
-    };
-    apply_share(shared, &mut st, share, granted);
-    Ok(())
 }
 
 /// Sets the frame cap, the reserved frame size and the pool's limit of a
@@ -526,10 +427,10 @@ impl DemuxWorker {
         self.read_any = true;
         let stream = packet.stream();
         if Some(stream) == self.video_stream {
-            self.add_buffered(&packet);
+            self.note_packet(&packet);
             self.push_video(VideoItem::Packet(packet))?;
         } else if Some(stream) == self.audio_stream {
-            self.add_buffered(&packet);
+            self.note_packet(&packet);
             self.queue_audio(packet, None)?;
         }
         Ok(())
@@ -587,281 +488,9 @@ impl DemuxWorker {
         }
     }
 
-    /// The audio of the ring in milliseconds (for the debug log).
-    fn ring_ms(&self) -> u64 {
-        self.ring
-            .as_ref()
-            .map_or(0, |r| r.available() * 1000 / u64::from(OUTPUT_RATE))
-    }
-
-    /// Debug log of the levels at most once a second (M16 step 1a, so that a
-    /// live stream's stutter is visible): the audio in the ring, the packets
-    /// in the backlog, and where the decoded audio ends.
-    fn log_levels(&mut self) {
-        if self.last_levels.elapsed() < LEVELS_INTERVAL {
-            return;
-        }
-        self.last_levels = Instant::now();
-        if !log::log_enabled!(log::Level::Debug) || self.audio_stream.is_none() {
-            return;
-        }
-        let audio_end = self.shared.lock().audio_end_us;
-        log::debug!(
-            "media levels: ring {} ms, backlog {} packets {} B {} ms, decoded to {:?} us, \
-             packet reads {}, blocked inside a packet {}",
-            self.ring_ms(),
-            self.backlog.len(),
-            self.backlog.bytes(),
-            self.backlog.media_us() / 1000,
-            audio_end,
-            self.shared
-                .counters
-                .packet_reads
-                .load(std::sync::atomic::Ordering::Relaxed),
-            self.shared.progress.mid_packet_blocks(),
-        );
-    }
-
-    /// Debug log of a read of the demuxer that waited for data (M16 step 1a):
-    /// while the thread waits, nothing refills the ring.
-    fn log_read_wait(&self, started: Instant) {
-        let waited = started.elapsed();
-        if waited >= READ_WAIT_LOG && log::log_enabled!(log::Level::Debug) {
-            log::debug!(
-                "media pipeline: the demuxer waited {} ms for data (ring {} ms, backlog {} packets {} B)",
-                waited.as_millis(),
-                self.ring_ms(),
-                self.backlog.len(),
-                self.backlog.bytes(),
-            );
-        }
-    }
-
-    /// Queues an audio packet for its decoder and decodes what fits.
-    fn queue_audio(&mut self, packet: Packet, trim_to: Option<i64>) -> Result<(), MediaError> {
-        self.backlog.push_packet(packet, trim_to);
-        self.pump_audio(Pump::Bounded)?;
-        Ok(())
-    }
-
-    /// A new configuration of the feed's track `kind` (ADR 0048 section 6).
-    /// Video: once the video thread has ended the last switch, a decoder of
-    /// `config` (its threads for its size) goes into the packet queue; the
-    /// video thread drains the old one and takes it. Audio: the
-    /// configuration goes into the audio backlog, after the packets of the
-    /// old one. A decoder that FFmpeg refuses fails the run (code 3, as at
-    /// the open). Then the feed gives the frames of `config`.
-    fn switch_config(
-        &mut self,
-        kind: TrackKind,
-        config: Arc<TrackConfig>,
-    ) -> Result<(), MediaError> {
-        match kind {
-            TrackKind::Video if self.video_stream.is_some() => {
-                if let Flow::Interrupted = self.wait_video_switch()? {
-                    // A seek or the end of the run: the feed gives the
-                    // configuration again if it still needs it.
-                    return Ok(());
-                }
-                let decoder = VideoDecoder::from_config(&config)?;
-                let mut st = self.shared.lock();
-                if st.run != self.run {
-                    return Ok(());
-                }
-                st.video_switching = true;
-                // Notifies the video thread (`PacketQueue`).
-                st.packets.push(VideoItem::Decoder(Box::new(decoder)));
-                drop(st);
-                Counters::add(&self.shared.counters.decoder_switches);
-            }
-            TrackKind::Audio if self.audio_stream.is_some() => {
-                self.backlog.push_config(config);
-                self.pump_audio(Pump::Bounded)?;
-            }
-            _ => {}
-        }
-        if let Input::Feed(feed) = &mut self.input {
-            feed.config_applied(kind);
-        }
-        Ok(())
-    }
-
-    /// Waits until the video thread has replaced its decoder by the one of
-    /// the last switch (so at most two decoders of the track are alive: the
-    /// one that drains and the next). While it waits, audio that waits for
-    /// room in the ring is written when the ring has room.
-    fn wait_video_switch(&mut self) -> Result<Flow, MediaError> {
-        let shared = Arc::clone(&self.shared);
-        let mut st = shared.lock();
-        loop {
-            if interrupted(&st, self.run) {
-                return Ok(Flow::Interrupted);
-            }
-            if !st.video_switching {
-                return Ok(Flow::Continue);
-            }
-            let audio_pending = self.audio_pending();
-            if audio_pending && !st.ring_full() {
-                drop(st);
-                if let Flow::Interrupted = self.pump_audio(Pump::Free)? {
-                    return Ok(Flow::Interrupted);
-                }
-                st = shared.lock();
-                continue;
-            }
-            st = shared.wait_demux(st, self.run, DemuxWait::Switch { audio_pending });
-        }
-    }
-
-    /// The audio that waits for the decoder goes (a seek), or the decoder is
-    /// flushed (a reopen): a new configuration among it, or one whose drain
-    /// runs, replaces the decoder now, as the feed has applied it.
-    /// `with_backlog`: the backlog goes too (a seek).
-    fn settle_audio_config(&mut self, with_backlog: bool) -> Result<(), MediaError> {
-        let queued = if with_backlog {
-            self.backlog.newest_config()
-        } else {
-            None
-        };
-        let Some(config) = queued.or_else(|| self.audio_next.take()) else {
-            return Ok(());
-        };
-        // `take()` did not run when `queued` had a configuration: the one
-        // that waits for the drain is older, and the backlog's newest
-        // replaces it.
-        self.audio_next = None;
-        self.replace_audio_decoder(&config)
-    }
-
-    /// A decoder of `config` replaces the audio decoder (which ends here).
-    fn replace_audio_decoder(&mut self, config: &TrackConfig) -> Result<(), MediaError> {
-        let Some(audio) = &mut self.audio else {
-            return Ok(());
-        };
-        let mut next = AudioDecoder::from_config(config)?;
-        audio.hand_over(&mut next);
-        *audio = next;
-        Counters::add(&self.shared.counters.decoder_switches);
-        Ok(())
-    }
-
-    /// One step of the packet feed of a media source (ADR 0048 section 6):
-    /// a packet, the end of a track (its decoder drains), a track that has
-    /// data again after its end (its decoder is flushed), or a wait for the
-    /// page.
-    fn step_feed(&mut self) -> Result<(), MediaError> {
-        let (seen, ended) = {
-            let st = self.shared.lock();
-            (st.feed_changes, st.feed_ended)
-        };
-        let Input::Feed(feed) = &mut self.input else {
-            return Ok(());
-        };
-        let read = feed.read(ended)?;
-        let video_waits = feed.video_waits();
-        {
-            let mut st = self.shared.lock();
-            if st.run == self.run {
-                st.feed_video_waits = video_waits;
-            }
-        }
-        match read {
-            FeedRead::Packet {
-                kind,
-                packet,
-                trim_to,
-            } => {
-                self.shared.progressed();
-                self.read_any = true;
-                match kind {
-                    TrackKind::Video if self.video_stream.is_some() => {
-                        self.push_video(VideoItem::Packet(packet))?;
-                    }
-                    TrackKind::Audio if self.audio_stream.is_some() => {
-                        self.queue_audio(packet, trim_to)?;
-                    }
-                    _ => {}
-                }
-            }
-            FeedRead::End(TrackKind::Video) => {
-                if self.video_stream.is_some() {
-                    self.push_video(VideoItem::End)?;
-                }
-            }
-            FeedRead::End(TrackKind::Audio) => {
-                self.audio_eof = true;
-                self.pump_audio(Pump::Free)?;
-            }
-            FeedRead::Reopened(kind) => self.reopen_track(kind)?,
-            FeedRead::Replay { kind, before } => {
-                if kind == TrackKind::Video && self.video_stream.is_some() {
-                    self.push_video(VideoItem::Replay { before })?;
-                }
-            }
-            FeedRead::Config { kind, config } => self.switch_config(kind, config)?,
-            FeedRead::Wait => self.wait_feed(seen, ended),
-        }
-        Ok(())
-    }
-
-    /// The feed waits until the track buffers change (`seen`: the count of
-    /// changes before it looked), `endOfStream()` changes (`ended`), a
-    /// command comes, or the audio that waits for the ring has room.
-    fn wait_feed(&mut self, seen: u64, ended: bool) {
-        let shared = Arc::clone(&self.shared);
-        let mut st = shared.lock();
-        loop {
-            if interrupted(&st, self.run) || st.feed_changes != seen || st.feed_ended != ended {
-                return;
-            }
-            let audio_pending = self.audio_pending();
-            if audio_pending && !st.ring_full() {
-                return;
-            }
-            st.feed_seen = seen;
-            st = shared.wait_demux(st, self.run, DemuxWait::Feed { audio_pending });
-        }
-    }
-
-    /// A track of the feed has data again after its decoder drained (the
-    /// source opened again): the decoder is flushed and goes on with the new
-    /// frames, like a seek to its position (ADR 0048 section 6,
-    /// "Reopening").
-    fn reopen_track(&mut self, kind: TrackKind) -> Result<(), MediaError> {
-        let epoch = {
-            let mut st = self.shared.lock();
-            if st.run != self.run {
-                return Ok(());
-            }
-            match kind {
-                TrackKind::Video => st.video_drained = None,
-                TrackKind::Audio => st.audio_drained = None,
-            }
-            st.demux_epoch
-        };
-        match kind {
-            TrackKind::Video => {
-                if self.video_stream.is_some() {
-                    self.push_video(VideoItem::Flush {
-                        epoch,
-                        target_us: i64::MIN,
-                    })?;
-                }
-            }
-            TrackKind::Audio => {
-                self.settle_audio_config(false)?;
-                if let Some(audio) = &mut self.audio {
-                    audio.flush();
-                }
-                self.audio_eof = false;
-                self.audio_finishing = false;
-                self.audio_done = false;
-            }
-        }
-        Ok(())
-    }
-
-    fn add_buffered(&mut self, packet: &Packet) {
+    /// Counts a packet that the demuxer read: the range that the run
+    /// buffered, the rate of the packets and the bytes of the stream.
+    fn note_packet(&mut self, packet: &Packet) {
         let size = packet.size() as u64;
         let Some(pts) = packet.pts_us() else {
             // The bytes are in the stream all the same (the rate counts
@@ -897,16 +526,6 @@ impl DemuxWorker {
         }
     }
 
-    /// Whether audio waits for room in the ring (decoded or compressed).
-    fn audio_pending(&self) -> bool {
-        self.rest.is_some() || !self.backlog.is_empty()
-    }
-
-    /// Whether the backlog of audio packets is at its bound.
-    fn backlog_full(&self) -> bool {
-        self.backlog.is_full()
-    }
-
     /// Waits until the video packet queue has room, then queues `item`
     /// (an `End` or `Flush` always goes in). While it waits, audio that
     /// waits for room in the ring is written when the ring has room.
@@ -938,180 +557,6 @@ impl DemuxWorker {
         // Notifies the video thread (`PacketQueue`).
         st.packets.push(item);
         Ok(Flow::Continue)
-    }
-
-    /// Decodes the backlog and writes the samples into the ring, as far as
-    /// `mode` says.
-    fn pump_audio(&mut self, mode: Pump) -> Result<Flow, MediaError> {
-        loop {
-            if self.rest.is_some() {
-                let block = match mode {
-                    Pump::Free => false,
-                    Pump::Bounded => self.backlog_full(),
-                    Pump::All => true,
-                };
-                match self.write_rest(block) {
-                    Write::Progress => continue,
-                    Write::Full => return Ok(Flow::Continue),
-                    Write::Interrupted => return Ok(Flow::Interrupted),
-                }
-            }
-            if self.audio_done {
-                return Ok(Flow::Continue);
-            }
-            let Some(audio) = &mut self.audio else {
-                return Ok(Flow::Continue);
-            };
-            match audio.receive()? {
-                Receive::Ready(chunk) => {
-                    self.shared.progressed();
-                    if let Flow::Interrupted = self.place_chunk(chunk) {
-                        return Ok(Flow::Interrupted);
-                    }
-                }
-                Receive::NeedsInput => match self.backlog.pop() {
-                    Some(AudioItem::Packet(packet, trim_to)) => {
-                        if let Some(at) = trim_to {
-                            audio.trim_to(at);
-                        }
-                        if !audio.send(&packet)? {
-                            return Err(MediaError::Decode(
-                                "the audio decoder neither takes packets nor gives samples"
-                                    .to_owned(),
-                            ));
-                        }
-                    }
-                    // A new configuration: the decoder drains first (its
-                    // samples go into the ring), then `Ended` replaces it.
-                    Some(AudioItem::Config(config)) => {
-                        audio.finish()?;
-                        self.audio_next = Some(config);
-                    }
-                    None if self.audio_eof && !self.audio_finishing => {
-                        audio.finish()?;
-                        self.audio_finishing = true;
-                    }
-                    None => return Ok(Flow::Continue),
-                },
-                Receive::Ended if self.audio_next.is_some() => {
-                    if let Some(config) = self.audio_next.take() {
-                        self.replace_audio_decoder(&config)?;
-                    }
-                }
-                Receive::Ended => {
-                    self.audio_done = true;
-                    let mut st = self.shared.lock();
-                    if st.run == self.run {
-                        st.audio_drained = Some(st.demux_epoch);
-                    }
-                    let wants = st.take_wants_notify();
-                    drop(st);
-                    self.shared.wake_owner(wants);
-                    return Ok(Flow::Continue);
-                }
-            }
-        }
-    }
-
-    /// Places a decoded chunk at its time (a small gap becomes silence, an
-    /// overlap is cut, a large jump starts a new base) as the samples that
-    /// wait for the ring.
-    fn place_chunk(&mut self, chunk: AudioChunk) -> Flow {
-        let Some(ring) = self.ring.clone() else {
-            return Flow::Continue;
-        };
-        let channels = OUTPUT_CHANNELS as usize;
-        let pts = chunk.pts_us.saturating_sub(self.timeline.offset_us);
-        let mut at = 0;
-        let mut silence = 0u64;
-        let mut st = self.shared.lock();
-        if interrupted(&st, self.run) {
-            return Flow::Interrupted;
-        }
-        let new_base = match st.ring_base {
-            None => true,
-            Some((pos, base)) => {
-                let written = ring.write_position().saturating_sub(pos);
-                let expected = base.saturating_add(frames_to_us(written));
-                let diff = pts.saturating_sub(expected);
-                if diff.abs() > AUDIO_MAX_GAP_US {
-                    log::debug!("media pipeline: the audio times jump by {diff} us");
-                    true
-                } else {
-                    if diff > AUDIO_JITTER_US {
-                        silence = us_to_frames(diff);
-                    } else if diff < -AUDIO_JITTER_US {
-                        at = usize::try_from(us_to_frames(-diff))
-                            .unwrap_or(usize::MAX)
-                            .saturating_mul(channels)
-                            .min(chunk.samples.len());
-                    }
-                    false
-                }
-            }
-        };
-        if new_base {
-            let position = ring.write_position();
-            st.ring_base = Some((position, pts));
-            // Published before the first frame of the base is written.
-            ring.set_base(RingBase {
-                position,
-                media_us: pts,
-                epoch: st.demux_epoch,
-            });
-        }
-        drop(st);
-        self.rest = Some(Rest {
-            silence,
-            samples: chunk.samples,
-            at,
-        });
-        Flow::Continue
-    }
-
-    /// Writes the waiting samples into the ring as far as they fit; with
-    /// `block`, waits for room first.
-    fn write_rest(&mut self, block: bool) -> Write {
-        let Some(ring) = self.ring.clone() else {
-            self.rest = None;
-            return Write::Progress;
-        };
-        let channels = OUTPUT_CHANNELS as usize;
-        let shared = Arc::clone(&self.shared);
-        let mut st = shared.lock();
-        loop {
-            if interrupted(&st, self.run) {
-                return Write::Interrupted;
-            }
-            if ring.free() > 0 {
-                break;
-            }
-            if !block {
-                return Write::Full;
-            }
-            st = shared.wait_demux(st, self.run, DemuxWait::Ring);
-        }
-        let Some(rest) = &mut self.rest else {
-            return Write::Progress;
-        };
-        if rest.silence > 0 {
-            rest.silence -= ring.push_silence(rest.silence);
-        } else {
-            let n = ring.push(rest.samples.get(rest.at..).unwrap_or_default());
-            rest.at = rest.at.saturating_add(n * channels);
-        }
-        if rest.silence == 0 && rest.at >= rest.samples.len() {
-            self.rest = None;
-        }
-        if let Some((pos, base)) = st.ring_base {
-            let written = ring.write_position().saturating_sub(pos);
-            st.audio_end_us = Some(base.saturating_add(frames_to_us(written)));
-        }
-        let wants = st.take_wants_notify();
-        drop(st);
-        shared.progressed();
-        shared.wake_owner(wants);
-        Write::Progress
     }
 
     /// The end of the container: the video decoder drains; the audio waits
@@ -1255,7 +700,12 @@ impl DemuxWorker {
     /// start at the time of its first byte ([`DemuxWorker::set_origin`]). A
     /// stream that goes to its start has no such origin.
     fn reopen(&mut self, live: bool) -> Result<(), MediaError> {
-        let (mut demux, _, _, ready, start) = open_demux(&self.shared, self.run)?;
+        let OpenedDemux {
+            mut demux,
+            ready,
+            start,
+            ..
+        } = open_demux(&self.shared, self.run)?;
         let video = self.video_stream.is_some();
         let audio = self.audio_stream.is_some();
         demux.select(video, audio)?;
@@ -1289,201 +739,6 @@ impl Drop for DemuxWorker {
     fn drop(&mut self) {
         self.stop_video();
     }
-}
-
-/// A byte source that records each read as progress of the pipeline (a
-/// slow source that delivers is not a stalled one), and the time that a
-/// read waits: the demux thread that waits in the source for data is not a
-/// hung thread ([`Progress::waiting_since`], M16 step 2b).
-struct Counted {
-    inner: Box<dyn ByteSource>,
-    progress: Arc<Progress>,
-    /// The owner's wake-up, called when a read ends a starved wait.
-    notify: Notify,
-    /// Tells whether the source gives [`PROBE_MIN_BYTES`] bytes without waiting
-    /// (a source that can say), for the count of reads that wait inside a
-    /// packet read ([`Progress::note_source_read`]).
-    probe: Option<ReadyProbe>,
-}
-
-impl ByteSource for Counted {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if let Some(probe) = &self.probe {
-            self.progress.note_source_read(probe());
-        }
-        self.progress.begin_read();
-        let result = self.inner.read(buf);
-        let got = matches!(result, Ok(n) if n > 0);
-        if self.progress.end_read(got) {
-            (self.notify)();
-        }
-        result
-    }
-
-    // A seek and the size of a network source wait for a response too (the
-    // open asks for the size before it reads).
-    fn seek(&mut self, pos: u64) -> io::Result<u64> {
-        self.progress.begin_read();
-        let result = self.inner.seek(pos);
-        if self.progress.end_read(false) {
-            (self.notify)();
-        }
-        result
-    }
-
-    fn size(&mut self) -> Option<u64> {
-        self.progress.begin_read();
-        let size = self.inner.size();
-        if self.progress.end_read(false) {
-            (self.notify)();
-        }
-        size
-    }
-
-    fn ready_probe(&self, min_bytes: usize) -> Option<ReadyProbe> {
-        self.inner.ready_probe(min_bytes)
-    }
-}
-
-/// What the open of a run gives: the input, the metadata and the decoders
-/// of the tracks that play.
-struct Opened {
-    input: Input,
-    info: MediaInfo,
-    tl: Timeline,
-    video_decoder: Option<VideoDecoder>,
-    audio: Option<AudioDecoder>,
-    /// See [`DemuxWorker::ready`].
-    ready: Option<ReadyProbe>,
-    /// The byte of the stream where the byte source begins
-    /// ([`ByteSource::start_offset`]); 0 for a feed.
-    start: u64,
-}
-
-/// Opens the input of `run`: the demuxer of a byte source, or the packet
-/// feed of a media source; with the decoders of the tracks that play.
-fn open_input(shared: &Shared, run: u64) -> Result<Opened, MediaError> {
-    let feed = match &*shared.input.lock().unwrap_or_else(PoisonError::into_inner) {
-        InputSpec::Feed(source) => Some(source.clone()),
-        InputSpec::Bytes(_) => None,
-    };
-    if let Some(source) = feed {
-        return open_feed(shared, &source);
-    }
-    let (mut demux, video_on, audio_on, ready, start) = open_demux(shared, run)?;
-    let info = demux.info().clone();
-    let tl = timeline(&info);
-    let video_decoder = if video_on {
-        demux.video_decoder()?
-    } else {
-        None
-    };
-    let audio = if audio_on {
-        demux.audio_decoder()?
-    } else {
-        None
-    };
-    Ok(Opened {
-        input: Input::Demux(demux),
-        info,
-        tl,
-        video_decoder,
-        audio,
-        ready,
-        start,
-    })
-}
-
-/// Opens the packet feed of a media source (ADR 0048 section 6): the
-/// decoders come from the tracks' current configurations (the last
-/// initialization segments), the metadata from their sample entries; the
-/// timeline is the source's (from 0, the source's duration).
-fn open_feed(shared: &Shared, source: &FeedSource) -> Result<Opened, MediaError> {
-    let (video, audio) = source.configs();
-    let (want_video, want_audio) = shared.tracks;
-    let audio_on = audio.is_some() && (want_audio || video.is_none());
-    let video = video.filter(|_| want_video || !audio_on);
-    let audio = audio.filter(|_| audio_on);
-    let duration = shared.lock().feed_duration;
-    let info = mse_info(
-        video.as_ref().map(|(_, c)| &**c),
-        audio.as_ref().map(|(_, c)| &**c),
-        duration,
-    )?;
-    let video_decoder = video
-        .as_ref()
-        .map(|(_, c)| VideoDecoder::from_config(c))
-        .transpose()?;
-    let audio_decoder = audio
-        .as_ref()
-        .map(|(_, c)| AudioDecoder::from_config(c))
-        .transpose()?;
-    let feed = Feed::new(source, video, audio, 0);
-    Ok(Opened {
-        input: Input::Feed(feed),
-        info,
-        tl: Timeline {
-            offset_us: 0,
-            start_us: 0,
-            duration_us: duration,
-        },
-        video_decoder,
-        audio: audio_decoder,
-        ready: None,
-        start: 0,
-    })
-}
-
-/// Opens the source and the demuxer of `run`, and selects the tracks that
-/// play.
-fn open_demux(
-    shared: &Shared,
-    run: u64,
-) -> Result<(Demux, bool, bool, Option<ReadyProbe>, u64), MediaError> {
-    // A test makes this block, as a thread that makes no progress and is not
-    // waiting for input would (M16 step 2b).
-    if let Some(hook) = &shared.hang_hook {
-        hook();
-    }
-    // The open of a network source waits for the response: a server that
-    // sends nothing, not even the head, is a wait for input as well (M16
-    // step 2b).
-    shared.progress.begin_read();
-    let opened = match &mut *shared.input.lock().unwrap_or_else(PoisonError::into_inner) {
-        InputSpec::Bytes(opener) => opener.open(),
-        InputSpec::Feed(_) => Err(io::Error::other("a media source has no byte source")),
-    };
-    if shared.progress.end_read(false) {
-        (shared.notify)();
-    }
-    let source = opened.map_err(|e| MediaError::Source(format!("cannot open the source: {e}")))?;
-    if shared.lock().run != run {
-        // The run ended while the source opened: its cancel may have come
-        // before the open, which undoes a cancel (a net source resumes).
-        // Cancel again, so that nothing reads for a run that ended.
-        if let Some(cancel) = &shared.cancel {
-            cancel();
-        }
-        return Err(MediaError::Source("the pipeline closed".to_owned()));
-    }
-    let probe = source.ready_probe(PROBE_MIN_BYTES);
-    let start = source.start_offset();
-    let source = Box::new(Counted {
-        inner: source,
-        progress: Arc::clone(&shared.progress),
-        notify: Arc::clone(&shared.notify),
-        probe: probe.clone(),
-    });
-    let mut demux = Demux::open(source)?;
-    let (want_video, want_audio) = shared.tracks;
-    let has_video = demux.info().video.is_some();
-    let has_audio = demux.info().audio.is_some();
-    // A track that is not wanted plays anyway when it is the only one (an
-    // `<audio>` element with a video file still has a timeline).
-    let audio_on = has_audio && (want_audio || !has_video);
-    let video_on = has_video && (want_video || !audio_on);
-    demux.select(video_on, audio_on)?;
-    Ok((demux, video_on, audio_on, probe, start))
 }
 
 #[cfg(test)]

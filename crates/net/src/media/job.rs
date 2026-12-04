@@ -396,23 +396,6 @@ enum Step {
     Gone,
 }
 
-impl Drop for Job {
-    fn drop(&mut self) {
-        if self.ran {
-            return;
-        }
-        let mut st = self.inner.lock();
-        if self.current(&st) {
-            st.job = None;
-            st.status = Status::Failed(Arc::new(NetError::Internal(
-                "no thread for the media fetch".into(),
-            )));
-        }
-        drop(st);
-        self.inner.signal();
-    }
-}
-
 impl Job {
     /// Reads up to `BLOCK` bytes of the body. Each network read adds its
     /// bytes to the partial block of the cache and wakes the readers (or,
@@ -515,6 +498,23 @@ impl Job {
         // this condition variable for the bytes at its position.
         self.inner.reader_cv.notify_all();
         true
+    }
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        if self.ran {
+            return;
+        }
+        let mut st = self.inner.lock();
+        if self.current(&st) {
+            st.job = None;
+            st.status = Status::Failed(Arc::new(NetError::Internal(
+                "no thread for the media fetch".into(),
+            )));
+        }
+        drop(st);
+        self.inner.signal();
     }
 }
 

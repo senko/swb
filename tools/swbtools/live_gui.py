@@ -258,15 +258,7 @@ def run_live(case: Case, options: Options, setup: LiveSetup) -> dict[str, Any]:
     result["lean"] = setup.lean
     result["bare"] = setup.bare
     if server is not None and server.connections:
-        result["server"] = [
-            {
-                "request": c.request.splitlines()[0] if c.request else "",
-                "sent_bytes": c.sent[-1][1] if c.sent else 0,
-                "late": c.late[:20],
-                "closed_by": c.closed_by,
-            }
-            for c in server.connections
-        ]
+        result["server"] = [c.summary() for c in server.connections]
     result["t_click"] = round(t_click, 3)
     result["problems"] = problems
     result["log"] = str(out_dir / f"{stem}.log")

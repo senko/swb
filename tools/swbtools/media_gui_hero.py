@@ -522,6 +522,14 @@ def read_wav(path: Path) -> tuple[np.ndarray, int]:
     raise ValueError("no data chunk")
 
 
+def mask_runs(mask: np.ndarray) -> list[tuple[int, int]]:
+    """`(start, end)` of each run of true values of the boolean array `mask` (`end` is
+    one past the last)."""
+    edges = np.diff(np.concatenate(([0], mask.astype(np.int8), [0])))
+    starts, ends = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
+    return [(int(s), int(e)) for s, e in zip(starts, ends, strict=True)]
+
+
 def silent_runs(
     samples: np.ndarray, rate: int, min_ms: float = 5.0, threshold: float = 1e-4
 ) -> list[tuple[float, float]]:
@@ -536,11 +544,8 @@ def silent_runs(
     if sound.size == 0:
         return []
     first, last = int(sound[0]), int(sound[-1])
-    quiet = ~loud[first : last + 1]
-    edges = np.diff(np.concatenate(([0], quiet.view(np.int8), [0])))
-    starts, ends = np.flatnonzero(edges == 1), np.flatnonzero(edges == -1)
     runs = []
-    for s, e in zip(starts, ends, strict=True):
+    for s, e in mask_runs(~loud[first : last + 1]):
         length_ms = (e - s) * 1000 / rate
         if length_ms >= min_ms:
             runs.append((round((first + s) / rate, 4), round(float(length_ms), 1)))

@@ -15,7 +15,7 @@ use crate::fixture::ReplayFetcher;
 use crate::loader::Loader;
 use crate::network::NetworkFetcher;
 use crate::request::{CredentialsMode, Destination, RequestMode};
-use crate::test_server::{Body, Lie, Route, TestServer, pattern_byte};
+use crate::test_server::{Body, Lie, Route, TestServer, pattern, pattern_byte};
 use crate::test_util::TempDir;
 
 const MIB: usize = 1 << 20;
@@ -76,10 +76,6 @@ fn is_pattern(offset: u64, bytes: &[u8]) -> bool {
         .iter()
         .enumerate()
         .all(|(i, &b)| b == pattern_byte(offset + i as u64))
-}
-
-fn pattern(len: usize) -> Vec<u8> {
-    (0..len as u64).map(pattern_byte).collect()
 }
 
 fn ranges(server: &TestServer) -> Vec<String> {

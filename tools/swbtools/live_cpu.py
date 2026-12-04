@@ -68,15 +68,7 @@ async def chromium_run(
     result["idle"] = summarize_tree(idle, skip_s=min(5.0, idle_s / 2))
     result["playing"] = summarize_tree(playing, at_s=AT_S)
     if server is not None and server.connections:
-        result["server"] = [
-            {
-                "request": c.request.splitlines()[0] if c.request else "",
-                "sent_bytes": c.sent[-1][1] if c.sent else 0,
-                "late": c.late[:20],
-                "closed_by": c.closed_by,
-            }
-            for c in server.connections
-        ]
+        result["server"] = [c.summary() for c in server.connections]
     return result
 
 

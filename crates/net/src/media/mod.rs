@@ -219,6 +219,25 @@ pub struct MediaStats {
     pub cache_start: u64,
 }
 
+impl MediaStats {
+    /// The state of a resource that is not fetched (a file, bytes in
+    /// memory, a failed resource): idle, nothing cached or received.
+    fn local(seekable: bool, size: Option<u64>) -> MediaStats {
+        MediaStats {
+            cached_bytes: 0,
+            peak_cached_bytes: 0,
+            received_bytes: 0,
+            requests: 0,
+            stalled: false,
+            seekable,
+            size,
+            idle: true,
+            connection_lost: false,
+            cache_start: 0,
+        }
+    }
+}
+
 /// Where the resource is.
 #[derive(Debug, Clone)]
 pub(crate) enum Status {
@@ -1254,42 +1273,9 @@ impl MediaHandle {
     pub fn stats(&self) -> MediaStats {
         match &self.control.kind {
             Kind::Net(inner) => inner.stats(),
-            Kind::File { size, .. } => MediaStats {
-                cached_bytes: 0,
-                peak_cached_bytes: 0,
-                received_bytes: 0,
-                requests: 0,
-                stalled: false,
-                seekable: true,
-                size: Some(*size),
-                idle: true,
-                connection_lost: false,
-                cache_start: 0,
-            },
-            Kind::Memory(data) => MediaStats {
-                cached_bytes: 0,
-                peak_cached_bytes: 0,
-                received_bytes: 0,
-                requests: 0,
-                stalled: false,
-                seekable: true,
-                size: Some(data.len() as u64),
-                idle: true,
-                connection_lost: false,
-                cache_start: 0,
-            },
-            Kind::Failed(_) => MediaStats {
-                cached_bytes: 0,
-                peak_cached_bytes: 0,
-                received_bytes: 0,
-                requests: 0,
-                stalled: false,
-                seekable: false,
-                size: None,
-                idle: true,
-                connection_lost: false,
-                cache_start: 0,
-            },
+            Kind::File { size, .. } => MediaStats::local(true, Some(*size)),
+            Kind::Memory(data) => MediaStats::local(true, Some(data.len() as u64)),
+            Kind::Failed(_) => MediaStats::local(false, None),
         }
     }
 

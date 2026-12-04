@@ -345,6 +345,12 @@ video capture) at 10 % of a core: CPU 8 to 17 % higher, within the limits;
 the one line of the sync over a frame period was in a run with that
 process. ADR 0047 "Implementation notes (M14 feature 10b)".
 
+## Live audio streams (M16)
+
+The budgets and the numbers of a live audio stream (CPU and memory over 30 minutes, works item 5, the
+process sampler's `at` numbers at 600 and 1,800 s, the comparison with Chromium) are in ADR 0047
+"Implementation notes (M16 step 4b)".
+
 ## The hero's main thread (M15 step 7c1)
 
 Release build with media, GUI on a private Xvfb, window 1280 x 720 (the

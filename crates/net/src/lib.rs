@@ -74,7 +74,7 @@ pub use request::{
     CredentialsMode, Destination, Method, RedirectMode, Request, RequestMode, Tainting,
 };
 pub use response::{ContentType, Response};
-pub use route::{Route, RouteError, RouteFetcher};
+pub use route::{ReplayRoute, RouteError, RouteFetcher};
 pub use site::{is_downgrade, is_top_level_domain, same_site, site_text};
 pub use slow::{Claim, Late, SlowFetcher, SlowRule, SlowRuleError, SlowRules};
 pub use url::{Origin, Url};

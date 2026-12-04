@@ -797,16 +797,34 @@ mod guards {
         ]
     }
 
-    /// Whether `source` defines the test `name` (a Rust function or a Python test).
+    /// Whether `source` defines the test `name` (a Rust function or a Python test): a line that
+    /// starts with `fn NAME(` or `def NAME(`, after its indent and the qualifiers `pub`,
+    /// `pub(crate)`, `pub(super)`, `async`, `const` and `unsafe`. The name in a comment or a
+    /// string does not count.
     fn defines(file: &str, source: &str, name: &str) -> bool {
-        if std::path::Path::new(file)
+        const QUALIFIERS: [&str; 6] = [
+            "pub(crate) ",
+            "pub(super) ",
+            "pub ",
+            "async ",
+            "const ",
+            "unsafe ",
+        ];
+        let head = if std::path::Path::new(file)
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("py"))
         {
-            source.contains(&format!("def {name}("))
+            format!("def {name}(")
         } else {
-            source.contains(&format!("fn {name}("))
-        }
+            format!("fn {name}(")
+        };
+        source.lines().any(|line| {
+            let mut rest = line.trim_start();
+            while let Some(stripped) = QUALIFIERS.iter().find_map(|q| rest.strip_prefix(q)) {
+                rest = stripped;
+            }
+            rest.starts_with(&head)
+        })
     }
 
     /// Each test that a map names is defined in its file, and each file exists.
@@ -831,7 +849,9 @@ mod guards {
         assert!(problems.is_empty(), "{}", problems.join("\n"));
     }
 
-    /// The probe cases of M16 that the modules assign to an item.
+    /// The probe cases of M16 that the modules assign to an item. A case that two modules list
+    /// (11 of the 72 entries repeat: one case checks several items) is one entry here, so a
+    /// case that is removed from one of the two lists is not caught.
     fn assigned() -> BTreeSet<&'static str> {
         [
             i1::CASES,
@@ -928,7 +948,8 @@ mod guards {
                 problems.push(format!("a module lists {name}, which is no probe case"));
             }
         }
-        assert_eq!(all_cases.len(), 61, "the cases of M16 changed");
+        let expected: usize = pairs.iter().map(|(_, _, count)| count).sum();
+        assert_eq!(all_cases.len(), expected, "the cases of M16 changed");
         assert!(problems.is_empty(), "{}", problems.join("\n"));
     }
 

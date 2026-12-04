@@ -34,9 +34,9 @@ from typing import Any
 from PIL import Image
 
 from swbtools import live_stream
+from swbtools.records import ROOT, load_json
 from swbtools.replay import replay_command
 
-ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = "onefm-chilloutlounge"
 STEPS = ROOT / "tools" / "probes" / "onefm-steps.json"
 SCRIPT = ROOT / "tools" / "probes" / "onefm-states.js"
@@ -145,7 +145,7 @@ def records(runs: int, work: Path, out: Path, recording: Path) -> int:
             )
             if status != 0:
                 return status
-            results.append(json.loads(record.read_text(encoding="utf-8")))
+            results.append(load_json(record))
     try:
         data = reduce_runs(results)
     except ValueError as error:

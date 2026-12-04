@@ -79,24 +79,24 @@ pub enum RouteError {
 
 /// One route: the requests whose URL matches `regex` go to `target`.
 #[derive(Clone)]
-pub struct Route {
+pub struct ReplayRoute {
     regex: Regex,
     target: Url,
 }
 
-impl std::fmt::Debug for Route {
+impl std::fmt::Debug for ReplayRoute {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Route")
+        f.debug_struct("ReplayRoute")
             .field("target", &self.target.as_str())
             .finish_non_exhaustive()
     }
 }
 
-impl Route {
+impl ReplayRoute {
     /// Parses `REGEX=URL`: the URL starts at the first `=http` (the pattern
     /// may have `=` before it, as in the replay tool's `parse_live_route`).
     /// The URL must be an `http:` URL of the loopback.
-    pub fn parse(text: &str) -> Result<Route, RouteError> {
+    pub fn parse(text: &str) -> Result<ReplayRoute, RouteError> {
         let form = || RouteError::Form(text.to_owned());
         let (pattern, rest) = text.split_once("=http").ok_or_else(form)?;
         if pattern.is_empty() {
@@ -125,7 +125,7 @@ impl Route {
         let units = String16::from(pattern);
         let regex = Regex::new(units.as_str16(), Flags::empty())
             .map_err(|error| bad_pattern(error.to_string()))?;
-        Ok(Route { regex, target })
+        Ok(ReplayRoute { regex, target })
     }
 
     /// The URL that the requests of this route go to.
@@ -144,24 +144,27 @@ impl Route {
     }
 }
 
-/// A fetcher that sends the requests that match a [`Route`] to a local
+/// A fetcher that sends the requests that match a [`ReplayRoute`] to a local
 /// server and passes every other request to the fetcher inside.
 pub struct RouteFetcher {
     inner: Arc<dyn Fetcher>,
-    routes: Vec<Route>,
+    routes: Vec<ReplayRoute>,
     network: NetworkFetcher,
 }
 
 impl RouteFetcher {
     /// Wraps `inner`. The routed requests go through a network fetcher of
-    /// their own (the loopback only: [`Route::parse`] checks the targets).
-    pub fn new(inner: Arc<dyn Fetcher>, routes: Vec<Route>) -> Result<RouteFetcher, RouteError> {
+    /// their own (the loopback only: [`ReplayRoute::parse`] checks the targets).
+    pub fn new(
+        inner: Arc<dyn Fetcher>,
+        routes: Vec<ReplayRoute>,
+    ) -> Result<RouteFetcher, RouteError> {
         RouteFetcher::with_network(inner, routes, NetworkFetcher::new())
     }
 
     fn with_network(
         inner: Arc<dyn Fetcher>,
-        routes: Vec<Route>,
+        routes: Vec<ReplayRoute>,
         network: NetworkFetcher,
     ) -> Result<RouteFetcher, RouteError> {
         if routes.len() > MAX_ROUTES {
@@ -174,14 +177,14 @@ impl RouteFetcher {
         })
     }
 
-    /// Parses the text of each route ([`Route::parse`]).
-    pub fn parse_all<S: AsRef<str>>(texts: &[S]) -> Result<Vec<Route>, RouteError> {
+    /// Parses the text of each route ([`ReplayRoute::parse`]).
+    pub fn parse_all<S: AsRef<str>>(texts: &[S]) -> Result<Vec<ReplayRoute>, RouteError> {
         if texts.len() > MAX_ROUTES {
             return Err(RouteError::TooMany);
         }
         texts
             .iter()
-            .map(|text| Route::parse(text.as_ref()))
+            .map(|text| ReplayRoute::parse(text.as_ref()))
             .collect()
     }
 
@@ -239,16 +242,17 @@ mod tests {
 
     #[test]
     fn a_route_is_a_pattern_and_a_local_url() {
-        let route = Route::parse(r"strm\d+\.1\.fm/=http://127.0.0.1:5000/stream?a=1").expect("ok");
+        let route =
+            ReplayRoute::parse(r"strm\d+\.1\.fm/=http://127.0.0.1:5000/stream?a=1").expect("ok");
         assert_eq!(route.target().as_str(), "http://127.0.0.1:5000/stream?a=1");
         assert!(route.matches(&url("https://strm112.1.fm/chilloutlounge_mobile_mp3")));
         assert!(!route.matches(&url("https://www.1.fm/station")));
         // Not an http request: no match, whatever the pattern.
         assert!(!route.matches(&url("data:text/plain,strm1.1.fm/")));
         // A pattern with `=` before the target.
-        let route = Route::parse("a=b=http://localhost:9/x").expect("ok");
+        let route = ReplayRoute::parse("a=b=http://localhost:9/x").expect("ok");
         assert!(route.matches(&url("https://h.test/a=b")));
-        Route::parse("x=http://[::1]:9/").expect("the IPv6 loopback");
+        ReplayRoute::parse("x=http://[::1]:9/").expect("the IPv6 loopback");
     }
 
     #[test]
@@ -259,14 +263,14 @@ mod tests {
             "a=http://127.0.0.1.example.test/",
             "a=https://127.0.0.1/",
         ] {
-            let error = Route::parse(text).expect_err(text);
+            let error = ReplayRoute::parse(text).expect_err(text);
             assert!(
                 matches!(error, RouteError::NotLocal(_) | RouteError::Form(_)),
                 "{text}: {error}"
             );
         }
         assert!(matches!(
-            Route::parse("a=http://example.test/"),
+            ReplayRoute::parse("a=http://example.test/"),
             Err(RouteError::NotLocal(_))
         ));
     }
@@ -297,7 +301,8 @@ mod tests {
             ServerRoute::bytes(b"stream bytes".to_vec()).without_ranges(),
         )]);
         let target = server.url("/live");
-        let routes = vec![Route::parse(&format!(r"strm\d+\.test/={target}")).expect("a route")];
+        let routes =
+            vec![ReplayRoute::parse(&format!(r"strm\d+\.test/={target}")).expect("a route")];
         let fetcher =
             RouteFetcher::with_network(Arc::new(Inner), routes, NetworkFetcher::without_proxy())
                 .expect("a fetcher");
@@ -343,8 +348,9 @@ mod tests {
             "/live",
             ServerRoute::redirect("http://example.test/"),
         )]);
-        let routes =
-            vec![Route::parse(&format!(r"strm\d+\.test/={}", server.url("/live"))).expect("route")];
+        let routes = vec![
+            ReplayRoute::parse(&format!(r"strm\d+\.test/={}", server.url("/live"))).expect("route"),
+        ];
         let fetcher =
             RouteFetcher::with_network(Arc::new(Inner), routes, NetworkFetcher::without_proxy())
                 .expect("a fetcher");
@@ -384,10 +390,10 @@ mod tests {
             "(=http://127.0.0.1/",
             "a=http://",
         ] {
-            assert!(Route::parse(text).is_err(), "{text}");
+            assert!(ReplayRoute::parse(text).is_err(), "{text}");
         }
         let long = format!("{}=http://127.0.0.1/", "a".repeat(MAX_PATTERN_BYTES + 1));
-        assert!(Route::parse(&long).is_err());
+        assert!(ReplayRoute::parse(&long).is_err());
         let many = vec!["a=http://127.0.0.1/"; MAX_ROUTES + 1];
         assert_eq!(
             RouteFetcher::parse_all(&many).unwrap_err(),

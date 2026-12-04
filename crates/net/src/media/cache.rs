@@ -310,7 +310,7 @@ impl Cache {
     /// [`BLOCK`] bytes for it; a shorter block (the end of the resource)
     /// gives the difference back. A block that is there already is kept
     /// and the new one is dropped.
-    pub(crate) fn insert(&mut self, index: u64, data: Vec<u8>) {
+    fn insert(&mut self, index: u64, data: Vec<u8>) {
         if self.closed {
             return;
         }

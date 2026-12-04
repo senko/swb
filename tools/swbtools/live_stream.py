@@ -447,17 +447,6 @@ def load_stream(path: Path, burst_s: float = 20.0) -> Recording:
     return load_recording(path) if path.is_dir() else file_recording(path, burst_s)
 
 
-def lead_seconds(recording: Recording, at: float, bit_rate: float) -> float:
-    """The audio ahead of a reader that plays from the start at the real time, at
-    time `at`: the bytes received by then over the bit rate (bytes/s), minus `at`."""
-    received = 0
-    for t, total in recording.timeline:
-        if t > at:
-            break
-        received = total
-    return received / bit_rate - at
-
-
 def describe(recording: Recording) -> dict[str, Any]:
     """The facts of a recording: the head, the sizes, the burst from the timeline
     and (with `ffprobe`) the codec, the sample rate, the channels, the bit rate and
@@ -712,6 +701,31 @@ def mp3_trim(data: bytes) -> tuple[int, int]:
         position += length
 
 
+def adts_frame_length(header: bytes) -> int | None:
+    """The length of an ADTS frame from its header, or None when it is not one."""
+    if len(header) < 7 or header[0] != 0xFF or (header[1] & 0xF6) != 0xF0:
+        return None
+    length = ((header[3] & 3) << 11) | (header[4] << 3) | (header[5] >> 5)
+    return length if length >= 7 else None
+
+
+def frames(data: bytes) -> list[bytes]:
+    """The whole frames of an MP3 or ADTS stream, in order. The MP3 run starts where three
+    frames follow one another (`mp3_trim`); ADTS starts at byte 0."""
+    adts = adts_frame_length(data[:7]) is not None
+    start, end = (0, len(data)) if adts else mp3_trim(data)
+    out: list[bytes] = []
+    position = start
+    while position < end:
+        window = data[position : position + 7]
+        length = adts_frame_length(window) if adts else mp3_frame_length(window)
+        if length is None or position + length > end:
+            break
+        out.append(data[position : position + length])
+        position += length
+    return out
+
+
 # ----- The server -----
 
 
@@ -739,6 +753,20 @@ class Connection:
     """The monotonic time at which the send in progress began, or None between sends: a
     send that does not end is a client that does not read (the entry of `late` comes
     when the send ends)."""
+
+    def summary(self, *, sends: bool = False) -> dict[str, Any]:
+        """The server's view of the connection for a result file: the first line of the
+        request, the body bytes sent, the `late` sends (the first 20), how it ended; with
+        `sends` also the number of sends."""
+        view: dict[str, Any] = {
+            "request": self.request.splitlines()[0] if self.request else "",
+            "sent_bytes": self.sent[-1][1] if self.sent else 0,
+        }
+        if sends:
+            view["sends"] = len(self.sent)
+        view["late"] = self.late[:20]
+        view["closed_by"] = self.closed_by
+        return view
 
 
 class LiveServer:
@@ -864,7 +892,7 @@ class LiveServer:
                     return connection
             connection.closed_by = "reset" if plan.reset else "end"
             if plan.reset:
-                _reset(sock)
+                reset(sock)
                 return connection
             if self.recording.chunked:
                 sock.sendall(LAST_CHUNK)  # a complete body: the server ended the stream
@@ -901,7 +929,7 @@ def chunk_frame(data: bytes) -> bytes:
     return b"%x\r\n" % len(data) + data + b"\r\n"
 
 
-def _reset(sock: socket.socket) -> None:
+def reset(sock: socket.socket) -> None:
     """Closes the connection with a TCP reset (a linger time of 0): the client sees
     `ECONNRESET`, not the end of the stream."""
     with contextlib.suppress(OSError):

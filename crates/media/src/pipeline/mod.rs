@@ -67,6 +67,7 @@ mod demux;
 mod due;
 mod opener;
 mod pool;
+mod progress;
 mod rate;
 mod shared;
 mod slots;

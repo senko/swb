@@ -4,6 +4,31 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-04: M16 maintenance; end of M16
+
+- The owner listened to the 1.fm station in the GUI: it works.
+- Two read-only reviews (the media, network and engine media code with
+  ADR 0047; the tests, Python tools and testing docs) listed 57 items
+  and no bug. Most are applied: three files of 1,500 lines or more split
+  by pure moves (`pipeline/shared.rs`, `pipeline/demux.rs`,
+  `engine/src/media/backend.rs`), one copy of each duplicated helper in
+  layout, the media and net tests and the live tools, `cli.py`'s parser
+  per command, clearer names, and ADR 0047's M16 notes with a summary of
+  what holds now. One review item was wrong: `Fetch::clock_running` has
+  a caller (`media/cues.rs`).
+- Not applied (backlog): the split of `net/src/media/tests.rs` (test
+  code only; by hand without scripts it was too long for the session),
+  one loopback check that would also accept `localhost.`, three long
+  functions, the process readers of the older tools, four test response
+  helpers.
+- Behaviour unchanged: the snapshot of 384 files equals the one before,
+  every score with JavaScript on and off is equal, the hostile media set
+  passes 41 of 41 and `live-cases` 61 of 61, and the full checks with
+  the sanitizers pass.
+- M16 is done. Target 10, the 1.fm station, is done; the known miss is
+  the page's "now playing" data (no `WebSocket`; owner decision).
+- Next: the owner chooses the next milestone.
+
 ## 2026-12-04: M16 step 4, the exit test
 
 - The long runs: three GUI runs of 10 minutes on the private PipeWire

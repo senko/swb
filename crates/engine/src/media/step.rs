@@ -193,9 +193,7 @@ impl Media {
             && !live
             && fetch.net_idle()
         {
-            element.suspend_sent = true;
-            element.network_state = NETWORK_IDLE;
-            self.queue(node, "suspend");
+            self.send_suspend(node);
             return true;
         }
         // An idle pipeline with all its data suspends after 15 s (not while
@@ -226,6 +224,16 @@ impl Media {
         }
     }
 
+    /// The network of `node` suspends: `networkState` idle and `suspend`
+    /// (once; the caller checks `suspend_sent`).
+    pub(super) fn send_suspend(&mut self, node: NodeId) {
+        if let Some(element) = self.elements.get_mut(&node) {
+            element.suspend_sent = true;
+            element.network_state = NETWORK_IDLE;
+        }
+        self.queue(node, "suspend");
+    }
+
     /// The byte source of a live stream stopped reading ahead (its window is
     /// full): `readyState` 4, `progress` (the first time), `suspend` and
     /// `canplaythrough`, with `networkState` idle (Chromium, M16 step 3a). It
@@ -245,8 +253,6 @@ impl Media {
         {
             return false;
         }
-        element.suspend_sent = true;
-        element.network_state = NETWORK_IDLE;
         let progress = !std::mem::replace(&mut element.progress_sent, true);
         let through = element.ready_state == HAVE_FUTURE_DATA && !element.seeking;
         if through {
@@ -255,7 +261,7 @@ impl Media {
         if progress {
             self.queue(node, "progress");
         }
-        self.queue(node, "suspend");
+        self.send_suspend(node);
         if through {
             self.queue(node, "canplaythrough");
         }

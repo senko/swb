@@ -141,12 +141,9 @@ mod tests {
     use super::*;
     use crate::fetch::Fetcher;
     use crate::network::NetworkFetcher;
+    use crate::network::test_util::{read_request_head, timeout};
     use crate::request::{Destination, Request};
-    use crate::test_server::{Route, TestServer, pattern_byte};
-
-    fn pattern(len: u64) -> Vec<u8> {
-        (0..len).map(pattern_byte).collect()
-    }
+    use crate::test_server::{Route, TestServer, pattern};
 
     /// A transport that answers `await_input` from a script (what the TCP
     /// transport and the TLS transport return: a reset is
@@ -187,13 +184,6 @@ mod tests {
                 script: script.into(),
             }),
             got_input: false,
-        }
-    }
-
-    fn timeout() -> NextTimeout {
-        NextTimeout {
-            after: std::time::Duration::from_secs(1).into(),
-            reason: ureq::Timeout::Global,
         }
     }
 
@@ -276,7 +266,7 @@ mod tests {
         let (data, error) = read_stream(&mut reset.body);
         let error = error.expect("a reset is not the end of the body");
         assert!(is_lost_connection(&error), "{error:?}");
-        assert!(data.len() <= 100_000 && data == pattern(data.len() as u64));
+        assert!(data.len() <= 100_000 && data == pattern(data.len()));
         let mut close = fetcher.fetch_stream(&get(server.url("/close"))).unwrap();
         let (data, error) = read_stream(&mut close.body);
         assert!(error.is_none(), "{error:?}");
@@ -299,25 +289,20 @@ mod tests {
         let response = fetcher.fetch(&get(server.url("/page"))).unwrap();
         assert_eq!(response.status, 200);
         assert_ne!(response.body.len(), 0);
-        assert_eq!(response.body, pattern(response.body.len() as u64));
+        assert_eq!(response.body, pattern(response.body.len()));
     }
 
     /// Serves `response` (raw bytes: head and body) to one connection, then
     /// ends it with a TCP reset. Returns the URL of the server.
     fn reset_after(response: &'static [u8]) -> Url {
-        use std::io::{Read as _, Write as _};
+        use std::io::Write as _;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
         std::thread::spawn(move || {
             let Ok((mut stream, _)) = listener.accept() else {
                 return;
             };
-            // The request head.
-            let mut seen = Vec::new();
-            let mut byte = [0u8; 1];
-            while !seen.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n > 0) {
-                seen.push(byte[0]);
-            }
+            read_request_head(&mut stream);
             let _ = stream.write_all(response);
             // The client reads what was sent before the reset.
             std::thread::sleep(std::time::Duration::from_millis(150));

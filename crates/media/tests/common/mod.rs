@@ -3,6 +3,7 @@
 
 pub(crate) mod driver;
 pub(crate) mod feed;
+pub(crate) mod gate;
 
 use std::path::PathBuf;
 

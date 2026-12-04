@@ -19,7 +19,7 @@ import struct
 import time
 from pathlib import Path
 
-from swbtools.live_stream import mp3_frame_length, mp3_trim
+from swbtools.live_stream import frames, reset
 
 HOLD_S = 120.0
 """How long a mode that holds the connection open holds it (the cases end earlier)."""
@@ -56,31 +56,6 @@ def head(path: str) -> bytes:
     """The head of a station's answer for the file `path`."""
     kind = HEAD.get(Path(path).suffix, "audio/mpeg")
     return f"HTTP/1.0 200 OK\r\nContent-Type: {kind}\r\nCache-Control: no-cache\r\n\r\n".encode()
-
-
-def adts_frame_length(header: bytes) -> int | None:
-    """The length of an ADTS frame from its header, or None when it is not one."""
-    if len(header) < 7 or header[0] != 0xFF or (header[1] & 0xF6) != 0xF0:
-        return None
-    length = ((header[3] & 3) << 11) | (header[4] << 3) | (header[5] >> 5)
-    return length if length >= 7 else None
-
-
-def frames(data: bytes) -> list[bytes]:
-    """The whole frames of an MP3 or ADTS stream, in order. The MP3 run starts where three
-    frames follow one another (`mp3_trim`); ADTS starts at byte 0."""
-    adts = adts_frame_length(data[:7]) is not None
-    start, end = (0, len(data)) if adts else mp3_trim(data)
-    out: list[bytes] = []
-    position = start
-    while position < end:
-        window = data[position : position + 7]
-        length = adts_frame_length(window) if adts else mp3_frame_length(window)
-        if length is None or position + length > end:
-            break
-        out.append(data[position : position + length])
-        position += length
-    return out
 
 
 def with_garbage(data: bytes, every: int = 12, seed: int = 7) -> bytes:
@@ -223,15 +198,6 @@ def write_all(sock: socket.socket, data: bytes, rate: float | None, deadline: fl
         if rate:
             time.sleep(len(chunk) / rate)
     return True
-
-
-def reset(sock: socket.socket) -> None:
-    """Closes the connection with a TCP reset (a linger time of 0)."""
-    try:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
-        sock.close()
-    except OSError:
-        pass
 
 
 def hold(sock: socket.socket, deadline: float) -> None:

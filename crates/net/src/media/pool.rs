@@ -95,7 +95,7 @@ impl MediaPool {
 
     /// The number of jobs that wait for a place.
     #[cfg(test)]
-    pub(crate) fn queued(&self) -> usize {
+    fn queued(&self) -> usize {
         self.state().queue.len()
     }
 

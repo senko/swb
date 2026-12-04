@@ -42,6 +42,11 @@ pub fn pattern_byte(index: u64) -> u8 {
     (index.wrapping_mul(2_654_435_761) >> 13) as u8
 }
 
+/// `len` bytes of the pattern ([`pattern_byte`]), from index 0.
+pub fn pattern(len: usize) -> Vec<u8> {
+    (0..len as u64).map(pattern_byte).collect()
+}
+
 /// How a route breaks the rules of range requests. Each lie applies to the
 /// requests after the first one, so that a resource opens and the lie shows
 /// at a reopen.

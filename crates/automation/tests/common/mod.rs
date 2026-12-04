@@ -351,7 +351,12 @@ pub(crate) fn load_at_capture_animated(
     fetcher: Arc<dyn Fetcher>,
     animations: bool,
 ) -> Page {
-    load_at_capture_media(dir, settle, fetcher, animations, true, ClockMode::Virtual)
+    let options = LoadOptions {
+        animations,
+        media: true,
+        mode: ClockMode::Virtual,
+    };
+    load_at_capture_media(dir, settle, fetcher, &options)
 }
 
 /// [`load_at_capture_with`] in real time: the page clock starts at the `captured` time and
@@ -362,7 +367,12 @@ pub(crate) fn load_at_capture_real_time(
     settle: Duration,
     fetcher: Arc<dyn Fetcher>,
 ) -> Page {
-    load_at_capture_media(dir, settle, fetcher, false, true, ClockMode::Real)
+    let options = LoadOptions {
+        animations: false,
+        media: true,
+        mode: ClockMode::Real,
+    };
+    load_at_capture_media(dir, settle, fetcher, &options)
 }
 
 /// [`load_at_capture_animated`] with the loads of media elements off
@@ -377,25 +387,41 @@ pub(crate) fn load_at_capture_without_media(
     fetcher: Arc<dyn Fetcher>,
     animations: bool,
 ) -> Page {
-    load_at_capture_media(dir, settle, fetcher, animations, false, ClockMode::Virtual)
+    let options = LoadOptions {
+        animations,
+        media: false,
+        mode: ClockMode::Virtual,
+    };
+    load_at_capture_media(dir, settle, fetcher, &options)
+}
+
+/// How [`load_at_capture_media`] loads a page.
+struct LoadOptions {
+    /// The page's animations and transitions run.
+    animations: bool,
+    /// The loads of media elements are on (`Page::set_media`).
+    media: bool,
+    /// The page clock.
+    mode: ClockMode,
 }
 
 fn load_at_capture_media(
     dir: &Path,
     settle: Duration,
     fetcher: Arc<dyn Fetcher>,
-    animations: bool,
-    media: bool,
-    mode: ClockMode,
+    options: &LoadOptions,
 ) -> Page {
-    let (mut page, url) = replay_page_with(dir, true, fetcher, animations);
-    page.set_media(media);
+    let (mut page, url) = replay_page_with(dir, true, fetcher, options.animations);
+    page.set_media(options.media);
     let captured: jiff::Timestamp = fixture_meta(dir)["captured"]
         .as_str()
         .unwrap()
         .parse()
         .unwrap();
-    page.set_clock(PageClock::new(mode, Some(captured.as_millisecond() as f64)));
+    page.set_clock(PageClock::new(
+        options.mode,
+        Some(captured.as_millisecond() as f64),
+    ));
     page.navigate(url);
     assert!(page.wait_until_loaded(Duration::from_secs(60)));
     page.run_event_loop(settle, Duration::from_secs(60));

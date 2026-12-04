@@ -4,6 +4,10 @@ The report of the first half of the diagnosis that plans M16 (docs/roadmap.md, "
 2026-12-03. Base 299bacc plus the tools of this step. Step 1b adds Chromium's numbers (section
 "Chromium (step 1b)" at the end).
 
+This is a historical report: the statements about swb ("swb plays the stream at 0.49 to 0.57 of real
+time", "the cause", the fixes B to F) describe the base commit 299bacc; the current state is in ADR
+0047 ("What holds now (M16)" and the notes of the M16 steps) and docs/devlog.md.
+
 Machine: the development machine (20 cores, idle except for the parallel runs that the text names).
 swb: the release build with media (`cargo build --release -p swb --features media`, FFmpeg 9.0.2) plus
 debug lines that change no behaviour. Sound: only through the private PipeWire daemon of `swbtools

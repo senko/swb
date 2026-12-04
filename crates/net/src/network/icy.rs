@@ -159,7 +159,7 @@ impl Transport for IcyTransport {
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
-    use std::io::{Read as _, Write as _};
+    use std::io::Write as _;
     use std::net::TcpListener;
 
     use ureq::unversioned::transport::LazyBuffers;
@@ -168,8 +168,9 @@ mod tests {
     use super::*;
     use crate::fetch::Fetcher;
     use crate::network::NetworkFetcher;
+    use crate::network::test_util::{read_request_head, timeout};
     use crate::request::{Destination, Request};
-    use crate::test_server::pattern_byte;
+    use crate::test_server::pattern;
 
     /// A transport whose input comes from a script of chunks, one per
     /// `await_input` (what a socket returns for each read), into a buffer of
@@ -219,13 +220,6 @@ mod tests {
         }
     }
 
-    fn timeout() -> NextTimeout {
-        NextTimeout {
-            after: std::time::Duration::from_secs(1).into(),
-            reason: ureq::Timeout::Global,
-        }
-    }
-
     /// Reads everything that the transport delivers, consuming it as `ureq`
     /// does.
     fn drain(transport: &mut IcyTransport) -> Vec<u8> {
@@ -244,7 +238,7 @@ mod tests {
     #[test]
     fn the_status_line_is_rewritten_for_any_cut_and_buffer_size() {
         let head = b"ICY 200 OK\r\nicy-name:Test\r\ncontent-type:audio/mpeg\r\n\r\n";
-        let body: Vec<u8> = (0..3000).map(pattern_byte).collect();
+        let body = pattern(3000);
         let whole: Vec<u8> = [&head[..], &body[..]].concat();
         let expected: Vec<u8> = [&b"HTTP/1.0 "[..], &whole[4..]].concat();
         for capacity in [
@@ -294,11 +288,7 @@ mod tests {
             let Ok((mut stream, _)) = listener.accept() else {
                 return;
             };
-            let mut seen = Vec::new();
-            let mut byte = [0u8; 1];
-            while !seen.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n > 0) {
-                seen.push(byte[0]);
-            }
+            read_request_head(&mut stream);
             let (first, rest) = response.split_at(head.min(response.len()));
             for part in first.chunks(piece) {
                 if stream.write_all(part).is_err() {
@@ -328,7 +318,7 @@ mod tests {
     /// sets the buffer size.
     #[test]
     fn a_shoutcast_response_is_a_stream_response() {
-        let body: Vec<u8> = (0..300_000).map(pattern_byte).collect();
+        let body = pattern(300_000);
         let fetcher = NetworkFetcher::without_proxy();
         for (what, end, piece) in [
             ("CRLF, one write", "\r\n", usize::MAX),
@@ -367,7 +357,7 @@ mod tests {
 
         use crate::loader::Loader;
 
-        let body: Vec<u8> = (0..200_000).map(pattern_byte).collect();
+        let body = pattern(200_000);
         let head = b"ICY 200 OK\r\nicy-name:Test\r\ncontent-type:audio/mpeg\r\n\r\n";
         let url = serve([&head[..], &body].concat(), head.len(), usize::MAX);
         let loader = Loader::new(

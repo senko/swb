@@ -12,81 +12,44 @@
 mod common;
 
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use common::driver::{HANG, TestWaker, options, play_virtual, wait_until};
 use common::fixture_bytes;
+use common::gate::Gate;
 use swb_media::pipeline::{AudioOutput, Pipeline, Report, SourceOpener};
 use swb_media::{ByteSource, SampleRing};
 
-/// A gate that the reads past the burst wait at; a cancelled gate fails the
-/// waiting read (the pipeline closes).
-#[derive(Default)]
-struct Gate {
-    /// (open, cancelled).
-    state: Mutex<(bool, bool)>,
-    cv: Condvar,
-    reached: AtomicBool,
-}
-
-impl Gate {
-    fn open(&self) {
-        self.state.lock().expect("lock").0 = true;
-        self.cv.notify_all();
-    }
-
-    fn cancel(&self) {
-        self.state.lock().expect("lock").1 = true;
-        self.cv.notify_all();
-    }
-
-    /// Whether a read has waited at the gate.
-    fn reached(&self) -> bool {
-        self.reached.load(Ordering::SeqCst)
-    }
-
-    fn is_open(&self) -> bool {
-        self.state.lock().expect("lock").0
-    }
-
-    fn pass(&self) -> io::Result<()> {
-        self.reached.store(true, Ordering::SeqCst);
-        let guard = self.state.lock().expect("lock");
-        let guard = self
-            .cv
-            .wait_while(guard, |(open, cancelled)| !*open && !*cancelled)
-            .expect("lock");
-        if guard.1 {
-            return Err(io::Error::new(
-                io::ErrorKind::ConnectionAborted,
-                "cancelled",
-            ));
-        }
-        Ok(())
-    }
+/// `fixtures/media/mp3-long.mp3` (10 s, 48 kbit/s) four times: 40 s.
+fn mp3_40s() -> Arc<[u8]> {
+    fixture_bytes("mp3-long.mp3").repeat(4).into()
 }
 
 /// A stream (no size, no seek) that gives `burst` bytes at once and then
-/// waits at the gate.
-struct GatedStream {
+/// waits at the gate (a cancelled gate fails the waiting read: the pipeline
+/// closes). With `probe` it tells whether its next reads would wait
+/// ([`ByteSource::ready_probe`], as the network source does).
+struct ProbedStream {
     data: Arc<[u8]>,
-    pos: usize,
+    pos: Arc<AtomicUsize>,
     burst: usize,
     gate: Arc<Gate>,
+    probe: bool,
 }
 
-impl ByteSource for GatedStream {
+impl ByteSource for ProbedStream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if self.pos >= self.burst {
+        let pos = self.pos.load(Ordering::SeqCst);
+        if pos >= self.burst {
             self.gate.pass()?;
             self.burst = self.data.len();
         }
-        let rest = self.data.get(self.pos..self.burst).unwrap_or_default();
+        let rest = self.data.get(pos..self.burst).unwrap_or_default();
         let n = rest.len().min(buf.len());
         buf[..n].copy_from_slice(&rest[..n]);
-        self.pos += n;
+        self.pos.fetch_add(n, Ordering::SeqCst);
         Ok(n)
     }
 
@@ -97,23 +60,33 @@ impl ByteSource for GatedStream {
     fn size(&mut self) -> Option<u64> {
         None
     }
+
+    fn ready_probe(&self, min_bytes: usize) -> Option<swb_media::ReadyProbe> {
+        if !self.probe {
+            return None;
+        }
+        let (pos, gate, burst) = (Arc::clone(&self.pos), Arc::clone(&self.gate), self.burst);
+        Some(Arc::new(move || {
+            gate.is_open() || burst.saturating_sub(pos.load(Ordering::SeqCst)) >= min_bytes
+        }))
+    }
 }
 
-/// `fixtures/media/mp3-long.mp3` (10 s, 48 kbit/s) four times: 40 s. The
-/// stream gives 33 s of it at once.
-fn burst_opener(gate: &Arc<Gate>) -> SourceOpener {
-    let one = fixture_bytes("mp3-long.mp3");
-    let data: Arc<[u8]> = one.repeat(4).into();
-    let burst = data.len() * 33 / 40;
-    let open_gate = Arc::clone(gate);
-    let cancel_gate = Arc::clone(gate);
+/// An opener of the 40 s stream ([`mp3_40s`]) that gives its first
+/// `burst_seconds` at once and then waits at the gate; the gate is cancelled
+/// when the pipeline cancels the source.
+fn burst_opener(gate: &Arc<Gate>, burst_seconds: usize, probe: bool) -> SourceOpener {
+    let data = mp3_40s();
+    let burst = data.len() * burst_seconds / 40;
+    let (open_gate, cancel_gate) = (Arc::clone(gate), Arc::clone(gate));
     SourceOpener::new(
         move || {
-            Ok(Box::new(GatedStream {
+            Ok(Box::new(ProbedStream {
                 data: Arc::clone(&data),
-                pos: 0,
+                pos: Arc::default(),
                 burst,
                 gate: Arc::clone(&open_gate),
+                probe,
             }) as Box<dyn ByteSource>)
         },
         Some(Arc::new(move || cancel_gate.cancel())),
@@ -157,7 +130,8 @@ fn consume(ring: &SampleRing, seconds: u64, gate: &Gate) -> u64 {
 fn the_ring_is_refilled_from_the_backlog_while_the_stream_has_no_data() {
     let gate = Arc::new(Gate::default());
     let waker = Arc::new(TestWaker::default());
-    let mut p = Pipeline::open(burst_opener(&gate), options(&waker));
+    // The stream gives 33 s of the 40 s at once.
+    let mut p = Pipeline::open(burst_opener(&gate, 33, false), options(&waker));
     p.set_output(AudioOutput::External);
     wait_until("the ring", || p.samples().is_some());
     let ring = p.samples().expect("an audio track");
@@ -177,45 +151,6 @@ fn the_ring_is_refilled_from_the_backlog_while_the_stream_has_no_data() {
     assert!(started.elapsed() < HANG);
 }
 
-/// A stream like [`GatedStream`] that tells whether its next reads would
-/// wait ([`ByteSource::ready_probe`], as the network source does).
-struct ProbedStream {
-    data: Arc<[u8]>,
-    pos: Arc<AtomicUsize>,
-    burst: usize,
-    gate: Arc<Gate>,
-}
-
-impl ByteSource for ProbedStream {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let pos = self.pos.load(Ordering::SeqCst);
-        if pos >= self.burst {
-            self.gate.pass()?;
-            self.burst = self.data.len();
-        }
-        let rest = self.data.get(pos..self.burst).unwrap_or_default();
-        let n = rest.len().min(buf.len());
-        buf[..n].copy_from_slice(&rest[..n]);
-        self.pos.fetch_add(n, Ordering::SeqCst);
-        Ok(n)
-    }
-
-    fn seek(&mut self, _pos: u64) -> io::Result<u64> {
-        Err(io::Error::new(io::ErrorKind::Unsupported, "a stream"))
-    }
-
-    fn size(&mut self) -> Option<u64> {
-        None
-    }
-
-    fn ready_probe(&self, min_bytes: usize) -> Option<swb_media::ReadyProbe> {
-        let (pos, gate, burst) = (Arc::clone(&self.pos), Arc::clone(&self.gate), self.burst);
-        Some(Arc::new(move || {
-            gate.is_open() || burst.saturating_sub(pos.load(Ordering::SeqCst)) >= min_bytes
-        }))
-    }
-}
-
 /// M16 step 2e: a stream that stops while the backlog holds packets. The
 /// demux thread must decode the backlog into the ring before it blocks in a
 /// read that waits: of an 8 s burst the ring and the backlog hold the last 3
@@ -228,23 +163,7 @@ impl ByteSource for ProbedStream {
 fn the_backlog_is_decoded_before_a_read_that_would_wait() {
     let gate = Arc::new(Gate::default());
     let waker = Arc::new(TestWaker::default());
-    let one = fixture_bytes("mp3-long.mp3");
-    let data: Arc<[u8]> = one.repeat(4).into();
-    let burst = data.len() * 8 / 40;
-    let pos = Arc::new(AtomicUsize::new(0));
-    let (open_gate, cancel_gate) = (Arc::clone(&gate), Arc::clone(&gate));
-    let opener = SourceOpener::new(
-        move || {
-            Ok(Box::new(ProbedStream {
-                data: Arc::clone(&data),
-                pos: Arc::clone(&pos),
-                burst,
-                gate: Arc::clone(&open_gate),
-            }) as Box<dyn ByteSource>)
-        },
-        Some(Arc::new(move || cancel_gate.cancel())),
-    );
-    let mut p = Pipeline::open(opener, options(&waker));
+    let mut p = Pipeline::open(burst_opener(&gate, 8, true), options(&waker));
     p.set_output(AudioOutput::External);
     wait_until("the ring", || p.samples().is_some());
     let ring = p.samples().expect("an audio track");
@@ -341,9 +260,8 @@ impl ByteSource for Tap {
 /// the next underrun four.
 #[test]
 fn an_underrun_that_the_network_caused_raises_the_resume_lead() {
-    let one = fixture_bytes("mp3-long.mp3");
-    let per_second = one.len() / 10;
-    let data: Arc<[u8]> = one.repeat(4).into();
+    let data = mp3_40s();
+    let per_second = data.len() / 40;
     let allowed = Arc::new(Allowed::default());
     let (open, cancel) = (Arc::clone(&allowed), Arc::clone(&allowed));
     let opener = SourceOpener::new(
