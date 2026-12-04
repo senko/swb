@@ -175,7 +175,7 @@ impl DomChanges {
                 element,
                 name,
                 old_value,
-            } => self.record_attribute(element, name, old_value, connected),
+            } => self.record_attribute(doc, element, name, old_value, connected),
             Change::Text { node, .. } => {
                 if !connected {
                     return;
@@ -263,6 +263,7 @@ impl DomChanges {
     /// Records a change of the attribute `name` of `element`.
     fn record_attribute(
         &mut self,
+        doc: &Document,
         element: NodeId,
         name: &swb_dom::QualName,
         old_value: Option<&str>,
@@ -284,7 +285,17 @@ impl DomChanges {
             return;
         }
         self.entries += 1;
-        if !layout_free_attribute(name) {
+        // The attributes of a SMIL animation element draw nothing and layout
+        // does not read them (the SMIL document does, ADR 0049 section 9): a
+        // script that sets `dur` or `values` in a loop keeps the layout.
+        let animation = doc.element(element).is_some_and(|e| {
+            e.name.ns == swb_dom::ns!(svg)
+                && matches!(
+                    &**e.local_name(),
+                    "animate" | "set" | "animateTransform" | "animateMotion"
+                )
+        });
+        if !animation && !layout_free_attribute(name) {
             self.layout_free = false;
         }
         let entry = self.attributes.entry(element).or_default();

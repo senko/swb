@@ -30,9 +30,11 @@
 //! (`PageClock::set_time_zone`), so the result does not depend on the
 //! machine's zone. All cases run in virtual time.
 //!
-//! `smil.json` is the work of step 3b: the test runs every case and fails
-//! for a case that differs and is not in [`SMIL_DEPARTURES`] (or that is in
-//! it and is equal now: then the list is out of date).
+//! `smil.json` and `smil-3b.json` (96 cases that step 3b added: the value
+//! types, `additive`, `accumulate`, conditional processing; Chromium's
+//! answers in `tests/data/smil-3b.json`) run every case and fail for a case
+//! that differs and is not in [`SMIL_DEPARTURES`] or [`SMIL_3B_DEPARTURES`]
+//! (or that is in the list and is equal now: then the list is out of date).
 
 // Test helpers outside `#[test]` functions unwrap too.
 #![allow(clippy::unwrap_used)]
@@ -100,86 +102,23 @@ const PIXEL_DEPARTURES: &[(&str, [i64; 2], &str)] = &[
         "the edge of the S of the label SF: swb's unhinted outlines (ADR 0050)",
     ),
 ];
-
-/// The cases of `smil.json` that differ from Chromium in swb: the work of
-/// step 3b (`docs/roadmap.md`, M17 "Step 3a results").
+/// The cases of `smil.json` that differ from Chromium in swb, by reason
+/// (M17 step 3b; `docs/roadmap.md`, "Step 3b results"). Reasons marked "not
+/// in M17" are outside the plan's works item 7.
 const SMIL_DEPARTURES: &[&str] = &[
-    // Color interpolation (colors change at the end in 3a, as other
-    // strings do).
-    "additive-sum-on-color",
-    "css-fill-attr-and-css-and-animate-freeze",
-    "css-fill-inline-style-vs-animate",
-    "css-fill-rule-vs-animate",
-    "css-hover-rule-vs-animate",
-    "observe-style-attribute-unchanged",
-    "structure-animate-in-symbol-use",
-    "type-color-fill-by",
-    "type-color-fill-currentcolor",
-    "type-color-fill-hex",
-    "type-color-fill-hex-alpha",
-    "type-color-fill-hsl",
-    "type-color-fill-names",
-    "type-color-fill-none-to-color",
-    "type-color-fill-rgb",
-    "type-color-fill-rgba",
-    "type-color-fill-short-hex",
-    "type-color-fill-to-only",
-    "type-color-fill-transparent",
-    "type-color-fill-url",
-    "type-color-stop-color",
-    "type-color-stroke",
-    "type-color-values-list",
-    // `additive="sum"` and `accumulate="sum"`.
-    "additive-sum",
-    "additive-two-animations-sum",
-    "mutation-change-values-and-repeat",
-    "repeat-accumulate-sum",
-    "transform-own-attribute-sum",
-    "transform-own-attribute-sum-order",
-    "transform-own-attribute-sum-rotate",
-    "transform-repeat-accumulate",
-    "transform-two-animations-sum",
-    "transform-two-animations-sum-first-replace",
-    // Value types: lists (`stroke-dasharray`, `d`, `points`, the `x` of a
-    // text), strings that change at half the duration (`display`,
-    // `fill-rule`, `visibility`), percentages and mixed units of geometry,
-    // CSS properties that are no presentation attribute (`cursor`), the
-    // `class` attribute, `set` without `to`, `viewBox`, paint servers
-    // (gradients, masks, patterns), `switch`, `transform-origin`.
-    "css-non-attribute-property-cursor",
-    "set-class",
-    "set-no-to",
-    "structure-animate-in-mask-and-pattern",
-    "structure-animate-switch-and-hidden",
-    "transform-css-transform-property-and-origin",
-    "transform-gradient-transform",
-    "type-discrete-display",
-    "type-d-path",
-    "type-d-path-different-commands",
-    "type-length-mixed-units",
-    "type-length-percent",
-    "type-offset-gradient",
-    "type-points",
-    "type-string-fill-rule",
-    "type-stroke-dasharray-different-lengths",
-    "type-stroke-dasharray-list",
-    "type-stroke-dasharray-list-values",
-    "type-viewbox-root",
-    "type-visibility-linear",
-    "type-x-list",
-    // Timing that 3a leaves out: `calcMode` `paced` and `spline`, syncbase
-    // values, `min` and `max`, conditional processing attributes.
+    // Not in M17: `calcMode` `paced` and `spline`, syncbase `begin`, `min`
+    // and `max`.
     "animate-calcmode-paced",
     "animate-calcmode-spline",
     "begin-syncbase",
     "begin-syncbase-offset",
     "max",
     "min-max",
-    "requiredextensions-empty",
-    "systemlanguage-and-requiredfeatures",
-    // Interfaces: the members of `SVGAnimationElement`, `animVal` of
-    // lengths, `getScreenCTM()` and `getCTM()`, `animateMotion`.
+    // Not in M17: `animateMotion`.
     "animate-motion-exists",
+    // Not in M17: the members of `SVGAnimationElement` (`beginElement()`,
+    // `getStartTime()`, `targetElement`, ...), `animVal` of the length
+    // interfaces, `getScreenCTM()` and `getCTM()`.
     "api-element-getters",
     "api-pause-seek-unpause",
     "mutation-animate-in-non-svg-parent-and-detached-target",
@@ -187,16 +126,56 @@ const SMIL_DEPARTURES: &[&str] = &[
     "observe-circle-r",
     "observe-rect-width-values",
     "transform-counter-rotation-text",
-    // Geometry as CSS properties: author rules and `!important` for
-    // `width`, the hidden ancestor's box, an animated `xlink:href`.
-    "css-attribute-name-xlink-href",
+    "type-viewbox-root",
+    // The computed value of a mix of `currentColor` and a color is
+    // serialized as `color(srgb ...)` (swb's `color-mix()`), Chromium's is
+    // `rgb(...)`; the painted colors are equal.
+    "type-color-fill-currentcolor",
+    // No paint servers in inline SVG (the backlog of M13): `stop-color`,
+    // `offset` and `gradientTransform` of a gradient, a mask and a
+    // pattern.
+    "structure-animate-in-mask-and-pattern",
+    "transform-gradient-transform",
+    "type-color-stop-color",
+    "type-offset-gradient",
+    // Geometry as CSS properties (the backlog of M17): an author rule or an
+    // `!important` declaration of `width` on an SVG shape (swb's layout
+    // reads the attribute only).
     "css-important-rule-vs-animate",
     "css-inline-important-vs-animate",
+    // Not in M17: an animated `class` and an animated `href` (the target of
+    // a `use`), and the position list `x` of a `text`.
+    "css-attribute-name-xlink-href",
+    "set-class",
+    "type-x-list",
+    // Not SMIL: `transform-box: fill-box` for SVG elements, the box of an
+    // element under a `display: none` ancestor, and a shape in a `switch`.
     "observe-getComputedStyle-of-hidden-ancestor",
+    "structure-animate-switch-and-hidden",
+    "transform-css-transform-property-and-origin",
     // No rendering update runs between two evaluations of the test, which
     // drops the animations of a removed `svg` (Playwright's evaluations in
     // Chromium have frames between them).
     "mutation-remove-svg-and-reinsert",
+];
+
+/// The cases of `smil-3b.json` (cases that step 3b added to the probes of
+/// step 1) that differ from Chromium in swb, by reason.
+const SMIL_3B_DEPARTURES: &[&str] = &[
+    // The value of a color at an exact half of an 8-bit step (8.5 at
+    // 3.9 s): Chromium gives 8, swb 9. Chromium's rounding of an exact
+    // .5 is not known (one case measured; review of step 3b).
+    "color-keytimes",
+    // `currentColor` mix: see `type-color-fill-currentcolor`.
+    "color-to-currentcolor",
+    // `inherit` as a color value (the parent's fill) and `flood-color` (no
+    // filter primitives with their own properties).
+    "color-inherit",
+    "color-flood",
+    // The value under a `to` animation from an author style rule (the
+    // cascaded value; swb reads the `style` attribute, the attribute, the
+    // ancestors and the initial value).
+    "to-underlying-css-rule",
 ];
 
 /// Serves the case page at [`CASE_PAGE`] and the case's files next to it.
@@ -544,29 +523,50 @@ fn smil_clock_probe_cases_match_chromium() {
     );
 }
 
-#[test]
-fn smil_probe_cases_match_chromium_but_the_departures() {
-    let runs = run_file("tools/probes/smil.json", include_str!("data/smil.json"));
+/// Runs the cases of `probe` against `answers` and checks that exactly the
+/// cases of `departures` differ from Chromium; the failures of a departure
+/// print with `SMIL_SHOW_DEPARTURES=1`.
+fn check_with_departures(probe: &str, answers: &'static str, departures: &[&str]) {
+    let runs = run_file(probe, answers);
     let mut unexpected = Vec::new();
     let mut fixed = Vec::new();
     let mut equal = 0;
     for (name, failures) in &runs {
-        let departs = SMIL_DEPARTURES.contains(&name.as_str());
+        let departs = departures.contains(&name.as_str());
         match (failures.is_empty(), departs) {
             (true, false) => equal += 1,
             (true, true) => fixed.push(name.clone()),
             (false, false) => unexpected.extend(failures.iter().cloned()),
-            (false, true) => {}
+            (false, true) => {
+                if std::env::var_os("SMIL_SHOW_DEPARTURES").is_some() {
+                    eprintln!("DEPARTURE {name}:\n  {}", failures.join("\n  "));
+                }
+            }
         }
     }
-    eprintln!(
-        "smil.json: {equal} of {} cases equal to Chromium",
-        runs.len()
-    );
+    eprintln!("{probe}: {equal} of {} cases equal to Chromium", runs.len());
     assert!(
         unexpected.is_empty() && fixed.is_empty(),
-        "cases that differ ({}):\n{}\ncases in SMIL_DEPARTURES that are equal now: {fixed:?}",
+        "cases that differ ({}):\n{}\ncases in the departure list that are equal now: {fixed:?}",
         unexpected.len(),
         unexpected.join("\n")
+    );
+}
+
+#[test]
+fn smil_probe_cases_match_chromium_but_the_departures() {
+    check_with_departures(
+        "tools/probes/smil.json",
+        include_str!("data/smil.json"),
+        SMIL_DEPARTURES,
+    );
+}
+
+#[test]
+fn smil_3b_probe_cases_match_chromium_but_the_departures() {
+    check_with_departures(
+        "tools/probes/smil-3b.json",
+        include_str!("data/smil-3b.json"),
+        SMIL_3B_DEPARTURES,
     );
 }

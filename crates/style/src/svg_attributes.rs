@@ -43,6 +43,7 @@ const PROPERTY_ATTRIBUTES: &[&str] = &[
     "clip-path",
     "clip-rule",
     "color",
+    "cursor",
     "display",
     "dominant-baseline",
     "fill",
@@ -216,6 +217,12 @@ fn parse_transform_attribute(value: &str) -> Option<[f32; 6]> {
     let t = svgtypes::Transform::from_str(value).ok()?;
     let m = [t.a, t.b, t.c, t.d, t.e, t.f].map(|v| v as f32);
     m.iter().all(|v| v.is_finite()).then_some(m)
+}
+
+/// The matrix of the `transform` attribute `value` (`None` if it has an
+/// error), for the sum of SMIL animations.
+pub(crate) fn transform_matrix(value: &str) -> Option<[f64; 6]> {
+    parse_transform_attribute(value).map(|m| m.map(f64::from))
 }
 
 /// The `width` or `height` attribute of an `svg` element as a size, as

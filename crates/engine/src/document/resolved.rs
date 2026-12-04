@@ -179,6 +179,21 @@ impl DocumentState {
         if name == "transform" {
             return Some(resolved::svg_transform(style));
         }
+        if name == "d" {
+            // The property `d`: the path data of a `path` as `path("...")`
+            // (swb's layout reads the attribute, with SMIL's value).
+            if &**e.local_name() != "path" {
+                return None;
+            }
+            let animations = self.animations.try_borrow().ok();
+            let animated = animations
+                .as_ref()
+                .and_then(|a| a.smil().attribute(node, "d").map(str::to_owned));
+            return Some(match animated.or_else(|| e.attr("d").map(str::to_owned)) {
+                Some(text) => swb_style::smil::computed_path(&text),
+                None => "none".to_owned(),
+            });
+        }
         let applies = match name.as_str() {
             "cx" | "cy" => matches!(&**e.local_name(), "circle" | "ellipse"),
             "r" => &**e.local_name() == "circle",
@@ -204,8 +219,51 @@ impl DocumentState {
             return None;
         }
         let text = animated.or_else(|| e.attr(&name).map(str::to_owned).filter(|_| applies));
+        // `width` and `height` compute to px: a percentage is of the
+        // viewport (measured: `percent-static`, `percent-viewbox`).
+        let text = match (name.as_str(), self.svg_viewport(node)) {
+            ("width", Some((w, _))) => text.map(|t| resolve_percentages(&t, w)),
+            ("height", Some((_, h))) => text.map(|t| resolve_percentages(&t, h)),
+            _ => text,
+        };
         let value = text.and_then(|t| resolved::svg_geometry_value(&t, style.font_size, size));
         Some(value.unwrap_or_else(|| if size { "auto" } else { "0px" }.to_owned()))
+    }
+
+    /// The size of the viewport that the percentages of the SVG element
+    /// `node` refer to: the view box of the nearest `svg` ancestor, else its
+    /// `width` and `height` attributes when they are plain lengths. `None`
+    /// if neither gives a size.
+    fn svg_viewport(&self, node: NodeId) -> Option<(f64, f64)> {
+        let svg = self.dom.ancestors(node).find(|&n| {
+            self.dom.element(n).is_some_and(|e| {
+                e.name.ns == swb_dom::ns!(svg) && *e.local_name() == swb_dom::local_name!("svg")
+            })
+        })?;
+        let e = self.dom.element(svg)?;
+        let positive = |v: f64| v.is_finite() && v > 0.0;
+        if let Some(view_box) = e.attr("viewBox") {
+            let numbers: Vec<f64> = view_box
+                .split(|c: char| c == ',' || swb_dom::is_html_whitespace(c))
+                .filter(|s| !s.is_empty())
+                .filter_map(|s| s.parse().ok())
+                .collect();
+            if let [_, _, w, h] = numbers.as_slice()
+                && positive(*w)
+                && positive(*h)
+            {
+                return Some((*w, *h));
+            }
+        }
+        let size = |name: &str| {
+            let text = e.attr(name)?.trim();
+            text.strip_suffix("px")
+                .unwrap_or(text)
+                .parse::<f64>()
+                .ok()
+                .filter(|v| positive(*v))
+        };
+        Some((size("width")?, size("height")?))
     }
 
     /// The used box of `node` (or of its pseudo-element) after a layout
@@ -224,6 +282,29 @@ impl DocumentState {
             self.used_boxes = Some((serial, index_boxes(tree, self.view.viewport)));
         }
         self.used_boxes.as_ref()?.1.get(&(node, pseudo)).cloned()
+    }
+}
+
+/// `text` with a percentage of `basis` as px: `N%` and the `calc(Apx +
+/// B%)` that a SMIL animation makes between a length and a percentage.
+/// Other text is unchanged.
+fn resolve_percentages(text: &str, basis: f64) -> String {
+    let t = text.trim();
+    if let Some(pct) = t.strip_suffix('%').and_then(|n| n.parse::<f64>().ok()) {
+        return format!("{}px", pct / 100.0 * basis);
+    }
+    let mixed = t
+        .strip_prefix("calc(")
+        .and_then(|r| r.strip_suffix(')'))
+        .and_then(|r| r.split_once(" + "))
+        .and_then(|(px, pct)| {
+            let px = px.strip_suffix("px")?.parse::<f64>().ok()?;
+            let pct = pct.strip_suffix('%')?.parse::<f64>().ok()?;
+            Some(px + pct / 100.0 * basis)
+        });
+    match mixed {
+        Some(px) => format!("{px}px"),
+        None => text.to_owned(),
     }
 }
 

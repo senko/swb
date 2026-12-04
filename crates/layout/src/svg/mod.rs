@@ -925,7 +925,7 @@ impl Builder<'_> {
         Some(match &**e.local_name() {
             "path" => {
                 let mut b = path::PathBuilder::new(&mut self.budget.segments.left);
-                if let Some(d) = e.attr("d") {
+                if let Some(d) = animated_attr(smil, node, e, "d") {
                     path::parse_path_data(d, &mut b);
                 }
                 let exhausted = b.exhausted;
@@ -941,7 +941,7 @@ impl Builder<'_> {
             }
             name @ ("polyline" | "polygon") => {
                 let (path, point, exhausted) = path::points_path(
-                    e.attr("points").unwrap_or(""),
+                    animated_attr(smil, node, e, "points").unwrap_or(""),
                     name == "polygon",
                     &mut self.budget.segments.left,
                 );
@@ -1041,9 +1041,39 @@ fn attribute_length(e: &ElementData, name: &str, font_size: f32) -> Option<Lengt
     parse_length(e.attr(name)?, font_size)
 }
 
+/// The value of the attribute `name` of `e`: the animated one of a SMIL
+/// animation (ADR 0049) or the attribute.
+fn animated_attr<'a>(
+    smil: Option<&'a SmilDocument>,
+    node: NodeId,
+    e: &'a ElementData,
+    name: &str,
+) -> Option<&'a str> {
+    smil.and_then(|s| s.attribute(node, name))
+        .or_else(|| e.attr(name))
+}
+
+/// The `calc(Apx + B%)` that a SMIL animation makes between a length and a
+/// percentage (ADR 0049 section 4); `None` for any other text.
+fn parse_mixed_length(text: &str) -> Option<LengthPercentage> {
+    let inner = text.trim().strip_prefix("calc(")?.strip_suffix(')')?;
+    let (px, pct) = inner.split_once(" + ")?;
+    let px: f32 = px.strip_suffix("px")?.parse().ok()?;
+    let pct: f32 = pct.strip_suffix('%')?.parse().ok()?;
+    (px.is_finite() && pct.is_finite()).then(|| {
+        LengthPercentage::Calc(Arc::new(swb_style::ComputedCalc::Sum(vec![
+            swb_style::ComputedCalc::Px(crate::geom::clamp_length(px)),
+            swb_style::ComputedCalc::Percent(pct / 100.0),
+        ])))
+    })
+}
+
 /// A length in px or a percentage of the SVG viewport; `None` if `text` is
 /// not one.
 fn parse_length(text: &str, font_size: f32) -> Option<LengthPercentage> {
+    if let Some(mixed) = parse_mixed_length(text) {
+        return Some(mixed);
+    }
     let length = svgtypes::Length::from_str(text.trim()).ok()?;
     if length.unit == svgtypes::LengthUnit::Percent {
         let n = length.number as f32;

@@ -26,7 +26,21 @@
 
 mod clock;
 mod document;
+mod paint;
+mod path;
 mod timing;
 mod values;
 
 pub use document::{ElementValues, MAX_ANIMATIONS, SmilChanges, SmilDocument, is_smil_element};
+
+/// The computed value of the property `d` for the path data `text`, as
+/// Chromium's `getComputedStyle()` shows it (`path("M 10 10 L 50 10")`:
+/// the segments with single spaces, relative commands kept; measured:
+/// case `d-computed` of `tools/probes/smil-3b.json`); `none` for data that
+/// has an error.
+pub fn computed_path(text: &str) -> String {
+    match path::parse(text) {
+        Some(p) => format!("path(\"{}\")", path::serialize(&p)),
+        None => "none".to_owned(),
+    }
+}

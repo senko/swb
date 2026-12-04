@@ -4,6 +4,39 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-04: M17 step 3b, the breadth of SMIL and its limits
+
+- 96 new Chromium probe cases (`tools/probes/smil-3b.json`) for what step
+  1 left open. Findings that the code now follows (ADR 0049 section 4): a
+  keyword switches after half of the duration for `from`-`to` (at exactly half
+  it is still the first value) and at equal parts for `values`; colors
+  interpolate in sRGB from the 8-bit values, not premultiplied; `none`,
+  `url()`, system colors and `inherit` make a color animation have no effect;
+  `additive` and `accumulate` form a sandwich ordered by the begin of the
+  interval; a `by` animation without `from` is additive; an accumulated repeat
+  adds the last value (also in the frozen one; transforms by component);
+  `systemLanguage` and `requiredExtensions` switch an animation off, not
+  `requiredFeatures`; dash lists of equal length interpolate, others switch at
+  half; `d` interpolates after making commands absolute.
+- Typed values (`Sampled`) replace the text of 3a, so that sums work; colors,
+  lists and paths have their own modules.
+- `smil.json`: 282 of 311 equal (236 before), `smil-3b.json` 91 of 96,
+  `smil-clock.json` 44 of 44. Each departure has a reason in the test.
+- Robustness: 11 hostile cases. A loop that sets an attribute of an animation
+  element and reads a style on a 10,000-element SVG dropped the whole layout at
+  each step and read all animation elements again at each seek: the attributes
+  of animation elements are layout-free now, and a change reads its element
+  alone. Two generic costs went to the backlog: the clock's `update()` gets
+  slower with each call (also without animation elements), and a style read
+  after any attribute change costs 0.33 ms on a 10,000-element SVG.
+- Review: no must-fix. The underlying value of a `to` or `by` animation
+  does not follow a later change of the target's attribute (backlog; the
+  clock does not need it); three small items to the backlog; the reason
+  of the `color-keytimes` departure now says that Chromium's rounding of
+  an exact .5 is not known.
+- Next: M17 step 4, the exit test (works items, the GUI CPU check), then
+  the maintenance of M17.
+
 ## 2026-12-04: M17 step 3a, SMIL animation
 
 - SMIL in inline SVG (ADR 0049): `<animate>`, `<set>` and

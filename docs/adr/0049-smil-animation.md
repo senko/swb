@@ -34,9 +34,11 @@ from these specifications:
   the `transform` attribute (§8.5), the interface `SVGSVGElement` (§5.11 and
   the SVG 1.1 members that it refers to).
 
-This ADR is step 3a of M17: the model, the value types of the clock and the
-cheap ones next to them, the time control, frames and repaint. Step 3b adds
-the rest of `smil.json` (roadmap, M17).
+This ADR is steps 3a and 3b of M17. Step 3a: the model, the value types of
+the clock and the cheap ones next to them, the time control, frames and
+repaint. Step 3b: colors, lists, paths, strings, `additive` and `accumulate`
+(the animation sandwich), conditional processing, and the limits and
+hostile cases (sections 4, 8 and 9).
 
 ## Decisions
 
@@ -137,26 +139,62 @@ neither is measured.
 
 The animation function (SMIL 3.0 §3.2.2): `values` (a `;` list, white space
 trimmed, a trailing `;` ignored) wins; else `from`-`to`, `from`-`by`, `by`
-(from the underlying value), `to` (from the underlying value). The underlying
-value of a `to` or `by` animation is the target's attribute of the same name,
-else 0 (step 3b: the cascaded value). `calcMode="discrete"` changes the value
+(added to the value under the animation, see "The sandwich" below), `to`
+(from the value under the animation). `calcMode="discrete"` changes the value
 at equal parts or at `keyTimes`; every other mode is linear (`paced` and
-`spline`: step 3b). `keyTimes` must have one entry per value, start at 0,
-not decrease, and for `linear` end at 1; otherwise the animation has no
+`spline` are not in M17). `keyTimes` must have one entry per value, start at
+0, not decrease, and for `linear` end at 1; otherwise the animation has no
 effect (measured, `animate-keytimes-*`). An invalid value anywhere makes the
 animation have no effect (`animate-invalid-*`).
 
-Value types:
+A value is typed (step 3b, `values.rs`: `Sampled`), by the attribute that is
+animated (`shape_of` in `document.rs`):
 
 - Numbers with units (`20`, `20px`, `1em`, `50%`, `10mm`) interpolate in their
   unit; a plain number counts as px next to px; two fixed units interpolate
-  in px; other pairs become a `calc()` of the two (resolved by the cascade with
-  the element's font size). A number property (`opacity`, `fill-opacity`,
-  `stroke-opacity`, `stroke-miterlimit`) takes plain numbers only (measured:
-  `opacity` from `100%` has no effect).
-- Other values (colors, keywords, lists) change from one to the next at the
-  value boundaries; `set` sets its `to`. Step 3b interpolates colors and
-  lists.
+  in px; a fixed length and a percentage give a length of `Apx + B%` (the text
+  `calc(Apx + B%)`, which layout reads for geometry and the cascade for
+  properties); other pairs become a `calc()` of the two (resolved by the
+  cascade with the element's font size). A number property (`opacity`,
+  `fill-opacity`, `stroke-opacity`, `stroke-miterlimit`) takes plain numbers
+  only (measured: `opacity` from `100%` has no effect).
+- Colors (`fill`, `stroke`, `color`, `stop-color`, `flood-color`,
+  `lighting-color`; `paint.rs`): the channels interpolate in sRGB, not
+  premultiplied, from the 8-bit values of the parsed colors (`rgba(255, 0, 0,
+  .5)` is alpha 128/255), and the result is rounded to 8 bits (measured:
+  `type-color-fill-rgba`, `color-modern-syntax`: alpha .5 to 1 at a quarter
+  gives .627, from 128/255). `hsl()`, hex, names and `transparent` all give
+  the same results as `rgb()`. `currentColor` is a color of its own: the value
+  between it and a color is a `color-mix(in srgb, currentcolor X%, color)` of
+  the cascade (the painted color is equal to Chromium's, the computed value is
+  serialized as `color(srgb ...)`: a departure). A system color
+  (`canvastext`), `none`, a paint server (`url(...)`) and `inherit` are no
+  colors: the animation has no effect (measured: `color-system`, `color-url-to`,
+  `color-none-then-red`; `inherit` is a departure: Chromium interpolates from
+  the parent's color). One quirk is measured and kept: when the target's own
+  paint is `none`, an animation with a `none` value makes it black while it
+  runs (`type-color-fill-none-to-color`, `color-stroke-none-to-color`).
+- Lists of numbers (`stroke-dasharray`, `points`): lists of the same length
+  interpolate entry by entry with the rules of numbers; of different lengths
+  they change at half the duration, the `to` value at half and after (measured:
+  `dash-same-length`, `type-stroke-dasharray-different-lengths`,
+  `points-diff-count`). `none` is no list: no effect (`dash-none-to-list`).
+- Path data (`d`; `path.rs`; SVG Animations 2 §3.2.4): the paths interpolate
+  when, with relative commands made absolute, they have the same command letters
+  (`d-rel-vs-abs`, `d-curve`); the flags of an arc switch at half (`d-arc`);
+  other pairs change at half (`type-d-path-different-commands`). A path with an
+  error, with more than 100,000 segments or without a leading `moveto` is
+  invalid. The computed value of `d` is `path("M 10 10 L 50 10 ...")` with the
+  segments as written (relative commands kept; `computed_path`).
+- Other values (keywords) change from one to the next: for a `from` and a `to`
+  after half of the duration (measured: `hidden` to `visible` is `hidden` at
+  exactly half and `visible` after, `vis-hidden-visible`), for a `values` list
+  at equal parts as `calcMode="discrete"` does (`fill-rule-three`,
+  `vis-three`, `type-discrete-display`).
+- `set` sets its `to`; a missing `to` sets 0 (measured: `opacity`, `x` and
+  `width` read 0, `fill` has no effect, `set-no-to*`); an empty `to` has no
+  effect. The `to` must be valid for the attribute, as the values of an
+  `animate` must (`set` of `fill` to `none` has no effect, `color-none-set`).
 - `animateTransform`: `type` `translate` (also when missing), `scale`,
   `rotate`, `skewX`, `skewY`; `matrix` and unknown types have no effect
   (measured). A value is a list of numbers (commas or white space): `rotate`
@@ -171,6 +209,34 @@ Value types:
 The value at a progress is the text of an attribute value; the caller parses
 it as the attribute or property is parsed, so no value type needs its own
 code in the cascade.
+
+The sandwich (step 3b; SMIL 3.0 §3.3.2 and §3.3.6): the animations of one
+attribute of one element are ordered by the begin of their current interval,
+then by tree order, the lowest first. The value starts at the last animation
+that replaces; each later animation that is additive adds to the value under
+it, and an additive animation with nothing under it adds to the attribute's own
+value (`underlying_text`). An animation is additive when it has
+`additive="sum"` and when it is a `by` animation without `from` (its values
+are 0 and `by`; measured: `add-accumulate-by`, `add-transform-by-sum`). A `set`
+never adds. Sums (`Sampled::sum`): numbers add in their unit, in px, or as a
+length of `Apx + B%`; colors add by channel up to 255; lists add by entry (the
+same length); transforms multiply as a transform list, the value under the
+animation first (measured: `transform-own-attribute-sum-order`: `rotate(45 20
+20)` then `translate`); a value that cannot be added (keywords, lists of
+different lengths, `currentColor`) replaces the value under it. An attribute
+that does not parse (a `transform="bogus"`) is the identity. `accumulate="sum"`
+adds the last value of the animation times the number of the repeat before
+the one that runs, also in the frozen value (measured: `repeat-accumulate-sum`,
+`add-accumulate-values`: from 20 to 60 over 3 repeats ends at 180); a transform
+accumulates by component (`rotate` adds the angle and the centre:
+`add-transform-accum-rotate`).
+
+The value under a `to` animation is the cascaded value of the property in
+Chromium. swb has no cascaded value without the animation at the point where
+SMIL reads it, so it reads, in this order, the `style` attribute, the
+attribute, the same of the ancestors for an inherited property, and the
+initial value (`underlying_text`, read when the animation is read): an author
+rule that sets the value is not seen (`to-underlying-css-rule`; backlog).
 
 ### 5. Where the values go
 
@@ -196,7 +262,9 @@ two levels:
 
 Among the animations of one attribute the one whose current interval began
 last wins, then the later one in tree order (SMIL 3.0 §3.3.6, measured:
-`fill-freeze-two-animations`); `additive` and `accumulate` are step 3b.
+`fill-freeze-two-animations`), unless it is additive (the sandwich in section
+4). Animated `d` and `points` are geometry attributes for layout (the path of
+a `path`, `polygon` or `polyline`).
 
 What scripts see (measured): `getAttribute()` and `style` keep the base value;
 `getComputedStyle()` shows the animated value. swb has no geometry properties
@@ -255,29 +323,60 @@ no-op); `animate`, `set`, `animateTransform` and `animateMotion` get their
 interfaces (`SVGAnimationElement` and the four below it) without members
 (`beginElement()` and the others are not in M17).
 
-### 8. Out of scope (step 3b and later)
+### 8. Out of scope (M17 ends here)
 
 Event and syncbase times, `min`, `max`, `calcMode` `paced` and `spline`,
-`additive`, `accumulate`, colors and lists (`stroke-dasharray`, `d`,
-`points`), the strings that switch at half the duration, CSS properties that
-are no presentation attribute (`cursor`), the `class` attribute,
-`animateMotion`, the members of `SVGAnimationElement`, `animVal` of the
-length interfaces, geometry properties as real CSS properties (author rules
-for `width`, `!important`), conditional processing attributes, paint servers.
-The measured state of each `smil.json` case is the departure list of
-`crates/engine/tests/smil.rs`.
+`animateMotion`, the members of `SVGAnimationElement`, `animVal` of the length
+interfaces, `getScreenCTM()` and `getCTM()`, the animation of `viewBox`, `class`
+and `href`, the position lists of `text` (`x` as a list), paint servers
+(`stop-color`, `offset` and `gradientTransform`, masks and patterns: no paint
+servers in inline SVG, backlog of M13), `inherit` as a color value, the
+`flood-color` of filter primitives, geometry as real CSS properties (an author
+rule or an `!important` declaration of `width` on a shape), and the value under
+a `to` animation from an author style rule. The measured state of each case of
+`smil.json` and `smil-3b.json` is the departure lists of
+`crates/engine/tests/smil.rs`, with a reason for each.
+
+### 9. Limits and robustness
+
+Hostile pages (`tools/swbtools/hostile_cases/smil.py`, 19 cases) set these
+limits; each is a constant with a test:
+
+- 100,000 animation elements per document run (`MAX_ANIMATIONS`), 10,000
+  intervals per element (`MAX_INTERVALS`), 10,000 timelines of removed `svg`
+  elements kept.
+- 100,000 entries in `values` or `keyTimes` (`MAX_VALUES`) and 1,000,000
+  numbers in all values of one animation (`MAX_NUMBERS`: a list of numbers, the
+  coordinates of paths); past a limit the animation has no effect. A path value
+  has at most 100,000 segments.
+- The cost of a frame is one pass over the running animations (the place in
+  a repeat is one remainder, the sandwich of an attribute is one sort and the
+  samples from the last replacing animation on), and of the changed values
+  (one parse and one restyle). An attribute that changes in a script (`setAttribute`
+  of `dur`, `begin`, `values`, ...) only notes the `svg` root: the animations
+  of the root are read once at the next frame, a seek (`setCurrentTime()`) or a
+  script's read that follows a removal, not at each change.
+- Every number that comes from an attribute is finite (`plain_number` and
+  the parsers refuse `NaN` and the infinities; a sum or an accumulated value
+  that overflows prints as 0).
 
 ## Consequences
 
 - The clock moves: all 44 cases of `smil-clock.json` equal Chromium's (five
   pixels on the edges of label glyphs depart, ADR 0050's unhinted outlines);
-  236 of the 311 cases of `smil.json` are equal.
+  282 of the 311 cases of `smil.json` and 91 of the 96 cases of
+  `smil-3b.json` are equal (step 3b; 236 at step 3a). The others have a reason
+  each in `crates/engine/tests/smil.rs`.
 - Pages with SMIL get rendering updates only while an animation runs in a
   rendered `svg`; pages without animation elements pay nothing (the drain
   checks the namespace of inserted elements; the DOM keeps one flag for
   animation elements).
-- A geometry animation lays the page out in each frame (step 3b or later can
+- A geometry animation lays the page out in each frame (a later step can
   rebuild only the SVG content).
+- The attributes of an animation element are layout-free in the DOM change
+  journal (`dom_changes.rs`): a script that sets `dur` or `values` in a loop
+  keeps the layout of a large SVG, and reading the animation element again
+  costs one element, not all (`SmilDocument::read_changed`).
 
 ## Alternatives
 

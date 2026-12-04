@@ -27,7 +27,7 @@ use std::sync::Arc;
 use swb_dom::{Document, ElementData, NodeId, local_name, ns};
 
 use super::timing::{Next, Sample, Timing, TimingAttributes};
-use super::values::{Function, Num, TransformType, ValueAttributes, ValueKind};
+use super::values::{Function, Num, Sampled, Shape, TransformType, ValueAttributes, ValueKind};
 use crate::parse::ParserContext;
 use crate::properties::PropertyDeclaration;
 
@@ -43,7 +43,7 @@ const MAX_DETACHED_TIMELINES: usize = 10_000;
 /// §10); `width` and `height` of an `svg` element map to properties
 /// instead.
 const GEOMETRY: &[&str] = &[
-    "x", "y", "width", "height", "r", "rx", "ry", "cx", "cy", "x1", "y1", "x2", "y2",
+    "x", "y", "width", "height", "r", "rx", "ry", "cx", "cy", "x1", "y1", "x2", "y2", "d", "points",
 ];
 
 /// The kind of an animation element.
@@ -106,6 +106,39 @@ struct Animation {
     channel: Channel,
     timing: Timing,
     function: Function,
+    /// False for an animation element that has no effect now (an invalid
+    /// value, no target): it keeps its place, so that a change of its
+    /// attributes reads this element alone.
+    live: bool,
+}
+
+impl Animation {
+    /// The placeholder of the animation element `element` that has no
+    /// effect.
+    fn inert(element: NodeId) -> Animation {
+        Animation {
+            element,
+            target: element,
+            timeline: element,
+            attribute: Box::from(""),
+            channel: Channel::Property,
+            timing: Timing::never(),
+            function: Function::inert(),
+            live: false,
+        }
+    }
+}
+
+/// An animation that has an effect at the time of a computation.
+#[derive(Clone, Copy, Debug)]
+struct Effect {
+    /// The begin of its current interval in µs (its priority).
+    begin: f64,
+    /// Its index in `SmilDocument::animations` (the tree order).
+    index: usize,
+    progress: f64,
+    /// The number of the repeat, for `accumulate`.
+    iteration: f64,
 }
 
 /// The time of one `svg` element's timeline.
@@ -182,8 +215,19 @@ pub struct SmilDocument {
     timelines: HashMap<NodeId, Timeline>,
     /// The timelines that wait for their `svg` element to be connected.
     pending: Vec<NodeId>,
-    /// The animation elements that run, in tree order.
+    /// The animation elements, in tree order (those with an effect have
+    /// `live` set).
     animations: Vec<Animation>,
+    /// The place of each animation element in `animations`.
+    index: HashMap<NodeId, usize>,
+    /// The number of live animations.
+    live: usize,
+    /// The animation elements whose attributes changed since the last
+    /// reading: they are read alone unless `structural`.
+    changed: HashSet<NodeId>,
+    /// True if elements came or went since the last reading: all animation
+    /// elements are read again.
+    structural: bool,
     /// True if the values must be computed again although the time did not
     /// move (a rebuild, a seek, a pause).
     dirty: bool,
@@ -234,6 +278,11 @@ impl SmilDocument {
             // that never ran waits in `pending`.
             let started = self.timeline_of(node).started;
             self.starts_due |= !started && dom.is_connected(node);
+            self.structural = true;
+        } else if !self.structural {
+            // An animation element: a change of its attributes reads it
+            // alone (a new element is not in `index`: all are read).
+            self.changed.insert(node);
         }
         if let Some(root) = outermost {
             self.roots.insert(root);
@@ -246,6 +295,7 @@ impl SmilDocument {
     pub fn note_removed(&mut self) {
         if !self.animations.is_empty() || !self.roots.is_empty() {
             self.rebuild = true;
+            self.structural = true;
             self.removed = true;
         }
     }
@@ -268,7 +318,7 @@ impl SmilDocument {
 
     /// True if the document has animation elements that run.
     pub fn has_animations(&self) -> bool {
-        !self.animations.is_empty()
+        self.live > 0
     }
 
     /// True if the document has no SMIL work at all: no animation
@@ -302,22 +352,27 @@ impl SmilDocument {
         if self.rebuild && (frame || self.seeked) {
             self.rebuild = false;
             self.removed = false;
-            self.read_animations(dom);
+            if self.structural || !self.read_changed(dom) {
+                self.read_animations(dom);
+            }
+            self.structural = false;
+            self.changed.clear();
             self.dirty = true;
         } else if self.removed {
             self.removed = false;
-            let before = self.animations.len();
+            let before = self.live;
             let connected = |n: NodeId| dom.get(n).is_some() && dom.is_connected(n);
             self.animations
-                .retain(|a| connected(a.element) && connected(a.target));
-            self.dirty |= self.animations.len() != before;
+                .retain(|a| connected(a.element) && (!a.live || connected(a.target)));
+            self.reindex();
+            self.dirty |= self.live != before;
         }
         self.seeked = false;
         if frame && self.starts_due {
             self.starts_due = false;
             self.dirty |= self.start_timelines(dom, now);
         }
-        if self.animations.is_empty() && self.values.is_empty() {
+        if self.live == 0 && self.values.is_empty() {
             self.computed_at = Some(now);
             self.next = None;
             self.dirty = false;
@@ -328,7 +383,7 @@ impl SmilDocument {
         }
         self.dirty = false;
         self.computed_at = Some(now);
-        let values = self.compute(now);
+        let values = self.compute(dom, now);
         self.next = self.next_refresh(now, shown);
         self.replace_values(dom, values)
     }
@@ -444,7 +499,7 @@ impl SmilDocument {
                         self.warn_limit();
                         continue;
                     }
-                    animations.extend(read_animation(dom, node, e, kind, &context));
+                    animations.push(read_slot(dom, node, e, kind, &context));
                 }
             }
             if animations.len() > before {
@@ -452,7 +507,42 @@ impl SmilDocument {
             }
         }
         self.animations = animations;
+        self.reindex();
         self.forget_detached_timelines(dom);
+    }
+
+    /// Reads the animation elements that changed, each alone, into their
+    /// places. False if one is not in `animations` (it is new, or of a kind
+    /// that swb does not run): then all are read.
+    fn read_changed(&mut self, dom: &Document) -> bool {
+        let nodes: Vec<NodeId> = self.changed.iter().copied().collect();
+        if nodes.iter().any(|n| !self.index.contains_key(n)) {
+            return false;
+        }
+        let context = ParserContext::author(None, false);
+        for node in nodes {
+            let Some(&place) = self.index.get(&node) else {
+                continue;
+            };
+            let Some(e) = dom.element(node) else { continue };
+            let Some(kind) = Kind::of(e) else { continue };
+            if let Some(slot) = self.animations.get_mut(place) {
+                *slot = read_slot(dom, node, e, kind, &context);
+            }
+        }
+        self.live = self.animations.iter().filter(|a| a.live).count();
+        true
+    }
+
+    /// Rebuilds `index` and `live` from `animations`.
+    fn reindex(&mut self) {
+        self.index = self
+            .animations
+            .iter()
+            .enumerate()
+            .map(|(i, a)| (a.element, i))
+            .collect();
+        self.live = self.animations.iter().filter(|a| a.live).count();
     }
 
     fn warn_limit(&mut self) {
@@ -515,37 +605,87 @@ impl SmilDocument {
     /// interval began last wins, then the later one in tree order (SMIL
     /// 3.0 §3.3.6, the animation sandwich; measured:
     /// `fill-freeze-two-animations`).
-    fn compute(&self, now: f64) -> HashMap<NodeId, Vec<(Box<str>, Channel, String)>> {
-        let mut winners: HashMap<(NodeId, &str), (f64, Channel, String)> = HashMap::new();
-        for a in &self.animations {
+    fn compute(
+        &self,
+        dom: &Document,
+        now: f64,
+    ) -> HashMap<NodeId, Vec<(Box<str>, Channel, String)>> {
+        let mut effects: HashMap<(NodeId, &str), Vec<Effect>> = HashMap::new();
+        for (index, a) in self.animations.iter().enumerate().filter(|(_, a)| a.live) {
             let Some(timeline) = self.timelines.get(&a.timeline) else {
                 continue;
             };
             let Sample::Effect {
-                progress, begin, ..
+                progress,
+                iteration,
+                begin,
+                ..
             } = a.timing.sample(timeline.time(now))
             else {
                 continue;
             };
-            let key = (a.target, &*a.attribute);
-            if winners.get(&key).is_some_and(|(b, _, _)| *b > begin) {
-                continue;
-            }
-            winners.insert(key, (begin, a.channel, a.function.value_at(progress)));
+            effects
+                .entry((a.target, &*a.attribute))
+                .or_default()
+                .push(Effect {
+                    begin,
+                    index,
+                    progress,
+                    iteration,
+                });
         }
         let mut out: HashMap<NodeId, Vec<(Box<str>, Channel, String)>> = HashMap::new();
-        for ((node, name), (_, channel, value)) in winners {
+        for ((node, name), mut list) in effects {
+            list.sort_by(|a, b| a.begin.total_cmp(&b.begin).then(a.index.cmp(&b.index)));
+            let Some(value) = self.sandwich(dom, &list) else {
+                continue;
+            };
+            let Some(first) = list.first().and_then(|e| self.animations.get(e.index)) else {
+                continue;
+            };
             out.entry(node)
                 .or_default()
-                .push((Box::from(name), channel, value));
+                .push((Box::from(name), first.channel, value));
         }
         out
+    }
+
+    /// The value of the animation sandwich of one attribute (SMIL 3.0
+    /// §3.3.6): the effects in priority order, lowest first. The value
+    /// starts at the last animation that replaces (the ones under it do not
+    /// matter); each additive animation after it adds to the value under
+    /// it, and one with nothing under it adds to the attribute's own value.
+    fn sandwich(&self, dom: &Document, list: &[Effect]) -> Option<String> {
+        let replaces = |e: &Effect| {
+            self.animations
+                .get(e.index)
+                .is_some_and(|a| !a.function.is_additive())
+        };
+        let start = list.iter().rposition(replaces).unwrap_or(0);
+        let mut value: Option<Sampled> = None;
+        for (k, e) in list.iter().enumerate().skip(start) {
+            let a = self.animations.get(e.index)?;
+            let sampled = a.function.sample(e.progress, e.iteration);
+            value = Some(if a.function.is_additive() {
+                let under = match value.take() {
+                    Some(under) => Some(under),
+                    None if k == start => underlying_value(dom, a),
+                    None => None,
+                };
+                under
+                    .and_then(|under| under.sum(&sampled))
+                    .unwrap_or(sampled)
+            } else {
+                sampled
+            });
+        }
+        value.map(|v| v.text())
     }
 
     /// When the values change next after a computation at `now`.
     fn next_refresh(&self, now: f64, shown: &dyn Fn(NodeId) -> bool) -> Option<NextRefresh> {
         let mut at: Option<f64> = None;
-        for a in &self.animations {
+        for a in self.animations.iter().filter(|a| a.live) {
             let Some(timeline) = self.timelines.get(&a.timeline) else {
                 continue;
             };
@@ -690,6 +830,18 @@ fn is_svg(dom: &Document, node: NodeId) -> bool {
         .is_some_and(|e| e.name.ns == ns!(svg) && *e.local_name() == local_name!("svg"))
 }
 
+/// The animation `node` (`e`) as [`read_animation`] reads it, or the
+/// placeholder of an animation element that has no effect.
+fn read_slot(
+    dom: &Document,
+    node: NodeId,
+    e: &ElementData,
+    kind: Kind,
+    context: &ParserContext,
+) -> Animation {
+    read_animation(dom, node, e, kind, context).unwrap_or_else(|| Animation::inert(node))
+}
+
 /// Reads the animation element `node` (`e`) of kind `kind`; `None` if it
 /// has no effect (no target, no timeline, an attribute that swb does not
 /// animate, no values, no interval).
@@ -700,8 +852,19 @@ fn read_animation(
     kind: Kind,
     context: &ParserContext,
 ) -> Option<Animation> {
+    // Conditional processing attributes make an animation element have no
+    // effect, whatever their value (measured: `systemlanguage-*`,
+    // `requiredextensions-*`; `requiredFeatures` does not).
+    if e.attr("systemLanguage").is_some() || e.attr("requiredExtensions").is_some() {
+        return None;
+    }
     let target = target_of(dom, node, e)?;
     let target_data = dom.element(target)?;
+    // A target that fails `requiredExtensions` is not animated (measured:
+    // `requiredextensions-on-target`).
+    if target_data.attr("requiredExtensions").is_some() {
+        return None;
+    }
     let timeline = dom.ancestors(node).find(|&n| is_svg(dom, n))?;
     let attribute = e
         .attr("attributeName")?
@@ -719,6 +882,132 @@ fn read_animation(
     if timing.is_never() {
         return None;
     }
+    let function = function_of(dom, e, kind, target, attribute, channel, context)?;
+    Some(Animation {
+        element: node,
+        target,
+        timeline,
+        attribute: Box::from(attribute),
+        channel,
+        timing,
+        function,
+        live: true,
+    })
+}
+
+/// The properties that inherit (SVG 2 §6.4 and CSS), among those that
+/// SMIL animates.
+const INHERITED: &[&str] = &[
+    "color",
+    "cursor",
+    "fill",
+    "fill-opacity",
+    "fill-rule",
+    "stroke",
+    "stroke-dasharray",
+    "stroke-dashoffset",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "stroke-miterlimit",
+    "stroke-opacity",
+    "stroke-width",
+    "visibility",
+];
+
+/// The initial value of the properties that SMIL animates with numbers or
+/// colors, for the value under an animation when nothing sets it.
+fn initial_value(attribute: &str) -> Option<&'static str> {
+    Some(match attribute {
+        "opacity" | "fill-opacity" | "stroke-opacity" | "stroke-width" => "1",
+        "stroke-miterlimit" => "4",
+        "stroke-dashoffset" => "0",
+        "fill" => "black",
+        _ => return None,
+    })
+}
+
+/// The value of the property `name` in the `style` attribute of `e`.
+fn inline_style_value(e: &ElementData, name: &str) -> Option<String> {
+    let style = e.attr("style")?;
+    style.split(';').find_map(|declaration| {
+        let (n, v) = declaration.split_once(':')?;
+        n.trim().eq_ignore_ascii_case(name).then(|| {
+            let v = v.trim();
+            v.strip_suffix("!important").unwrap_or(v).trim().to_owned()
+        })
+    })
+}
+
+/// The value of the attribute that the additive animation `a` animates, as
+/// the type of its values.
+fn underlying_value(dom: &Document, a: &Animation) -> Option<Sampled> {
+    let text = underlying_text(dom, a.target, &a.attribute, a.channel);
+    a.function
+        .base_of(text.as_deref(), &crate::svg_attributes::transform_matrix)
+}
+
+/// The value under an animation of `attribute` of `node`, as text: for a
+/// property the `style` attribute, the attribute, the same of the
+/// ancestors if the property inherits, then the initial value; for another
+/// attribute the attribute. It is an approximation of the cascaded value
+/// that Chromium uses (author style rules are not read: the backlog of
+/// M17); measured in `to-underlying-*` of `tools/probes/smil-3b.json`.
+fn underlying_text(
+    dom: &Document,
+    node: NodeId,
+    attribute: &str,
+    channel: Channel,
+) -> Option<String> {
+    let own = |n: NodeId| -> Option<String> {
+        let e = dom.element(n)?;
+        if channel == Channel::Property
+            && let Some(v) = inline_style_value(e, attribute)
+        {
+            return Some(v);
+        }
+        e.attr(attribute).map(str::to_owned)
+    };
+    if let Some(v) = own(node) {
+        return Some(v);
+    }
+    if channel != Channel::Property {
+        return None;
+    }
+    if INHERITED.contains(&attribute) {
+        for ancestor in dom.ancestors(node) {
+            if let Some(v) = own(ancestor) {
+                return Some(v);
+            }
+        }
+    }
+    initial_value(attribute).map(str::to_owned)
+}
+
+/// The kind of value that the animated `attribute` takes.
+fn shape_of(attribute: &str) -> Shape {
+    match attribute {
+        "fill" | "stroke" | "color" | "stop-color" | "flood-color" | "lighting-color" => {
+            Shape::Color
+        }
+        "stroke-dasharray" | "points" => Shape::NumberList,
+        "d" => Shape::Path,
+        _ => Shape::Scalar,
+    }
+}
+
+/// The animation function of the animation element `e`; `None` if it has
+/// no effect. A target whose paint is `none` is black while a color
+/// animation with a `none` value runs (measured:
+/// `type-color-fill-none-to-color`, `color-stroke-none-to-color`).
+fn function_of(
+    dom: &Document,
+    e: &ElementData,
+    kind: Kind,
+    target: NodeId,
+    attribute: &str,
+    channel: Channel,
+    context: &ParserContext,
+) -> Option<Function> {
     let attrs = ValueAttributes {
         from: e.attr("from"),
         to: e.attr("to"),
@@ -726,6 +1015,8 @@ fn read_animation(
         values: e.attr("values"),
         key_times: e.attr("keyTimes"),
         calc_mode: e.attr("calcMode"),
+        additive: e.attr("additive"),
+        accumulate: e.attr("accumulate"),
     };
     // A number property takes plain numbers only (measured: `opacity`
     // from `100%` to `20%` has no effect, `type-number-opacity-percent`).
@@ -737,29 +1028,48 @@ fn read_animation(
         crate::svg_attributes::presentation_declarations(attribute, v, context).is_some()
             && !(number_property && Num::parse(v).is_none_or(|n| !n.unit.is_empty()))
     };
+    // Lists and paths have their own parse in the function.
+    let any_text = |_: &str| true;
     let length_valid = |v: &str| Num::parse(v).is_some();
+    let valid: &dyn Fn(&str) -> bool = match (channel, shape_of(attribute)) {
+        (Channel::Property, _) => &property_valid,
+        (_, Shape::NumberList | Shape::Path) => &any_text,
+        _ => &length_valid,
+    };
+    let shape = shape_of(attribute);
+    let underlying = underlying_text(dom, target, attribute, channel);
     let value_kind = match kind {
-        Kind::Set => ValueKind::Set,
+        Kind::Set => ValueKind::Set { valid, shape },
         Kind::AnimateTransform => ValueKind::Transform(TransformType::parse(e.attr("type"))?),
         Kind::Animate => ValueKind::Animate {
-            valid: if channel == Channel::Property {
-                &property_valid
-            } else {
-                &length_valid
-            },
-            underlying: target_data.attr(attribute),
+            valid,
+            underlying: underlying.as_deref(),
+            shape,
         },
     };
-    let function = Function::new(&attrs, value_kind)?;
-    Some(Animation {
-        element: node,
-        target,
-        timeline,
-        attribute: Box::from(attribute),
-        channel,
-        timing,
-        function,
-    })
+    let function = Function::new(&attrs, value_kind);
+    if function.is_none()
+        && kind == Kind::Animate
+        && shape == Shape::Color
+        && underlying.as_deref().map(str::trim) == Some("none")
+        && [attrs.from, attrs.to, attrs.values]
+            .iter()
+            .flatten()
+            .any(|v| v.split(';').any(|s| s.trim() == "none"))
+    {
+        let black = ValueAttributes {
+            to: Some("black"),
+            ..ValueAttributes::default()
+        };
+        return Function::new(
+            &black,
+            ValueKind::Set {
+                valid: &property_valid,
+                shape,
+            },
+        );
+    }
+    function
 }
 
 /// The target of the animation element `node`: the element that `href`
@@ -792,7 +1102,13 @@ fn channel_of(target: &ElementData, attribute: &str, kind: Kind) -> Option<Chann
             } else if is_svg_element && is_svg_size(attribute) {
                 Some(Channel::Hint)
             } else if is_geometry_name(attribute) && !is_svg_element {
-                Some(Channel::Geometry)
+                let name = &**target.local_name();
+                let applies = match attribute {
+                    "d" => name == "path",
+                    "points" => matches!(name, "polygon" | "polyline"),
+                    _ => true,
+                };
+                applies.then_some(Channel::Geometry)
             } else {
                 None
             }

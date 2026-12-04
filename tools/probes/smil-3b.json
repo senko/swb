@@ -1,0 +1,874 @@
+{
+ "viewport": [
+  400,
+  300
+ ],
+ "javascript": true,
+ "animations": true,
+ "cases": [
+  {
+   "name": "vis-hidden-visible",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=visibility from=hidden to=visible dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('visibility')],[0, 0.5, 1, 1.9, 2, 2.1, 3, 3.5, 3.9, 3.99])"
+    }
+   ]
+  },
+  {
+   "name": "vis-visible-hidden",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=visibility from=visible to=hidden dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('visibility')],[0, 0.5, 1, 1.9, 2, 2.1, 3, 3.5, 3.9, 3.99])"
+    }
+   ]
+  },
+  {
+   "name": "vis-three",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=visibility values=\"visible;hidden;visible\" dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('visibility')],[0, 0.5, 1, 1.5, 1.9, 2, 2.1, 2.5, 3, 3.5, 3.9])"
+    }
+   ]
+  },
+  {
+   "name": "vis-collapse",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=visibility from=visible to=collapse dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('visibility')],[0, 0.5, 1, 1.9, 2, 2.1, 3, 3.5, 3.9, 3.99])"
+    }
+   ]
+  },
+  {
+   "name": "display-none-inline",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=display from=none to=inline dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('display')],[0, 0.5, 1, 1.9, 2, 2.1, 3, 3.5, 3.9, 3.99])"
+    }
+   ]
+  },
+  {
+   "name": "fill-rule-three",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill-rule values=\"nonzero;evenodd;nonzero\" dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill-rule')],[0, 0.9, 1, 1.1, 1.9, 2, 2.1, 3, 3.9])"
+    }
+   ]
+  },
+  {
+   "name": "string-ptr-events",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=pointer-events from=none to=all dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('pointer-events')],[0, 0.5, 1, 1.9, 2, 2.1, 3, 3.5, 3.9, 3.99])"
+    }
+   ]
+  },
+  {
+   "name": "color-discrete",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill values=\"red;lime;blue\" calcMode=discrete dur=6s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 1, 1.9, 2, 2.1, 3.9, 4, 5.9])"
+    }
+   ]
+  },
+  {
+   "name": "color-keytimes",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill values=\"red;lime;blue\" keyTimes=\"0;0.25;1\" dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 0.5, 1, 2, 3, 3.9])"
+    }
+   ]
+  },
+  {
+   "name": "color-modern-syntax",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill from=\"rgb(255 0 0 / 50%)\" to=\"rgb(0 0 255 / 100%)\" dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 1, 2, 3, 4])"
+    }
+   ]
+  },
+  {
+   "name": "color-rgb-percent",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill from=\"rgb(100%,0%,0%)\" to=\"rgb(0%,0%,100%)\" dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "color-hsl-hue",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill from=\"hsl(0,100%,50%)\" to=\"hsl(120,100%,50%)\" dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "color-to-currentcolor",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f style=\"color:#0a0\"><animate attributeName=fill from=red to=currentColor dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "color-both-currentcolor",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f style=\"color:#0a0\"><animate attributeName=fill from=currentColor to=currentColor dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 2])"
+    }
+   ]
+  },
+  {
+   "name": "color-none-then-red",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill values=\"none;red\" dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 1, 2, 3, 3.9])"
+    }
+   ]
+  },
+  {
+   "name": "color-red-then-none",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill values=\"red;none\" dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 1, 2, 3, 3.9])"
+    }
+   ]
+  },
+  {
+   "name": "color-red-none-blue",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill values=\"red;none;blue\" dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 1, 2, 3, 3.9])"
+    }
+   ]
+  },
+  {
+   "name": "color-none-discrete",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill values=\"none;red\" calcMode=discrete dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 1, 2, 3, 3.9])"
+    }
+   ]
+  },
+  {
+   "name": "color-none-set",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><set attributeName=fill to=none begin=1s dur=2s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "color-url-to",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><defs><linearGradient id=g /></defs><rect id=e x=10 y=10 width=20 height=20 fill=#00f><animate attributeName=fill from=red to=\"url(#g)\" dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "color-inherit",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill from=inherit to=red dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "color-by-alpha",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f fill-opacity=0.5><animate attributeName=fill-opacity by=0.25 dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill-opacity')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "color-stroke-none-to-color",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f stroke=none stroke-width=4><animate attributeName=stroke from=none to=red dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('stroke')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "color-system",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill from=red to=canvastext dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 2])"
+    }
+   ]
+  },
+  {
+   "name": "color-lab",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill from=\"lab(50% 40 59.5)\" to=\"lab(80% -20 20)\" dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 2])"
+    }
+   ]
+  },
+  {
+   "name": "color-color-prop",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><g style=\"color:#00f\"><rect id=e x=10 y=10 width=20 height=20 fill=currentColor><animate attributeName=color from=red to=lime dur=4s /></rect></g></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('color'),C('fill')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "color-flood",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><defs><filter id=f><feFlood id=fl flood-color=red><animate attributeName=flood-color from=red to=blue dur=4s /></feFlood></filter></defs><rect width=20 height=20 filter=\"url(#f)\" /></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#fl',[C('flood-color')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "to-underlying-css-rule",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}rect{fill:red}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill to=lime dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "to-underlying-style-attr",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f style=\"fill:red\"><animate attributeName=fill to=lime dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "to-underlying-number-css",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f style=\"stroke-width:10\"><animate attributeName=stroke-width to=20 dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('stroke-width')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "to-underlying-inherited",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><g fill=red><rect id=e x=10 y=10 width=20 height=20><animate attributeName=fill to=lime dur=4s /></rect></g></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "to-underlying-opacity-default",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=opacity to=0 dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('opacity')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "by-underlying-css-opacity",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f style=\"opacity:.5\"><animate attributeName=opacity by=0.25 dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('opacity')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "by-underlying-width-css-rule",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}rect{width:50px}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width by=40 dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "dash-none-to-list",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><line id=e x1=0 y1=10 x2=100 y2=10 stroke=#000 stroke-width=8 ><animate attributeName=stroke-dasharray from=none to=\"10 10\" dur=4s /></line></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('stroke-dasharray')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "dash-same-length",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><line id=e x1=0 y1=10 x2=100 y2=10 stroke=#000 stroke-width=8 ><animate attributeName=stroke-dasharray from=\"5 5 5\" to=\"10 20 30\" dur=4s /></line></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('stroke-dasharray')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "dash-units",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><line id=e x1=0 y1=10 x2=100 y2=10 stroke=#000 stroke-width=8 ><animate attributeName=stroke-dasharray from=\"1em 2em\" to=\"3em 4em\" dur=4s /></line></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('stroke-dasharray')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "dash-percent",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><line id=e x1=0 y1=10 x2=100 y2=10 stroke=#000 stroke-width=8 ><animate attributeName=stroke-dasharray from=\"10% 10%\" to=\"30% 30%\" dur=4s /></line></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('stroke-dasharray')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "dash-commas",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><line id=e x1=0 y1=10 x2=100 y2=10 stroke=#000 stroke-width=8 ><animate attributeName=stroke-dasharray from=\"0,20\" to=\"20,0\" dur=4s /></line></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('stroke-dasharray')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "dash-single-numbers",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><line id=e x1=0 y1=10 x2=100 y2=10 stroke=#000 stroke-width=8 ><animate attributeName=stroke-dasharray from=0 to=20 dur=4s /></line></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('stroke-dasharray')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "points-diff-count",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><polygon id=e points=\"10,10 50,10 50,50\" fill=#00f><animate attributeName=points from=\"10,10 50,10 50,50\" to=\"10,10 90,10 90,90 10,90\" dur=4s /></polygon></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[BB],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "points-values",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><polyline id=e points=\"10,10 50,10\" fill=none stroke=#000><animate attributeName=points values=\"10,10 50,10;10,10 50,50;10,10 90,50\" dur=4s /></polyline></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[BB],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "points-spaces",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><polygon id=e points=\"10 10 50 10 50 50\" fill=#00f><animate attributeName=points from=\"10 10 50 10 50 50\" to=\"20 20 60 20 60 60\" dur=4s /></polygon></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[BB],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "d-rel-vs-abs",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><path id=e d=\"M10 10 L50 10 L50 50 Z\" fill=#00f><animate attributeName=d from=\"M10 10 L50 10 L50 50 Z\" to=\"m10 10 l80 0 l0 80 z\" dur=4s /></path></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[BB],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "d-curve",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><path id=e d=\"M10 10 C 20 0 40 0 50 10\" fill=none stroke=#000><animate attributeName=d from=\"M10 10 C 20 0 40 0 50 10\" to=\"M10 10 C 20 40 40 40 50 10\" dur=4s /></path></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[BB],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "d-arc",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><path id=e d=\"M10 10 A 20 20 0 0 1 50 10\" fill=none stroke=#000><animate attributeName=d from=\"M10 10 A 20 20 0 0 1 50 10\" to=\"M10 10 A 30 30 0 1 0 90 10\" dur=4s /></path></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[BB],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "d-values",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><path id=e d=\"M10 10 L50 10\" fill=none stroke=#000><animate attributeName=d values=\"M10 10 L50 10;M10 10 L50 50;M10 10 L90 50\" dur=4s /></path></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[BB],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "d-computed",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><path id=e d=\"M10 10 L50 10 L50 50 Z\" fill=#00f /></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('d')],[0])"
+    }
+   ]
+  },
+  {
+   "name": "add-color-accumulate",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=fill from=#111 to=#222 dur=2s repeatCount=3 accumulate=sum fill=freeze /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 1, 2, 3, 4, 5, 6, 7])"
+    }
+   ]
+  },
+  {
+   "name": "add-color-clamp",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f fill=#c00><animate attributeName=fill from=#400 to=#800 dur=4s additive=sum /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "add-discrete-string",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=visibility values=\"hidden;visible\" calcMode=discrete dur=4s additive=sum /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('visibility')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "add-dash-list",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><line id=e x1=0 y1=10 x2=100 y2=10 stroke=#000 stroke-width=8 stroke-dasharray=\"5 5\"><animate attributeName=stroke-dasharray from=\"0 0\" to=\"10 20\" dur=4s additive=sum /></line></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[A('stroke-dasharray'),C('stroke-dasharray')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "add-points",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><polygon id=e points=\"10,10 50,10 50,50\" fill=#00f><animate attributeName=points from=\"0,0 0,0 0,0\" to=\"10,10 10,10 10,10\" dur=4s additive=sum /></polygon></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[BB],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "add-unit-mismatch",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width from=10px to=50% dur=4s additive=sum /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "add-by-only",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width by=40 dur=4s additive=replace /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "add-by-sum-explicit",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width by=40 dur=4s additive=sum /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "add-values-sum",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width values=\"0;100;0\" dur=4s additive=sum /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 1, 2, 3, 4])"
+    }
+   ]
+  },
+  {
+   "name": "add-accumulate-no-sum-additive",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width from=0 to=10 dur=2s repeatCount=3 accumulate=none additive=sum fill=freeze /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 1, 2, 3, 4, 5, 6, 7])"
+    }
+   ]
+  },
+  {
+   "name": "add-accumulate-values",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width values=\"0;50;10\" dur=2s repeatCount=3 accumulate=sum fill=freeze /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 1, 2, 3, 4, 5, 6, 7])"
+    }
+   ]
+  },
+  {
+   "name": "add-accumulate-by",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width by=10 dur=2s repeatCount=3 accumulate=sum fill=freeze /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 1, 2, 3, 4, 5, 6, 7])"
+    }
+   ]
+  },
+  {
+   "name": "add-accumulate-from-by",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width from=5 by=10 dur=2s repeatCount=3 accumulate=sum fill=freeze /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 1, 2, 3, 4, 5, 6, 7])"
+    }
+   ]
+  },
+  {
+   "name": "add-accumulate-set",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><set attributeName=width to=40 dur=2s repeatCount=3 accumulate=sum additive=sum fill=freeze /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 1, 2, 3, 4, 5, 6, 7])"
+    }
+   ]
+  },
+  {
+   "name": "add-set-sum",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><set attributeName=width to=40 additive=sum dur=2s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "add-set-over-animate",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width from=0 to=40 dur=4s additive=sum /><set attributeName=width to=100 begin=1s dur=2s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 0.5, 1, 2, 3, 4])"
+    }
+   ]
+  },
+  {
+   "name": "add-animate-over-set",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><set attributeName=width to=100 begin=0s dur=3s /><animate attributeName=width from=0 to=40 begin=1s dur=4s additive=sum /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 0.5, 1, 2, 3, 4, 5])"
+    }
+   ]
+  },
+  {
+   "name": "add-order-by-begin",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width from=0 to=40 dur=4s begin=1s additive=sum /><animate attributeName=width from=5 to=5 dur=4s begin=0s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 0.5, 1, 2, 3, 4, 5])"
+    }
+   ]
+  },
+  {
+   "name": "add-transform-rotate-rotate",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f><animateTransform attributeName=transform type=rotate from=\"0 20 20\" to=\"90 20 20\" dur=4s /><animateTransform attributeName=transform type=rotate from=\"0 20 20\" to=\"90 20 20\" dur=4s additive=sum /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('transform')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "add-transform-accum-rotate",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f><animateTransform attributeName=transform type=rotate from=\"0 20 20\" to=\"90 20 20\" dur=2s repeatCount=3 accumulate=sum fill=freeze /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('transform')],[0, 1, 2, 3, 4, 5, 6, 7])"
+    }
+   ]
+  },
+  {
+   "name": "add-transform-accum-scale",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f><animateTransform attributeName=transform type=scale from=1 to=2 dur=2s repeatCount=3 accumulate=sum fill=freeze /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('transform')],[0, 1, 2, 3, 4, 5, 6, 7])"
+    }
+   ]
+  },
+  {
+   "name": "add-transform-by-sum",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f transform=\"scale(2)\"><animateTransform attributeName=transform type=translate by=\"10 0\" dur=4s additive=sum /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('transform')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "add-transform-three",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f><animateTransform attributeName=transform type=translate from=\"0 0\" to=\"40 0\" dur=4s additive=sum /><animateTransform attributeName=transform type=rotate from=\"0\" to=\"90\" dur=4s additive=sum /><animateTransform attributeName=transform type=skewX from=\"0\" to=\"30\" dur=4s additive=sum /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('transform')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "add-transform-attr-invalid",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f transform=\"bogus\"><animateTransform attributeName=transform type=translate from=\"0 0\" to=\"40 0\" dur=4s additive=sum /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('transform')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "set-no-to-fill",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><set attributeName=fill begin=1s dur=2s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('fill')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "set-no-to-opacity",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><set attributeName=opacity begin=1s dur=2s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('opacity')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "set-no-to-x",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><set attributeName=x begin=1s dur=2s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('x')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "set-empty-to",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><set attributeName=width to=\"\" begin=1s dur=2s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "animate-empty-from-to",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width from=\"\" to=\"\" dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "requiredfeatures-only",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width from=20 to=70 dur=4s requiredFeatures=\"http://www.w3.org/TR/SVG11/feature#Shape\" /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "systemlanguage-en",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width from=20 to=70 dur=4s systemLanguage=\"en\" /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "systemlanguage-de",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width from=20 to=70 dur=4s systemLanguage=\"de\" /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "systemlanguage-empty",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width from=20 to=70 dur=4s systemLanguage=\"\" /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "systemlanguage-en-us",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width from=20 to=70 dur=4s systemLanguage=\"en-US\" /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "systemlanguage-list",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width from=20 to=70 dur=4s systemLanguage=\"de, en\" /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "requiredextensions-nonempty",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width from=20 to=70 dur=4s requiredExtensions=\"http://example.org/x\" /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "requiredextensions-on-target",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f requiredExtensions=\"\" ><animate attributeName=width from=20 to=70 dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "percent-geometry-r",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><circle id=e cx=50 cy=50 r=10><animate attributeName=r from=10% to=30% dur=4s /></circle></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('r'),BB],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "percent-geometry-y",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20><animate attributeName=y from=10% to=30% dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('y')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "percent-static",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=10% height=20 fill=#00f /></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width')],[0])"
+    }
+   ]
+  },
+  {
+   "name": "percent-viewbox",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 viewBox=\"0 0 50 50\"><rect id=e width=10% height=10%><animate attributeName=width from=10% to=50% dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width'),C('height')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "cursor-pointer",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=cursor values=\"pointer;crosshair\" calcMode=discrete dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('cursor')],[0, 1, 2, 3])"
+    }
+   ]
+  },
+  {
+   "name": "cursor-static-attr",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f cursor=pointer></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('cursor')],[0])"
+    }
+   ]
+  },
+  {
+   "name": "font-size-em",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><text id=e x=10 y=20><animate attributeName=font-size from=1em to=3em dur=4s />Hi</text></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('font-size')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "stroke-width-units",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=stroke-width from=1 to=5mm dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('stroke-width')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "stroke-miterlimit",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=stroke-miterlimit from=1 to=9 dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('stroke-miterlimit')],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "lengths-rx-ry",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f rx=2><animate attributeName=rx from=2 to=10 dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('rx'),C('ry'),RC],[0, 2, 4])"
+    }
+   ]
+  },
+  {
+   "name": "x-negative-width",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff}svg{display:block}</style><svg id=s width=200 height=100 ><rect id=e x=10 y=10 width=20 height=20 fill=#00f ><animate attributeName=width from=20 to=-20 dur=4s /></rect></svg><script>\nconst Q = (s, root) => (root || document).querySelector(s);\n// Readers: attribute, computed style, bounding box, client rect.\nconst A = (n) => (e) => n + '=' + e.getAttribute(n);\nconst C = (n) => (e) => n + '=' + getComputedStyle(e).getPropertyValue(n);\nconst BB = (e) => { const b = e.getBBox(); return 'bbox=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 1000) / 1000).join(','); };\nconst RC = (e) => { const b = e.getBoundingClientRect(); return 'rect=' + [b.x, b.y, b.width, b.height].map((v) => Math.round(v * 100) / 100).join(','); };\nconst R = (v) => Math.round(v * 1e4) / 1e4;\n// Pauses the timeline of the svg and reads the properties at each time, one line per time.\nwindow.S = (sel, readers, times, svgSel) => {\n  const svg = Q(svgSel || 'svg');\n  const e = svg.querySelector(sel) || Q(sel);\n  svg.pauseAnimations();\n  return times.map((t) => { svg.setCurrentTime(t); return t + ': ' + readers.map((r) => r(e)).join(' | '); }).join('\\n');\n};\n</script>",
+   "measure": [
+    {
+     "js": "S('#e',[C('width'),RC],[0, 1, 2, 3, 4])"
+    }
+   ]
+  }
+ ]
+}

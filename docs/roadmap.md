@@ -9206,6 +9206,48 @@ probe keys: `now`, `now_frozen` (a fixed page clock in Chromium and swb) and
   machine).
 - Snapshots of all fixtures and layout tests: unchanged.
 
+#### Step 3b results (2026-12-04; ADR 0049 sections 4, 8 and 9; test `crates/engine/tests/smil.rs`)
+
+- `smil.json`: 282 of 311 cases equal (236 at 3a). `smil-clock.json`: 44 of 44
+  (also with `TZ=UTC`). New probe file `tools/probes/smil-3b.json` (96 cases,
+  three equal runs of Chromium): 91 of 96 equal.
+- What changed: typed values (`values.rs`: `Sampled`) and the animation
+  sandwich (`additive`, `accumulate`, `by` without `from`); colors (`paint.rs`:
+  sRGB, not premultiplied, 8-bit alpha, `currentColor`); lists of numbers
+  (`stroke-dasharray`, `points`); path data `d` (`path.rs`, also its computed
+  value); keyword switches (`visibility`, `display`, `fill-rule`: at half for
+  `from`-`to`, at equal parts for `values`); `set` without `to`; `cursor`;
+  `systemLanguage` and `requiredExtensions`; percentages of `width` and
+  `height` in `getComputedStyle()` (also of static attributes); the value
+  under a `to` or `by` animation read from the `style` attribute, the
+  ancestors and the initial values (`underlying_text`).
+- Departures of `smil.json` (29, each with a reason in `SMIL_DEPARTURES`): not
+  in M17 (`paced` and `spline`, syncbase, `min`, `max`, `animateMotion`, the
+  members of `SVGAnimationElement`, `animVal`, `getScreenCTM()`, `viewBox`,
+  `class`, `href`, `x` lists of text); no paint servers (`stop-color`,
+  `offset`, `gradientTransform`, mask, pattern); CSS geometry properties
+  (`rect { width: 50px !important }`); not SMIL (`transform-box: fill-box`, a
+  hidden ancestor's box, `switch`); the serialization of a `currentColor`
+  mix (`color(srgb ...)` against `rgb(...)`); the test's method (one case).
+  Of `smil-3b.json` 5: a color at an exact half of an 8-bit step (Chromium's
+  floats), `currentColor` serialization, `inherit` as a color, `flood-color`,
+  the `to` value under an author style rule.
+- Hostile cases: 11 new in `hostile_cases/smil.py` (19 in all): see
+  docs/testing.md. Two findings: a script that sets an attribute of an animation
+  element and reads a style at each step on a 10,000-element SVG cost 2.2 ms per
+  step, from a layout of the whole SVG that the attribute change dropped
+  (the attributes of animation elements are layout-free now: 0.6 ms) and from
+  reading all animation elements again at each seek (now the changed one only).
+  A generic cost remains (a `data-x` change and a style read cost 0.33 ms
+  with 10,000 elements). The whole set (684 cases): 648 ok, 33 skipped
+  (media), the known failure `nest-div-100000`, `color-mix-200000-distinct-colors`
+  over its memory limit (as at the base), and `append-focus-loop-js-on`, which
+  took more than 5 s while a snapshot ran beside it and passes alone (3.4 s,
+  the same with the base binary).
+- Snapshots of all fixtures and layout tests (390 files): unchanged.
+- The clock's frame cost: `--frame-loop-ms 3000` on the clock page, before and
+  after: 180 frames, 0.32 s of CPU, equal.
+
 Then the maintenance of M17.
 
 ### After M17 (owner, 2026-12-04)
@@ -9230,12 +9272,45 @@ Then the maintenance of M17.
 
 ## Backlog from M17
 
-- SMIL (M17 step 3a, ADR 0049): the departures of `SMIL_DEPARTURES` in
-  `crates/engine/tests/smil.rs` are step 3b. Beyond 3b: a geometry
-  animation lays out the whole page in each frame (rebuild only the SVG
-  content); the underlying value of `to` and `by` animations is the
-  attribute, not the cascaded value; SMIL animations off screen still ask
-  for frames (no viewport test as ADR 0044 section 8).
+- SMIL (M17 step 3b review): the underlying value of a `to` or `by`
+  animation is read once, when the animation element is read
+  (`function_of`, `underlying_text` in `crates/style/src/smil/document.rs`);
+  a later change of the target's attribute, `style` attribute or an
+  ancestor does not reach it (`<rect fill=red>` with `<animate to=blue>`,
+  `setAttribute('fill', 'lime')` at 5 s keeps the mix with red). Mark the
+  target's animations dirty on such a change, or read the value in
+  `compute`, as the additive path does. Not measured in Chromium. The
+  clock does not need it (its theme changes CSS).
+- SMIL (M17 step 3b review, small): `Paint::lerp` (`smil/paint.rs`)
+  returns the mix and drops the other operand when one side is a `Mix`
+  (rare; undocumented); the layout-free check of animation-element
+  attributes in `crates/style/src/dom_changes.rs` lists the element names
+  instead of using `is_smil_element`; no unit test that an `href` change
+  on an animation element restyles the old and the new target.
+- SMIL (M17 step 3b, ADR 0049): the departures of `SMIL_DEPARTURES` and
+  `SMIL_3B_DEPARTURES` in `crates/engine/tests/smil.rs`, each with a reason,
+  in the order of the likely need: CSS geometry properties on SVG shapes
+  (`width`, `height`, `r`, `x`, ... as properties with author rules and
+  `!important`; swb's layout reads the attributes); the cascaded value under
+  a `to` or `by` animation (swb reads the `style` attribute, the attribute,
+  the ancestors and the initial value, not author rules); `transform-box:
+  fill-box` and `transform-origin` of SVG elements; the animation of `class`,
+  `href` and `viewBox`; the position lists of `text`; `calcMode` `paced` and
+  `spline`, syncbase and event times, `min`, `max`, `animateMotion`, the
+  members of `SVGAnimationElement` and `animVal`; the computed value of a
+  `currentColor` mix as `rgb(...)`; `inherit` as a color value; paint
+  servers (with the M13 backlog). A geometry animation lays out the whole
+  page in each frame (rebuild only the SVG content); SMIL animations off
+  screen still ask for frames (no viewport test as ADR 0044 section 8).
+- Script cost (M17 step 3b): the clock's `update()` (a new SVG by `innerHTML`
+  in a shadow root and its styles) costs 2.7 ms at the 400th call and 5.7 ms
+  at the 2,000th in a loop of clicks, with and without the animation elements:
+  the cost grows with the number of calls (1,000 clicks 3.8 s, 100,000 clicks
+  about 10 minutes). Chromium's is flat. Find the growing structure (the
+  removed nodes in the arena, a list of owners or records).
+- Script cost (M17 step 3b): an attribute change and a style read on a
+  document with 10,000 SVG elements cost 0.33 ms each (a loop of 100,000 takes
+  33 s), also for an attribute that nothing reads (`data-x`).
 - `getComputedStyle` (M17 step 3a review): the `transform` of an SVG
   element other than `<svg>` is a `matrix()` computed with a reference box
   of zero size, so a percentage in `translate` gives 0; Chromium uses the

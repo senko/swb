@@ -228,3 +228,71 @@ fn many_animations_and_hostile_times() {
     smil.set_current_time(s, f32::NAN, 0.0);
     assert_eq!(smil.current_time(s, 0.0), 0.0);
 }
+
+/// The value of `name` of the element `target` at the timeline time `t`
+/// (seconds) of a document that starts its timeline at page time 0.
+fn at(html: &str, target: &str, name: &str, t: f64) -> Option<String> {
+    let (doc, mut smil) = fixture(html);
+    smil.refresh(&doc, 0.0, &shown, true);
+    smil.refresh(&doc, t * 1000.0, &shown, true);
+    value(&smil, id(&doc, target), name)
+}
+
+#[test]
+fn additive_animations_add_to_the_value_under_them() {
+    // Two additive animations and the attribute: 20 + 35 + 50 (measured:
+    // `additive-two-animations-sum`, 105 at 2 s).
+    let html = "<svg><rect id=e width=20><animate attributeName=width from=10 to=60 dur=4s \
+                additive=sum /><animate attributeName=width from=0 to=100 dur=4s additive=sum />\
+                </rect></svg>";
+    assert_eq!(at(html, "e", "width", 2.0).as_deref(), Some("105"));
+    // A `set` above an additive animation replaces the sum; below it, it is
+    // the value that the animation adds to.
+    let html = "<svg><rect id=e width=20><set attributeName=width to=100 dur=3s />\
+                <animate attributeName=width from=0 to=40 begin=1s dur=4s additive=sum />\
+                </rect></svg>";
+    assert_eq!(at(html, "e", "width", 2.0).as_deref(), Some("110"));
+    assert_eq!(at(html, "e", "width", 0.5).as_deref(), Some("100"));
+    // An animation that does not add replaces the ones under it.
+    let html = "<svg><rect id=e width=20><animate attributeName=width from=0 to=40 dur=4s \
+                additive=sum /><animate attributeName=width from=5 to=5 dur=4s /></rect></svg>";
+    assert_eq!(at(html, "e", "width", 2.0).as_deref(), Some("5"));
+}
+
+#[test]
+fn accumulation_and_transform_sums() {
+    let html = "<svg><rect id=e width=20><animate attributeName=width from=20 to=60 dur=4s \
+                repeatCount=3 accumulate=sum fill=freeze /></rect></svg>";
+    assert_eq!(at(html, "e", "width", 6.0).as_deref(), Some("100"));
+    assert_eq!(at(html, "e", "width", 20.0).as_deref(), Some("180"));
+    let html = "<svg><rect id=e transform='translate(0 30)'><animateTransform \
+                attributeName=transform type=translate from='0 0' to='100 0' dur=4s \
+                additive=sum /></rect></svg>";
+    assert_eq!(
+        at(html, "e", "transform", 2.0).as_deref(),
+        Some("matrix(1 0 0 1 50 30)")
+    );
+}
+
+#[test]
+fn values_by_shape() {
+    let colors = "<svg><rect id=e fill=#00f><animate attributeName=fill from=red to=blue \
+                  dur=4s /></rect></svg>";
+    assert_eq!(
+        at(colors, "e", "fill", 2.0).as_deref(),
+        Some("rgba(128, 0, 128, 1)")
+    );
+    let dashes = "<svg><line id=e><animate attributeName=stroke-dasharray from='0 20' \
+                  to='20 0' dur=4s /></line></svg>";
+    assert_eq!(
+        at(dashes, "e", "stroke-dasharray", 1.0).as_deref(),
+        Some("5, 15")
+    );
+    let path = "<svg><path id=e d='M0 0 L10 0'><animate attributeName=d from='M0 0 L10 0' \
+                to='m0 0 l30 0' dur=4s /></path></svg>";
+    assert_eq!(at(path, "e", "d", 2.0).as_deref(), Some("M 0 0 L 20 0"));
+    // Conditional processing attributes: no effect.
+    let language = "<svg><rect id=e width=20><animate attributeName=width from=20 to=70 \
+                    dur=4s systemLanguage=en /></rect></svg>";
+    assert_eq!(at(language, "e", "width", 2.0), None);
+}

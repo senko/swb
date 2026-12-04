@@ -67,6 +67,8 @@ pub(crate) enum Sample {
     /// of the animation among the animations of one attribute).
     Effect {
         progress: f64,
+        /// The number of the repeat (0 for the first), for `accumulate`.
+        iteration: f64,
         begin: f64,
         /// True while the interval is active (not frozen).
         active: bool,
@@ -137,8 +139,10 @@ impl Timing {
         };
         if t < end {
             let progress = self.dur.map_or(0.0, |d| fraction((t - begin) % d, d));
+            let iteration = self.dur.map_or(0.0, |d| count(((t - begin) / d).floor()));
             return Sample::Effect {
                 progress,
+                iteration,
                 begin,
                 active: true,
             };
@@ -158,8 +162,19 @@ impl Timing {
                 fraction(rest, d)
             }
         });
+        // The repeat that the frozen value ends.
+        let iteration = self.dur.map_or(0.0, |d| {
+            let length = end - begin;
+            let whole = (length / d).floor();
+            count(if length % d == 0.0 && length > 0.0 {
+                whole - 1.0
+            } else {
+                whole
+            })
+        });
         Sample::Effect {
             progress,
+            iteration,
             begin,
             active: false,
         }
@@ -197,10 +212,24 @@ impl Timing {
         }
     }
 
+    /// The timing with no interval (a placeholder).
+    pub(crate) fn never() -> Timing {
+        Timing {
+            intervals: Vec::new(),
+            dur: None,
+            freeze: false,
+        }
+    }
+
     /// True if the animation has no interval.
     pub(crate) fn is_never(&self) -> bool {
         self.intervals.is_empty()
     }
+}
+
+/// A repeat number: at least 0, 0 for one that is not finite.
+fn count(n: f64) -> f64 {
+    if n.is_finite() { n.max(0.0) } else { 0.0 }
 }
 
 /// `rest / d` in 0 to 1; 0 for a value that is not finite (a huge time
