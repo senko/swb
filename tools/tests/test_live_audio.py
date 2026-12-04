@@ -2,7 +2,9 @@
 console parser of the GUI run (no swb, no network)."""
 
 import json
+import shutil
 import struct
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -18,9 +20,10 @@ from swbtools.live_audio import (
     read_marks,
     run_headless,
 )
-from swbtools.live_gui import _silent_report, media_log_lines, parse_marks
+from swbtools.live_gui import _silent_report, cache_series, media_log_lines, parse_marks
 from swbtools.live_stream import Plan, Recording
 from swbtools.media_gui import parse_case
+from swbtools.procsample import snapshot
 
 
 def sample(t: int, ct: float, rs: int = 4, paused: bool = False, end: float | None = None) -> dict:
@@ -230,3 +233,98 @@ def test_live_analyze_prints_the_analysis_and_the_events(
     assert args.func(args) == 2
     args = build_parser().parse_args(["live-analyze", str(tmp_path / "missing.json")])
     assert args.func(args) == 2
+
+
+def run_page_in_node(html: str, ticks: int, tick_ms: int) -> dict:
+    """Runs the script of the page in node with a fake `Audio` (fires `timeupdate` and
+    `progress` at each tick, `playing` once), a fake clock and a fake console; the answer
+    is `{m: window.__m, console: the livemark lines}`."""
+    script = html.split("<script>", 1)[1].split("</script>", 1)[0]
+    driver = (
+        "const vm=require('vm');let clock=0;const timers=[];const lines=[];const L={};\n"
+        "class A{constructor(u){this.currentTime=0;this.readyState=4;this.networkState=2;"
+        "this.paused=false;this.ended=false;this.duration=NaN;"
+        "this.buffered={length:1,start:()=>0,end:()=>this.currentTime+30};"
+        "this.seekable={length:0};this.L={};globalThis.__a=this}\n"
+        "addEventListener(e,f){(this.L[e]=this.L[e]||[]).push(f)}\n"
+        "fire(e){(this.L[e]||[]).forEach(f=>f())}\n"
+        "play(){return Promise.resolve()}}\n"
+        "const sandbox={Audio:A,console:{warn:s=>lines.push(s)},"
+        "Date:{now:()=>clock},setInterval:(f,ms)=>timers.push([f,ms]),"
+        "document:{addEventListener:()=>{}}};sandbox.window=sandbox;\n"
+        "vm.createContext(sandbox);\n"
+        f"vm.runInContext({json.dumps(script)},sandbox);\n"
+        "const a=globalThis.__a;a.fire('playing');\n"
+        f"for(let i=0;i<{ticks};i++){{clock+={tick_ms};a.currentTime+={tick_ms}/1000;"
+        "a.fire('timeupdate');a.fire('progress');timers.forEach(([f])=>f())}\n"
+        "setTimeout(()=>console.log(JSON.stringify({m:sandbox.__m,console:lines})),0)\n"
+    )
+    done = subprocess.run(["node", "-e", driver], capture_output=True, text=True, check=True)
+    return json.loads(done.stdout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_lean_page_keeps_no_history() -> None:
+    """Ten minutes of 1 s samples, `timeupdate` and `progress` at each: the lean page keeps
+    the last sample, only the `playing` event, the counts of all, and writes one sample per
+    minute and no quiet event; the page of the other runs keeps everything."""
+    html = page_html("http://x/s", 1000, click=False, console=True, lean=True)
+    lean = run_page_in_node(html, 600, 1000)
+    assert lean["m"]["s"] == []
+    assert lean["m"]["last"]["ct"] == 600.0
+    assert [e["e2"] for e in lean["m"]["ev"]] == ["playing"]
+    assert lean["m"]["n"]["timeupdate"] == 600 and lean["m"]["n"]["progress"] == 600
+    kinds = [json.loads(line.removeprefix("livemark "))["k"] for line in lean["console"]]
+    assert kinds.count("s") == 10  # at 1 s, 61 s, ..., 541 s
+    assert "timeupdate" not in "".join(lean["console"])
+    assert "progress" not in "".join(lean["console"])
+    assert kinds.count("ev") == 1
+    full = run_page_in_node(page_html("http://x/s", 1000, console=True), 600, 1000)
+    assert len(full["m"]["s"]) == 600 and len(full["m"]["ev"]) == 1201
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node")
+def test_the_bare_page_has_no_listener_and_no_sampler() -> None:
+    html = page_html("http://x/s", 1000, click=False, console=True, bare=True)
+    bare = run_page_in_node(html, 120, 1000)
+    assert bare["m"]["ev"] == [] and bare["m"]["s"] == [] and bare["m"]["n"] == {}
+    kinds = [json.loads(line.removeprefix("livemark "))["k"] for line in bare["console"]]
+    assert kinds == ["click", "play"]
+    assert bare["m"]["play"] == "resolved"
+
+
+def test_the_lean_option_reaches_the_live_setup() -> None:
+    from swbtools.cli import build_parser
+    from swbtools.live_gui import LiveSetup
+
+    args = build_parser().parse_args(["media-gui", "live:playing:full:60", "--lean"])
+    assert args.lean is True
+    assert build_parser().parse_args(["media-gui", "live:playing:full:60"]).lean is False
+    args = build_parser().parse_args(["media-gui", "live:playing:full:60", "--bare"])
+    assert args.bare is True and args.lean is False
+    assert LiveSetup().lean is False and LiveSetup().bare is False
+    assert "const BARE=true" in page_html("x", bare=True)
+    assert "const LEAN=false" in page_html("x")
+    assert "const LEAN=true" in page_html("x", lean=True)
+
+
+def test_the_cache_lines_of_the_log_give_the_series() -> None:
+    lines = [
+        "[2026-12-04T10:00:03Z DEBUG swb_net::media::job] media cache 131072 B "
+        "(limit 4294967296 B, peak 196608 B, read at 40000) http://127.0.0.1:1/s\n",
+        "[2026-12-04T10:01:03Z DEBUG swb_net::media::job] media cache 2162688 B "
+        "(limit 4294967296 B, peak 2228224 B, read at 1900000) http://127.0.0.1:1/s\n",
+        "[2026-12-04T10:01:03Z DEBUG swb_net::media] media read waited 1200 ms\n",
+    ]
+    series = cache_series(lines)
+    assert [s["bytes"] for s in series] == [131072, 2162688]
+    assert series[1]["read"] == 1900000 and series[0]["at"] == "2026-12-04T10:00:03Z"
+
+
+def test_snapshot_reads_the_memory_of_a_process_and_survives_a_gone_one() -> None:
+    import os
+
+    now = snapshot(os.getpid())
+    assert now["rss_mib"] and now["rss_mib"] > 1
+    assert now["pss_mib"] is None or now["pss_mib"] > 1
+    assert snapshot(2**22 + 12345) == {"rss_mib": 0.0, "pss_mib": None}

@@ -352,6 +352,8 @@ def cmd_media_gui(args: argparse.Namespace) -> int:
             url=args.live_url,
             page=args.live_page,
             click=click,
+            lean=args.lean,
+            bare=args.bare,
         )
         options.live_runner = live_runner(setup)
     return media_gui(cases, options, args.check, args.json)
@@ -1149,6 +1151,19 @@ def build_parser() -> argparse.ArgumentParser:
         default=pw_private.QUANTUM,
         help="with --audio pw-private: the daemon's cycle in frames (default 512; a Bluetooth "
         "sink has 1024 to 8192)",
+    )
+    p.add_argument(
+        "--lean",
+        action="store_true",
+        help="the live cases: the tool's page keeps no history (the last sample and the "
+        "events except progress, suspend and timeupdate) and writes one sample per minute "
+        "to the console, so that a long run measures the browser, not the page",
+    )
+    p.add_argument(
+        "--bare",
+        action="store_true",
+        help="the live cases: the tool's page has no listener and no sampler (no media "
+        "analysis; the memory of the browser with the least page activity)",
     )
     p.add_argument("--live-url", help="the live cases: play this stream URL (network)")
     p.add_argument(

@@ -35,6 +35,17 @@ SKIP_S = 15.0
 and the burst arrives."""
 
 
+def snapshot(pid: int) -> dict[str, float | None]:
+    """The resident memory and the PSS of a process now, in MiB: one reading outside a
+    `ProcessSampler`, for example before the click of a run. `pss_mib` is `None` when it
+    cannot be read; a process that has gone gives `rss_mib` 0.0 and `pss_mib` `None`."""
+    pss = pss_kib(pid)
+    return {
+        "rss_mib": round(status_kib(pid, "VmRSS") / 1024, 1),
+        "pss_mib": None if pss is None else round(pss / 1024, 1),
+    }
+
+
 class ProcessSampler:
     """Samples the CPU time, the resident memory and the CPU time by thread of a process
     every `interval` seconds in a thread, until `stop`."""

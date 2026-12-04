@@ -8747,7 +8747,55 @@ Steps:
        works item 5 in step 4.
      - `swbtools live-cases` 61 of 61; hostile media set 41 of 41; works
        item 3 holds (239 ms, 1,024 ms, no stall).
-4. The exit test of M16, then the maintenance.
+4. The exit test of M16, in two parts, then the maintenance:
+   - 4a (`measurer`, on a quiet machine): the long runs. Item 2: three
+     GUI runs of 10 minutes with sound on the private daemon (the
+     recording with the burst, without it, and with a pause of 5 s),
+     each record checked by the gap finder; the stalls of the test
+     streams without a burst against Chromium's answers. Item 3: click
+     to `playing`, three runs each, headless and GUI. Item 5: swb's CPU
+     from the three GUI runs (the worst plus 25 %, floor 1 % of a core);
+     one GUI run of 30 minutes on the looped recording (memory and `Pss`
+     at 10 and 30 minutes, the cache from the bytes received, CPU,
+     `ct_rate`, the record) and Chromium's tree on the same 30 minutes.
+   - 4b (`implementer`): the exit test file (one module per works item,
+     naming the tests, probe files and runs that cover it, and new tests
+     for the gaps), the other targets with JavaScript on and off against
+     the M15 end, the build without media, and the verdict per item.
+     Then the owner listens to the station in the GUI.
+
+     4a, 4a2 and 4b done (2026-12-04):
+     - 4a: item 2 met (the three GUI runs: 0 silent runs, 0 jumps, 0
+       stalls, `ct_rate` 1.0; the test streams without a burst: 0
+       stalls, Chromium 1 and 2). Item 3 met (`playing` at 238, 239 and
+       238 ms with the burst, 1,024 ms without, headless; 242 and 1,025
+       ms in the GUI). Item 5's CPU met (0.33 % of a core over 30
+       minutes; Chromium's tree 1.28 %). Memory minus the cache rose
+       10.8 MiB between 10 and 30 minutes, in steps.
+     - 4a2 (`implementer`): the rise came from the tool's page, not from
+       swb. With `media-gui live:... --bare` (a page without listeners
+       and sampler), PSS minus the cache is 98.1 MiB at 10 minutes and
+       99.4 MiB at 29 (+1.3); 75.2 MiB before the click; the cache 18.9
+       and 54.6 MiB (a `debug!` line of `job.rs`, once a minute; cap 64
+       MiB at about 34 minutes). With `--lean` (the page reads the
+       element every second, keeps no history) +9.3 MiB in steps
+       (backlog). The old page sampled every 2.57 s and kept every
+       `timeupdate` and `progress` event.
+     - 4b (`implementer`): the exit test
+       `crates/automation/tests/m16_exit.rs` (a module per works item
+       with its map; guards: every named test exists, each of the 61
+       probe cases has an answer and an item, the 8 hostile live cases
+       are in the set). Verdicts (ADR 0047 "Implementation notes (M16
+       step 4b)"): met 1, 3, 5 (for the media path: a page with media
+       listeners rose 9.3 MiB, backlog), 8; met with listed departures 2
+       (`slow-link`: 12 stalls, Chromium 5), 4 (`waiting` 2.2 s later
+       at a long pause, `durationchange` early at the end, no reconnect
+       after a reset), 6, 7, 9 (the Socket.IO timeout, owner decision).
+       No score went down since the M15 end with JavaScript on or off
+       (ars-technica JS-on pixels 0.9980 to 0.9990; onefm geometry
+       0.9911 to 0.9978 from step 3c). Hostile sets: default 624 ok, the
+       known failure `nest-div-100000`, 33 media-only cases skipped;
+       media 41 of 41.
 
 ## Pending decisions
 
@@ -8834,6 +8882,23 @@ Steps:
   another host name on purpose). Chromium's console on the 1.fm replay
   now has `websocket error` lines (its `WebSocket` is refused); swb
   has none (no `WebSocket`, see above).
+- Memory (step 4a2): a page that reads a playing media element every
+  second (`buffered`, `seekable`) and handles its events grows swb by
+  0.3 to 0.5 MiB a minute, in steps (+9.3 MiB between minutes 10 and 29
+  in the GUI; headless the rise stops after 10 to 20 minutes). The same
+  page with a sampler 100 times faster does not grow 100 times faster,
+  so it looks like the garbage collector's pacing, not a leak; not
+  measured: whether the GUI run stops rising later. Low priority.
+- Memory (step 4a2): a transient of +12.5 MiB in the glibc heap (the
+  FFmpeg side) at about minute 16 of one headless run, gone the next
+  minute; step 4a's GUI run had +14 MiB at minute 16 and -9 at 21.
+  Cause not found (valgrind is too slow to reach minute 16; no
+  heaptrack). Next tool: a preload shim that logs allocations over 4
+  MiB with a backtrace, on a 20-minute headless run.
+- Tools (step 4b): `fixtures/scores.json` (the JS-off ratchet) is 0.0001
+  below the M15-end scores for 4 targets (`just update-scores` raises
+  it); the rise of ars-technica's JS-on pixels (0.9980 to 0.9990) is not
+  explained.
 
 ## Backlog from M15
 
@@ -11046,7 +11111,12 @@ Steps:
   alone, then 2 of 2) and `bbc.rs` "time limit exceeded" in the media
   tests (3 of 3 alone). M16 step 3c: `script_location.rs`
   `at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once
-  in the implementer's `just check` (passed alone 3 of 3 times).
+  in the implementer's `just check` (passed alone 3 of 3 times). M16
+  step 4: `slow_replay.rs` `an_abort_controller_cancels_a_late_fetch`
+  failed once in `just check-media-no-asan` with an empty log
+  (inferred: its `wait_until_idle` ends after 30 ms of real quiet,
+  which load can give before the abort's rejection runs); passed alone
+  2 of 2 and with its file once.
 - `:focus-visible`: in Chromium a Shift key alone sets the keyboard
   modality, Control and Alt alone do not; swb sets it for every key.
   No input path sends a modifier key alone today.

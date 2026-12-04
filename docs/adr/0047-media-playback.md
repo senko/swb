@@ -4716,3 +4716,35 @@ are in `docs/live-audio-diagnosis.md` 9.12), then run on swb (`swbtools live-cas
   `test_live_stream.py` (every form's head, the chunk framing, the last chunk, no last chunk after a reset),
   `test_probe_live.py` (the options, the committed forms file), `test_live_compare.py` (the answers file has
   every case; every departure names a case).
+
+## Implementation notes (M16 step 4b)
+
+The exit test of M16 and the verdict per works item (roadmap M16). The long runs are step 4a's and 4a2's (30 minutes
+of the station replay, memory of the tool's page); this step wrote the test, measured the other targets and ran the
+hostile sets.
+
+- **The exit test** `crates/automation/tests/m16_exit.rs` (in `swb-automation` with `onefm.rs`; it reads files, so it
+  runs in the default build and with media). One module per works item with the map in its docs (tests, probe cases,
+  tool runs with their numbers, hostile cases, departures, what no test checks). Three guards: every test that a
+  map names exists; the 61 probe cases (23 of `live-audio.json`, 38 of `live-forms.json`) each have an answer from
+  Chromium, are run by `live-cases` and belong to a works item; the eight hostile live cases are in the set. No
+  Chromium run was needed (no new measurement of Chromium).
+- **Verdicts.** Met: 1, 3, 5 (for the media path: the `--bare` page; a page with media listeners rose 9.3 MiB between
+  10 and 29 minutes, backlog), 8. Met with departures (each in its module and in `live_compare.DEPARTURES` or the
+  backlog): 2 (`slow-link`: 12 stalls against Chromium's 5; a link slower than the media), 4 (`waiting` 2.2 s later
+  at the long pause, `durationchange` early at the end, no reconnect), 6 (`buffered` up to 0.8 s further ahead,
+  `networkState` after a seek), 7 (a `Content-Length` that is a lie, the two cases with claimed ranges open at 2.0 s),
+  9 (the Socket.IO timeout message and the missing "now playing" data: owner decision, `WebSocket` for pages is in
+  the backlog).
+- **Numbers.** Item 3: `playing` 238, 239, 238 ms with the burst and 1,024 ms (x3) without it, headless; GUI 242 ms,
+  1,025 ms and 239 ms after the pause (limits 315 and 1,920 ms; Chromium 260 to 267 and 1,555 ms). Item 5 (the
+  `--bare` run of 4a2): PSS minus the cache 98.1 MiB at 10 minutes and 99.4 MiB at 29 (+1.3 MiB); 81 MiB above the
+  page at 29 minutes with a cache of 54.6 MiB (the run did not reach the cap of 64 MiB); CPU 0.33 % (Chromium's tree 1.28 %); `ct_rate` 1.0.
+- **The other targets** (default build, 299bacc against now): JavaScript off equal to the M15 end (`just compare`: ars
+  0.9992, bbc 0.9987, craigslist-posting 0.9995, github-swb 0.9992, hacker-news 0.9988, osm-zagreb 0.9993,
+  senko-net 0.9990, videojs 0.9999, wikipedia 0.9978/0.9949). JavaScript on: equal except ars-technica pixels
+  0.9980 to 0.9990 and onefm-chilloutlounge 0.9911 to 0.9978 (step 3c's `width: fit-content` fix); target 9 with media:
+  0.9300 / 0.9986 (`videojs`) and 0.9987 (`videojs-player`), as at the M15 end. No score went down.
+- **Hostile sets** (release builds of the step's tree): default 658 cases, 624 ok, 1 known failure
+  (`nest-div-100000`), 33 skipped (media only); media 41 of 41 (the eight live cases: 86 to 97 MiB, 277 MiB for the 40
+  streams). `swbtools live-cases` 61 of 61 with the listed departures.

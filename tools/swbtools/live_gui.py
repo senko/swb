@@ -43,7 +43,7 @@ from swbtools.media_gui import (
     start_swb,
 )
 from swbtools.media_gui_hero import read_wav, silent_runs
-from swbtools.procsample import AT_S, ProcessSampler, summarize
+from swbtools.procsample import AT_S, ProcessSampler, snapshot, summarize
 from swbtools.xinput import XDisplay
 
 log = logging.getLogger(__name__)
@@ -54,7 +54,35 @@ LONG_RUN_MS = 100.0
 TOOLBAR = 40
 """The height of the window's toolbar: a point of the viewport is this many pixels lower."""
 
+LEAN_SAMPLE_MS = 1000
+"""The page's sampling interval in a lean run (the console gets one sample per minute)."""
+
 _MARK = re.compile(r"livemark (\{.*\})")
+_CACHE = re.compile(r"media cache (\d+) B \(limit (\d+) B, peak (\d+) B, read at (\d+)\)")
+_STAMP = re.compile(r"^\[?(\d{4}-\d\d-\d\dT[\d:.]+Z?)")
+
+
+def cache_series(lines: list[str]) -> list[dict[str, Any]]:
+    """The byte source's cache sizes from the log's `media cache N B (...)` lines
+    (`crates/net/src/media/job.rs`, a `debug!` line per resource and minute, with
+    `--rust-log-extra swb_net::media=debug`): `bytes`, `limit`, `peak`, `read` (the read
+    position) and `at` (the line's time stamp, or `None`)."""
+    series = []
+    for line in lines:
+        match = _CACHE.search(line)
+        if match is None:
+            continue
+        stamp = _STAMP.match(line)
+        series.append(
+            {
+                "at": stamp[1] if stamp else None,
+                "bytes": int(match[1]),
+                "limit": int(match[2]),
+                "peak": int(match[3]),
+                "read": int(match[4]),
+            }
+        )
+    return series
 
 
 @dataclass
@@ -71,6 +99,13 @@ class LiveSetup:
     """Run this page (a real site: network) instead of the tool's page, and click at
     `click` (viewport pixels)."""
     click: tuple[int, int] | None = None
+    lean: bool = False
+    """The tool's page keeps no history (`live_audio.page_html(lean=True)`): the memory of
+    a long run is then the browser's. The analysis then has one sample per minute and
+    only the events that are not `progress`, `suspend` or `timeupdate`."""
+    bare: bool = False
+    """The tool's page has no listener and no sampler (`live_audio.page_html(bare=True)`):
+    no media analysis, the memory of the browser with the least page activity."""
 
 
 _RUNS = itertools.count(1)
@@ -134,10 +169,19 @@ def run_live(case: Case, options: Options, setup: LiveSetup) -> dict[str, Any]:
         server = LiveServer(recording, setup.plan).start()
         stream_url = server.url
     sample_ms = max(live_audio.SAMPLE_MS, int(seconds * 1000 / 700))
+    if setup.lean:
+        sample_ms = LEAN_SAMPLE_MS
     if setup.page is None:
         page = work / "live.html"
         page.write_text(
-            live_audio.page_html(stream_url or "", sample_ms, click=True, console=True),
+            live_audio.page_html(
+                stream_url or "",
+                sample_ms,
+                click=True,
+                console=True,
+                lean=setup.lean,
+                bare=setup.bare,
+            ),
             encoding="utf-8",
         )
         page_args = ["--js", f"file://{page}"]
@@ -165,6 +209,7 @@ def run_live(case: Case, options: Options, setup: LiveSetup) -> dict[str, Any]:
         time.sleep(3.0 if setup.page else 1.0)  # the page loads
         recorder = _start_recorder(options, work, stem)
         time.sleep(0.5)
+        result["before_click"] = snapshot(gui.pid)  # the loaded page, no stream yet
         x, y = setup.click if setup.click else CLICK
         t_click = monotonic()
         display.motion(x, y + (TOOLBAR if setup.click else 0))
@@ -209,6 +254,9 @@ def run_live(case: Case, options: Options, setup: LiveSetup) -> dict[str, Any]:
         else:  # a stream that is not the recording's: no reference, only the silent runs
             result["record"] = _silent_report(recorder[2])
     result["media_log"] = media_log_lines(lines)[:200]
+    result["cache"] = cache_series(lines)
+    result["lean"] = setup.lean
+    result["bare"] = setup.bare
     if server is not None and server.connections:
         result["server"] = [
             {

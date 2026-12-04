@@ -41,6 +41,10 @@ const CHUNK: usize = 32 * 1024;
 /// before it looks again (the page budget changes without a signal).
 const WAIT: Duration = Duration::from_millis(100);
 
+/// How often a running job writes the size of its cache to the log (a
+/// `debug!` line, for the memory measurements of `docs/testing.md`).
+const CACHE_REPORT: Duration = Duration::from_secs(60);
+
 /// The work of one epoch of a resource.
 pub(crate) struct Job {
     inner: Arc<Inner>,
@@ -136,6 +140,7 @@ impl Job {
         // The connection was lost and the next one continues the same seek:
         // the bytes that it discards count with those of the lost one.
         let mut retried = false;
+        let mut last_report = Instant::now();
         if self.first {
             let opened = self.open(0, true)?;
             let mut st = inner.lock();
@@ -155,6 +160,11 @@ impl Job {
             }
         }
         loop {
+            // Also while a stream waits (the `continue` below).
+            if last_report.elapsed() >= CACHE_REPORT {
+                last_report = Instant::now();
+                report_cache(inner);
+            }
             let (want, seekable) = {
                 let mut st = inner.lock();
                 if !self.current(&st) {
@@ -589,4 +599,24 @@ fn first_response(opened: &Opened) -> FirstResponse {
             }),
         Some(_) => FirstResponse::Stream,
     }
+}
+
+/// Writes the size of the cache to the log (`CACHE_REPORT`). The values are
+/// copied before the line is written, so a slow log never holds the lock
+/// that the reader needs.
+fn report_cache(inner: &Inner) {
+    if !log::log_enabled!(log::Level::Debug) {
+        return;
+    }
+    let (reserved, limit, peak, pos, url) = {
+        let st = inner.lock();
+        (
+            st.cache.reserved(),
+            st.cache.limit(),
+            st.cache.peak(),
+            st.pos,
+            st.final_url.clone(),
+        )
+    };
+    debug!("media cache {reserved} B (limit {limit} B, peak {peak} B, read at {pos}) {url}");
 }

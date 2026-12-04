@@ -4,6 +4,30 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-04: M16 step 4, the exit test
+
+- The long runs: three GUI runs of 10 minutes on the private PipeWire
+  daemon (with the burst, without it, with a pause of 5 s) play without
+  a gap; `playing` at 238 ms with the burst and 1,024 ms without; 0.33 %
+  of a core over 30 minutes (Chromium's tree 1.28 %).
+- Memory over 30 minutes: the first run rose 10.8 MiB beyond the stream
+  cache between minutes 10 and 30. A second run with a page that only
+  plays (no listeners, no polling) rose 1.3 MiB: swb's media path does
+  not leak. The rise came from the test page, which read the element
+  every second. That rise is not proportional to the page's work (100
+  times the polling rate does not grow 100 times faster), so it looks
+  like the garbage collector's pacing; backlog.
+- The exit test (`m16_exit.rs`) maps each works item to its tests, probe
+  cases and runs, and guards that every named test, probe case and
+  hostile case exists. Verdicts: met 1, 3, 5, 8; met with listed
+  departures 2, 4, 6, 7, 9; none missed. No other target's score went
+  down.
+- Learned: a memory measurement of a long run must use a page that
+  keeps no state of its own; the test page's history and its polling
+  were the largest growth in the run.
+- Next: the owner listens to the station in the GUI; then the
+  maintenance of M16.
+
 ## 2026-12-04: M16 step 3c, the 1.fm page on swb's replay
 
 - swb's replay can send the stream's requests to a local live server

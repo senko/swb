@@ -35,27 +35,50 @@ QUIET_IN_CONSOLE = ("timeupdate", "progress")
 """The events that the console does not get (the console log keeps 1000 lines)."""
 QUIET_EVENTS = ("progress", "suspend", "timeupdate")
 """The events that `event_lines` leaves out by default (they come in numbers)."""
+LEAN_CONSOLE_MS = 60_000
+"""The lean page (`page_html(lean=True)`) writes one sample to the console per this time."""
 STALL_MIN_MS = 400.0
 """A sample interval in which the media time moved less than this share of the wall
 time counts toward a stall; a run of such intervals longer than this is a stall."""
 
 
 def page_html(
-    url: str, sample_ms: int = SAMPLE_MS, click: bool = False, console: bool = False
+    url: str,
+    sample_ms: int = SAMPLE_MS,
+    click: bool = False,
+    console: bool = False,
+    lean: bool = False,
+    bare: bool = False,
 ) -> str:
     """The page of a live run: `new Audio(url)`, `volume`, `play()` at the load (or at
     a click: `click`, for the GUI's user activation), every media event and a sample
     of the element every `sample_ms`, in `window.__m`. With `console`, each mark is
     also written to the console as `livemark JSON`, so a run without the automation
-    server (the GUI with sound) has them in its log."""
+    server (the GUI with sound) has them in its log.
+
+    With `lean` the page keeps no history, so that a long run measures the browser and
+    not the page (M16 step 4a2): `window.__m.s` holds only the last sample (`last`),
+    `window.__m.ev` only the events that are not in `QUIET_EVENTS` (`n` counts all
+    events by name), and the console gets those events and one sample per
+    `LEAN_CONSOLE_MS`.
+
+    With `bare` the page has no listener and no sampler: `new Audio`, `volume`, `play()`
+    and the `click` and `play` marks only. A page that reads the element every second
+    and handles its events makes the engine's own garbage (the JavaScript heap grows in
+    steps and falls back), which a memory measurement of 30 minutes counts as the
+    browser's (step 4a2); the run has no media analysis, only the record's gaps."""
     events = json.dumps(EVENTS)
     return (
         "<!doctype html><meta charset=utf-8><title>live</title>"
         "<body><button id=b>play</button><script>\n"
-        "const m=window.__m={ev:[],s:[],play:null};\n"
+        "const m=window.__m={ev:[],s:[],play:null,n:{}};\n"
         "const T0=Date.now();const now=()=>Date.now()-T0;\n"
         f"const CONSOLE={json.dumps(console)};\n"
-        f"const QUIET={json.dumps(QUIET_IN_CONSOLE)};\n"
+        f"const LEAN={json.dumps(lean)};\n"
+        f"const BARE={json.dumps(bare)};\n"
+        f"const LEAN_MS={LEAN_CONSOLE_MS};\n"
+        f"const QUIET={json.dumps(QUIET_EVENTS if lean else QUIET_IN_CONSOLE)};\n"
+        "let lastOut=-1e9;\n"
         "const out=(k,o)=>{o.t=now();o.k=k;"
         "if(CONSOLE&&!QUIET.includes(o.e2))console.warn('livemark '+JSON.stringify(o))};\n"
         "let a=null;\n"
@@ -65,13 +88,15 @@ def page_html(
         "sk:Array.from({length:a.seekable.length},(_,i)=>[a.seekable.start(i),a.seekable.end(i)])});\n"
         "function start(){\n"
         f"  a=new Audio({json.dumps(url)});a.volume=0.8;\n"
-        f"  for(const e of {events})a.addEventListener(e,()=>{{"
+        f"  if(!BARE)for(const e of {events})a.addEventListener(e,()=>{{"
+        "m.n[e]=(m.n[e]||0)+1;if(LEAN&&QUIET.includes(e))return;"
         "const o=state();o.e2=e;m.ev.push(o);out('ev',o);o.t=now()});\n"
         "  out('click',{});m.t0=now();\n"
         "  a.play().then(()=>{m.play='resolved';out('play',{r:'resolved'})},"
         "e=>{m.play='rejected '+e;out('play',{r:'rejected '+e})});\n"
-        "  setInterval(()=>{const o=state();m.s.push(o);o.t=now();out('s',o)},"
-        f"{sample_ms});\n"
+        "  if(!BARE)setInterval(()=>{const o=state();o.t=now();\n"
+        "    if(LEAN){m.last=o;if(o.t-lastOut>=LEAN_MS){lastOut=o.t;out('s',o)}return}\n"
+        f"    m.s.push(o);out('s',o)}},{sample_ms});\n"
         "}\n"
         + ("document.addEventListener('click',start,{once:true});\n" if click else "start();\n")
         + "</script>\n"
