@@ -27,9 +27,10 @@
 //! percentages inside refer to the `viewBox`, else to the viewport). The
 //! shapes of a copy report the outermost `use` element for hit testing.
 //! `defs`, `clipPath` and the elements that only they refer to draw nothing
-//! themselves. Every other element draws nothing, with its subtree: `title`,
-//! `desc`, `style`, `metadata`, an unused `symbol`, nested `svg`, `text`,
-//! `foreignObject` and unknown elements.
+//! themselves. A `text` is a shape that draws its characters as outlines
+//! (`text.rs`, ADR 0050). Every other element draws nothing, with its
+//! subtree: `title`, `desc`, `style`, `metadata`, an unused `symbol`, nested
+//! `svg`, `foreignObject` and unknown elements.
 //!
 //! `clip-path: url(#id)` (`clip.rs`) refers to a `clipPath` element of
 //! the document, also in another `<svg>`. The references are resolved when
@@ -58,6 +59,7 @@
 mod clip;
 mod draw;
 mod path;
+mod text;
 mod viewport;
 
 use std::collections::HashMap;
@@ -117,6 +119,9 @@ pub struct SvgContent {
     pub(crate) preserve_aspect_ratio: PreserveAspectRatio,
     /// The groups and shapes in paint order.
     nodes: Vec<Node>,
+    /// True if a shape is a `<text>`: layout shapes its characters
+    /// ([`SvgContent::shaped`]).
+    has_text: bool,
 }
 
 /// A function that gives the new style of a group or shape of the content
@@ -133,6 +138,17 @@ impl SvgContent {
     /// transform rotates.
     pub(crate) fn replace_styles(&mut self, f: &mut StyleReplacer<'_>) -> Result<(), &'static str> {
         for node in &mut self.nodes {
+            if let Node::Shape(shape) = node
+                && let Geometry::Text(block) = &shape.geometry
+            {
+                // The pieces of a text hold their own styles.
+                let changes = f(shape.node, &shape.style).is_some()
+                    || block.styles().any(|(n, s)| f(n, s).is_some());
+                if changes {
+                    return Err("an SVG text changes its style");
+                }
+                continue;
+            }
             let (element, slot) = match node {
                 Node::BeginGroup(group) => (group.node, group.style.as_mut()),
                 Node::Shape(shape) => (shape.node, Some(&mut shape.style)),
@@ -163,9 +179,37 @@ impl SvgContent {
                 .style
                 .as_ref()
                 .is_some_and(|style| pred(group.node, style)),
-            Node::Shape(shape) => pred(shape.node, &shape.style),
+            Node::Shape(shape) => {
+                pred(shape.node, &shape.style)
+                    || match &shape.geometry {
+                        Geometry::Text(block) => block.styles().any(|(n, s)| pred(n, s)),
+                        _ => false,
+                    }
+            }
             Node::EndGroup => false,
         })
+    }
+
+    /// The content with the characters of its `<text>` elements shaped with
+    /// `fonts`; `content` itself without text. Layout calls it for each
+    /// layout of the box, so that a new font gives new glyphs.
+    pub(crate) fn shaped(
+        content: &Arc<SvgContent>,
+        fonts: &mut swb_text::FontContext,
+    ) -> Arc<SvgContent> {
+        if !content.has_text {
+            return Arc::clone(content);
+        }
+        let mut copy = SvgContent::clone(content);
+        let mut segments = text::MAX_OUTLINE_SEGMENTS;
+        for node in &mut copy.nodes {
+            if let Node::Shape(shape) = node
+                && let Geometry::Text(block) = &mut shape.geometry
+            {
+                Arc::make_mut(block).shape(fonts, &mut segments);
+            }
+        }
+        Arc::new(copy)
     }
 }
 
@@ -255,6 +299,9 @@ struct Shape {
     /// each paint.
     layered: bool,
     geometry: Geometry,
+    /// The `pathLength` attribute: the author's length of the path, which
+    /// scales the dashes (SVG 2 §8.9.2).
+    path_length: Option<f32>,
     /// The element, for the box dump and hit testing; `None` in the copy
     /// that a `use` draws.
     node: Option<NodeId>,
@@ -307,6 +354,8 @@ pub(crate) enum Geometry {
         x2: LengthPercentage,
         y2: LengthPercentage,
     },
+    /// `text`: its characters (`text.rs`).
+    Text(Arc<text::TextBlock>),
 }
 
 /// A limit that counts down and warns once when it acts.
@@ -356,6 +405,8 @@ pub(crate) struct SvgBudget {
     depth: Counter,
     layers: Counter,
     clip_layers: Counter,
+    /// The characters of `<text>` elements.
+    text_chars: Counter,
     /// The element for each `id` of the document, built when the first
     /// reference needs it.
     ids: Option<HashMap<Box<str>, NodeId>>,
@@ -375,6 +426,7 @@ impl Default for SvgBudget {
             depth: Counter::new(0),
             layers: Counter::new(MAX_LAYERS),
             clip_layers: Counter::new(MAX_CLIP_LAYERS),
+            text_chars: Counter::new(text::MAX_TEXT_CHARS),
             ids: None,
             clips: HashMap::new(),
             clip_stack: Vec::new(),
@@ -460,6 +512,7 @@ pub(crate) fn build(
             .map(viewport::preserve_aspect_ratio)
             .unwrap_or_default(),
         nodes: Vec::new(),
+        has_text: false,
     };
     let mut builder = Builder {
         doc,
@@ -472,6 +525,10 @@ pub(crate) fn build(
         hit: None,
     };
     builder.children(node, 0);
+    content.has_text = content
+        .nodes
+        .iter()
+        .any(|n| matches!(n, Node::Shape(s) if matches!(s.geometry, Geometry::Text(_))));
     content
 }
 
@@ -521,6 +578,7 @@ impl Builder<'_> {
             "path" | "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" => {
                 self.shape(node, e, style);
             }
+            "text" => self.text(node, e, style),
             _ => {}
         }
     }
@@ -736,17 +794,55 @@ impl Builder<'_> {
         let Some(geometry) = self.geometry(e, style.font_size) else {
             return;
         };
+        self.push_shape(node, e, style, geometry);
+    }
+
+    /// A `text` element: a shape that draws its characters.
+    fn text(&mut self, node: NodeId, e: &ElementData, style: &Arc<ComputedStyle>) {
+        if self.budget.shapes.left == 0 {
+            self.budget.shapes.warn(format_args!(
+                "inline SVG: more than {MAX_SHAPES} shapes in the document; the rest is \
+                 not drawn"
+            ));
+            return;
+        }
+        let block = self.text_geometry(node, e, style);
+        self.push_shape(node, e, style, Geometry::Text(Arc::new(block)));
+    }
+
+    /// Adds the shape `geometry` of element `e`, which counts against the
+    /// shape budget.
+    fn push_shape(
+        &mut self,
+        node: NodeId,
+        e: &ElementData,
+        style: &Arc<ComputedStyle>,
+        geometry: Geometry,
+    ) {
         self.budget.shapes.left -= 1;
-        let needs_layer = (style.opacity < 1.0 && has_two_paints(style)) || style.has_blend_mode();
+        // A translucent text is a group (as in `draw_shape`): its pieces
+        // can have their own paints.
+        let is_text = matches!(geometry, Geometry::Text(_));
+        let needs_layer =
+            (style.opacity < 1.0 && (is_text || has_two_paints(style))) || style.has_blend_mode();
         let layered = !needs_layer || self.budget.take_layer();
         let rotated = self.rotated;
         self.rotated |= rotates(style);
         let clip = self.clip_for(style);
         self.rotated = rotated;
+        // `pathLength` belongs to the shapes, not to text (SVG 2 §8.9.2).
+        let path_length = if is_text {
+            None
+        } else {
+            e.attr("pathLength")
+                .and_then(|v| v.trim().parse::<f32>().ok())
+                .filter(|v| v.is_finite() && *v > 0.0)
+        };
         self.nodes.push(Node::Shape(Box::new(Shape {
             style: Arc::clone(style),
             layered,
             geometry,
+            path_length,
             node: self.dom_node(node),
             clip,
             hit: self.hit,
@@ -881,7 +977,13 @@ fn is_negative(v: &LengthPercentage) -> bool {
 /// percentage of the SVG viewport; `None` if it is missing or invalid.
 /// `em` refers to the element's font size, `ex` is half of it.
 fn attribute_length(e: &ElementData, name: &str, font_size: f32) -> Option<LengthPercentage> {
-    let length = svgtypes::Length::from_str(e.attr(name)?.trim()).ok()?;
+    parse_length(e.attr(name)?, font_size)
+}
+
+/// A length in px or a percentage of the SVG viewport; `None` if `text` is
+/// not one.
+fn parse_length(text: &str, font_size: f32) -> Option<LengthPercentage> {
+    let length = svgtypes::Length::from_str(text.trim()).ok()?;
     if length.unit == svgtypes::LengthUnit::Percent {
         let n = length.number as f32;
         return n.is_finite().then(|| LengthPercentage::Percent(n / 100.0));

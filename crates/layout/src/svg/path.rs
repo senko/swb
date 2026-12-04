@@ -17,7 +17,7 @@ use std::sync::{Arc, OnceLock};
 use svgtypes::{PathParser, PathSegment as Token, PointsParser};
 
 use crate::bezier;
-use crate::geom::{KAPPA, Point, Rect};
+use crate::geom::{KAPPA, Matrix, Point, Rect};
 
 /// One segment of a path, in absolute user units.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,6 +64,24 @@ impl SvgPath {
             }
         }
         b.finish()
+    }
+
+    /// The path with each point moved by `m`, or `None` if a point is not
+    /// finite afterwards or no segment draws.
+    pub fn transformed(&self, m: &Matrix) -> Option<SvgPath> {
+        let map = |p: &Point| m.apply(*p);
+        let segments: Vec<PathSegment> = self
+            .segments
+            .iter()
+            .map(|s| match s {
+                PathSegment::MoveTo(p) => PathSegment::MoveTo(map(p)),
+                PathSegment::LineTo(p) => PathSegment::LineTo(map(p)),
+                PathSegment::QuadTo(c, p) => PathSegment::QuadTo(map(c), map(p)),
+                PathSegment::CubicTo(a, b, p) => PathSegment::CubicTo(map(a), map(b), map(p)),
+                PathSegment::Close => PathSegment::Close,
+            })
+            .collect();
+        SvgPath::from_segments(&segments)
     }
 
     /// The segments.

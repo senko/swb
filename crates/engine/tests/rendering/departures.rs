@@ -25,14 +25,14 @@ pub(crate) const SWB_VALUES: &[(&str, usize, &str, &str)] = &[
     (
         r"bbox",
         16,
-        r"[0, -10, 124, 75]",
-        r"swb has no box for SVG `text`, so the box of the `<svg>` leaves it out",
+        r"[0, -10, 124, 103]",
+        r"the box of SVG `text` differs from Chromium's (next entry), so the box of the `<svg>` is 0.5 lower",
     ),
     (
         r"bbox",
         17,
-        r"[0, 0, 0, 0]",
-        r"swb has no box for SVG `text`",
+        r"[5, 76, 25.7890625, 17]",
+        r"Chromium 148 gives [5, 75.5, 25.84375, 18]: it measures the font of SVG text at the size that the transform of the `<svg>` gives (ADR 0050) and includes the overhang of the ink",
     ),
     (
         r"length",

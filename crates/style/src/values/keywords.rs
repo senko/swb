@@ -1117,6 +1117,48 @@ keyword_enum! {
     default Miter
 }
 
+keyword_enum! {
+    /// The `text-anchor` property (SVG 2 §11.5.3): which point of a text
+    /// chunk sits at the `x` of the chunk.
+    TextAnchor {
+        Start = "start",
+        Middle = "middle",
+        End = "end",
+    }
+    default Start
+}
+
+keyword_enum! {
+    /// The `dominant-baseline` property (SVG 2 §11.10.2.2). `text-top` and
+    /// `text-bottom` are not valid in Chromium 148 (they compute to `auto`,
+    /// measured, `tools/probes/svg-text.json`).
+    DominantBaseline {
+        Auto = "auto",
+        Alphabetic = "alphabetic",
+        Ideographic = "ideographic",
+        Middle = "middle",
+        Central = "central",
+        Mathematical = "mathematical",
+        Hanging = "hanging",
+        TextBeforeEdge = "text-before-edge",
+        TextAfterEdge = "text-after-edge",
+        UseScript = "use-script",
+        NoChange = "no-change",
+        ResetSize = "reset-size",
+    }
+    default Auto
+}
+
+keyword_enum! {
+    /// The `vector-effect` property (SVG 2 §13.8, Chromium 148's keywords):
+    /// `non-scaling-stroke` strokes in the screen space.
+    VectorEffect {
+        None = "none",
+        NonScalingStroke = "non-scaling-stroke",
+    }
+    default None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

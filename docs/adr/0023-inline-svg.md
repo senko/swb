@@ -88,7 +88,7 @@ Drawn: `g` and `a` (groups), `path`, `rect`, `circle`, `ellipse`,
 subtree: `defs`, `clipPath`, `title`, `desc`, `metadata`,
 `symbol`, gradients, nested `svg`, `use`, `text`, `image`,
 `foreignObject`, unknown elements. (Part 2 draws `use` and applies
-`clip-path`.)
+`clip-path`; ADR 0050 draws `text`.)
 
 `<style>` elements in the SVG namespace do not draw, but they are
 document style sheets, like HTML `<style>` (measured, probe case

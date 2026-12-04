@@ -211,9 +211,28 @@ impl Rasterizer<'_> {
                 return;
             }
         }
-        let sk_stroke = skia_stroke(stroke, dash);
         let paint = solid_paint(color, anti_alias);
         let ts = skia_transform(&device);
+        let scale = matrix_scale(&device);
+        // A stroke wider than a pixel is made with finer offset curves than
+        // tiny-skia's own (see [`STROKE_RESOLUTION`]); a hairline is left to
+        // tiny-skia.
+        let outline = (stroke.width * scale > 1.0)
+            .then(|| stroke_outline(&sk_path, dash.as_ref(), stroke, scale))
+            .flatten();
+        if let Some(outline) = outline {
+            self.draw(bounds, |p, t, m| {
+                p.fill_path(
+                    &outline,
+                    &paint,
+                    tiny_skia::FillRule::Winding,
+                    t.pre_concat(ts),
+                    m,
+                );
+            });
+            return;
+        }
+        let sk_stroke = skia_stroke(stroke, dash);
         self.draw(bounds, |p, t, m| {
             p.stroke_path(&sk_path, &paint, &sk_stroke, t.pre_concat(ts), m);
         });
@@ -381,6 +400,42 @@ fn skia_stroke(stroke: &StrokeStyle, dash: Option<StrokeDash>) -> Stroke {
     }
 }
 
+/// The lowest resolution scale for the offset curves of a stroke. tiny-skia
+/// uses the scale of the transform (1 at the usual size), which approximates
+/// the offset curves with an error of up to a quarter pixel: a ring of
+/// radius 85 and width 3.5 had 3 % less ink than the exact one (Chromium
+/// 0.5 % less). With at least 4 the error is 0.06 % (measured,
+/// `tools/probes/svg-dash.json`, the clock's rings). A larger scale of the
+/// transform is used as it is, with no upper limit, so that a small
+/// `viewBox` drawn large keeps the detail that tiny-skia gives it. The
+/// dashes are cut at the scale of the transform: a finer measure of the
+/// curves moves the ends of the dashes away from Chromium's, which measures
+/// coarsely too (a circle of radius 110 is 0.1 % shorter).
+const STROKE_RESOLUTION: f32 = 4.0;
+
+/// The outline of the stroke of `path` (with `dash`), made as tiny-skia
+/// makes it but with the offset curves at the scale of the transform or
+/// [`STROKE_RESOLUTION`] if that is larger. `scale` is the largest scale of
+/// the transform. `None` if tiny-skia rejects the stroke.
+fn stroke_outline(
+    path: &Path,
+    dash: Option<&StrokeDash>,
+    stroke: &StrokeStyle,
+    scale: f32,
+) -> Option<Path> {
+    let measure = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let detail = measure.max(STROKE_RESOLUTION);
+    let plain = skia_stroke(stroke, None);
+    match dash {
+        Some(dash) => path.dash(dash, measure)?.stroke(&plain, detail),
+        None => path.stroke(&plain, detail),
+    }
+}
+
 /// The largest scale of `device`, to turn path units into device px.
 fn matrix_scale(device: &Matrix) -> f32 {
     device.a.hypot(device.b).max(device.c.hypot(device.d))
@@ -518,4 +573,101 @@ pub(super) fn skia_rule(rule: FillRule) -> tiny_skia::FillRule {
 
 pub(super) fn skia_transform(m: &Matrix) -> Transform {
     Transform::from_row(m.a, m.b, m.c, m.d, m.e, m.f)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The largest distance, in device px at `scale`, between the middle
+    /// of a segment of the outline and the nearer edge of the exact ring
+    /// (radius `r`, width `w`, centered at the origin).
+    fn ring_error(outline: &Path, radius: f32, width: f32, scale: f32) -> f32 {
+        let off_ring = |px: f32, py: f32| {
+            let dist = px.hypot(py);
+            let outer = (dist - (radius + width / 2.0)).abs();
+            let inner = (dist - (radius - width / 2.0)).abs();
+            outer.min(inner)
+        };
+        // The point at t = 0.5 of a quadratic and of a cubic Bézier.
+        let quad_mid = |p0: f32, c: f32, p1: f32| 0.25 * p0 + 0.5 * c + 0.25 * p1;
+        let cubic_mid =
+            |p0: f32, c1: f32, c2: f32, p1: f32| 0.125 * p0 + 0.375 * c1 + 0.375 * c2 + 0.125 * p1;
+        let mut cur = tiny_skia::Point::zero();
+        let mut worst = 0.0f32;
+        for segment in outline.segments() {
+            use tiny_skia::PathSegment as Seg;
+            let (mid, end) = match segment {
+                Seg::MoveTo(to) => (None, Some(to)),
+                Seg::LineTo(to) => (
+                    Some((f32::midpoint(cur.x, to.x), f32::midpoint(cur.y, to.y))),
+                    Some(to),
+                ),
+                Seg::QuadTo(ctrl, to) => (
+                    Some((quad_mid(cur.x, ctrl.x, to.x), quad_mid(cur.y, ctrl.y, to.y))),
+                    Some(to),
+                ),
+                Seg::CubicTo(c1, c2, to) => (
+                    Some((
+                        cubic_mid(cur.x, c1.x, c2.x, to.x),
+                        cubic_mid(cur.y, c1.y, c2.y, to.y),
+                    )),
+                    Some(to),
+                ),
+                Seg::Close => (None, None),
+            };
+            if let Some((mx, my)) = mid {
+                worst = worst.max(off_ring(mx, my));
+            }
+            if let Some(to) = end {
+                cur = to;
+            }
+        }
+        worst * scale
+    }
+
+    /// A circle of four cubic Béziers (about 0.03 % of `r` from the exact
+    /// circle at most), so that the test measures the stroke and not the
+    /// circle: `PathBuilder::from_circle` approximates the circle with a
+    /// tolerance in path units, which is coarse for a small circle drawn
+    /// large.
+    fn circle(r: f32) -> Path {
+        let k = 0.552_284_8 * r;
+        let mut b = PathBuilder::new();
+        b.move_to(r, 0.0);
+        b.cubic_to(r, k, k, r, 0.0, r);
+        b.cubic_to(-k, r, -r, k, -r, 0.0);
+        b.cubic_to(-r, -k, -k, -r, 0.0, -r);
+        b.cubic_to(k, -r, r, -k, r, 0.0);
+        b.close();
+        b.finish().expect("a circle")
+    }
+
+    fn ring_outline(r: f32, w: f32, scale: f32) -> Path {
+        let circle = circle(r);
+        let style = StrokeStyle {
+            width: w,
+            cap: StrokeLinecap::Butt,
+            join: StrokeLinejoin::Miter,
+            miter_limit: 4.0,
+            dashes: None,
+            dash_offset: 0.0,
+        };
+        stroke_outline(&circle, None, &style, scale).expect("an outline")
+    }
+
+    /// A ring in a small `viewBox` drawn large (review of M17 step 2): the
+    /// outline keeps the detail of the transform's scale at any size, and
+    /// at least that of [`STROKE_RESOLUTION`] at the usual size.
+    #[test]
+    fn stroke_outlines_keep_their_detail_at_every_scale() {
+        for scale in [1.0, 4.0, 100.0, 1000.0] {
+            let outline = ring_outline(0.4 * 500.0 / scale, 0.02 * 500.0 / scale, scale);
+            let error = ring_error(&outline, 0.4 * 500.0 / scale, 0.02 * 500.0 / scale, scale);
+            assert!(
+                error < 0.1,
+                "scale {scale}: the outline is {error} px off the ring"
+            );
+        }
+    }
 }

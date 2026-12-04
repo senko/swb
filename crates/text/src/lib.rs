@@ -38,7 +38,7 @@ pub use itemize::FontRun;
 pub use linebreak::{BreakKind, BreakRules, WordBreak, line_breaks};
 pub use metrics::FontMetrics;
 pub use query::{FamilyName, FontQuery, FontStyle, GenericFamily, GenericFamilyMap};
-pub use raster::GlyphMask;
+pub use raster::{GlyphMask, OutlineSegment};
 pub use shape::{Direction, Feature, ShapeOptions, ShapedGlyph, ShapedRun, context_around};
 pub use web::{MAX_FACES_PER_FAMILY, WebFaceId, WebFontFace, WebFontSet, WebFontStyle};
 

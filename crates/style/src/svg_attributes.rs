@@ -11,7 +11,10 @@
 //! Supported: the fill and stroke properties (`fill`, `fill-opacity`,
 //! `fill-rule`, `stroke`, `stroke-*`), `clip-path`, `clip-rule`,
 //! `opacity`, `display`, `visibility`, `pointer-events`,
-//! `shape-rendering`, `color`, `overflow`, `transform` (in the SVG syntax of
+//! `shape-rendering`, the text properties (`font-family`, `font-size`,
+//! `font-style`, `font-weight`, `font-stretch`, `letter-spacing`,
+//! `word-spacing`, `text-anchor`, `dominant-baseline`), `vector-effect`,
+//! `color`, `overflow`, `transform` (in the SVG syntax of
 //! the attribute, parsed by `svgtypes`), and `width` and `height` of
 //! `svg` elements. The geometry attributes of shapes (`x`, `r`, `d`, ...)
 //! are read by layout, not mapped to properties.
@@ -36,9 +39,14 @@ const PROPERTY_ATTRIBUTES: &[&str] = &[
     "clip-rule",
     "color",
     "display",
+    "dominant-baseline",
     "fill",
     "fill-opacity",
     "fill-rule",
+    "font-family",
+    "font-stretch",
+    "font-style",
+    "font-weight",
     "opacity",
     "overflow",
     "pointer-events",
@@ -51,8 +59,14 @@ const PROPERTY_ATTRIBUTES: &[&str] = &[
     "stroke-miterlimit",
     "stroke-opacity",
     "stroke-width",
+    "text-anchor",
+    "vector-effect",
     "visibility",
 ];
+
+/// The presentation attributes whose value is a length, where a number
+/// without a unit means px (SVG 2 §6.6; CSS rejects such a value).
+const LENGTH_ATTRIBUTES: &[&str] = &["font-size", "letter-spacing", "word-spacing"];
 
 /// Appends the declarations of the presentation attributes of SVG element
 /// `e` to `out`. `cx` is the author parser context of the document.
@@ -75,6 +89,10 @@ pub(crate) fn collect_svg_hints(
         if PROPERTY_ATTRIBUTES.contains(&name) {
             let tokens: Vec<ComponentValue> = parse_component_values(value);
             parse_declaration(name, &tokens, &cx, out);
+        } else if LENGTH_ATTRIBUTES.contains(&name) {
+            let text = unitless_as_px(value);
+            let tokens: Vec<ComponentValue> = parse_component_values(&text);
+            parse_declaration(name, &tokens, &cx, out);
         } else if name == "transform" {
             if let Some(matrix) = parse_transform_attribute(value) {
                 out.push(PropertyDeclaration::Value(LonghandValue::Transform(
@@ -91,6 +109,23 @@ pub(crate) fn collect_svg_hints(
                 LonghandValue::Height(size)
             }));
         }
+    }
+}
+
+/// `value` with `px` added if it is a plain number (`13` is `13px`); other
+/// values are unchanged.
+fn unitless_as_px(value: &str) -> String {
+    let trimmed = value.trim_matches(is_html_whitespace);
+    match trimmed.parse::<f32>() {
+        Ok(n)
+            if n.is_finite()
+                && trimmed
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || b"+-.eE".contains(&b)) =>
+        {
+            format!("{n}px")
+        }
+        _ => value.to_owned(),
     }
 }
 
@@ -165,6 +200,60 @@ mod tests {
                 unit: LengthUnit::Em
             })))
         );
+    }
+
+    #[test]
+    fn a_number_without_a_unit_is_px() {
+        assert_eq!(unitless_as_px("13"), "13px");
+        assert_eq!(unitless_as_px(" 1.5 "), "1.5px");
+        assert_eq!(unitless_as_px("-5"), "-5px");
+        assert_eq!(unitless_as_px("13px"), "13px");
+        assert_eq!(unitless_as_px("large"), "large");
+        assert_eq!(unitless_as_px("inf"), "inf");
+        assert_eq!(unitless_as_px("1e2"), "100px");
+    }
+
+    #[test]
+    fn text_presentation_attributes_set_the_text_properties() {
+        use swb_css::MediaEnvironment;
+        use swb_dom::parse_html;
+
+        use crate::values::{DominantBaseline, TextAnchor, VectorEffect};
+        use crate::{ElementStates, Stylist, compute_styles};
+
+        let doc = parse_html(
+            "<!DOCTYPE html><svg id=s text-anchor=middle dominant-baseline=middle \
+             font-size=13 letter-spacing=2 font-family='Liberation Mono' font-weight=bold>\
+             <text id=t vector-effect=non-scaling-stroke>x</text>\
+             <text id=u dominant-baseline=text-top font-size=bogus>y</text></svg>",
+        );
+        let base = url::Url::parse("https://example.com/").expect("valid URL");
+        let stylist = Stylist::new(doc.quirks_mode);
+        let map = compute_styles(
+            &doc,
+            &stylist,
+            &MediaEnvironment::default(),
+            &ElementStates::default(),
+            &base,
+        );
+        let style = |id: &str| {
+            let node = doc.element_by_id(id).expect("an element");
+            map.get(node).expect("a style").clone()
+        };
+        let t = style("t");
+        // `text-anchor` and the font properties are inherited,
+        // `dominant-baseline` and `vector-effect` are not.
+        assert_eq!(t.text_anchor, TextAnchor::Middle);
+        assert_eq!(t.dominant_baseline, DominantBaseline::Auto);
+        assert_eq!(t.vector_effect, VectorEffect::NonScalingStroke);
+        assert_eq!((t.font_size, t.letter_spacing), (13.0, 2.0));
+        assert_eq!(t.font_weight, 700.0);
+        assert_eq!(style("s").dominant_baseline, DominantBaseline::Middle);
+        // `text-top` is not a value (Chromium 148 computes `auto`); a font
+        // size that is not a length is ignored.
+        let u = style("u");
+        assert_eq!(u.dominant_baseline, DominantBaseline::Auto);
+        assert_eq!(u.font_size, 13.0);
     }
 
     #[test]

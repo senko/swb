@@ -1144,3 +1144,208 @@ fn the_shapes_of_an_instance_report_the_use_element_for_hit_testing() {
     assert_eq!(nested.len(), 2);
     assert_ne!(nested[0], nested[1]);
 }
+
+// ----- SVG text and stroke dashes (M17 step 2, ADR 0050) -----
+
+/// The fills of `items`: the color and the matrix that places each.
+fn fills(items: &[SvgDrawItem]) -> Vec<(Rgba, Matrix)> {
+    items
+        .iter()
+        .filter_map(|i| match i {
+            SvgDrawItem::Fill {
+                color, transform, ..
+            } => Some((*color, *transform)),
+            _ => None,
+        })
+        .collect()
+}
+
+const TEXT_STYLE: &str = "font-size=24 font-family='Liberation Sans'";
+
+#[test]
+fn text_is_filled_at_its_position_with_black_by_default() {
+    let items = draw(&format!(
+        "<svg width=240 height=100><text x=20 y=50 {TEXT_STYLE}>Hello</text></svg>"
+    ));
+    let fills = fills(&items);
+    assert_eq!(fills.len(), 1, "{items:?}");
+    assert_eq!(fills[0].0, Rgba::new(0, 0, 0, 255));
+    assert_eq!(fills[0].1, Matrix::translate(20.0, 50.0));
+}
+
+#[test]
+fn text_anchor_moves_the_chunk_by_its_advance() {
+    let at = |anchor: &str| {
+        let items = draw(&format!(
+            "<svg width=240 height=100><text x=120 y=50 {TEXT_STYLE} text-anchor={anchor}>Hello\
+             </text></svg>"
+        ));
+        fills(&items)[0].1.e
+    };
+    // The advance of `Hello` at 24 px in Liberation Sans is 54.7 (Chromium
+    // 148, `getBBox()`).
+    assert_eq!(at("start"), 120.0);
+    assert!((at("middle") - (120.0 - 54.7 / 2.0)).abs() < 0.05);
+    assert!((at("end") - (120.0 - 54.7)).abs() < 0.05);
+}
+
+#[test]
+fn dominant_baseline_moves_the_baseline_down() {
+    let y = |baseline: &str| {
+        let items = draw(&format!(
+            "<svg width=240 height=100><text x=10 y=30 {TEXT_STYLE} \
+             dominant-baseline={baseline}>Hxg</text></svg>"
+        ));
+        fills(&items)[0].1.f
+    };
+    assert_eq!(y("auto"), 30.0);
+    assert_eq!(y("alphabetic"), 30.0);
+    // Half the x-height (0.5283 em), measured: 6.34 at 24 px.
+    assert!((y("middle") - 36.34).abs() < 0.02, "{}", y("middle"));
+    // (ascent - descent) / 2 with the metrics rounded to 22 and 5.
+    assert_eq!(y("central"), 38.5);
+    assert!((y("hanging") - (30.0 + 0.8 * 22.0)).abs() < 1e-4);
+    assert_eq!(y("text-before-edge"), 52.0);
+    assert_eq!(y("text-after-edge"), 25.0);
+    assert_eq!(y("ideographic"), 25.0);
+    assert_eq!(y("mathematical"), 41.0);
+}
+
+#[test]
+fn text_box_is_the_advance_by_ascent_and_descent() {
+    let layout = layout_html(&body(&format!(
+        "<svg width=240 height=100><text id=t x=20 y=50 {TEXT_STYLE}>Hello</text></svg>"
+    )));
+    let b = layout.tree.element_boxes()[&layout.node("t")];
+    assert!(
+        (b.x - 20.0).abs() < 1e-4 && (b.y - 28.0).abs() < 1e-4,
+        "{b:?}"
+    );
+    assert!((b.width - 54.7).abs() < 0.05 && b.height == 27.0, "{b:?}");
+}
+
+#[test]
+fn white_space_collapses_and_tspans_have_their_own_paint() {
+    // `a`, then a red `b` with the space between them in the first piece,
+    // then ` c`: three pieces. The white space at both ends is dropped.
+    let items = draw(&format!(
+        "<svg width=240 height=100><text x=10 y=40 {TEXT_STYLE}>  a   <tspan fill=red>b</tspan>\n\
+         c </text></svg>"
+    ));
+    let fills = fills(&items);
+    let colors: Vec<Rgba> = fills.iter().map(|f| f.0).collect();
+    assert_eq!(
+        colors,
+        [
+            Rgba::new(0, 0, 0, 255),
+            Rgba::new(255, 0, 0, 255),
+            Rgba::new(0, 0, 0, 255)
+        ],
+        "{items:?}"
+    );
+    // The pieces follow each other.
+    assert!(fills[0].1.e < fills[1].1.e && fills[1].1.e < fills[2].1.e);
+}
+
+#[test]
+fn position_lists_move_single_characters() {
+    let items = draw(&format!(
+        "<svg width=240 height=100><text x='10 30' y='20 40' {TEXT_STYLE}>ABC</text></svg>"
+    ));
+    let places: Vec<(f32, f32)> = fills(&items).iter().map(|f| (f.1.e, f.1.f)).collect();
+    // `A` and `B` have their own places; `C` has none and is a piece with
+    // `B`.
+    assert_eq!(places, [(10.0, 20.0), (30.0, 40.0)]);
+}
+
+#[test]
+fn text_without_fill_draws_nothing_and_is_hit_only_with_pointer_events_all() {
+    let items = draw_all(&format!(
+        "<svg width=240 height=100><text x=20 y=50 {TEXT_STYLE} fill=none>Hello</text></svg>"
+    ));
+    assert_eq!(fills(&items).len(), 0);
+    assert!(!items.iter().any(|i| matches!(i, SvgDrawItem::Hit(_))));
+    let items = draw_all(&format!(
+        "<svg width=240 height=100><text x=20 y=50 {TEXT_STYLE} fill=none pointer-events=all>\
+         Hello</text></svg>"
+    ));
+    assert!(items.iter().any(|i| matches!(i, SvgDrawItem::Hit(_))));
+}
+
+#[test]
+fn text_is_limited_by_the_characters_of_the_document() {
+    let mut budget = SvgBudget::default();
+    let text = "x".repeat(text::MAX_TEXT_CHARS + 10);
+    let content = build_with(
+        &body(&format!("<svg><text>{text}</text><text>more</text></svg>")),
+        &mut budget,
+    );
+    assert_eq!(budget.text_chars.left, 0);
+    assert_eq!(shapes(&content), 2);
+}
+
+#[test]
+fn path_length_scales_dashes_and_vector_effect_keeps_the_stroke_in_screen_units() {
+    // The path is 100 long; `pathLength=50` halves the units: a dash of 10
+    // is 20 long.
+    let items = draw(
+        "<svg width=100 height=20><path d='M0 10h100' stroke=red stroke-dasharray='10 10' \
+         pathLength=50 /></svg>",
+    );
+    let Some(SvgDrawItem::Stroke { stroke, .. }) = items.last() else {
+        panic!("a stroke: {items:?}");
+    };
+    assert_eq!(stroke.dashes.as_deref(), Some(&[20.0, 20.0][..]));
+    // `non-scaling-stroke`: the path is in the space of the content box and
+    // the transform is the identity.
+    let items = draw(
+        "<svg width=100 height=20><path d='M0 10h50' stroke=red stroke-width=4 \
+         transform='scale(2 1)' vector-effect=non-scaling-stroke /></svg>",
+    );
+    let Some(SvgDrawItem::Stroke {
+        path,
+        transform,
+        stroke,
+        ..
+    }) = items.last()
+    else {
+        panic!("a stroke: {items:?}");
+    };
+    assert_eq!(*transform, Matrix::IDENTITY);
+    assert_eq!(stroke.width, 4.0);
+    assert_eq!(path.bounds().width, 100.0);
+}
+
+#[test]
+fn text_ignores_path_length_and_is_a_group_when_translucent() {
+    // `pathLength` belongs to the shapes (SVG 2 §8.9.2): the dashes of a
+    // text keep their length.
+    let items = draw(
+        "<svg width=200 height=40><text x=10 y=30 font-size=20 fill=none stroke=red \
+         stroke-dasharray='3 3' pathLength=1>Hx</text></svg>",
+    );
+    let dashes: Vec<_> = items
+        .iter()
+        .filter_map(|i| match i {
+            SvgDrawItem::Stroke { stroke, .. } => stroke.dashes.clone(),
+            _ => None,
+        })
+        .collect();
+    assert!(!dashes.is_empty(), "a dashed stroke: {items:?}");
+    assert!(
+        dashes.iter().all(|d| d.as_ref() == [3.0, 3.0]),
+        "{dashes:?}"
+    );
+    // A translucent text with one paint, whose span has its own fill, is
+    // one group: the opacity does not multiply each paint.
+    let items = draw(
+        "<svg width=200 height=40><text x=10 y=30 font-size=20 opacity=0.5 fill=red>H\
+         <tspan fill=blue>x</tspan></text></svg>",
+    );
+    assert!(
+        items
+            .iter()
+            .any(|i| matches!(i, SvgDrawItem::PushOpacity(o, _) if *o == 0.5)),
+        "a group of opacity 0.5: {items:?}"
+    );
+}

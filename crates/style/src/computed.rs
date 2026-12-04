@@ -15,15 +15,16 @@ use crate::values::{
     BackgroundRepeatKeyword, BackgroundSize, BorderCollapse, BorderStyle, BoxSizing, CaptionSide,
     Clear, ClipPath, Color, ColorId, CompositeOperator, Contain, ContainIntrinsic, ContainerName,
     ContainerType, Content, ContentVisibility, CornerRadius, CounterList, Cursor, Direction,
-    Display, EmptyCells, FieldSizing, FillRule, Filter, FlexBasis, FlexDirection, FlexWrap, Float,
-    FontFamily, FontSizeOrigin, FontStyle, FontVariantCaps, Gap, GenericFamily, GridAutoFlow,
-    GridLine, GridTemplateAreas, Hyphens, Image, LengthContext, LengthPercentage,
+    Display, DominantBaseline, EmptyCells, FieldSizing, FillRule, Filter, FlexBasis, FlexDirection,
+    FlexWrap, Float, FontFamily, FontSizeOrigin, FontStyle, FontVariantCaps, Gap, GenericFamily,
+    GridAutoFlow, GridLine, GridTemplateAreas, Hyphens, Image, LengthContext, LengthPercentage,
     LengthPercentageOrAuto, LineHeight, ListStylePosition, ListStyleType, MaskClip, MaskImage,
     MaskMode, MaxSize, MixBlendMode, ObjectFit, OutlineStyle, Overflow, OverflowWrap, Overlay,
     PointerEvents, Position, PositionComponent, Resize, Rgba, ScrollbarWidth, ShapeRendering, Size,
-    StrokeLinecap, StrokeLinejoin, SvgPaint, TableLayout, TextAlign, TextDecorationLine,
-    TextDecorationStyle, TextOverflow, TextTransform, TextWrapStyle, TrackBreadth, TrackList,
-    TrackSize, UnicodeBidi, UserSelect, VerticalAlign, Visibility, WhiteSpace, WordBreak, ZIndex,
+    StrokeLinecap, StrokeLinejoin, SvgPaint, TableLayout, TextAlign, TextAnchor,
+    TextDecorationLine, TextDecorationStyle, TextOverflow, TextTransform, TextWrapStyle,
+    TrackBreadth, TrackList, TrackSize, UnicodeBidi, UserSelect, VectorEffect, VerticalAlign,
+    Visibility, WhiteSpace, WordBreak, ZIndex,
 };
 use crate::values::{
     BoxOrient, BoxShadow, ClipRect, CornerShape, FontSmoothing, FontVariantLigatures,
@@ -133,6 +134,8 @@ pub struct ComputedStyle {
     pub clip_rule: FillRule,
     /// `shape-rendering` (SVG).
     pub shape_rendering: ShapeRendering,
+    /// `text-anchor` (SVG text).
+    pub text_anchor: TextAnchor,
     /// `clip-path`: `none` or a reference to a `clipPath` element.
     pub clip_path: ClipPath,
     /// `filter`: `none` or a list of filter functions (Filter Effects 1).
@@ -335,6 +338,10 @@ pub struct ComputedStyle {
     /// `mix-blend-mode` (not inherited): the element and its descendants
     /// are a stacking context and blend with what is painted below.
     pub mix_blend_mode: MixBlendMode,
+    /// `dominant-baseline` (SVG text, not inherited).
+    pub dominant_baseline: DominantBaseline,
+    /// `vector-effect` (SVG, not inherited).
+    pub vector_effect: VectorEffect,
     /// `resize` (not inherited): a box with a value other than `none` that
     /// is a scroll container (`overflow` other than `visible` and `clip`)
     /// or a text area shows a resize handle (`paint/src/scroll_indicator.rs`).
@@ -453,6 +460,7 @@ impl ComputedStyle {
             fill_rule: FillRule::NonZero,
             clip_rule: FillRule::NonZero,
             shape_rendering: ShapeRendering::Auto,
+            text_anchor: TextAnchor::Start,
             clip_path: ClipPath::None,
             filter: Filter::NONE,
             backdrop_filter: Filter::NONE,
@@ -601,6 +609,8 @@ impl ComputedStyle {
             contain_intrinsic_height: ContainIntrinsic::NONE,
             object_fit: ObjectFit::Fill,
             mix_blend_mode: MixBlendMode::Normal,
+            dominant_baseline: DominantBaseline::Auto,
+            vector_effect: VectorEffect::None,
             resize: Resize::None,
             scrollbar_width: ScrollbarWidth::Auto,
             overlay: Overlay::None,

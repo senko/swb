@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use swb_text::{
     Direction, FamilyName, Feature, FontContext, FontId, FontQuery, FontStyle, GenericFamily,
-    GenericFamilyMap, ShapeOptions, Synthesis, TextError,
+    GenericFamilyMap, OutlineSegment, ShapeOptions, Synthesis, TextError,
 };
 
 use FamilyName::{Generic, Named};
@@ -630,4 +630,49 @@ fn shaping_context_has_up_to_five_characters() {
     assert_eq!(swb_text::context_around(text, 2..2), ("\u{E9}", "abcde"));
     // Not at a character boundary: no context.
     assert_eq!(swb_text::context_around(text, 1..1), ("", ""));
+}
+
+#[test]
+fn glyph_outlines_are_unhinted_paths_on_the_baseline_with_y_down() {
+    let mut ctx = FontContext::for_tests();
+    let font = select(
+        &mut ctx,
+        &[Named("Liberation Sans")],
+        400.0,
+        FontStyle::Normal,
+    );
+    let run = ctx.shape(font, 100.0, "Hl", &ShapeOptions::default());
+    let h = ctx
+        .glyph_outline(font, run.glyphs[0].glyph, 100.0)
+        .expect("H has an outline");
+    // The bounds of the points: the cap height (0.688 em) above the
+    // baseline, so y is negative.
+    let mut top = f32::MAX;
+    let mut bottom = f32::MIN;
+    for segment in &h {
+        let ys: Vec<f32> = match *segment {
+            OutlineSegment::MoveTo(_, y) | OutlineSegment::LineTo(_, y) => vec![y],
+            OutlineSegment::QuadTo(_, a, _, b) => vec![a, b],
+            OutlineSegment::CubicTo(_, a, _, b, _, c) => vec![a, b, c],
+            OutlineSegment::Close => vec![],
+        };
+        for y in ys {
+            top = top.min(y);
+            bottom = bottom.max(y);
+        }
+    }
+    assert!((top + 68.8).abs() < 0.2, "top {top}");
+    assert!(bottom.abs() < 0.01, "bottom {bottom}");
+    assert!(h.contains(&OutlineSegment::Close));
+    // A space has no outline; an invalid size gives none either.
+    let space = ctx.shape(font, 100.0, " ", &ShapeOptions::default());
+    assert!(
+        ctx.glyph_outline(font, space.glyphs[0].glyph, 100.0)
+            .is_none()
+    );
+    assert!(ctx.glyph_outline(font, run.glyphs[0].glyph, 0.0).is_none());
+    assert!(
+        ctx.glyph_outline(font, run.glyphs[0].glyph, f32::NAN)
+            .is_none()
+    );
 }

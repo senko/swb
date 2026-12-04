@@ -4,6 +4,40 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-04: M17 step 2, SVG text and stroke dashes
+
+- `<text>` in inline SVG is a shape that draws glyph outlines (ADR 0050):
+  `FontContext::glyph_outline` in `text`; `svg/text.rs` in `layout` reads
+  the characters (white space, `<tspan>`, position lists), the layout shapes
+  them with its font context and the commands place the text chunks
+  (`text-anchor`, `dominant-baseline`). New properties `text-anchor`,
+  `dominant-baseline`, `vector-effect`, and the presentation attributes of the
+  font and text properties. `getBBox()` and hit testing have the boxes of
+  the pieces.
+- Dashes were nearly right at the base (the odd list is repeated); the step
+  adds `pathLength` and `vector-effect: non-scaling-stroke`. Found on the way:
+  tiny-skia's stroker at its default resolution made a ring of r = 85 3 %
+  thin (Chromium 0.5 %); strokes wider than a pixel are now stroked at the
+  scale of the transform, but at least at a resolution of 4 (no upper
+  limit: the review found that a cap of 16 made strokes in a small
+  `viewBox` drawn large coarser than before). The dashes themselves stay at tiny-skia's measure: a finer
+  measure moved the dash ends away from Chromium's, whose circle measure is
+  0.1 % to 0.16 % short.
+- Learned: Chromium's `getBBox()` of text has the font's rounded ascent plus
+  descent and includes the ink overhang of the last glyph (`f`, italic `t`);
+  with a scaling transform or `viewBox` it measures the font at the scaled
+  size. The middle baseline is half the x-height.
+- The test reads both probe files (55 and 96 cases) and lists its
+  departures; the clock's labels draw, and the rest of the clock is step 3.
+- Review: one must-fix (the cap of the stroke resolution, now removed, with
+  a test at scales 1 to 1000); the ink floor of the test fell from 2 to 0.5
+  units (one more departure: 13 px text has a row more of faint ink);
+  `pathLength` is ignored on text; a translucent text is always one group;
+  a slice by cluster cannot panic. The bench of the finer strokes showed no
+  slowdown on OpenStreetMap, Ars Technica and Wikipedia. The text that is
+  shaped again at each layout moves to step 3.
+- Next: M17 step 3, SMIL.
+
 ## 2026-12-04: M17 step 1, the clock's fixtures and Chromium probes
 
 - The owner confirmed the M17 works list without the midnight check, and

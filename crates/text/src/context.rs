@@ -14,7 +14,7 @@ use crate::mask_cache::{MASK_CACHE_BUDGET, MaskCache, MaskKey};
 use crate::matching::{self, Candidate, Desired};
 use crate::metrics::{self, FontMetrics};
 use crate::query::{FamilyName, FontQuery, FontStyle, GenericFamily, GenericFamilyMap};
-use crate::raster::{self, GlyphMask};
+use crate::raster::{self, GlyphMask, OutlineSegment};
 use crate::source::directory::DirectorySource;
 use crate::source::{EmptySource, FontSource};
 use crate::web::WebFonts;
@@ -394,6 +394,22 @@ impl FontContext {
             stroke: width.min(1024.0).to_bits(),
         };
         self.cached_mask(key)
+    }
+
+    /// The unhinted outline of a glyph at `size` px, in the pen's space
+    /// (y down, the origin on the baseline at the pen position), for text
+    /// that is drawn as a path (SVG text). A synthetic oblique is applied;
+    /// a synthetic bold is not. `None` for glyphs without an outline.
+    pub fn glyph_outline(
+        &self,
+        font: FontId,
+        glyph: GlyphId,
+        size: f32,
+    ) -> Option<Vec<OutlineSegment>> {
+        let instance = self.instance(font)?;
+        let face = instance.face.as_ref()?;
+        let size = sanitize_size(size * instance.size_adjust());
+        raster::outline(face, &instance.coords, glyph, size, instance.synthesis())
     }
 
     fn cached_mask(&mut self, key: MaskKey) -> Option<Arc<GlyphMask>> {

@@ -8951,7 +8951,7 @@ Steps:
    repeat boundaries, `fill`, the animated value against the
    presentation attribute and CSS, `rotate(a cx cy)` interpolation, what
    `getComputedStyle` and the DOM show).
-2. SVG `<text>` in inline SVG (`implementer`): text placed with swb's
+2. (Done 2026-12-04; results below, ADR 0050.) SVG `<text>` in inline SVG (`implementer`): text placed with swb's
    text stack, the attributes above, fill and stroke, transforms, the
    box for hit testing; stroke dashes with an odd count (the list is
    repeated) and `stroke-dashoffset`.
@@ -8963,7 +8963,20 @@ Steps:
    elements only. The time control of `SVGSVGElement`
    (`pauseAnimations`, `unpauseAnimations`, `animationsPaused`,
    `getCurrentTime`, `setCurrentTime`): the probe cases of step 1 sample
-   both browsers at a fixed time with it (step 1 results).
+   both browsers at a fixed time with it (step 1 results). Before the
+   measurements of the animation: the layout of an `<svg>` with text
+   clones its `SvgContent` and shapes all its text again, and a style
+   change on SVG text makes a full relayout (review of step 2); an
+   animation frame must not pay for either. Two sessions:
+   - 3a: ADR 0049, the timing model, `<animate>`, `<set>` and
+     `<animateTransform>` for the value types of the clock (numbers,
+     lengths, the `rotate` list), the precedence of the animated value,
+     the time control, frames and repaint, the cost of the text; the
+     cases of `smil-clock.json` equal Chromium's.
+   - 3b: the rest of `smil.json` within the scope of item 7 (`values`,
+     `keyTimes`, `calcMode`, `by`, `end`, `repeatDur`, colors, the other
+     transform types, mutation during a run), and robustness against the
+     hostile cases of step 1.
 4. The exit test of the works items, the GUI CPU check, hostile cases.
 
 #### Step 1 results (2026-12-04; Chromium 148; method and cases in docs/testing.md, "Probe SVG text, dashes and SMIL")
@@ -9100,6 +9113,60 @@ probe keys: `now`, `now_frozen` (a fixed page clock in Chromium and swb) and
     `animateTransform` on the root `<svg>` or a `<use>` target with a
     singular matrix.
 
+#### Step 2 results (2026-12-04; ADR 0050; test `crates/engine/tests/svg_text_dash.rs`)
+
+- Text: `<text>` is a shape drawn as glyph outlines (`FontContext::glyph_outline`,
+  `svg/text.rs`): `x`, `y`, `dx`, `dy` (also lists), `text-anchor`,
+  `dominant-baseline` (all values that the probes cover), `<tspan>` and `<a>`
+  with their own paint and position lists, white space, fonts by attribute
+  and CSS, `fill`, `stroke`, `opacity`, transforms, `viewBox` scaling, the
+  clip of the `<svg>`, `use` of a `text`, the box (`getBBox()`, the box dump,
+  hit testing). New properties `text-anchor`, `dominant-baseline` and
+  `vector-effect`; presentation attributes for the font properties,
+  `letter-spacing`, `word-spacing`, `text-anchor`, `dominant-baseline`.
+- Dashes: the odd-count repetition, the zero, invalid and negative lists, the
+  offset (positive, negative, wrapping), the units and percentages, and the
+  start point of each shape were right at the base; the step adds `pathLength`
+  and `vector-effect: non-scaling-stroke` (the two cases that differed in
+  more than anti-aliasing) and makes the offset curves of strokes wider than
+  a pixel at the scale of the transform but at least 4 (before: the scale,
+  so 1 at the usual size; no upper limit): the clock's ring of r = 85 had 3
+  % less ink than Chromium's, now 0.1 % (the same holds for plain strokes of
+  curves; in the snapshots of the fixtures and the layout tests only the OSM
+  page changed, in 3 pixels by at most 9 of 255). The limit of 100,000 dashes per stroke (solid
+  line past it) held for `0.0001 0.0001` on a line of 1e6 px, a circle of r =
+  1e5 and stroked text.
+- Probe results: `svg-text.json` 32 of 55 cases equal to Chromium in every
+  row, the other 23 with the departures below (the `ink` of text 4 %,
+  `getBBox()` 1 px); `svg-dash.json` 93 of 96 equal (the pixel rows within a
+  quarter of the coverage on edges; at the probe tool's tolerance of 2 per
+  channel 22 of 96 differ, from 25 at the base: the rest are the 1/4 pixel
+  resolution of tiny-skia's coverage). Departures of the dashes: the ends of
+  the dashes of a circle (Chromium's circle is 0.1 % to 0.16 % shorter, so
+  its dashes end up to 0.2 px later; the rings of the clock at 0.25 differ
+  at one pixel), `getTotalLength()` of a circle (swb 691.23, Chromium 690.46
+  for r = 110) and `getPointAtLength()`.
+- The clock's labels: with JavaScript on, `first-view-*` of
+  `smil-clock.json` (`ink`, Chromium; swb before, after): equinox 5,376 / 5,267
+  / 5,403; solstice noon 5,759 / 5,698 / 5,834; winter 00:30 7,463 / 6,878 /
+  7,013; capture time 6,553 / 5,645 / 5,781; leap day noon 6,077 / 5,953 /
+  6,091; DST change day 7,347 / 6,696 / 6,830; new year start 3,940 / 3,839 /
+  3,973; new year +1 s 3,965 / 3,839 / 3,973; just after midnight 5,891 /
+  5,653 / 5,789; last second of the day 8,372 / 5,721 / 5,857; month end 6,591
+  / 3,939 / 4,077; sunrise hour 5,742 / 5,661 / 5,797. The labels add about
+  135 of ink; the rest of the difference is the minute and second rings and
+  the rotation (step 3). The labels sit at the unrotated places until the
+  markers rotate (the `<g>` around a label has the counter-rotation, the
+  rotation of the marker is SMIL).
+- Departures (backlog "Backlog from M17"): `rotate`, `textLength`,
+  `textPath`, text decoration, `paint-order`, `baseline-shift`,
+  `alignment-baseline`, `direction: rtl`, `font-kerning`, gradients as the
+  fill of text, per-element `dominant-baseline` (the first piece gives the
+  baseline), a box for `<tspan>`, the text API of `SVGTextContentElement`,
+  the ink overhang in the box and the scaled font metrics under a scaling
+  transform. Text ink: swb's is about 2 % above Chromium's (HTML text has the
+  same difference; unhinted outlines).
+
 Then the maintenance of M17.
 
 ### After M17 (owner, 2026-12-04)
@@ -9121,6 +9188,28 @@ Then the maintenance of M17.
   sizing; sticky offsets; two float helpers), Skia data and Servo
   (`collapsed_margin.rs`, MPL-2.0); kept with attribution for now
   (ADR 0021).
+
+## Backlog from M17
+
+- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone. `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone.
+- `layout` (M17 step 2, ADR 0050): SVG text departures, in the order of
+  the likely need: the text API of `SVGTextContentElement`
+  (`getComputedTextLength`, `getNumberOfChars`, `getStartPositionOfChar`,
+  `getExtentOfChar`, `getSubStringLength`, `getCharNumAtPosition`; the
+  pieces have the advances); `<tspan>` boxes for `getBBox()` and hit testing;
+  `dominant-baseline` and `alignment-baseline` per element, and
+  `baseline-shift` (the baseline of the whole text is that of the first
+  piece); `rotate` on glyphs and `textLength`; `direction: rtl` (anchor and
+  order); text decoration and `paint-order` (also for shapes);
+  gradients and patterns as the fill of text (no paint servers in inline
+  SVG at all); `<textPath>`; `font-kerning`; synthetic bold of outlines; the
+  box of Chromium includes the overhang of the ink of a glyph and is measured
+  at the font size that the scale of the transform gives (up to 1 px in
+  `getBBox()`); text in SVG image files (resvg has no fonts there).
+- `paint` (M17 step 2): the offset curves of hairlines (width of a pixel or
+  less) stay at tiny-skia's resolution; a dash on a circle ends up to 0.2 px
+  before Chromium's (its circle measure is 0.1 % to 0.16 % short, swb's is
+  exact); `getTotalLength()` of a circle is 0.1 % above Chromium's.
 
 ## Backlog from M16
 
@@ -12550,7 +12639,8 @@ Then the maintenance of M17.
   `getBBox` gives 0, 0, 0, 0 for an element that swb does not draw: a
   `rect` in `defs` (Chromium 0, 0, 5, 5 for a 5×5 one) and a nested
   `<svg>` and its children (Chromium the box of the nested content; swb
-  draws them as part of the outer `<svg>`). SVG `text` has no box. No
+  draws them as part of the outer `<svg>`). SVG `text` has a box (M17
+  step 2), a `<tspan>` has none. No
   `getCTM`, `getScreenCTM`, `createSVGPoint`,
   `createSVGMatrix`, `getPointAtLength`, `DOMPoint` or `DOMMatrix` (no
   target calls them).

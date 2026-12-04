@@ -29,6 +29,7 @@ MODULES = (
     "generic",
     "fonts",
     "inline_svg",
+    "svg_text",
     "dom",
     "observers_fetch",
     "write_intl_lazy",

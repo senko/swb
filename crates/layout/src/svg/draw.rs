@@ -34,11 +34,12 @@ use std::sync::Arc;
 use swb_dom::NodeId;
 use swb_style::{
     ComputedStyle, FillRule, LengthPercentage, MixBlendMode, PointerEvents, Rgba, ShapeRendering,
-    StrokeLinecap, StrokeLinejoin, SvgPaint, Visibility,
+    StrokeLinecap, StrokeLinejoin, SvgPaint, VectorEffect, Visibility,
 };
 
 use super::clip::{ClipEnv, ClipRegion, MAX_CLIP_SHAPES, rect_region, resolve};
 use super::path::{self, SvgPath};
+use super::text::{PlacedText, place};
 use super::{
     Geometry, Group, GroupKind, Node, Shape, SvgContent, SymbolView, resolve_point,
     view_box_transform,
@@ -62,6 +63,16 @@ pub struct StrokeStyle {
     pub dashes: Option<Arc<[f32]>>,
     /// The distance into the dash pattern at the start of the path.
     pub dash_offset: f32,
+}
+
+impl StrokeStyle {
+    /// Multiplies the dash lengths and the offset by `scale`.
+    fn scale_dashes(&mut self, scale: f32) {
+        if let Some(dashes) = &self.dashes {
+            self.dashes = Some(dashes.iter().map(|d| d * scale).collect());
+        }
+        self.dash_offset *= scale;
+    }
 }
 
 /// What a shape reacts to at a point: its fill, its stroke, or both
@@ -141,6 +152,8 @@ pub(super) struct ShapeGeometry {
     pub(super) bbox: Rect,
     /// True if the box takes part in the box of the parent group.
     pub(super) contributes: bool,
+    /// For a `<text>`: its pieces placed in the viewport.
+    pub(super) text: Option<Arc<PlacedText>>,
 }
 
 /// What the pass over the nodes found out about each node.
@@ -311,7 +324,10 @@ impl SvgContent {
                 Node::Shape(shape) => {
                     let own = own_transform(&Matrix::IDENTITY, &shape.style, cur.reference);
                     let total = parent.multiply(&own);
-                    let geometry = shape_geometry(&shape.geometry, cur.viewport);
+                    let geometry = match &shape.geometry {
+                        Geometry::Text(block) => text_geometry(block, &shape.style, cur.viewport),
+                        other => shape_geometry(other, cur.viewport),
+                    };
                     let contribution = geometry.contributes.then(|| own.map_rect(&geometry.bbox));
                     let stroke_bbox = stroke_box(&shape.style, cur.viewport, geometry.bbox);
                     let stroke_contribution =
@@ -651,73 +667,173 @@ fn own_transform(outer: &Matrix, style: &ComputedStyle, reference: Rect) -> Matr
     }
 }
 
+/// A path to paint with its transform and style: the path of a shape, or a
+/// piece of a text.
+struct Part {
+    path: Arc<SvgPath>,
+    transform: Matrix,
+    style: Arc<ComputedStyle>,
+}
+
+/// What `shape` paints: its path, or the pieces of its text.
+fn parts_of(shape: &Shape, geometry: &ShapeGeometry, total: Matrix) -> Vec<Part> {
+    if let Some(text) = &geometry.text {
+        return text
+            .pieces
+            .iter()
+            .filter_map(|piece| {
+                Some(Part {
+                    path: Arc::clone(piece.path.as_ref()?),
+                    transform: total.multiply(&Matrix::translate(piece.offset.x, piece.offset.y)),
+                    style: Arc::clone(&piece.style),
+                })
+            })
+            .collect();
+    }
+    geometry
+        .path
+        .iter()
+        .map(|path| Part {
+            path: Arc::clone(path),
+            transform: total,
+            style: Arc::clone(&shape.style),
+        })
+        .collect()
+}
+
+/// The fill color of `style` with `fill-opacity`, if it fills.
+fn fill_color(style: &ComputedStyle) -> Option<Rgba> {
+    style
+        .fill
+        .used_color(style.color)
+        .map(|c| with_alpha(c, style.fill_opacity))
+        .filter(|c| !c.is_transparent())
+}
+
+/// The stroke color of `style` with `stroke-opacity` and its stroke, if it
+/// strokes.
+fn stroke_of(style: &ComputedStyle, viewport: Viewport) -> Option<(Rgba, StrokeStyle)> {
+    stroke_style(style, viewport).and_then(|s| {
+        style
+            .stroke
+            .used_color(style.color)
+            .map(|c| (with_alpha(c, style.stroke_opacity), s))
+            .filter(|(c, _)| !c.is_transparent())
+    })
+}
+
 /// The commands of one shape.
 ///
 /// `folded` is the opacity of the enclosing groups that have no layer.
 fn draw_shape(shape: &Shape, r: &Resolved, folded: f32, out: &mut Vec<SvgDrawItem>) {
     let viewport = r.viewport;
     let style = &shape.style;
-    let Some(path) = r.geometry.as_ref().and_then(|g| g.path.clone()) else {
+    let Some(geometry) = r.geometry.as_ref() else {
         return;
     };
-    let transform = r.total;
+    let hit_path = match &geometry.text {
+        Some(text) => text.hit.as_ref(),
+        None => geometry.path.as_ref(),
+    };
+    let Some(hit_path) = hit_path else {
+        return;
+    };
     if let Some(node) = shape.node.or(shape.hit) {
-        hit_shape(node, style, &path, transform, viewport, out);
+        hit_shape(node, style, hit_path, r.total, viewport, out);
     }
-    if style.visibility != Visibility::Visible {
-        return;
-    }
-    let fill = style
-        .fill
-        .used_color(style.color)
-        .map(|c| with_alpha(c, style.fill_opacity))
-        .filter(|c| !c.is_transparent());
-    let stroke = stroke_style(style, viewport).and_then(|s| {
-        style
-            .stroke
-            .used_color(style.color)
-            .map(|c| (with_alpha(c, style.stroke_opacity), s))
-            .filter(|(c, _)| !c.is_transparent())
-    });
-    if fill.is_none() && stroke.is_none() {
-        return;
-    }
+    let parts = parts_of(shape, geometry, r.total);
     let anti_alias = !matches!(
         style.shape_rendering,
         ShapeRendering::OptimizeSpeed | ShapeRendering::CrispEdges
     );
     let opacity = style.opacity;
     // With one paint, the opacity multiplies its alpha; with two, the
-    // shape is a group. A shape with a `mix-blend-mode` is a group too.
+    // shape is a group. A shape with a `mix-blend-mode` is a group too. A
+    // text is a group whenever it is translucent: its pieces can have
+    // their own paints and its glyphs can overlap.
     let blend = style.mix_blend_mode;
-    let two = opacity < 1.0 && fill.is_some() && stroke.is_some();
+    let two = opacity < 1.0
+        && (geometry.text.is_some()
+            || fill_color(style).is_some() && stroke_of(style, viewport).is_some());
     let layer = shape.layered && (two || blend != MixBlendMode::Normal);
     let paint_opacity = if layer { folded } else { opacity * folded };
-    let fold = |c: Rgba| with_alpha(c, paint_opacity);
+    let mut inner = Vec::new();
+    for part in &parts {
+        paint_part(
+            &mut inner,
+            part,
+            shape,
+            viewport,
+            (paint_opacity, anti_alias),
+        );
+    }
+    if inner.is_empty() {
+        return;
+    }
     if layer {
         out.push(SvgDrawItem::PushOpacity(opacity, blend));
     }
-    if let Some(color) = fill.map(fold) {
+    out.append(&mut inner);
+    if layer {
+        out.push(SvgDrawItem::PopOpacity);
+    }
+}
+
+/// The fill and the stroke of one part, with `paint_opacity` folded into
+/// the alpha.
+fn paint_part(
+    out: &mut Vec<SvgDrawItem>,
+    part: &Part,
+    shape: &Shape,
+    viewport: Viewport,
+    (paint_opacity, anti_alias): (f32, bool),
+) {
+    let style = &part.style;
+    if style.visibility != Visibility::Visible {
+        return;
+    }
+    let fold = |c: Rgba| with_alpha(c, paint_opacity);
+    if let Some(color) = fill_color(style).map(fold) {
         out.push(SvgDrawItem::Fill {
-            path: Arc::clone(&path),
-            transform,
+            path: Arc::clone(&part.path),
+            transform: part.transform,
             color,
             rule: style.fill_rule,
             anti_alias,
         });
     }
-    if let Some((color, stroke)) = stroke {
-        out.push(SvgDrawItem::Stroke {
-            path,
-            transform,
-            color: fold(color),
-            stroke: Arc::new(stroke),
-            anti_alias,
-        });
+    let Some((color, mut stroke)) = stroke_of(style, viewport) else {
+        return;
+    };
+    if let Some(scale) = dash_scale(shape.path_length, &part.path) {
+        stroke.scale_dashes(scale);
     }
-    if layer {
-        out.push(SvgDrawItem::PopOpacity);
-    }
+    let (path, transform) = if style.vector_effect == VectorEffect::NonScalingStroke {
+        // The stroke is made in the space of the content box (SVG 2
+        // §13.8): the path goes there, and the width and dashes stay.
+        match part.path.transformed(&part.transform) {
+            Some(path) => (Arc::new(path), Matrix::IDENTITY),
+            None => return,
+        }
+    } else {
+        (Arc::clone(&part.path), part.transform)
+    };
+    out.push(SvgDrawItem::Stroke {
+        path,
+        transform,
+        color: fold(color),
+        stroke: Arc::new(stroke),
+        anti_alias,
+    });
+}
+
+/// The factor that `pathLength` gives to the dash lengths and the offset: the
+/// length of the path over the author's length (SVG 2 §8.9.2).
+fn dash_scale(path_length: Option<f32>, path: &SvgPath) -> Option<f32> {
+    let author = path_length?;
+    let length = path.length();
+    let scale = length / author;
+    (length > 0.0 && scale.is_finite() && scale > 0.0).then_some(scale)
 }
 
 /// The hit command of a shape element, if `pointer-events` lets its fill
@@ -810,6 +926,22 @@ fn dashes(array: &[LengthPercentage], diagonal: f32) -> Option<Arc<[f32]>> {
     )
 }
 
+/// The places of the pieces of a `<text>` with `style` and the box of the
+/// text, for a viewport.
+fn text_geometry(
+    block: &super::text::TextBlock,
+    style: &ComputedStyle,
+    viewport: Viewport,
+) -> ShapeGeometry {
+    let placed = place(block, style, viewport);
+    ShapeGeometry {
+        path: None,
+        bbox: placed.bbox.unwrap_or_default(),
+        contributes: placed.bbox.is_some(),
+        text: placed.bbox.is_some().then(|| Arc::new(placed)),
+    }
+}
+
 /// The path and the bounding box of a shape, for a viewport.
 pub(super) fn shape_geometry(geometry: &Geometry, viewport: Viewport) -> ShapeGeometry {
     let size = (viewport.width, viewport.height);
@@ -821,6 +953,7 @@ pub(super) fn shape_geometry(geometry: &Geometry, viewport: Viewport) -> ShapeGe
         path: None,
         bbox,
         contributes: false,
+        text: None,
     };
     let finite = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
     match geometry {
@@ -828,13 +961,16 @@ pub(super) fn shape_geometry(geometry: &Geometry, viewport: Viewport) -> ShapeGe
             path: Some(Arc::clone(p)),
             bbox: p.fill_bounds().unwrap_or_default(),
             contributes: true,
+            text: None,
         },
         Geometry::Point(Some(p)) => ShapeGeometry {
             path: None,
             bbox: point_box(*p),
             contributes: true,
+            text: None,
         },
-        Geometry::Point(None) => nothing(Rect::default()),
+        // The pieces of a text are placed by `text_geometry`.
+        Geometry::Text(_) | Geometry::Point(None) => nothing(Rect::default()),
         Geometry::Rect {
             x,
             y,
@@ -858,6 +994,7 @@ pub(super) fn shape_geometry(geometry: &Geometry, viewport: Viewport) -> ShapeGe
                 path: path::rect_path(bbox, rx, ry, &mut budget).map(Arc::new),
                 bbox,
                 contributes: true,
+                text: None,
             }
         }
         Geometry::Circle { cx, cy, r } => {
@@ -883,6 +1020,7 @@ pub(super) fn shape_geometry(geometry: &Geometry, viewport: Viewport) -> ShapeGe
                 path: path::line_path(from, to, &mut budget).map(Arc::new),
                 bbox,
                 contributes: true,
+                text: None,
             }
         }
     }
@@ -912,11 +1050,13 @@ fn ellipse(c: Point, rx: f32, ry: f32, budget: &mut usize) -> ShapeGeometry {
             path: None,
             bbox: Rect::new(c.x, c.y, 0.0, 0.0),
             contributes: false,
+            text: None,
         };
     }
     ShapeGeometry {
         path: path::ellipse_path(c.x, c.y, rx, ry, budget).map(Arc::new),
         bbox,
         contributes: true,
+        text: None,
     }
 }

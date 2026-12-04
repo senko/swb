@@ -30,16 +30,17 @@ use crate::values::{
     Alignment, Appearance, AspectRatio, BackgroundAttachment, BackgroundBox,
     BackgroundRepeatKeyword, BorderCollapse, BorderStyle, BoxOrient, BoxSizing, CaptionSide, Clear,
     Color, CompositeOperator, Contain, ContainerName, ContainerType, ContentVisibility,
-    CornerShape, CounterList, Cursor, Direction, Display, EmptyCells, FieldSizing, FillRule,
-    FlexDirection, FlexWrap, Float, FontFamily, FontSmoothing, FontStyle, FontVariantCaps,
-    FontVariantLigatures, FontVariantNumeric, GridAutoFlow, GridLine, GridTemplateAreas, Hyphens,
-    InterpolateSize, Isolation, LineBreak, ListStylePosition, ListStyleType, MaskClip, MaskMode,
-    MixBlendMode, ObjectFit, OutlineStyle, Overflow, OverflowAnchor, OverflowWrap, Overlay,
-    OverscrollBehavior, PointerEvents, Position, Resize, Rotate, Scale, ScrollbarWidth,
-    ShapeRendering, SpaceCollapse, SpecifiedLengthPercentage as Lp, SpecifiedTrackList,
-    SpecifiedTrackSize, StrokeLinecap, StrokeLinejoin, SvgPaint, TableLayout, TextDecorationLine,
-    TextDecorationStyle, TextOverflow, TextSizeAdjust, TextTransform, TextWrapStyle, UnicodeBidi,
-    UserSelect, Visibility, WordBreak, ZIndex,
+    CornerShape, CounterList, Cursor, Direction, Display, DominantBaseline, EmptyCells,
+    FieldSizing, FillRule, FlexDirection, FlexWrap, Float, FontFamily, FontSmoothing, FontStyle,
+    FontVariantCaps, FontVariantLigatures, FontVariantNumeric, GridAutoFlow, GridLine,
+    GridTemplateAreas, Hyphens, InterpolateSize, Isolation, LineBreak, ListStylePosition,
+    ListStyleType, MaskClip, MaskMode, MixBlendMode, ObjectFit, OutlineStyle, Overflow,
+    OverflowAnchor, OverflowWrap, Overlay, OverscrollBehavior, PointerEvents, Position, Resize,
+    Rotate, Scale, ScrollbarWidth, ShapeRendering, SpaceCollapse, SpecifiedLengthPercentage as Lp,
+    SpecifiedTrackList, SpecifiedTrackSize, StrokeLinecap, StrokeLinejoin, SvgPaint, TableLayout,
+    TextAnchor, TextDecorationLine, TextDecorationStyle, TextOverflow, TextSizeAdjust,
+    TextTransform, TextWrapStyle, UnicodeBidi, UserSelect, VectorEffect, Visibility, WordBreak,
+    ZIndex,
 };
 
 /// The computed value of one longhand alone ([`LonghandId::value_of`]):
@@ -320,6 +321,7 @@ longhands! {
     FillRule "fill-rule" inherited fill_rule: FillRule;
     ClipRule "clip-rule" inherited clip_rule: FillRule;
     ShapeRendering "shape-rendering" inherited shape_rendering: ShapeRendering;
+    TextAnchor "text-anchor" inherited text_anchor: TextAnchor;
     FillOpacity "fill-opacity" inherited fill_opacity: f32;
     Stroke "stroke" inherited stroke: SvgPaint;
     StrokeWidth "stroke-width" inherited stroke_width: Lp;
@@ -456,6 +458,8 @@ longhands! {
     ContainIntrinsicHeight "contain-intrinsic-height" reset contain_intrinsic_height: SpecifiedContainIntrinsic;
     ObjectFit "object-fit" reset object_fit: ObjectFit;
     MixBlendMode "mix-blend-mode" reset mix_blend_mode: MixBlendMode;
+    DominantBaseline "dominant-baseline" reset dominant_baseline: DominantBaseline;
+    VectorEffect "vector-effect" reset vector_effect: VectorEffect;
     Resize "resize" reset resize: Resize;
     ScrollbarWidth "scrollbar-width" reset scrollbar_width: ScrollbarWidth;
     Overlay "overlay" reset overlay: Overlay;

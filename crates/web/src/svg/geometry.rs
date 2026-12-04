@@ -16,7 +16,8 @@
 //! has the box 0, 0, 0, 0 and the length 0, where Chromium computes them
 //! from the attributes (a `rect` in `defs`: Chromium 0, 0, 5, 5; elements
 //! in a nested `<svg>`, which swb draws as part of the outer one: Chromium
-//! the box of the nested content); text has no box in swb.
+//! the box of the nested content); text has the union of the boxes of its
+//! pieces (advance by ascent plus descent, ADR 0050), a `<tspan>` has no box.
 
 use swb_dom::NodeId;
 use swb_js::{Gc, GenericData, HostData, Object, Tracer, VmError};

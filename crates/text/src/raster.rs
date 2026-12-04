@@ -42,6 +42,22 @@ pub struct GlyphMask {
     pub data: Vec<u8>,
 }
 
+/// One segment of a glyph outline, in pixels with y pointing down and the
+/// origin at the pen position on the baseline.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum OutlineSegment {
+    /// Start a contour.
+    MoveTo(f32, f32),
+    /// A line to the point.
+    LineTo(f32, f32),
+    /// A quadratic curve: control point, end point.
+    QuadTo(f32, f32, f32, f32),
+    /// A cubic curve: two control points, end point.
+    CubicTo(f32, f32, f32, f32, f32, f32),
+    /// Close the contour.
+    Close,
+}
+
 /// The glyph is a color glyph, which is not supported yet.
 #[derive(Debug)]
 pub(crate) struct ColorGlyph;
@@ -92,6 +108,75 @@ pub(crate) fn rasterize(
         return Ok(None);
     };
     Ok(mask_of_path(path, size, subpixel, synthesis, stroke_width))
+}
+
+/// The unhinted outline of a glyph at `size` px, with the synthetic
+/// oblique of the font applied. Synthetic bold is not applied. `None` for
+/// a glyph without an outline (a space, a color glyph, a bitmap glyph) and
+/// for an invalid size.
+pub(crate) fn outline(
+    face: &LoadedFace,
+    coords: &[NormalizedCoord],
+    glyph: GlyphId,
+    size: f32,
+    synthesis: Synthesis,
+) -> Option<Vec<OutlineSegment>> {
+    let font = face.font()?;
+    if size <= 0.0 {
+        return None;
+    }
+    let outline = font.outline_glyphs().get(skrifa::GlyphId::new(glyph.0))?;
+    let skew = if synthesis.oblique { 0.25 } else { 0.0 };
+    let mut pen = SegmentPen {
+        segments: Vec::new(),
+        skew,
+    };
+    let settings = DrawSettings::unhinted(Size::new(size), LocationRef::new(coords));
+    outline.draw(settings, &mut pen).ok()?;
+    (!pen.segments.is_empty()).then_some(pen.segments)
+}
+
+/// Collects the segments of an outline with y pointing down; `skew` shifts
+/// each point right by that fraction of its height above the baseline.
+struct SegmentPen {
+    segments: Vec<OutlineSegment>,
+    skew: f32,
+}
+
+impl SegmentPen {
+    fn point(&self, x: f32, y: f32) -> (f32, f32) {
+        (x + self.skew * y, -y)
+    }
+}
+
+impl OutlinePen for SegmentPen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        let (x, y) = self.point(x, y);
+        self.segments.push(OutlineSegment::MoveTo(x, y));
+    }
+
+    fn line_to(&mut self, x: f32, y: f32) {
+        let (x, y) = self.point(x, y);
+        self.segments.push(OutlineSegment::LineTo(x, y));
+    }
+
+    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+        let (cx0, cy0) = self.point(cx0, cy0);
+        let (x, y) = self.point(x, y);
+        self.segments.push(OutlineSegment::QuadTo(cx0, cy0, x, y));
+    }
+
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        let (cx0, cy0) = self.point(cx0, cy0);
+        let (cx1, cy1) = self.point(cx1, cy1);
+        let (x, y) = self.point(x, y);
+        self.segments
+            .push(OutlineSegment::CubicTo(cx0, cy0, cx1, cy1, x, y));
+    }
+
+    fn close(&mut self) {
+        self.segments.push(OutlineSegment::Close);
+    }
 }
 
 /// Applies synthesis and the subpixel offset and makes the mask of the
