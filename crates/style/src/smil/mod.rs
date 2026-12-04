@@ -1,0 +1,32 @@
+//! SMIL animation of inline SVG (ADR 0049, M17 step 3a): `<animate>`,
+//! `<set>` and `<animateTransform>` with offset times.
+//!
+//! - `clock`: the time values of the timing attributes.
+//! - `timing`: the intervals of one animation element and the progress at
+//!   a time.
+//! - `values`: the animation function (`from`, `to`, `by`, `values`,
+//!   `keyTimes`, `calcMode`) and the text of the value at a progress.
+//! - `document`: [`SmilDocument`], the timelines of the `svg` elements and
+//!   the animated values of a document.
+//!
+//! The values enter the style system at two levels (ADR 0049 section 5): an
+//! animated CSS property (a presentation attribute such as
+//! `stroke-dashoffset`) is a declaration above the normal author
+//! declarations and below `!important` ones (`cascade.rs`); an animated
+//! `transform` attribute replaces the attribute's hint, so author rules
+//! still win over it (`svg_attributes.rs`). Layout reads the animated
+//! geometry attributes (`r`, `width`, ...) through
+//! [`SmilDocument::attribute`].
+//!
+//! Specifications: [SVG Animations 2](https://svgwg.org/specs/animations/),
+//! [SMIL 3.0 Animation](https://www.w3.org/TR/SMIL3/smil-animation.html)
+//! and [Timing](https://www.w3.org/TR/SMIL3/smil-timing.html),
+//! [SVG 2 §19.1](https://svgwg.org/svg2-draft/struct.html#InterfaceSVGSVGElement)
+//! (the time control of `SVGSVGElement`).
+
+mod clock;
+mod document;
+mod timing;
+mod values;
+
+pub use document::{ElementValues, MAX_ANIMATIONS, SmilChanges, SmilDocument, is_smil_element};

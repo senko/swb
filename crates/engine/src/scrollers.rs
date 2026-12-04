@@ -487,6 +487,7 @@ mod tests {
             viewport: Size::new(800.0, 600.0),
             replaced: &swb_layout::NoReplacedSizes,
             controls: &swb_layout::NoFormControls,
+            smil: None,
         };
         let tree = swb_layout::layout(&input, &mut swb_text::FontContext::for_tests());
         let mut scrollers = Scrollers::default();

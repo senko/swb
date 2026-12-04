@@ -32,6 +32,12 @@
 //! subtree: `title`, `desc`, `style`, `metadata`, an unused `symbol`, nested
 //! `svg`, `foreignObject` and unknown elements.
 //!
+//! SMIL animations (ADR 0049): the geometry attributes of shapes (`x`,
+//! `r`, `width`, ...) take their animated values from the document's
+//! `SmilDocument` (`LayoutInput::smil`) instead of the attributes. A
+//! paint-only restyle ([`SvgContent::replace_styles`]) replaces the styles
+//! of groups, shapes and the pieces of texts; the shaped glyphs stay.
+//!
 //! `clip-path: url(#id)` (`clip.rs`) refers to a `clipPath` element of
 //! the document, also in another `<svg>`. The references are resolved when
 //! the content is built; the clip geometry is resolved with the matrices
@@ -67,6 +73,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use swb_dom::{Document, ElementData, NodeId, ns};
+use swb_style::smil::SmilDocument;
 use swb_style::{ComputedStyle, Display, InstanceId, LengthPercentage, Overflow, StyleMap};
 
 pub(crate) use clip::ClipDef;
@@ -122,6 +129,28 @@ pub struct SvgContent {
     /// True if a shape is a `<text>`: layout shapes its characters
     /// ([`SvgContent::shaped`]).
     has_text: bool,
+    /// The content with its text shaped, made by the first
+    /// [`SvgContent::shaped`] of a layout: the box of an `<svg>` is laid
+    /// out more than once in some layouts (a flex item is measured, then
+    /// placed), and its text is shaped once.
+    shaped: ShapedCache,
+}
+
+/// The cache of [`SvgContent::shaped`]: a copy of the content does not
+/// copy it, and two contents compare equal whatever their caches hold.
+#[derive(Debug, Default)]
+struct ShapedCache(std::sync::OnceLock<Arc<SvgContent>>);
+
+impl Clone for ShapedCache {
+    fn clone(&self) -> Self {
+        ShapedCache::default()
+    }
+}
+
+impl PartialEq for ShapedCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 /// A function that gives the new style of a group or shape of the content
@@ -138,30 +167,23 @@ impl SvgContent {
     /// transform rotates.
     pub(crate) fn replace_styles(&mut self, f: &mut StyleReplacer<'_>) -> Result<(), &'static str> {
         for node in &mut self.nodes {
-            if let Node::Shape(shape) = node
-                && let Geometry::Text(block) = &shape.geometry
-            {
-                // The pieces of a text hold their own styles.
-                let changes = f(shape.node, &shape.style).is_some()
-                    || block.styles().any(|(n, s)| f(n, s).is_some());
-                if changes {
-                    return Err("an SVG text changes its style");
-                }
-                continue;
-            }
             let (element, slot) = match node {
                 Node::BeginGroup(group) => (group.node, group.style.as_mut()),
                 Node::Shape(shape) => (shape.node, Some(&mut shape.style)),
                 Node::EndGroup => (None, None),
             };
-            let Some(slot) = slot else {
-                continue;
-            };
-            if let Some(new) = f(element, slot) {
+            if let Some(slot) = slot
+                && let Some(new) = f(element, slot)
+            {
                 if structure(slot) != structure(&new) || slot.clip_path != new.clip_path {
                     return Err("an SVG style changes the structure of the content");
                 }
                 *slot = new;
+            }
+            if let Node::Shape(shape) = node
+                && let Geometry::Text(block) = &mut shape.geometry
+            {
+                replace_text_styles(block, f)?;
             }
         }
         Ok(())
@@ -192,7 +214,9 @@ impl SvgContent {
 
     /// The content with the characters of its `<text>` elements shaped with
     /// `fonts`; `content` itself without text. Layout calls it for each
-    /// layout of the box, so that a new font gives new glyphs.
+    /// layout of the box; the first call of a box tree shapes, the others
+    /// get the same copy. Each layout builds a new box tree, so a new font
+    /// gives new glyphs.
     pub(crate) fn shaped(
         content: &Arc<SvgContent>,
         fonts: &mut swb_text::FontContext,
@@ -200,17 +224,43 @@ impl SvgContent {
         if !content.has_text {
             return Arc::clone(content);
         }
-        let mut copy = SvgContent::clone(content);
-        let mut segments = text::MAX_OUTLINE_SEGMENTS;
-        for node in &mut copy.nodes {
-            if let Node::Shape(shape) = node
-                && let Geometry::Text(block) = &mut shape.geometry
-            {
-                Arc::make_mut(block).shape(fonts, &mut segments);
+        let shaped = content.shaped.0.get_or_init(|| {
+            let mut copy = SvgContent::clone(content);
+            let mut segments = text::MAX_OUTLINE_SEGMENTS;
+            for node in &mut copy.nodes {
+                if let Node::Shape(shape) = node
+                    && let Geometry::Text(block) = &mut shape.geometry
+                {
+                    Arc::make_mut(block).shape(fonts, &mut segments);
+                }
             }
-        }
-        Arc::new(copy)
+            Arc::new(copy)
+        });
+        Arc::clone(shaped)
     }
+}
+
+/// Replaces the styles of the pieces of a text (they hold their own
+/// styles). A paint-only change keeps the shaped glyphs: no paint
+/// property changes the fonts or the text (ADR 0049 section 6). Fails if a
+/// new style changes the structure of a piece.
+fn replace_text_styles(
+    block: &mut Arc<text::TextBlock>,
+    f: &mut StyleReplacer<'_>,
+) -> Result<(), &'static str> {
+    let new: Vec<Option<Arc<ComputedStyle>>> = block.styles().map(|(n, s)| f(n, s)).collect();
+    if new.iter().all(Option::is_none) {
+        return Ok(());
+    }
+    for ((_, old), new) in block.styles().zip(&new) {
+        if let Some(new) = new
+            && structure(old) != structure(new)
+        {
+            return Err("an SVG text style changes the structure of the content");
+        }
+    }
+    Arc::make_mut(block).set_styles(new);
+    Ok(())
 }
 
 /// What [`build`] derives from a style besides its drawing values: whether
@@ -502,6 +552,7 @@ impl SvgBudget {
 pub(crate) fn build(
     doc: &Document,
     styles: &StyleMap,
+    smil: Option<&SmilDocument>,
     node: NodeId,
     budget: &mut SvgBudget,
 ) -> SvgContent {
@@ -513,10 +564,12 @@ pub(crate) fn build(
             .unwrap_or_default(),
         nodes: Vec::new(),
         has_text: false,
+        shaped: ShapedCache::default(),
     };
     let mut builder = Builder {
         doc,
         styles,
+        smil,
         budget,
         nodes: &mut content.nodes,
         scope: None,
@@ -535,6 +588,8 @@ pub(crate) fn build(
 struct Builder<'a> {
     doc: &'a Document,
     styles: &'a StyleMap,
+    /// The animated attributes of SMIL animations (ADR 0049).
+    smil: Option<&'a SmilDocument>,
     budget: &'a mut SvgBudget,
     nodes: &'a mut Vec<Node>,
     /// The instance tree whose styles the elements have: `None` for the
@@ -791,7 +846,7 @@ impl Builder<'_> {
             ));
             return;
         }
-        let Some(geometry) = self.geometry(e, style.font_size) else {
+        let Some(geometry) = self.geometry(node, e, style.font_size) else {
             return;
         };
         self.push_shape(node, e, style, geometry);
@@ -853,8 +908,14 @@ impl Builder<'_> {
     /// draws nothing but still has a bounding box (SVG 2 §10: a negative
     /// size or radius, a missing `d`, ...). `None` if the segment budget
     /// is used up.
-    fn geometry(&mut self, e: &ElementData, font_size: f32) -> Option<Geometry> {
-        let length = |name: &str| attribute_length(e, name, font_size);
+    fn geometry(&mut self, node: NodeId, e: &ElementData, font_size: f32) -> Option<Geometry> {
+        // An animated geometry attribute of a SMIL animation replaces the
+        // attribute (in the copy of a `use` too: the copy is the element).
+        let smil = self.smil;
+        let length = |name: &str| {
+            let animated = smil.and_then(|s| s.attribute(node, name));
+            parse_length(animated.or_else(|| e.attr(name))?, font_size)
+        };
         let zero = || LengthPercentage::ZERO;
         let size = |name: &str| {
             length(name)

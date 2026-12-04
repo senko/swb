@@ -82,6 +82,7 @@ fn paint(html: &str, open: &[&str]) -> (Document, DisplayList) {
             viewport: Size::new(800.0, 600.0),
             replaced: &NoReplacedSizes,
             controls: &NoFormControls,
+            smil: None,
         },
         &mut fonts,
     );

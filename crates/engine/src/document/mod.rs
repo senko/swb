@@ -62,6 +62,7 @@ mod script_forms;
 mod script_validity;
 mod scripts;
 mod shadow_styles;
+mod smil;
 #[cfg(test)]
 mod tests;
 pub(crate) mod top_layer;
@@ -1349,6 +1350,10 @@ impl swb_web::EngineHost for DocumentState {
 
     fn svg_geometry(&mut self, element: NodeId) -> Option<(swb_web::DomRect, f64)> {
         self.script_svg_geometry(element)
+    }
+
+    fn svg_timeline(&mut self, svg: NodeId, command: swb_web::SvgTimelineCommand) -> (f32, bool) {
+        self.script_svg_timeline(svg, command)
     }
 
     fn media_environment(&self) -> swb_css::MediaEnvironment {

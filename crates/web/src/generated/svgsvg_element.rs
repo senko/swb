@@ -15,6 +15,24 @@ pub trait SVGSVGElementImpl: b::Host {
     /// `Element? getElementById(DOMString elementId)`.
     fn get_element_by_id(cx: &mut b::Cx<'_>, this: b::NodeId, element_id: String) -> b::Result<Option<b::NodeId>>;
 
+    /// `undefined forceRedraw()`.
+    fn force_redraw(cx: &mut b::Cx<'_>, this: b::NodeId) -> b::Result<()>;
+
+    /// `undefined pauseAnimations()`.
+    fn pause_animations(cx: &mut b::Cx<'_>, this: b::NodeId) -> b::Result<()>;
+
+    /// `undefined unpauseAnimations()`.
+    fn unpause_animations(cx: &mut b::Cx<'_>, this: b::NodeId) -> b::Result<()>;
+
+    /// `boolean animationsPaused()`.
+    fn animations_paused(cx: &mut b::Cx<'_>, this: b::NodeId) -> b::Result<bool>;
+
+    /// `float getCurrentTime()`.
+    fn get_current_time(cx: &mut b::Cx<'_>, this: b::NodeId) -> b::Result<f32>;
+
+    /// `undefined setCurrentTime(float seconds)`.
+    fn set_current_time(cx: &mut b::Cx<'_>, this: b::NodeId, seconds: f32) -> b::Result<()>;
+
 }
 
 fn op_create_svg_rect<H: SVGSVGElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
@@ -36,14 +54,71 @@ fn op_get_element_by_id<H: SVGSVGElementImpl>(rt: &mut swb_js::Runtime, call: &s
     })
 }
 
+fn op_force_redraw<H: SVGSVGElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("SVGSVGElement", "forceRedraw"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_node(rt, call, super::SVGSVG_ELEMENT)?;
+        <H as SVGSVGElementImpl>::force_redraw(&mut b::Cx::new(rt, call, super::SVGSVG_ELEMENT), this)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_pause_animations<H: SVGSVGElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("SVGSVGElement", "pauseAnimations"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_node(rt, call, super::SVGSVG_ELEMENT)?;
+        <H as SVGSVGElementImpl>::pause_animations(&mut b::Cx::new(rt, call, super::SVGSVG_ELEMENT), this)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_unpause_animations<H: SVGSVGElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("SVGSVGElement", "unpauseAnimations"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_node(rt, call, super::SVGSVG_ELEMENT)?;
+        <H as SVGSVGElementImpl>::unpause_animations(&mut b::Cx::new(rt, call, super::SVGSVG_ELEMENT), this)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_animations_paused<H: SVGSVGElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("SVGSVGElement", "animationsPaused"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_node(rt, call, super::SVGSVG_ELEMENT)?;
+        let result = <H as SVGSVGElementImpl>::animations_paused(&mut b::Cx::new(rt, call, super::SVGSVG_ELEMENT), this)?;
+        Ok(swb_js::VmResult::Ok(swb_js::Value::Bool(result))?)
+    })
+}
+
+fn op_get_current_time<H: SVGSVGElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("SVGSVGElement", "getCurrentTime"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_node(rt, call, super::SVGSVG_ELEMENT)?;
+        let result = <H as SVGSVGElementImpl>::get_current_time(&mut b::Cx::new(rt, call, super::SVGSVG_ELEMENT), this)?;
+        Ok(swb_js::VmResult::Ok(swb_js::Value::number(f64::from(result)))?)
+    })
+}
+
+fn op_set_current_time<H: SVGSVGElementImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("SVGSVGElement", "setCurrentTime"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_node(rt, call, super::SVGSVG_ELEMENT)?;
+        b::glue::require_arguments(call, 1)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::float(rt, v).map_err(|e| e.argument(0))?;
+        <H as SVGSVGElementImpl>::set_current_time(&mut b::Cx::new(rt, call, super::SVGSVG_ELEMENT), this, a0)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
 /// Creates the interface object and the prototype of `SVGSVGElement` in `realm`
 /// with their members (the parent's interface must exist).
 pub fn define<H: SVGSVGElementImpl>(rt: &mut swb_js::Runtime, realm: u32) -> swb_js::VmResult<swb_js::Interface> {
     let interface = rt.begin_interface(realm, super::SVGSVG_ELEMENT)?;
     let target = interface.prototype;
     let _ = target;
+    rt.define_method(realm, target, "animationsPaused", 0, op_animations_paused::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "createSVGRect", 0, op_create_svg_rect::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "forceRedraw", 0, op_force_redraw::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "getCurrentTime", 0, op_get_current_time::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "getElementById", 1, op_get_element_by_id::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "pauseAnimations", 0, op_pause_animations::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "setCurrentTime", 1, op_set_current_time::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "unpauseAnimations", 0, op_unpause_animations::<H>, swb_js::Attributes::MEMBER)?;
     rt.end_interface(interface)?;
     Ok(interface)
 }

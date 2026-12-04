@@ -69,6 +69,7 @@ fn layout_on_small_stack(names: &'static [&'static str], style: &'static str) ->
                 viewport: Size::new(800.0, 600.0),
                 replaced: &NoReplacedSizes,
                 controls: &NoFormControls,
+                smil: None,
             };
             let tree = layout(&input, &mut fonts);
             let mut count = 0;

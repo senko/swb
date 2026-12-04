@@ -18,7 +18,8 @@
 //! - `cascade`: the cascade, inheritance and computed-value fixups;
 //!   `container`: container queries and units in the cascade (ADR 0038).
 //! - `hints`: presentational hints from HTML attributes;
-//!   `svg_attributes`: SVG presentation attributes.
+//!   `svg_attributes`: SVG presentation attributes; `smil`: SMIL
+//!   animation of inline SVG (ADR 0049).
 //! - `element`: the DOM element adapter for selector matching, element
 //!   states, disabled form controls and `querySelectorAll`;
 //!   `element_kinds`: the kinds of boxes of HTML elements that style and
@@ -61,6 +62,7 @@ mod parse;
 mod properties;
 mod query;
 mod registered;
+pub mod smil;
 mod style_map;
 mod stylist;
 mod svg_attributes;

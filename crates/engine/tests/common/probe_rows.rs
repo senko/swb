@@ -1,7 +1,8 @@
 //! The rows of the Chromium probe cases that several engine tests check
 //! (`cascade_layers.rs`, `container_queries.rs`, `css_small_features.rs`,
 //! `shadow_rendering.rs`, `top_layer.rs`, `backdrop_filter.rs`,
-//! `inline_alignment.rs`): `boxes` rows (border boxes, within a tolerance),
+//! `inline_alignment.rs`, `svg_text_dash.rs`, `smil.rs`): `ink` areas,
+//! `boxes` rows (border boxes, within a tolerance),
 //! `style` rows (computed values), and the loading of a probe file with
 //! Chromium's answers. Each test keeps its own `js` and `pixels` rows and its
 //! lists of departures.
@@ -10,7 +11,7 @@
 #![allow(clippy::unwrap_used)]
 
 use serde_json::Value;
-use swb_engine::{Page, Size};
+use swb_engine::{Page, Pixmap, Size};
 
 use super::{answer, repo_root};
 
@@ -177,4 +178,47 @@ pub(crate) fn load_cases(
             (case, answer)
         })
         .collect()
+}
+
+/// The ink of `area` (x, y, width, height) of a screenshot, as the probe
+/// tool measures it: the sum of the darkness of the pixels (by luminance, 1
+/// for black), and the bounding box of the pixels that are not white,
+/// relative to the area.
+#[allow(clippy::many_single_char_names, clippy::cast_possible_truncation)]
+pub(crate) fn ink_in(pixmap: &Pixmap, area: [f64; 4]) -> (f64, Option<[i32; 4]>) {
+    let [x, y, w, h] = area;
+    let (x0, y0) = (x.round() as i32, y.round() as i32);
+    let (x1, y1) = ((x + w).round() as i32, (y + h).round() as i32);
+    let mut ink = 0.0;
+    let mut bbox: Option<[i32; 4]> = None;
+    for py in y0..y1 {
+        for px in x0..x1 {
+            let (Ok(ux), Ok(uy)) = (u32::try_from(px), u32::try_from(py)) else {
+                continue;
+            };
+            let Some(p) = pixmap.pixel(ux, uy) else {
+                continue;
+            };
+            let p = p.demultiply();
+            let luma = (f64::from(p.red()) * 299.0
+                + f64::from(p.green()) * 587.0
+                + f64::from(p.blue()) * 114.0)
+                / 1000.0;
+            let darkness = 255.0 - luma.round();
+            if darkness > 0.0 {
+                ink += darkness / 255.0;
+                let (rx, ry) = (px - x0, py - y0);
+                bbox = Some(match bbox {
+                    None => [rx, ry, rx, ry],
+                    Some([a, b, c, d]) => [a.min(rx), b.min(ry), c.max(rx), d.max(ry)],
+                });
+            }
+        }
+    }
+    (ink, bbox.map(|[a, b, c, d]| [a, b, c - a + 1, d - b + 1]))
+}
+
+pub(crate) fn area_of(result: &Value) -> [f64; 4] {
+    let a = result["area"].as_array().unwrap();
+    [number(&a[0]), number(&a[1]), number(&a[2]), number(&a[3])]
 }

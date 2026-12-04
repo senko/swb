@@ -267,7 +267,13 @@ impl Page {
     pub(super) fn animation_time(&self) -> Option<f64> {
         let next = self
             .animated_documents()
-            .filter_map(|d| d.animations.borrow().next_time(self.paints_frames))
+            .flat_map(|d| {
+                [
+                    d.animations.borrow().next_time(self.paints_frames),
+                    d.smil_time(self.paints_frames),
+                ]
+            })
+            .flatten()
             .reduce(f64::min)?;
         Some(grid_at_or_after(next).max(self.grid_frame_time()))
     }
@@ -280,12 +286,19 @@ impl Page {
         let mut marked = false;
         let update = |doc: &mut DocumentState| {
             let animations = doc.animations.get_mut();
-            if animations.is_empty() {
+            let css = if animations.is_empty() {
                 animations.advance(due);
                 false
             } else {
                 animations.update(due)
+            };
+            // The SMIL animations of inline SVG at the frame time (ADR 0049);
+            // a page that has some drains its DOM changes first, so that new
+            // `svg` elements start their timelines in this frame.
+            if !animations.smil().is_idle() || doc.dom.created_smil_elements() {
+                doc.process_changes();
             }
+            doc.refresh_smil(true) | css
         };
         if let Some(doc) = self.doc.as_deref_mut() {
             marked |= update(doc);

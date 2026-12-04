@@ -497,6 +497,10 @@ impl DocumentState {
     pub fn update_style(&mut self) {
         self.settle_animations();
         self.sync();
+        // The SMIL values at the current time (ADR 0049): the changed
+        // elements are marked for the restyle below. A flush for a
+        // script's query is no frame.
+        self.refresh_smil(!self.in_query);
         if !self.stylesheets_settled() {
             // A layout kept for a targeted restyle (ADR 0042 section 6) must
             // not outlive styles that cannot be computed now.
@@ -536,6 +540,7 @@ impl DocumentState {
     ) -> Option<Arc<swb_style::ComputedStyle>> {
         self.process_changes();
         self.settle_animations();
+        self.refresh_smil(false);
         // Animated values that can have changed: the targeted restyle of
         // their owners (a seek by a script, the timeline).
         if self.styles.is_some() && self.animations.borrow().has_marked() {
@@ -811,12 +816,15 @@ impl DocumentState {
             forms: self.forms.value(),
             focus: self.states.focus,
         };
+        // The animated geometry attributes of SMIL animations (ADR 0049).
+        let animations = self.animations.try_borrow().ok();
         let input = LayoutInput {
             document: &self.dom,
             styles,
             viewport: self.view.viewport,
             replaced: &self.images,
             controls: &controls,
+            smil: animations.as_ref().map(|a| a.smil()),
         };
         swb_layout::layout(&input, fonts)
     }

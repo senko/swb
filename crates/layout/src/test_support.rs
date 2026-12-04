@@ -119,6 +119,7 @@ pub(crate) fn layout_document(doc: Document) -> TestLayout {
         viewport: Size::new(800.0, 600.0),
         replaced: &NoReplacedSizes,
         controls: &TestControls(&doc),
+        smil: None,
     };
     let tree = layout_with(&input, &mut ctx);
     TestLayout {

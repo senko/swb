@@ -218,7 +218,7 @@ impl Builder<'_> {
             return None;
         }
         if SHAPE_NAMES.contains(&&**e.local_name()) {
-            let geometry = self.clip_geometry(e, style)?;
+            let geometry = self.clip_geometry(child, e, style)?;
             return Some(ClipShapeDef {
                 style: Arc::clone(style),
                 use_element: None,
@@ -240,7 +240,7 @@ impl Builder<'_> {
         if !paints_clip(target_style) {
             return None;
         }
-        let geometry = self.clip_geometry(target_element, target_style)?;
+        let geometry = self.clip_geometry(target, target_element, target_style)?;
         let length = |name: &str| attribute_length(e, name, style.font_size);
         Some(ClipShapeDef {
             style: Arc::clone(target_style),
@@ -257,11 +257,16 @@ impl Builder<'_> {
 
     /// The geometry of a shape in a clip path, counted against the shape
     /// and segment limits of the document.
-    fn clip_geometry(&mut self, e: &ElementData, style: &ComputedStyle) -> Option<Geometry> {
+    fn clip_geometry(
+        &mut self,
+        node: NodeId,
+        e: &ElementData,
+        style: &ComputedStyle,
+    ) -> Option<Geometry> {
         if self.budget.shapes.left == 0 {
             return None;
         }
-        let geometry = self.geometry(e, style.font_size)?;
+        let geometry = self.geometry(node, e, style.font_size)?;
         self.budget.shapes.left -= 1;
         Some(geometry)
     }

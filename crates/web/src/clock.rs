@@ -22,7 +22,7 @@
 //! documents that are not cross-origin isolated (measured: the smallest
 //! step of `performance.now()` is 0.1 ms).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -55,6 +55,9 @@ struct ClockState {
     /// `virtual_now` as the bits of an `f64`, for other threads (the
     /// source of the cookie jar's time, [`PageClock::unix_source`]).
     virtual_shared: Arc<AtomicU64>,
+    /// The local time zone of the scripts, if set
+    /// ([`PageClock::set_time_zone`]); else the system's zone.
+    time_zone: RefCell<Option<swb_js::TimeZone>>,
 }
 
 /// The largest time value of ECMAScript (§21.4.1.22, `TimeClip`), in
@@ -73,12 +76,26 @@ impl PageClock {
             start: Instant::now(),
             virtual_now: Cell::new(0.0),
             virtual_shared: Arc::new(AtomicU64::new(0.0_f64.to_bits())),
+            time_zone: RefCell::new(None),
         }))
     }
 
     /// A real-time clock that starts at the system time.
     pub fn real() -> PageClock {
         PageClock::new(ClockMode::Real, None)
+    }
+
+    /// Sets the local time zone (of `Date` and `Intl`) of the scripts whose
+    /// runtimes start after the call, instead of the system's zone. Tests
+    /// and comparisons with Chromium use it so that their results do not
+    /// depend on the machine's zone.
+    pub fn set_time_zone(&self, zone: swb_js::TimeZone) {
+        *self.0.time_zone.borrow_mut() = Some(zone);
+    }
+
+    /// The time zone that [`PageClock::set_time_zone`] set, if any.
+    pub fn time_zone(&self) -> Option<swb_js::TimeZone> {
+        self.0.time_zone.borrow().clone()
     }
 
     /// The mode.

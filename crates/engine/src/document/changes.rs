@@ -145,6 +145,12 @@ struct Batch {
     open_frame_sets: HashMap<NodeId, Vec<usize>>,
     /// What the batch changed in the media elements (M14 feature 6a).
     media: MediaBatch,
+    /// The `svg` and SMIL animation elements that were inserted, and the
+    /// animation elements whose attributes changed (ADR 0049).
+    smil: Vec<NodeId>,
+    /// True if SVG content was removed or an `id` or `href` of an SVG
+    /// element changed: the animation elements are read again.
+    smil_removed: bool,
 }
 
 /// The changes of media elements in one drain.
@@ -299,7 +305,14 @@ impl DocumentState {
         let mut videos = Vec::new();
         let mut media = Vec::new();
         let mut images = Vec::new();
+        let mut smil = Vec::new();
         for node in dom.shadow_including_descendants(NodeId::DOCUMENT) {
+            if dom
+                .element(node)
+                .is_some_and(swb_style::smil::is_smil_element)
+            {
+                smil.push(node);
+            }
             match dom.element(node).and_then(Kind::of) {
                 Some(Kind::Style | Kind::Link) => owners.push(node),
                 Some(Kind::Video) => {
@@ -311,6 +324,7 @@ impl DocumentState {
                 _ => {}
             }
         }
+        self.note_smil_changes(&smil, true);
         let mut plan = LoadPlan::default();
         let mut old: HashMap<NodeId, SheetSlot> = self
             .sheets
@@ -425,6 +439,9 @@ impl DocumentState {
                     name,
                     old_value,
                 } => {
+                    if let Some(e) = self.dom.element(element) {
+                        note_smil_attribute(e, element, &name.local, &mut batch);
+                    }
                     if let Some(kind) = self.dom.element(element).and_then(Kind::of) {
                         if kind == Kind::IFrame {
                             // Each set of `src` or `srcdoc` navigates, also
@@ -498,11 +515,14 @@ impl DocumentState {
         // again at each level would be quadratic.
         let mut stack = vec![root];
         while let Some(node) = stack.pop() {
-            if let Some(kind) = dom.element(node).and_then(Kind::of) {
-                batch.note(node, kind, removed);
-                if !removed && matches!(kind, Kind::Video | Kind::Audio) {
-                    batch.media.inserted.push(node);
+            if let Some(e) = dom.element(node) {
+                if let Some(kind) = Kind::of(e) {
+                    batch.note(node, kind, removed);
+                    if !removed && matches!(kind, Kind::Video | Kind::Audio) {
+                        batch.media.inserted.push(node);
+                    }
                 }
+                note_smil(e, node, removed, batch);
             }
             let first = stack.len();
             for child in dom.children(node) {
@@ -571,6 +591,7 @@ impl DocumentState {
     /// Reconciles the elements that a drain touched, in tree order, then
     /// starts their loads and invalidates.
     fn finish_batch(&mut self, mut batch: Batch) {
+        self.note_smil_changes(&batch.smil, batch.smil_removed);
         let open: Vec<NodeId> = batch.open_frame_sets.keys().copied().collect();
         for node in open {
             let value = self.dom.element(node).and_then(|e| e.attr("sandbox"));
@@ -963,6 +984,30 @@ impl<'a> Connected<'a> {
             self.known.insert(n, answer);
         }
         answer
+    }
+}
+
+/// Notes an `svg` or SMIL animation element met in an inserted subtree,
+/// or that a removed subtree had SVG content (ADR 0049).
+fn note_smil(e: &ElementData, node: NodeId, removed: bool, batch: &mut Batch) {
+    if removed {
+        batch.smil_removed |= e.name.ns == ns!(svg);
+    } else if swb_style::smil::is_smil_element(e) {
+        batch.smil.push(node);
+    }
+}
+
+/// Notes a change of the attribute `name` of the element `e`: an
+/// attribute of an animation element changes the animation; an `id` or
+/// `href` of an SVG element can change the target of one (ADR 0049).
+fn note_smil_attribute(e: &ElementData, node: NodeId, name: &str, batch: &mut Batch) {
+    if e.name.ns != ns!(svg) {
+        return;
+    }
+    if swb_style::smil::is_smil_element(e) && *e.local_name() != local_name!("svg") {
+        batch.smil.push(node);
+    } else if matches!(name, "id" | "href") {
+        batch.smil_removed = true;
     }
 }
 

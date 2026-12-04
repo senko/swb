@@ -355,7 +355,12 @@ the element interfaces that scripts use and added `SVGClipPathElement` and
 `SVGMaskElement` without members (CSS Masking Module Level 1 defines them).
 The `SVGRect` interface in the same file describes the members that
 Chromium exposes (four `float` attributes, measured); it is not from
-the SVG 2 text.
+the SVG 2 text. The time control of `SVGSVGElement` (`pauseAnimations`,
+`unpauseAnimations`, `animationsPaused`, `getCurrentTime`,
+`setCurrentTime`; M17 step 3a) follows SVG 1.1 (Second Edition) §5.11,
+written in the conventions of the SVG 2 IDL; `SVGAnimationElement` and its
+four subinterfaces have the names of SVG Animations Level 2, without
+members.
 The owner allowed this license for IDL data files (ADR 0003, 2026-10-22).
 The license text is in the section of W3C High Resolution Time below.
 

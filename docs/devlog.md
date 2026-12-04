@@ -4,6 +4,48 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-04: M17 step 3a, SMIL animation
+
+- SMIL in inline SVG (ADR 0049): `<animate>`, `<set>` and
+  `<animateTransform>` with offset times in `crates/style/src/smil/`
+  (clock values, intervals in whole microseconds, the animation function,
+  one timeline per `svg` element). Animated presentation properties are
+  declarations above the normal author ones; an animated `transform` replaces
+  the attribute's hint (author `transform` rules still win); animated geometry
+  attributes (`r`, `width`, ...) are read by the SVG layout. The time control
+  of `SVGSVGElement` and the interfaces of the animation elements (without
+  members) exist.
+- The clock moves: the 44 cases of `smil-clock.json` equal Chromium's (five
+  pixels at the edges of label glyphs depart); 236 of the 311 cases of
+  `smil.json` are equal, the rest is the departure list of
+  `crates/engine/tests/smil.rs` for step 3b (colors, lists, `additive`,
+  `accumulate`, `paced`/`spline`, syncbase, `min`/`max`, the members of
+  `SVGAnimationElement`, geometry as CSS properties).
+- Learned from Chromium's answers: SMIL time has a resolution of 1 µs (the
+  time truncated, durations rounded): at 0.45 s a 0.3 s animation is at
+  0.449999 s. An interval that ends before time 0 is dropped, also with
+  `freeze`. Right after an `innerHTML` the computed style has the base
+  value; new animations apply at the next frame or `setCurrentTime()`.
+  Each `svg` element, nested ones too, has its own timeline.
+- A frame of the clock is paint-only: the SVG dashes and paint opacities
+  became paint properties, texts and animation elements are no SVG content
+  hazards, a paint change of a text keeps its glyphs, and the text of an
+  `<svg>` is shaped once per box tree. In the frame loop the clock draws 60
+  frames per second at about 1.3 ms each; an SVG without animations draws
+  none.
+- Found: `getComputedStyle(...).transform` of SVG elements was `none`; it is
+  now the `matrix()` (Chromium's value). swb's strokes of circles have 2 % to
+  4 % more ink than Chromium's (backlog).
+- Review: one must-fix. The clock's test passed only in the machine's zone
+  (`Europe/Zagreb`): the page clock now carries a time zone
+  (`PageClock::set_time_zone`), which each new script runtime takes, and
+  the test gives swb the zone of each case; it passes with `TZ` set to
+  UTC and to `America/New_York`. All its cases run in virtual time now.
+  `THIRD_PARTY_NOTICES.md` names the SVG 1.1 time control methods; the
+  reference box of `transform` percentages in `getComputedStyle` is a
+  backlog item.
+- Next: M17 step 3b.
+
 ## 2026-12-04: M17 step 2, SVG text and stroke dashes
 
 - `<text>` in inline SVG is a shape that draws glyph outlines (ADR 0050):

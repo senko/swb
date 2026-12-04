@@ -286,6 +286,9 @@ impl ScriptRuntime {
         crate::scripts::install_module_hooks(&mut rt);
         let wall = clock.clone();
         rt.set_clock(Box::new(move || wall.wall_now()));
+        if let Some(zone) = clock.time_zone() {
+            rt.set_time_zone(zone);
+        }
         let serializer = rt.eval_named(SERIALIZER, "swb:serializer")?;
         state_mut(&mut rt)
             .map_err(|e| internal(&e))?

@@ -49,5 +49,5 @@ pub use swb_style::Cursor;
 pub use swb_text::FontContext;
 pub use swb_web::{
     ClockMode, ConsoleLevel, ConsoleMessage, DispatchTarget, Evaluation, EvaluationId,
-    EvaluationStart, EventInterface, JsonForm, PageClock, ScriptRuntime, TrustedEvent,
+    EvaluationStart, EventInterface, JsonForm, PageClock, ScriptRuntime, TimeZone, TrustedEvent,
 };

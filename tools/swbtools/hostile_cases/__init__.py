@@ -30,6 +30,7 @@ MODULES = (
     "fonts",
     "inline_svg",
     "svg_text",
+    "smil",
     "dom",
     "observers_fetch",
     "write_intl_lazy",

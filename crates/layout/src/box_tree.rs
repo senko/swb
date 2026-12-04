@@ -342,6 +342,9 @@ pub(crate) struct BuildContext<'a> {
     pub(crate) styles: &'a StyleMap,
     pub(crate) replaced: &'a dyn ReplacedSizes,
     pub(crate) controls: &'a dyn FormControls,
+    /// The SMIL animations of the document (animated geometry attributes
+    /// of inline SVG).
+    pub(crate) smil: Option<&'a swb_style::smil::SmilDocument>,
     /// The element whose `overflow` applies to the viewport (CSS Overflow 3
     /// §3.3). Its box gets the used overflow `visible`.
     pub(crate) overflow_source: Option<NodeId>,
@@ -627,7 +630,7 @@ fn replaced(
         } else {
             crate::svg::natural_size(element, style)
         };
-        let content = crate::svg::build(ctx.doc, ctx.styles, node, &mut state.svg);
+        let content = crate::svg::build(ctx.doc, ctx.styles, ctx.smil, node, &mut state.svg);
         return Some(Replaced {
             node,
             natural_size: Some(natural_size),

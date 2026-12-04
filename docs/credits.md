@@ -82,6 +82,13 @@ Format: source, license (for code), what it influenced.
   `crates/web/idl/svg.idl` (W3C Software and Document License 2023; see
   THIRD_PARTY_NOTICES.md); the `ownerSVGElement` and `viewportElement`
   algorithms of `swb-web`.
+- W3C SVG 1.1 (Second Edition) — https://www.w3.org/TR/SVG11/ — the
+  names and types of the time control of `SVGSVGElement` in
+  `crates/web/idl/svg.idl` (written in the SVG 2 IDL conventions). SVG
+  Animations Level 2 (https://svgwg.org/specs/animations/) and SMIL 3.0
+  Timing and Animation (https://www.w3.org/TR/SMIL3/) — the clock values,
+  intervals, active duration, animation function and sandwich of
+  `swb-style` (`smil/`, ADR 0049).
 - W3C DOM Parsing and Serialization — https://w3c.github.io/DOM-Parsing/
   — the `DOMParser` interface in `crates/web/idl/dom-parsing.idl` (W3C
   Software and Document License 2023; see THIRD_PARTY_NOTICES.md).

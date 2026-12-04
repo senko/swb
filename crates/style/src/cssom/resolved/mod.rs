@@ -144,6 +144,46 @@ pub fn resolved_value(property: &str, resolver: &Resolver<'_>) -> String {
     }
 }
 
+/// The resolved `transform` of an element inside inline SVG, which has no
+/// CSS box: a `matrix()` of its transform (percentages of a zero box), as
+/// Chromium 148 gives it (measured: an SVG element with a `transform`
+/// attribute or a running `animateTransform` reads `matrix(...)`, cases
+/// `transform-*` of `tools/probes/smil.json`), or `none`.
+pub fn svg_transform(style: &ComputedStyle) -> String {
+    longhand::transform_of(style, (0.0, 0.0))
+}
+
+/// The computed value of an SVG geometry property (`x`, `width`, `r`, ...)
+/// from the text of its attribute, as Chromium 148 gives it (measured,
+/// cases `type-length-*` of `tools/probes/smil.json`): a number or a length
+/// in px with six significant digits (`em` and `ex` with `font_size`), a
+/// percentage as it is; a negative size (`non_negative`) is 0 (measured:
+/// `animate-negative-width`). `None` if `text` is not a length.
+pub fn svg_geometry_value(text: &str, font_size: f32, non_negative: bool) -> Option<String> {
+    let text = text.trim_matches(swb_dom::is_html_whitespace);
+    let end = text
+        .char_indices()
+        .find(|&(i, c)| !(c.is_ascii_digit() || c == '.' || ((c == '-' || c == '+') && i == 0)))
+        .map_or(text.len(), |(i, _)| i);
+    let (number, unit) = text.split_at(end);
+    let value: f64 = number.parse().ok().filter(|v: &f64| v.is_finite())?;
+    let value = if non_negative { value.max(0.0) } else { value };
+    let em = f64::from(font_size);
+    let px = match unit.to_ascii_lowercase().as_str() {
+        "%" => return Some(format!("{}%", super::value::format_number(value))),
+        "" | "px" => value,
+        "em" => value * em,
+        "ex" => value * em / 2.0,
+        "in" => value * 96.0,
+        "cm" => value * 96.0 / 2.54,
+        "mm" => value * 96.0 / 25.4,
+        "pt" => value * 96.0 / 72.0,
+        "pc" => value * 16.0,
+        _ => return None,
+    };
+    Some(format!("{}px", super::value::format_number(px)))
+}
+
 /// True if the value of `property` can depend on layout (so a query needs
 /// the layout of the document, not only the styles).
 pub fn needs_layout(property: &str) -> bool {

@@ -32,10 +32,11 @@
 //   `isPointInStroke`, the text measuring methods, `createSVGPoint` and
 //   the other factory methods of SVGSVGElement except `createSVGRect`,
 //   `currentScale`, `currentTranslate`, `getIntersectionList` and its
-//   relatives, the redraw methods. `getBBox`, `getTotalLength` and
-//   `createSVGRect` are here since feature 7b2; they return Chromium's
-//   `SVGRect` (see above) where SVG 2 says `DOMRect` (measured in Chromium
-//   148: `getBBox() instanceof DOMRect` is false).
+//   relatives, the redraw methods other than `forceRedraw` (a no-op since
+//   M17 step 3a; the SMIL probes test that it exists). `getBBox`,
+//   `getTotalLength` and `createSVGRect` are here since feature 7b2; they
+//   return Chromium's `SVGRect` (see above) where SVG 2 says `DOMRect`
+//   (measured in Chromium 148: `getBBox() instanceof DOMRect` is false).
 // - `crossOrigin` of SVGImageElement and SVGScriptElement (Chromium reads
 //   it as an ordinary property), `referrerPolicy` and the URL members of
 //   SVGAElement, `sheet` of SVGStyleElement (LinkStyle),
@@ -96,6 +97,45 @@ interface SVGGeometryElement : SVGGraphicsElement {
 interface SVGSVGElement : SVGGraphicsElement {
   SVGRect createSVGRect();
   Element? getElementById(DOMString elementId);
+
+  undefined forceRedraw();
+};
+
+// The time control of the SMIL timeline of an `svg` element (M17 step 3a,
+// ADR 0049): the members of SVG 1.1 (Second Edition) §5.11, "Interface
+// SVGSVGElement" (https://www.w3.org/TR/SVG11/struct.html#InterfaceSVGSVGElement),
+// which SVG 2 §19.1 refers to and Chromium 148 has, with the types of the
+// SVG 2 IDL conventions (`undefined`, `float`).
+partial interface SVGSVGElement {
+  undefined pauseAnimations();
+  undefined unpauseAnimations();
+  boolean animationsPaused();
+  float getCurrentTime();
+  undefined setCurrentTime(float seconds);
+};
+
+// The animation elements (SVG Animations 2 §6,
+// https://svgwg.org/specs/animations/#InterfaceSVGAnimationElement) have
+// their interface names, without members: swb runs no `beginElement()` and
+// the other methods yet (M17 plan).
+[Exposed=Window]
+interface SVGAnimationElement : SVGElement {
+};
+
+[Exposed=Window]
+interface SVGAnimateElement : SVGAnimationElement {
+};
+
+[Exposed=Window]
+interface SVGSetElement : SVGAnimationElement {
+};
+
+[Exposed=Window]
+interface SVGAnimateMotionElement : SVGAnimationElement {
+};
+
+[Exposed=Window]
+interface SVGAnimateTransformElement : SVGAnimationElement {
 };
 
 [Exposed=Window]

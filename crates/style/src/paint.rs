@@ -36,8 +36,8 @@ use crate::properties::LonghandId;
 /// Not in the table, although paint-only in principle: `visibility`
 /// (hit testing and focus read it), `background-image` and the other
 /// background layers (image loads), the border styles and radii (collapsed
-/// borders and the native look of controls read them), the stroke width
-/// and the opacities of SVG.
+/// borders and the native look of controls read them), the stroke width of
+/// SVG (the painted bounds).
 pub(crate) const PAINT: &[LonghandId] = &[
     LonghandId::Opacity,
     LonghandId::Transform,
@@ -62,6 +62,13 @@ pub(crate) const PAINT: &[LonghandId] = &[
     LonghandId::TextDecorationStyle,
     LonghandId::Fill,
     LonghandId::Stroke,
+    // The dashes and the opacities of the paints of SVG: only the drawing
+    // commands of inline SVG read them (ADR 0049 section 6: an animated
+    // `stroke-dashoffset` repaints and lays out nothing).
+    LonghandId::StrokeDasharray,
+    LonghandId::StrokeDashoffset,
+    LonghandId::FillOpacity,
+    LonghandId::StrokeOpacity,
     LonghandId::TextStrokeColor,
     LonghandId::TextFillColor,
     LonghandId::BoxShadow,

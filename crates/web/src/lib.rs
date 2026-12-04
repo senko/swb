@@ -177,7 +177,7 @@ pub use host::{
     MseId, MseTarget, NavigationInfo, NavigationKind, NewFrame, ObservedBox, ObservedPosition,
     OffsetMetrics, PlayRejection, PlayStart, PointerCaptureError, RangeTextMode, RetiredFrame,
     ScrollAlign, ScrollMetrics, ScrollRequest, SelectionKey, SelectionRange, SourceBufferCommand,
-    SourceBufferInfo, SourceCommand, SourceInfo, SourceState, Viewport,
+    SourceBufferInfo, SourceCommand, SourceInfo, SourceState, SvgTimelineCommand, Viewport,
 };
 pub use idle_callbacks::IDLE_PERIOD_MS;
 pub use messaging::{Mail, MailTarget};
@@ -191,4 +191,4 @@ pub use storage::{
     SharedStorage, StorageKey, StorageKind, StoragePartition, StorageStore, TOTAL_LIMIT_BYTES,
 };
 pub use structured::Serialized;
-pub use swb_js::{ConsoleLevel, ScriptError};
+pub use swb_js::{ConsoleLevel, ScriptError, TimeZone};

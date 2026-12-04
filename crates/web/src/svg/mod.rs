@@ -12,6 +12,9 @@
 //!   write to `baseVal` sets it;
 //! - `SVGSVGElement.getElementById`, the defaults of `SVGStyleElement.type`
 //!   and `media`, `SVGAElement.relList`;
+//! - the time control of `SVGSVGElement` (`pauseAnimations`,
+//!   `unpauseAnimations`, `animationsPaused`, `getCurrentTime`,
+//!   `setCurrentTime`; ADR 0049), which the engine's SMIL timelines answer;
 //! - `geometry.rs`: `getBBox`, `getTotalLength`, `createSVGRect` and
 //!   `SVGRect` (feature 7b2).
 //!
@@ -28,6 +31,7 @@ use swb_js::{ClassId, Gc, Object};
 
 use crate::bindings::{self as b, Cx, Platform};
 use crate::generated as g;
+use crate::host::SvgTimelineCommand;
 use crate::html::{attribute, set_attribute};
 use crate::state::{Slot, WebState, dom, same_object};
 
@@ -35,8 +39,11 @@ use crate::state::{Slot, WebState, dom, same_object};
 fn table() -> &'static HashMap<LocalName, ClassId> {
     static TABLE: OnceLock<HashMap<LocalName, ClassId>> = OnceLock::new();
     TABLE.get_or_init(|| {
-        let entries: [(&str, ClassId); 32] = [
+        let entries: [(&str, ClassId); 36] = [
             ("a", g::SVGA_ELEMENT),
+            ("animate", g::SVG_ANIMATE_ELEMENT),
+            ("animateMotion", g::SVG_ANIMATE_MOTION_ELEMENT),
+            ("animateTransform", g::SVG_ANIMATE_TRANSFORM_ELEMENT),
             ("circle", g::SVG_CIRCLE_ELEMENT),
             ("clipPath", g::SVG_CLIP_PATH_ELEMENT),
             ("defs", g::SVG_DEFS_ELEMENT),
@@ -57,6 +64,7 @@ fn table() -> &'static HashMap<LocalName, ClassId> {
             ("radialGradient", g::SVG_RADIAL_GRADIENT_ELEMENT),
             ("rect", g::SVG_RECT_ELEMENT),
             ("script", g::SVG_SCRIPT_ELEMENT),
+            ("set", g::SVG_SET_ELEMENT),
             ("stop", g::SVG_STOP_ELEMENT),
             ("style", g::SVG_STYLE_ELEMENT),
             ("svg", g::SVGSVG_ELEMENT),
@@ -205,6 +213,40 @@ impl g::svgsvg_element::SVGSVGElementImpl for WebState {
             dom.element(n).and_then(swb_dom::ElementData::id) == Some(element_id.as_str())
         }))
     }
+
+    /// `forceRedraw()`: deprecated, does nothing (SVG 2 §5.11).
+    fn force_redraw(cx: &mut Cx<'_>, this: NodeId) -> b::Result<()> {
+        let _ = (cx, this);
+        Ok(())
+    }
+
+    fn pause_animations(cx: &mut Cx<'_>, this: NodeId) -> b::Result<()> {
+        timeline(cx, this, SvgTimelineCommand::Pause).map(|_| ())
+    }
+
+    fn unpause_animations(cx: &mut Cx<'_>, this: NodeId) -> b::Result<()> {
+        timeline(cx, this, SvgTimelineCommand::Unpause).map(|_| ())
+    }
+
+    fn animations_paused(cx: &mut Cx<'_>, this: NodeId) -> b::Result<bool> {
+        Ok(timeline(cx, this, SvgTimelineCommand::Read)?.1)
+    }
+
+    fn get_current_time(cx: &mut Cx<'_>, this: NodeId) -> b::Result<f32> {
+        Ok(timeline(cx, this, SvgTimelineCommand::Read)?.0)
+    }
+
+    /// `setCurrentTime(seconds)`: the binding rejects `NaN` and the
+    /// infinities (a `float` argument); a negative time is 0 (measured).
+    fn set_current_time(cx: &mut Cx<'_>, this: NodeId, seconds: f32) -> b::Result<()> {
+        timeline(cx, this, SvgTimelineCommand::Seek(seconds)).map(|_| ())
+    }
+}
+
+/// Runs `command` on the SMIL timeline of the `svg` element `svg` (ADR
+/// 0049): the current time and whether it is paused.
+fn timeline(cx: &mut Cx<'_>, svg: NodeId, command: SvgTimelineCommand) -> b::Result<(f32, bool)> {
+    Ok(crate::state::engine_mut(cx.rt)?.svg_timeline(svg, command))
 }
 
 impl g::svg_style_element::SVGStyleElementImpl for WebState {

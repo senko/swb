@@ -681,6 +681,20 @@ pub struct AnimationInfo {
     pub computed: swb_style::animation::ComputedTiming,
 }
 
+/// What a script does with the SMIL timeline of an `svg` element (SVG 2
+/// §19.1, the time control of `SVGSVGElement`; ADR 0049).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SvgTimelineCommand {
+    /// `getCurrentTime()`, `animationsPaused()`: only read.
+    Read,
+    /// `pauseAnimations()`.
+    Pause,
+    /// `unpauseAnimations()`.
+    Unpause,
+    /// `setCurrentTime(seconds)`.
+    Seek(f32),
+}
+
 /// A change of an animation by a script.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AnimationCommand {
@@ -1879,6 +1893,15 @@ pub trait EngineHost: Any {
     fn range_rects(&mut self, range: swb_dom::LiveRange) -> Vec<DomRect> {
         let _ = range;
         Vec::new()
+    }
+
+    /// The SMIL timeline of the `svg` element `svg` (ADR 0049): runs
+    /// `command` and returns the current time in seconds and whether the
+    /// timeline is paused. A host without animations has a timeline that
+    /// stays at 0.
+    fn svg_timeline(&mut self, svg: NodeId, command: SvgTimelineCommand) -> (f32, bool) {
+        let _ = (svg, command);
+        (0.0, false)
     }
 
     /// `getBBox` and `getTotalLength` of an SVG element: its fill bounding

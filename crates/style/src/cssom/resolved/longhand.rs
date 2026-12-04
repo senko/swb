@@ -420,10 +420,14 @@ fn reference_box(used: &UsedBox) -> (f32, f32) {
 /// `transform` as Chromium resolves it: `none`, or the product of the
 /// functions as `matrix()`.
 fn transform(style: &ComputedStyle, used: &UsedBox) -> String {
+    transform_of(style, reference_box(used))
+}
+
+/// [`transform`] with the reference box `(w, h)`.
+pub(super) fn transform_of(style: &ComputedStyle, (w, h): (f32, f32)) -> String {
     if style.transform.is_empty() {
         return "none".to_owned();
     }
-    let (w, h) = reference_box(used);
     let mut m = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
     for f in style.transform.iter() {
         m = multiply(m, function_matrix(f, w, h));

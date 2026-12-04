@@ -8968,7 +8968,7 @@ Steps:
    clones its `SvgContent` and shapes all its text again, and a style
    change on SVG text makes a full relayout (review of step 2); an
    animation frame must not pay for either. Two sessions:
-   - 3a: ADR 0049, the timing model, `<animate>`, `<set>` and
+   - 3a (done 2026-12-04; results below): ADR 0049, the timing model, `<animate>`, `<set>` and
      `<animateTransform>` for the value types of the clock (numbers,
      lengths, the `rotate` list), the precedence of the animated value,
      the time control, frames and repaint, the cost of the text; the
@@ -9167,6 +9167,45 @@ probe keys: `now`, `now_frozen` (a fixed page clock in Chromium and swb) and
   transform. Text ink: swb's is about 2 % above Chromium's (HTML text has the
   same difference; unhinted outlines).
 
+#### Step 3a results (2026-12-04; ADR 0049; test `crates/engine/tests/smil.rs`)
+
+- `smil-clock.json`: all 44 cases equal to Chromium (numbers within 0.01, the
+  boxes of the markers and labels within 1.05 px, ink within 1.5 %, pixels
+  within 64). Five pixel points depart: the edges of the glyphs of the labels
+  TK and SF (unhinted outlines, ADR 0050). The clock's ink is 1.0 % to 1.3 %
+  above Chromium's in every case: swb's strokes of circles have 2 % to 4 %
+  more ink each (backlog). The narrow window's label boxes differ by up to 0.8
+  px (Chromium measures the font at the scaled size, ADR 0050).
+- `smil.json`: 236 of 311 cases equal. The 75 others are the list
+  `SMIL_DEPARTURES` of the test, for step 3b: color interpolation (23 cases),
+  `additive` and `accumulate` (10), value types (22: `stroke-dasharray`, `d`,
+  `points` and text `x` lists, strings that switch at half the duration,
+  percentages and mixed units of geometry, `cursor`, `class`, `set` without
+  `to`, `viewBox`, paint servers, `switch`, `transform-origin`), timing
+  (8: `paced`, `spline`, syncbase, `min`, `max`, conditional processing),
+  interfaces (8: the members of `SVGAnimationElement`, `animVal`,
+  `getScreenCTM`/`getCTM`, `animateMotion`), geometry as CSS properties (4:
+  author rules and `!important` for `width`, `xlink:href`), and one of the
+  test's method (no frame between two evaluations).
+- The clock: first view, motion at 1 s to 7,200.25 s, the full minute, the
+  theme button, `update()`, the narrow window and midnight as in Chromium;
+  `compare --js senko-clock` not run (the JS fixture is local). In the frame
+  loop (`--frame-loop-ms`, painted frames) the clock draws 60 frames per
+  second, each a targeted restyle of 18 elements, a paint-only refresh and a
+  damage raster of about 1.3 ms; an SVG without animations draws no frame.
+- Hostile cases (`hostile_cases/smil.py`, 8): 10,000 animations on one
+  attribute, 100,500 animation elements by `innerHTML` (the limit of 100,000
+  acts), tiny durations and huge repeat counts, hostile begins and
+  `setCurrentTime()` values, an SVG replaced 25,000 times by a script, 10,000
+  `svg` elements, 2,000 nested animated groups, odd structures. The rest of the
+  step 1 list (values of 1e6 entries, `d` of 1e5 commands, `begin` lists of
+  100,000 entries in a page, `viewBox` animation, mutation loops) is for 3b.
+  The whole set (673 cases): 638 ok, 33 skipped (media), the known failure
+  `nest-div-100000`, and `color-mix-200000-distinct-colors` over its memory
+  limit (1,031 of 1,024 MiB; the same at the base 2d2ace5 on the development
+  machine).
+- Snapshots of all fixtures and layout tests: unchanged.
+
 Then the maintenance of M17.
 
 ### After M17 (owner, 2026-12-04)
@@ -9191,7 +9230,22 @@ Then the maintenance of M17.
 
 ## Backlog from M17
 
-- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone. `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone.
+- SMIL (M17 step 3a, ADR 0049): the departures of `SMIL_DEPARTURES` in
+  `crates/engine/tests/smil.rs` are step 3b. Beyond 3b: a geometry
+  animation lays out the whole page in each frame (rebuild only the SVG
+  content); the underlying value of `to` and `by` animations is the
+  attribute, not the cascaded value; SMIL animations off screen still ask
+  for frames (no viewport test as ADR 0044 section 8).
+- `getComputedStyle` (M17 step 3a review): the `transform` of an SVG
+  element other than `<svg>` is a `matrix()` computed with a reference box
+  of zero size, so a percentage in `translate` gives 0; Chromium uses the
+  view box or the fill box. Numbers (the usual case) match.
+- `paint` (M17 step 3a): swb's strokes of circles have 2 % to 4 % more ink
+  than Chromium's (the rings of the clock, measured on `motion-t61`); the
+  clock's ink is 1.0 % to 1.3 % above. When this is fixed, lower
+  `INK_TOLERANCE` of `crates/engine/tests/smil.rs` (1.5 %) to about 1 %:
+  now it leaves almost no margin above the bias.
+- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone (again in the full check of step 3a in main; passed alone). `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone.
 - `layout` (M17 step 2, ADR 0050): SVG text departures, in the order of
   the likely need: the text API of `SVGTextContentElement`
   (`getComputedTextLength`, `getNumberOfChars`, `getStartPositionOfChar`,

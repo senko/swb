@@ -129,6 +129,17 @@ impl TextBlock {
         self.pieces.iter().map(|p| (p.node, &p.style))
     }
 
+    /// Gives the pieces the styles of `new` where it has one, in the order
+    /// of [`TextBlock::styles`]. The shaped glyphs stay: the caller changes
+    /// only paint properties.
+    pub(super) fn set_styles(&mut self, new: Vec<Option<Arc<ComputedStyle>>>) {
+        for (piece, style) in self.pieces.iter_mut().zip(new) {
+            if let Some(style) = style {
+                piece.style = style;
+            }
+        }
+    }
+
     /// Shapes the pieces with `fonts`. `segments` is the budget of outline
     /// segments, which the pieces use up.
     pub(super) fn shape(&mut self, fonts: &mut FontContext, segments: &mut usize) {

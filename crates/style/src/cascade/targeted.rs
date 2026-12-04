@@ -968,7 +968,8 @@ fn compare_pseudos(
 /// other than the drawing of a shape or a group: a clip path, a symbol,
 /// a `use` element or something inside one (`layout/src/svg/mod.rs`). A
 /// change of its style is not a paint change. Elements outside SVG and
-/// plain shapes and groups below an `<svg>` are not hazards.
+/// plain shapes, groups, texts and elements that draw nothing below an
+/// `<svg>` are not hazards.
 fn svg_content_hazard(doc: &Document, node: NodeId) -> bool {
     let plain = |n: NodeId| {
         doc.element(n).is_some_and(|e| {
@@ -985,6 +986,19 @@ fn svg_content_hazard(doc: &Document, node: NodeId) -> bool {
                         | "line"
                         | "polyline"
                         | "polygon"
+                        // A text keeps its shaped glyphs on a paint change
+                        // (ADR 0049 section 6).
+                        | "text"
+                        | "tspan"
+                        // Elements that draw nothing: the styles of animation
+                        // elements change with the values that they inherit
+                        // from their animated targets.
+                        | "animate"
+                        | "set"
+                        | "animateTransform"
+                        | "animateMotion"
+                        | "title"
+                        | "desc"
                 )
         })
     };

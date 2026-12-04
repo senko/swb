@@ -511,6 +511,10 @@ struct ExtraDeclarations<'d> {
     hints: &'d [PropertyDeclaration],
     /// The `style` attribute.
     style_attribute: Option<&'d DeclarationBlock>,
+    /// The animated properties of the element's SMIL animations (ADR 0049
+    /// section 5): above the normal author declarations, below the
+    /// `!important` ones.
+    smil: &'d [PropertyDeclaration],
 }
 
 struct Styler<'a> {
@@ -779,12 +783,8 @@ impl<'a> Styler<'a> {
         if self.shadow_rules {
             self.match_scoped(el, RuleTarget::Element, &mut scoped);
         }
-        let own = if scoped.is_empty() {
-            0
-        } else {
-            self.depth(self.scope)
-        };
-        let hints = self.hints_of(el);
+        let own = self.own_context(&scoped);
+        let (hints, smil) = self.hints_and_smil_of(el);
         let style_attribute = self.parse_style_attribute_of(data);
         // Elements with the same parent style, the same rules and nothing
         // element-specific share one style.
@@ -797,6 +797,7 @@ impl<'a> Styler<'a> {
         let shareable = !is_root
             && !top_layer
             && hints.is_empty()
+            && smil.is_none()
             && style_attribute.is_none()
             && matched.iter().all(|&i| !stylist.rule(i).uses_element_data)
             && scoped
@@ -825,6 +826,7 @@ impl<'a> Styler<'a> {
         let extra = ExtraDeclarations {
             hints: &hints,
             style_attribute: style_attribute.as_ref(),
+            smil: smil.as_ref().map_or(&[], |v| v.declarations()),
         };
         let rules = MatchedRules {
             document: &matched,
@@ -960,6 +962,41 @@ impl<'a> Styler<'a> {
     }
 
     /// The presentational hints of the element `el` ([`crate::hints`]).
+    /// The cascade context of the element's own tree: 0 without scoped
+    /// rules, else the depth of its tree scope.
+    fn own_context(&mut self, scoped: &[ScopedMatch]) -> u32 {
+        if scoped.is_empty() {
+            0
+        } else {
+            self.depth(self.scope)
+        }
+    }
+
+    /// The presentational hints of `el` and the values of its SMIL
+    /// animations (ADR 0049 section 5): animated attributes replace their
+    /// hints, animated properties sit above the normal author declarations.
+    fn hints_and_smil_of(
+        &self,
+        el: &DomElement<'_>,
+    ) -> (
+        Vec<PropertyDeclaration>,
+        Option<Arc<crate::smil::ElementValues>>,
+    ) {
+        let smil = self.animations.and_then(|(animations, _)| {
+            animations
+                .try_borrow()
+                .ok()?
+                .smil()
+                .values(el.node_id())
+                .cloned()
+        });
+        let mut hints = self.hints_of(el);
+        if let Some(values) = &smil {
+            crate::svg_attributes::apply_animated_hints(el.data(), values, &mut hints);
+        }
+        (hints, smil)
+    }
+
     fn hints_of(&self, el: &DomElement<'_>) -> Vec<PropertyDeclaration> {
         let mut hints = Vec::new();
         let dimension_source = self
@@ -1808,6 +1845,11 @@ fn cascade(
     };
     let mut winners = Winners::new();
     important.add_to(&mut winners);
+    // SMIL animations override every normal declaration of the author
+    // (SVG Animations 2 §3.5.2, "the animation sandwich" over the CSS
+    // cascade; measured in Chromium 148: they beat author rules, the
+    // `style` attribute and `:hover`, and lose to `!important`).
+    winners.add_all(extra.smil, Level::Author, attr_position);
     // Normal declarations: the outer contexts first; the `style` attribute
     // before the rules of its context.
     let mut attr = extra.style_attribute;

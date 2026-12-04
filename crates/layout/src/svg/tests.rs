@@ -334,7 +334,7 @@ fn build_with(html: &str, budget: &mut SvgBudget) -> SvgContent {
         .descendants(doc.document_element().expect("a root"))
         .find(|&n| doc.element(n).is_some_and(|e| &**e.local_name() == "svg"))
         .expect("an svg element");
-    build(&doc, &styles, svg, budget)
+    build(&doc, &styles, None, svg, budget)
 }
 
 fn shapes(content: &SvgContent) -> usize {
@@ -1348,4 +1348,53 @@ fn text_ignores_path_length_and_is_a_group_when_translucent() {
             .any(|i| matches!(i, SvgDrawItem::PushOpacity(o, _) if *o == 0.5)),
         "a group of opacity 0.5: {items:?}"
     );
+}
+
+#[test]
+fn a_paint_change_of_a_text_keeps_its_glyphs() {
+    // ADR 0049 section 6: the restyle of an animated paint property
+    // replaces the styles of the text and its pieces without shaping again.
+    let (svg, _) = svg_content(
+        "<svg width=100 height=50><text x=5 y=30 font-size=20>Hi<tspan>!</tspan></text></svg>",
+    );
+    let mut content = SvgContent::clone(&svg);
+    let mut replaced = 0;
+    let result = content.replace_styles(&mut |_, old| {
+        replaced += 1;
+        let mut new = ComputedStyle::clone(old);
+        new.fill_opacity = 0.5;
+        Some(Arc::new(new))
+    });
+    assert_eq!(result, Ok(()));
+    assert!(replaced >= 3, "the text and its pieces: {replaced}");
+    let block = content.nodes.iter().find_map(|n| match n {
+        Node::Shape(s) => match &s.geometry {
+            Geometry::Text(block) => Some(Arc::clone(block)),
+            _ => None,
+        },
+        _ => None,
+    });
+    let block = block.expect("a text");
+    assert!(block.styles().all(|(_, s)| s.fill_opacity == 0.5));
+    // A change of the structure (an opacity layer) is refused.
+    let mut content = SvgContent::clone(&svg);
+    let result = content.replace_styles(&mut |_, old| {
+        let mut new = ComputedStyle::clone(old);
+        new.opacity = 0.5;
+        Some(Arc::new(new))
+    });
+    assert!(result.is_err());
+}
+
+#[test]
+fn the_text_of_an_svg_is_shaped_once_per_box_tree() {
+    let content = Arc::new(build_with(
+        "<svg width=100 height=50><text x=5 y=30>Hi</text></svg>",
+        &mut SvgBudget::default(),
+    ));
+    let mut fonts = swb_text::FontContext::for_tests();
+    let first = SvgContent::shaped(&content, &mut fonts);
+    let second = SvgContent::shaped(&content, &mut fonts);
+    assert!(Arc::ptr_eq(&first, &second));
+    assert!(!Arc::ptr_eq(&first, &content));
 }

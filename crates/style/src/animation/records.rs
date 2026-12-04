@@ -647,6 +647,9 @@ pub struct DocumentAnimations {
     room: Option<RoomShare>,
     /// The number of updates (for tests of the scheduling).
     updates: u64,
+    /// The SMIL animations of the document's inline SVG (ADR 0049): their
+    /// values enter the cascade with the CSS animations'.
+    smil: crate::smil::SmilDocument,
 }
 
 impl DocumentAnimations {
@@ -1115,6 +1118,34 @@ impl DocumentAnimations {
         let mut nodes: Vec<NodeId> = self.marked.drain().collect();
         nodes.sort_unstable();
         nodes
+    }
+
+    /// The SMIL animations of the document (ADR 0049).
+    pub fn smil(&self) -> &crate::smil::SmilDocument {
+        &self.smil
+    }
+
+    /// The SMIL animations of the document, to change.
+    pub fn smil_mut(&mut self) -> &mut crate::smil::SmilDocument {
+        &mut self.smil
+    }
+
+    /// Refreshes the SMIL animations at the page time `now` (ms), at a
+    /// frame or for a script's read ([`crate::smil::SmilDocument::refresh`]),
+    /// and marks the elements whose animated values changed for the next
+    /// restyle. Returns whether an element was marked and whether layout
+    /// must run (an animated geometry attribute changed).
+    pub fn refresh_smil(
+        &mut self,
+        dom: &swb_dom::Document,
+        now: f64,
+        shown: &dyn Fn(NodeId) -> bool,
+        frame: bool,
+    ) -> (bool, bool) {
+        let changes = self.smil.refresh(dom, now, shown, frame);
+        let marked = !changes.restyle.is_empty();
+        self.marked.extend(changes.restyle);
+        (marked, changes.relayout)
     }
 
     /// Takes the ids of the records that went since the last call.

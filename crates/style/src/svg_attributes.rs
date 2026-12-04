@@ -18,6 +18,11 @@
 //! the attribute, parsed by `svgtypes`), and `width` and `height` of
 //! `svg` elements. The geometry attributes of shapes (`x`, `r`, `d`, ...)
 //! are read by layout, not mapped to properties.
+//!
+//! SMIL animations (ADR 0049) reuse the parse of one attribute
+//! ([`presentation_declarations`]) and replace the hints of the
+//! attributes that they animate at the attribute level
+//! ([`apply_animated_hints`]).
 
 use std::str::FromStr;
 use std::sync::Arc;
@@ -104,6 +109,79 @@ pub(crate) fn collect_svg_hints(
             && let Some(size) = svg_size(value)
         {
             out.push(PropertyDeclaration::Value(if name == "width" {
+                LonghandValue::Width(size)
+            } else {
+                LonghandValue::Height(size)
+            }));
+        }
+    }
+}
+
+/// True if the attribute `name` of an SVG element is a presentation
+/// attribute that sets the CSS property of the same name.
+pub(crate) fn is_presentation_attribute(name: &str) -> bool {
+    PROPERTY_ATTRIBUTES.contains(&name) || LENGTH_ATTRIBUTES.contains(&name)
+}
+
+/// The declarations of the presentation attribute `name` with the value
+/// `value`, parsed as [`collect_svg_hints`] parses it; `None` if `name` is
+/// not a presentation attribute or the value is invalid. For the values of
+/// SMIL animations (ADR 0049 section 4).
+pub(crate) fn presentation_declarations(
+    name: &str,
+    value: &str,
+    cx: &ParserContext,
+) -> Option<Vec<PropertyDeclaration>> {
+    let mut out = Vec::new();
+    let parsed = if PROPERTY_ATTRIBUTES.contains(&name) {
+        let tokens: Vec<ComponentValue> = parse_component_values(value);
+        parse_declaration(name, &tokens, cx, &mut out)
+    } else if LENGTH_ATTRIBUTES.contains(&name) {
+        let text = unitless_as_px(value);
+        let tokens: Vec<ComponentValue> = parse_component_values(&text);
+        parse_declaration(name, &tokens, cx, &mut out)
+    } else {
+        false
+    };
+    (parsed && !out.is_empty()).then_some(out)
+}
+
+/// Replaces the hints of the attributes that SMIL animates at the level of
+/// the attribute (`transform`; `width` and `height` of an `svg` element)
+/// with the animated values in `animated` (ADR 0049 section 5): the
+/// declarations of the attribute's longhand go, and the animated value's
+/// come, if it is valid.
+pub(crate) fn apply_animated_hints(
+    e: &ElementData,
+    animated: &crate::smil::ElementValues,
+    out: &mut Vec<PropertyDeclaration>,
+) {
+    let is_svg = *e.local_name() == local_name!("svg");
+    if let Some(value) = animated.attribute("transform") {
+        out.retain(|d| !matches!(d, PropertyDeclaration::Value(LonghandValue::Transform(_))));
+        if let Some(matrix) = parse_transform_attribute(value) {
+            out.push(PropertyDeclaration::Value(LonghandValue::Transform(
+                Arc::from([SpecifiedTransformFunction::Matrix(matrix)]),
+            )));
+        }
+    }
+    if !is_svg {
+        return;
+    }
+    for name in ["width", "height"] {
+        let Some(value) = animated.attribute(name) else {
+            continue;
+        };
+        let width = name == "width";
+        out.retain(|d| {
+            !matches!(
+                (d, width),
+                (PropertyDeclaration::Value(LonghandValue::Width(_)), true)
+                    | (PropertyDeclaration::Value(LonghandValue::Height(_)), false)
+            )
+        });
+        if let Some(size) = svg_size(value) {
+            out.push(PropertyDeclaration::Value(if width {
                 LonghandValue::Width(size)
             } else {
                 LonghandValue::Height(size)

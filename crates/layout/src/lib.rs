@@ -142,6 +142,9 @@ pub struct LayoutInput<'a> {
     pub replaced: &'a dyn ReplacedSizes,
     /// The states of form controls.
     pub controls: &'a dyn FormControls,
+    /// The SMIL animations of the document, whose animated geometry
+    /// attributes inline SVG reads (ADR 0049); `None` without.
+    pub smil: Option<&'a swb_style::smil::SmilDocument>,
 }
 
 /// State shared by all layout functions during one layout pass.
@@ -343,6 +346,7 @@ pub(crate) fn layout_with(input: &LayoutInput<'_>, ctx: &mut LayoutContext<'_>) 
         styles: input.styles,
         replaced: input.replaced,
         controls: input.controls,
+        smil: input.smil,
         overflow_source: viewport_overflow.map(|(node, _, _)| node),
         top_layer: input
             .document

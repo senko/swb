@@ -37,7 +37,9 @@ use std::time::Duration;
 use serde_json::Value;
 use swb_engine::{Page, Pixmap, Size, Url};
 
-use common::probe_rows::{box_row, load_cases, number, style_row_at_once, viewport_of};
+use common::probe_rows::{
+    area_of, box_row, ink_in, load_cases, number, style_row_at_once, viewport_of,
+};
 use common::{OnePage, answer, new_page, on_page_threads};
 
 /// The largest difference of one channel at a point that Chromium paints
@@ -228,49 +230,6 @@ fn open(html: &str, size: Size) -> Page {
     page.navigate(Url::parse(common::CASE_PAGE).unwrap());
     assert!(page.wait_until_loaded(Duration::from_secs(20)));
     page
-}
-
-/// The ink of `area` (x, y, width, height) of a screenshot, as the probe
-/// tool measures it: the sum of the darkness of the pixels (by luminance, 1
-/// for black), and the bounding box of the pixels that are not white,
-/// relative to the area.
-#[allow(clippy::many_single_char_names, clippy::cast_possible_truncation)]
-fn ink_in(pixmap: &Pixmap, area: [f64; 4]) -> (f64, Option<[i32; 4]>) {
-    let [x, y, w, h] = area;
-    let (x0, y0) = (x.round() as i32, y.round() as i32);
-    let (x1, y1) = ((x + w).round() as i32, (y + h).round() as i32);
-    let mut ink = 0.0;
-    let mut bbox: Option<[i32; 4]> = None;
-    for py in y0..y1 {
-        for px in x0..x1 {
-            let (Ok(ux), Ok(uy)) = (u32::try_from(px), u32::try_from(py)) else {
-                continue;
-            };
-            let Some(p) = pixmap.pixel(ux, uy) else {
-                continue;
-            };
-            let p = p.demultiply();
-            let luma = (f64::from(p.red()) * 299.0
-                + f64::from(p.green()) * 587.0
-                + f64::from(p.blue()) * 114.0)
-                / 1000.0;
-            let darkness = 255.0 - luma.round();
-            if darkness > 0.0 {
-                ink += darkness / 255.0;
-                let (rx, ry) = (px - x0, py - y0);
-                bbox = Some(match bbox {
-                    None => [rx, ry, rx, ry],
-                    Some([a, b, c, d]) => [a.min(rx), b.min(ry), c.max(rx), d.max(ry)],
-                });
-            }
-        }
-    }
-    (ink, bbox.map(|[a, b, c, d]| [a, b, c - a + 1, d - b + 1]))
-}
-
-fn area_of(result: &Value) -> [f64; 4] {
-    let a = result["area"].as_array().unwrap();
-    [number(&a[0]), number(&a[1]), number(&a[2]), number(&a[3])]
 }
 
 /// The failure of an `ink` row.

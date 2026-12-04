@@ -143,10 +143,18 @@ impl Document {
         let is_document = matches!(data, NodeData::Document);
         // One test of the node kind for both element flags.
         let (is_template, undefined) = match &data {
-            NodeData::Element(e) => (
-                e.is_html_named(&local_name!("template")),
-                e.custom_state != crate::CustomElementState::Uncustomized,
-            ),
+            NodeData::Element(e) => {
+                if e.name.ns == ns!(svg) && !self.smil_created {
+                    self.smil_created = matches!(
+                        &**e.local_name(),
+                        "animate" | "set" | "animateTransform" | "animateMotion"
+                    );
+                }
+                (
+                    e.is_html_named(&local_name!("template")),
+                    e.custom_state != crate::CustomElementState::Uncustomized,
+                )
+            }
             _ => (false, false),
         };
         self.text_bytes += data_bytes(&data);

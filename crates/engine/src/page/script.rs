@@ -752,6 +752,15 @@ impl Page {
             self.note_frame_viewports_may_change();
             // A style change can start or cancel animations.
             self.note_animation_styles();
+            // An `svg` element that the task inserted starts its SMIL
+            // timeline at the next rendering update (ADR 0049).
+            if self
+                .doc
+                .as_deref()
+                .is_some_and(|d| d.dom.created_smil_elements())
+            {
+                self.request_frame();
+            }
             // The content under the pointer may have changed.
             self.note_hover_stale();
         }

@@ -143,6 +143,12 @@ impl DocumentState {
         let Some(style) = self.query_computed_style(node, pseudo) else {
             return String::new();
         };
+        if pseudo.is_none()
+            && used.is_none()
+            && let Some(value) = self.svg_element_value(node, property, &style)
+        {
+            return value;
+        }
         resolved::resolved_value(
             property,
             &Resolver {
@@ -151,6 +157,55 @@ impl DocumentState {
                 pseudo: pseudo.and_then(PseudoElement::kind),
             },
         )
+    }
+
+    /// The resolved value of `property` of an element inside inline SVG
+    /// (no CSS box) where it differs from the computed style's: `transform`
+    /// as a `matrix()`, and the geometry properties (`x`, `width`, `r`, ...)
+    /// from their attributes with the values of SMIL animations (ADR 0049
+    /// section 5; Chromium 148 has them as CSS properties, swb's layout reads
+    /// the attributes). `None` for other elements and properties.
+    fn svg_element_value(
+        &self,
+        node: NodeId,
+        property: &str,
+        style: &ComputedStyle,
+    ) -> Option<String> {
+        let e = self.dom.element(node)?;
+        if e.name.ns != swb_dom::ns!(svg) || *e.local_name() == swb_dom::local_name!("svg") {
+            return None;
+        }
+        let name = property.to_ascii_lowercase();
+        if name == "transform" {
+            return Some(resolved::svg_transform(style));
+        }
+        let applies = match name.as_str() {
+            "cx" | "cy" => matches!(&**e.local_name(), "circle" | "ellipse"),
+            "r" => &**e.local_name() == "circle",
+            "rx" | "ry" => matches!(&**e.local_name(), "rect" | "ellipse"),
+            "x" | "y" | "width" | "height" => matches!(
+                &**e.local_name(),
+                "rect" | "image" | "foreignObject" | "use"
+            ),
+            _ => return None,
+        };
+        let animations = self.animations.try_borrow().ok();
+        let animated = animations
+            .as_ref()
+            .and_then(|a| a.smil().attribute(node, &name).map(str::to_owned));
+        let size = matches!(name.as_str(), "width" | "height" | "rx" | "ry");
+        let css_size = match name.as_str() {
+            "width" if !style.width.is_auto() => true,
+            "height" if !style.height.is_auto() => true,
+            _ => false,
+        };
+        if css_size && animated.is_none() {
+            // An author rule sets the property (swb's layout ignores it).
+            return None;
+        }
+        let text = animated.or_else(|| e.attr(&name).map(str::to_owned).filter(|_| applies));
+        let value = text.and_then(|t| resolved::svg_geometry_value(&t, style.font_size, size));
+        Some(value.unwrap_or_else(|| if size { "auto" } else { "0px" }.to_owned()))
     }
 
     /// The used box of `node` (or of its pseudo-element) after a layout

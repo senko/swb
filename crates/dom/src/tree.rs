@@ -609,6 +609,10 @@ pub struct Document {
     /// [`Document::take_defined_changed`] (`:defined` may match differently;
     /// ADR 0035 "4a implementation notes").
     pub(crate) defined_changed: bool,
+    /// True once the arena created an SVG animation element (`animate`,
+    /// `set`, `animateTransform`, `animateMotion`): the engine then looks
+    /// for SMIL timelines after the DOM changes of a task (ADR 0049).
+    pub(crate) smil_created: bool,
     /// The local names that the registry of the window of
     /// [`NodeId::DOCUMENT`] defines (`custom.rs`; ADR 0035 section 3): the
     /// parser constructs the elements with these names synchronously
@@ -687,6 +691,7 @@ impl Document {
             ranges: None,
             custom_names: None,
             defined_changed: false,
+            smil_created: false,
             defined_names: None,
             parser_pause: None,
             shadow: None,
@@ -731,6 +736,12 @@ impl Document {
     /// data records the generation it was built for.
     pub fn generation(&self) -> u64 {
         self.generation
+    }
+
+    /// True once the arena created an SVG animation element (see
+    /// `smil_created`).
+    pub fn created_smil_elements(&self) -> bool {
+        self.smil_created
     }
 
     /// The structure generation: a counter that grows with every change
