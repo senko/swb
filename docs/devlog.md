@@ -4,6 +4,29 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-04: M17 to M21 chosen; M17 plan
+
+- Surveyed the target pages on the live sites with swb and Chromium
+  (roadmap, M17, "Survey of 2026-12-04"): the clock, a racing game and a
+  strategy game on canvas, and YouTube. The games and YouTube need a
+  canvas 2D context, which swb does not have (`getContext('2d')` returns
+  null).
+- Measured: swb's interpreter takes about twice the time of V8 without
+  JIT; on a per-pixel loop about 40 times the time of V8 with JIT. The
+  racing game needs about 13 ms of script per frame in swb; the
+  strategy game's terrain blocks make pauses of about 0.6 s.
+- YouTube: the missing `CDATASection` stops the app; with a stub, the
+  page renders close to Chromium until its script runtime passes the
+  heap limit of 256 MiB (cause unknown). Chromium plays the video through
+  SABR, with H.264 and AAC on offer.
+- Owner decisions (ground rules, 2026-12-04): M17 the clock, M18 the
+  racing game, M19 the strategy game, M20 the YouTube page, M21 YouTube
+  playback; one target per milestone.
+- M17 plan in the roadmap: SVG `<text>`, stroke dashes with an odd
+  count, SMIL animation (ADR 0049 to come). The works list waits for the
+  owner's confirmation.
+- Next: M17 step 1 (fixtures and Chromium measurements).
+
 ## 2026-12-04: M16 maintenance; end of M16
 
 - The owner listened to the 1.fm station in the GUI: it works.

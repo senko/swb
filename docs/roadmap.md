@@ -8822,6 +8822,161 @@ equal, and `just check` and the media checks (with the sanitizers) pass.
        known failure `nest-div-100000`, 33 media-only cases skipped;
        media 41 of 41.
 
+## M17: The clock (senko.net/clock) — in progress
+
+Owner decisions (2026-12-04, ground rules): the next targets are, in
+this order and one target per milestone, the clock (M17), the racing
+game (M18), the real-time strategy game (M19) and the YouTube watch page
+(M20 the page, M21 playback). The rules of M9 apply.
+
+### Survey of 2026-12-04
+
+Measured on the live pages with swb 80868e5 (release) and Chromium
+(Playwright), for the choice of the targets. swb's interpreter takes
+about twice the time of V8 without its JIT (`--js-flags=--jitless`): on
+the strategy game's per-pixel terrain loop, swb 119 ms per 256×256
+block, V8 without JIT 60 ms, V8 with JIT 2.8 ms.
+
+- Clock (target 11): see M17 below.
+- Racing game (target 12): a canvas of 480×300 scaled with
+  `image-rendering: pixelated`; canvas 2D (`fillRect`, `drawImage`,
+  gradients, `globalAlpha`, `globalCompositeOperation`, `clip`, paths,
+  `getImageData`/`putImageData`, `imageSmoothingEnabled`, `fillText`
+  with the web font "Press Start 2P"); keyboard (`code`: arrows, WASD,
+  Enter, Space, Escape); `requestAnimationFrame`. Web Audio (oscillators,
+  biquad filters, gain automation, buffer sources), IndexedDB, gamepads,
+  `document.fonts` and the wake lock are optional: the scripts test for
+  them. Dust Bowl is the default track; Enter starts the race. Script
+  time per frame while driving: 0.5 ms with JIT, 6.4 ms without (so
+  about 13 ms in swb). The sprites are built in scripts at the start:
+  0.6 s with JIT, 2.2 s without (about 4 to 5 s in swb).
+- Strategy game (target 13): two canvases (map, minimap) with paths,
+  arcs, ellipses, dashes, transforms, gradients, `drawImage`,
+  `putImageData`, `fillText`, `toDataURL`; an HTML interface (renders as
+  in Chromium now), pointer events, `ResizeObserver`, Google Fonts. The
+  terrain is painted pixel by pixel in scripts into cached blocks of
+  512×512 px: without JIT the start screen has frames of about 0.3 s
+  for about 5.5 s (so about 11 s in swb), and a camera move to a new
+  area costs a block. Game frames: 0.3 ms with JIT, 0.6 ms without.
+- YouTube (target 14), in order of appearance: `CDATASection` is
+  missing, so the ShadyDOM polyfill (`webcomponents-sd.js`) throws and
+  the app does not start; with a stub, the page and the consent dialog
+  render close to Chromium. About 4 s later the page's script runtime
+  passes the heap limit (256 MiB; Chromium reports about 20 MB used) and
+  is dropped: cause unknown. The thumbnails are AVIF; `lottie-light`
+  needs a canvas 2D context. Playback: Chromium plays this video through
+  SABR (POST requests to `videoplayback` with protobuf bodies, answers
+  parsed by the player); the format URLs answer 403 to GET. The offer has
+  H.264 (144p to 1080p) and AAC, which swb's Media Source Extensions
+  accept. Without `ReadableStream` the player uses `XMLHttpRequest` with
+  `arraybuffer`. Unknown: BotGuard (the proof-of-origin token) and the
+  replay of SABR requests in fixtures.
+
+### M17 plan
+
+What the page does (page source and runs on 2026-12-04):
+
+- The custom element `earth-clock` (`earth-clock.js`, 19 KB) builds one
+  SVG in its shadow root with `innerHTML`: the month and year rings, the
+  24-hour ring with the day and night arcs (sunrise and sunset from the
+  latitude), ticks, the sun, three city markers (Zagreb, Tokyo, San
+  Francisco) with their initials, a minute ring and a second ring. Sizes
+  and colors come from custom properties through `getComputedStyle`.
+- The motion is SMIL. The minute and second rings are `<circle>`s with
+  `stroke-dasharray` equal to the circumference and an `<animate
+  attributeName="stroke-dashoffset">` from the circumference to 0
+  (`dur` 3600 s and 60 s, `begin` minus the elapsed time,
+  `repeatCount="indefinite"`). The markers are a `<g>` with an
+  `<animateTransform type="rotate" from="180 cx cy" to="540 cx cy">` over
+  86,400 s; each label is in a `<g>` with the opposite rotation about
+  the label's point, so that it stays upright. The script draws again
+  only at midnight (`setTimeout`) and from the theme button.
+- Time zones: `toLocaleString('en-US', {timeZone})` read back with
+  `new Date(...)`; swb gives Chromium's results.
+- The theme button toggles `body.dark` (transitions of 0.3 s) and calls
+  `update()`.
+
+At the start (80868e5, live page): the layout, the static rings, ticks,
+the sun and the month and year markers match Chromium's screenshot.
+Missing: the minute and second rings (no SMIL; also, swb gives the dash
+list of one value to tiny-skia, which refuses an odd count: "path
+dashing failed"), the labels (SVG `<text>` is not drawn, backlog of
+M13), and the rotation of the markers.
+
+What "works" means at the end of M17 (proposed; the owner confirms):
+
+1. First view with JavaScript on, at fixed times (swb `--now`, the same
+   clock in Chromium; several times of day and of the year): the clock
+   equals Chromium's (every ring, arc, tick, marker and label at
+   Chromium's place; pixels and geometry at the level of the other
+   targets).
+2. Motion: at page times 1 s, 15 s, 59.5 s and 61 s after the load, and
+   across a full hour, the rings and markers equal Chromium's at the
+   same page time; the second ring starts again at the full minute.
+3. The theme button switches to dark and back as in Chromium.
+4. Midnight: a clock started a few seconds before midnight draws the new
+   day as Chromium does.
+5. A narrow window (the `max-width: 480px` rule) as in Chromium.
+6. In the GUI the clock moves smoothly; swb repaints only the clock, and
+   its CPU use is at most Chromium's.
+7. With JavaScript off the page renders as in Chromium.
+8. SMIL beyond the page, as far as the probe cases of step 1 cover it,
+   as in Chromium: `<animate>`, `<set>` and `<animateTransform>` with
+   `from`, `to`, `by` and `values`, `dur`, `begin` as an offset
+   (negative too), `end`, `repeatCount`, `repeatDur`, `fill`, `calcMode`
+   `linear` and `discrete`; numbers, lengths, colors and transforms.
+9. Hostile SMIL pages (many animations, a tiny `dur`, a huge
+   `repeatCount`, `begin` far in the past or the future, deep nesting)
+   do not crash or hang swb. The other targets keep their scores with
+   JavaScript on and off; no script error that Chromium does not have.
+
+At the end the owner looks at the clock in the GUI.
+
+Not in M17: `begin` and `end` on events and on other animations
+(syncbase), `<animateMotion>`, `calcMode="paced"` and `"spline"`,
+`additive` and `accumulate` (unless the probes show them cheap), the
+SMIL script API (`beginElement`, `pauseAnimations`, `getCurrentTime`),
+`<text>` in SVG image files (resvg has no fonts), `<textPath>`, text
+selection in SVG.
+
+Steps:
+
+1. Fixtures and measurements (`measurer`, and the orchestrator): the
+   JS-off fixture `fixtures/pages/senko-clock` (committed; the owner's
+   page) and the JS-on fixture `fixtures/js/senko-clock` (local); a
+   fixed clock for Chromium's references next to swb's `--now`; probe
+   cases for SVG text (`x`, `y`, `text-anchor`, `dominant-baseline`,
+   fonts, fill, transforms) and for SMIL (where the timeline of an
+   `<svg>` made by `innerHTML` after the load starts, negative `begin`,
+   repeat boundaries, `fill`, the animated value against the
+   presentation attribute and CSS, `rotate(a cx cy)` interpolation, what
+   `getComputedStyle` and the DOM show).
+2. SVG `<text>` in inline SVG (`implementer`): text placed with swb's
+   text stack, the attributes above, fill and stroke, transforms, the
+   box for hit testing; stroke dashes with an odd count (the list is
+   repeated) and `stroke-dashoffset`.
+3. SMIL (`implementer-hard`, ADR 0049): the time container of the
+   outermost `<svg>`, the intervals (`begin`, `dur`, `end`,
+   `repeatCount`, `repeatDur`, `fill`), interpolation of the value
+   types of item 8, the animated value over the attribute, frames in the
+   GUI and virtual time in headless mode, repaint of the animated
+   elements only.
+4. The exit test of the works items, the GUI CPU check, hostile cases.
+
+Then the maintenance of M17.
+
+### After M17 (owner, 2026-12-04)
+
+- M18, the racing game (target 12): canvas 2D, the canvas element
+  painted every frame, web fonts in canvas text, the game loop in the
+  GUI. Slow frames are acceptable; no JIT and no tuning of the
+  interpreter for it.
+- M19, the strategy game (target 13): the canvas API that M18 did not
+  need, pointer interaction on the canvas.
+- M20, the YouTube page without playback (target 14): `CDATASection`,
+  the heap limit, AVIF thumbnails, the canvas animations.
+- M21, YouTube playback (target 14) at any quality.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout

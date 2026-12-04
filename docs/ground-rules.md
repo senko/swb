@@ -243,3 +243,27 @@ Details and reasons are in [ADR 0025](adr/0025-javascript-approach.md).
 - The owner confirmed the works list of M16, with 30 minutes of
   playback against 10 for the memory check (works item 5).
 - The owner accepted target 9 (videojs.org) after M15.
+
+## Decisions from 2026-12-04: M17 to M21
+
+Measurements of the target pages are in the roadmap (M17, "Survey of
+2026-12-04").
+
+- The next targets, in this order, each in its own milestone (or more
+  than one for a large target). A milestone does not mix targets.
+  1. M17: the clock, https://senko.net/clock/ (target 11).
+  2. M18: the racing game,
+     https://iso3200.net/super-on-and-off-road/ (target 12): start the
+     race on the Dust Bowl track and drive. Pauses (slow frames) are
+     acceptable. No JIT, and no tuning of the interpreter for it now.
+  3. M19: the real-time strategy game,
+     https://senko.net/vibecode-bench/2026/rts-opus-5.5.html
+     (target 13): start the game, build a few buildings and units.
+  4. M20 and M21: the YouTube watch page,
+     https://www.youtube.com/watch?v=9RKrSF9d2SE (target 14). M20 is the
+     page without playback: the script error that stops the page, the
+     script heap limit that the page reaches, the thumbnails (AVIF) and
+     the page's canvas animations. M21 is playback. The lowest video
+     quality is acceptable, if playback works. If the player protocol
+     or YouTube's bot protection make playback impossible, the gains of
+     M20 stay.
