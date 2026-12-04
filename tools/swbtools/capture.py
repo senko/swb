@@ -151,7 +151,8 @@ async def chromium_pass(
     after the load and records the responses of the steps too.
     `max_responses` caps the fetches from the network. With `hls_all`, the
     capture ends with the fetch of every URI that the recorded HLS playlists
-    list (`hls.fetch_playlist_uris`), in the same browser context."""
+    list (`hls.fetch_playlist_uris`), in the same browser context. This path loads
+    the real network on purpose: it has no `offline` switches."""
     async with browser.session(browser.PAGE_VIEWPORT, system_fonts, javascript) as (
         chromium,
         context,

@@ -82,11 +82,27 @@ def no_intl() -> bool:
     return os.environ.get(NO_INTL_ENV) == "1"
 
 
+JS_ROUTES_ENV = "SWB_JS_ROUTES"
+"""Set by the global option `--js-route REGEX=URL` (repeatable; the routes are joined by a line
+feed): `reference --js` and `compare --js` send the requests that match to a local server, in
+Chromium (`replay --live-route`) and in swb (`--replay-route`), for a page with a live stream
+(M16 step 3c)."""
+
+
+def js_routes() -> list[str]:
+    """The routes of `--js-route`, as `REGEX=URL` texts."""
+    return [line for line in os.environ.get(JS_ROUTES_ENV, "").split("\n") if line]
+
+
 def variant() -> str:
-    """The suffix of the output directories of `--no-shared-worker` and
-    `--no-intl` runs (empty without the options), so that they do not
-    replace the standard output."""
-    return ("-legacy" if no_shared_worker() else "") + ("-nointl" if no_intl() else "")
+    """The suffix of the output directories of `--no-shared-worker`,
+    `--no-intl` and `--js-route` runs (empty without the options), so that
+    they do not replace the standard output."""
+    return (
+        ("-legacy" if no_shared_worker() else "")
+        + ("-nointl" if no_intl() else "")
+        + ("-routed" if js_routes() else "")
+    )
 
 
 def js_reference_dir(name: str) -> Path:

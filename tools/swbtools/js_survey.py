@@ -168,7 +168,7 @@ async def traced_run(
     """Run 1: loads the page with the tracer and returns the raw data."""
     fixture = Fixture(fixture_path)
     replayer = Replayer(fixture)
-    async with browser.session(viewport, system_fonts, javascript=True) as (
+    async with browser.session(viewport, system_fonts, javascript=True, offline=True) as (
         chromium,
         context,
         page,
@@ -232,7 +232,9 @@ async def timing_run(
     PNG and counts the elements."""
     fixture = Fixture(fixture_path)
     replayer = Replayer(fixture)
-    async with browser.session(viewport, system_fonts, javascript=True, extra_args=extra_args) as (
+    async with browser.session(
+        viewport, system_fonts, javascript=True, extra_args=extra_args, offline=True
+    ) as (
         _,
         context,
         page,
@@ -263,7 +265,7 @@ async def js_off_run(
     """Run 4: loads the same fixture with JavaScript off."""
     fixture = Fixture(fixture_path)
     replayer = Replayer(fixture)
-    async with browser.session(viewport, system_fonts) as (_, context, page):
+    async with browser.session(viewport, system_fonts, offline=True) as (_, context, page):
         await replayer.attach(context, page)
         await page.goto(url, wait_until="load", timeout=120_000)
         await browser.scroll_through(page, pause_ms=100, max_steps=SCROLL_STEPS)

@@ -351,7 +351,18 @@ pub(crate) fn load_at_capture_animated(
     fetcher: Arc<dyn Fetcher>,
     animations: bool,
 ) -> Page {
-    load_at_capture_media(dir, settle, fetcher, animations, true)
+    load_at_capture_media(dir, settle, fetcher, animations, true, ClockMode::Virtual)
+}
+
+/// [`load_at_capture_with`] in real time: the page clock starts at the `captured` time and
+/// runs at the speed of the wall clock, so that the times of the page's events (a media
+/// element that starts in real time, M16 step 3c) are those of a run in Chromium.
+pub(crate) fn load_at_capture_real_time(
+    dir: &Path,
+    settle: Duration,
+    fetcher: Arc<dyn Fetcher>,
+) -> Page {
+    load_at_capture_media(dir, settle, fetcher, false, true, ClockMode::Real)
 }
 
 /// [`load_at_capture_animated`] with the loads of media elements off
@@ -366,7 +377,7 @@ pub(crate) fn load_at_capture_without_media(
     fetcher: Arc<dyn Fetcher>,
     animations: bool,
 ) -> Page {
-    load_at_capture_media(dir, settle, fetcher, animations, false)
+    load_at_capture_media(dir, settle, fetcher, animations, false, ClockMode::Virtual)
 }
 
 fn load_at_capture_media(
@@ -375,6 +386,7 @@ fn load_at_capture_media(
     fetcher: Arc<dyn Fetcher>,
     animations: bool,
     media: bool,
+    mode: ClockMode,
 ) -> Page {
     let (mut page, url) = replay_page_with(dir, true, fetcher, animations);
     page.set_media(media);
@@ -383,10 +395,7 @@ fn load_at_capture_media(
         .unwrap()
         .parse()
         .unwrap();
-    page.set_clock(PageClock::new(
-        ClockMode::Virtual,
-        Some(captured.as_millisecond() as f64),
-    ));
+    page.set_clock(PageClock::new(mode, Some(captured.as_millisecond() as f64)));
     page.navigate(url);
     assert!(page.wait_until_loaded(Duration::from_secs(60)));
     page.run_event_loop(settle, Duration::from_secs(60));

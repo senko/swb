@@ -57,6 +57,11 @@ record before, for the load and for each group:
 example `--chromium-arg=--disable-3d-apis` (a Chromium without WebGL; use the
 `=` form for a value that starts with `--`).
 
+Offline (M16 step 3c): Chromium runs with `browser.OFFLINE_ARGS`, so that no request
+of the page leaves the machine, a `WebSocket` included (the replay intercepts HTTP
+only): host names do not resolve, other addresses go to a refusing proxy, and the
+loopback (the live server of `--live-route`) works.
+
 `--animations on` (M13 feature 6) leaves the page's CSS animations and
 transitions on: no kill sheet after the load, screenshots with Playwright's
 `animations: "allow"` (the default `off` injects the sheet and uses
@@ -83,7 +88,7 @@ from swbtools.pages import read_meta
 from swbtools.probe import run_steps
 from swbtools.probe_cases import ProbeError, parse_steps
 from swbtools.reference import load_settled_js, parse_captured
-from swbtools.routing import Replayer, SlowRule, parse_slow_rule
+from swbtools.routing import Replayer, SlowRule, parse_live_route, parse_slow_rule
 
 log = logging.getLogger(__name__)
 
@@ -251,6 +256,7 @@ async def replay(
         javascript=True,
         extra_args=chromium_args,
         start_time=parse_captured(meta.captured),
+        offline=True,
     ) as (_, context, page):
         await replayer.attach(context, page)
         if init_script:
@@ -298,18 +304,6 @@ async def replay(
             if observer is not None:
                 await observer(names[number - 1] if names else f"group {number}", page)
     return records, sorted(set(replayer.missing)), errors
-
-
-def parse_live_route(text: str) -> tuple[re.Pattern[str], str]:
-    """Parses `REGEX=URL` of `--live-route`: the URL starts at the first `=http`.
-    Raises `ValueError` for a text without it or a bad expression."""
-    pattern, sep, rest = text.partition("=http")
-    if not sep or not pattern:
-        raise ValueError(f"--live-route {text!r}: expected REGEX=http://HOST:PORT/PATH")
-    try:
-        return re.compile(pattern), "http" + rest
-    except re.error as error:
-        raise ValueError(f"--live-route {text!r}: bad regular expression: {error}") from error
 
 
 def join_init_scripts(init_eval: Sequence[str], init_text: str) -> str:

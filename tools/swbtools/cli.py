@@ -627,6 +627,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="Chromium runs without window.Intl, as swb does (js-survey, reference --js, "
         "compare --js); together with --no-shared-worker the page loads its polyfills",
     )
+    parser.add_argument(
+        "--js-route",
+        action="append",
+        default=[],
+        metavar="REGEX=URL",
+        help="reference --js and compare --js: the requests whose URL matches REGEX go to the "
+        "local URL (`live-serve` prints it) in Chromium and in swb (`--replay-route`), for a page "
+        "with a live stream; Chromium is offline; the output goes to out/js-reference-routed "
+        "(repeatable)",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
 
     fonts_help = "use the system fonts instead of fixtures/fonts"
@@ -1470,6 +1480,8 @@ def main(argv: list[str] | None = None) -> None:
         os.environ[paths.NO_SHARED_WORKER_ENV] = "1"
     if args.no_intl:
         os.environ[paths.NO_INTL_ENV] = "1"
+    if args.js_route:
+        os.environ[paths.JS_ROUTES_ENV] = "\n".join(args.js_route)
     level = [logging.WARNING, logging.INFO, logging.DEBUG][min(args.verbose, 2)]
     logging.basicConfig(level=level, format="%(levelname)s %(name)s: %(message)s")
     sys.exit(args.func(args))

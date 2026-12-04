@@ -55,6 +55,31 @@ CHROMIUM_ARGS = [
 ]
 
 
+OFFLINE_ARGS = [
+    # `replay` answers every HTTP request from a fixture (the Fetch domain) but cannot
+    # intercept a WebSocket: the page's `new WebSocket(url)` would reach the real host (M16
+    # step 1b: four replays of the 1.fm page reached its Socket.IO server). These switches
+    # leave the loopback to the local servers (the live server, a test's server) and send
+    # everything else to nothing: a host name does not resolve, and a request that does
+    # not need a name (an address literal, a proxied request) goes to a proxy on the
+    # loopback that refuses it. No packet leaves the machine (docs/testing.md "Replay
+    # offline").
+    "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1 , EXCLUDE localhost",
+    "--proxy-server=http://127.0.0.1:9",
+    "--proxy-bypass-list=127.0.0.1;localhost;[::1]",
+]
+"""Chromium's switches that keep a replay offline, also for WebSockets. Every path that
+runs Chromium on a replay (a `Replayer`) or on a local fixture passes `offline=True` to
+`session` or `launch`; a path that loads the real network on purpose (`capture`, the
+live probes with `--url`) does not, and says so in its docstring."""
+
+
+def chromium_args(extra_args: Sequence[str] = (), offline: bool = False) -> list[str]:
+    """The command line switches of the launch: the test settings, `OFFLINE_ARGS` when
+    `offline`, then `extra_args`."""
+    return [*CHROMIUM_ARGS, *(OFFLINE_ARGS if offline else ()), *extra_args]
+
+
 def disable_features(*extra: str) -> str:
     """The `--disable-features` switch of the test settings with more features added (a
     later switch replaces the earlier one, so a caller that needs another feature off
@@ -109,12 +134,16 @@ def browser_env(system_fonts: bool) -> dict[str, str]:
 
 
 async def launch(
-    playwright: Playwright, system_fonts: bool = False, extra_args: Sequence[str] = ()
+    playwright: Playwright,
+    system_fonts: bool = False,
+    extra_args: Sequence[str] = (),
+    offline: bool = False,
 ) -> Browser:
     """Launches headless Chromium with the test settings. `extra_args` are
-    added to the command line (for example `--js-flags=--jitless`)."""
+    added to the command line (for example `--js-flags=--jitless`); `offline`
+    adds `OFFLINE_ARGS`."""
     browser = await playwright.chromium.launch(
-        args=[*CHROMIUM_ARGS, *extra_args], env=browser_env(system_fonts), headless=True
+        args=chromium_args(extra_args, offline), env=browser_env(system_fonts), headless=True
     )
     log.info("Chromium %s", browser.version)
     return browser
@@ -199,12 +228,14 @@ async def session(
     javascript: bool = False,
     extra_args: Sequence[str] = (),
     start_time: datetime | None = None,
+    offline: bool = False,
 ) -> AsyncIterator[tuple[Browser, BrowserContext, Page]]:
     """Starts Chromium with the test settings and yields the browser, a
     context with `viewport` and a new page. Closes Chromium on exit, also
-    when the body fails. With `start_time`, the page clock starts then."""
+    when the body fails. With `start_time`, the page clock starts then. With
+    `offline` (a replay or a local fixture), `OFFLINE_ARGS` are added."""
     async with async_playwright() as playwright:
-        chromium = await launch(playwright, system_fonts, extra_args)
+        chromium = await launch(playwright, system_fonts, extra_args, offline)
         try:
             context = await new_context(chromium, viewport, javascript=javascript)
             if javascript and paths.no_shared_worker():

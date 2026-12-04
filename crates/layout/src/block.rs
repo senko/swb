@@ -31,6 +31,7 @@ use crate::floats::{
 };
 use crate::fragment::{BoxContent, BoxFragment, Fragment};
 use crate::geom::{Edges, Point, Rect};
+use crate::intrinsic::ContentSizes;
 use crate::list_marker::{PendingMarker, markers_at_baseline, shift_markers};
 use crate::positioned::{StaticParent, placeholder};
 use crate::{LayoutContext, LayoutKey, inline};
@@ -357,6 +358,44 @@ fn block_width_and_margins(
         solve(Some(clamped))
     } else {
         (w, ml, mr)
+    }
+}
+
+/// The content width of a block-level box in normal flow whose `width` is
+/// an intrinsic size keyword (`min-content`, `max-content`, `fit-content`
+/// and `fit-content(<length-percentage>)`), from the content sizes of the
+/// box (`sizes`, called only for a keyword): the keyword's size, and for
+/// `fit-content` the content's maximum, limited by the argument (by the
+/// space that `auto` would fill without one) and not below its minimum.
+/// `None` for any other `width`, which `block_width_and_margins` resolves.
+///
+/// <https://www.w3.org/TR/css-sizing-3/#width-height-keywords>
+fn keyword_width(
+    style: &ComputedStyle,
+    cb_width: f32,
+    available: f32,
+    edges: &BoxEdges,
+    sizes: impl FnOnce() -> ContentSizes,
+) -> Option<f32> {
+    match &style.width {
+        Size::MinContent => Some(sizes().min),
+        Size::MaxContent => Some(sizes().max),
+        Size::FitContent(limit) => {
+            let sizes = sizes();
+            let limit = limit
+                .as_ref()
+                .and_then(|lp| {
+                    resolve_size(
+                        &Size::LengthPercentage(lp.clone()),
+                        Some(cb_width),
+                        style.box_sizing,
+                        edges.sum().horizontal(),
+                    )
+                })
+                .unwrap_or_else(|| fill_width(style, cb_width, available, edges));
+            Some(sizes.max.min(limit).max(sizes.min))
+        }
+        _ => None,
     }
 }
 
@@ -1047,7 +1086,11 @@ fn layout_block_box<'a>(
     let ratio_width = crate::aspect::auto_width(style, &edges, (cb.width, cb.height), || {
         fill_width(style, cb.width, cb.width, &edges)
     });
-    let (width, margin_left, _) = block_width_and_margins(style, cb, cb.width, &edges, ratio_width);
+    let keyword = keyword_width(style, cb.width, cb.width, &edges, || {
+        crate::intrinsic::container_content_sizes(ctx, contents, style)
+    });
+    let (width, margin_left, _) =
+        block_width_and_margins(style, cb, cb.width, &edges, keyword.or(ratio_width));
     let border_width = width + edges.sum().horizontal();
     let margin_left =
         margin_left + webkit_align_offset_in(parent_style, style, border_width, cb, cb.width);
@@ -1600,7 +1643,11 @@ fn layout_independent_in(
                     })
                 })
                 .flatten();
-            let (w, ml, _) = block_width_and_margins(style, cb, available, &edges, ratio_width);
+            let keyword = keyword_width(style, cb.width, available, &edges, || {
+                crate::intrinsic::independent_content_sizes(ctx, ib)
+            });
+            let (w, ml, _) =
+                block_width_and_margins(style, cb, available, &edges, keyword.or(ratio_width));
             (w, ml, None)
         };
     let mut fragment = if cache {

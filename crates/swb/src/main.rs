@@ -23,8 +23,8 @@ use anyhow::{Context, Result, bail};
 use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser};
 use swb_engine::{ClockMode, Size, check_scale, check_viewport_size};
 use swb_net::{
-    ExtendingFetcher, Fetcher, NetworkFetcher, RecordingFetcher, ReplayFetcher, SlowFetcher,
-    SlowRules,
+    ExtendingFetcher, Fetcher, NetworkFetcher, RecordingFetcher, ReplayFetcher, RouteFetcher,
+    SlowFetcher, SlowRules,
 };
 use swb_text::FontContext;
 
@@ -107,6 +107,22 @@ struct Args {
         allow_hyphen_values = true
     )]
     replay_slow: Vec<String>,
+
+    /// Replay route (needs `--replay`; repeatable): the requests whose URL
+    /// matches REGEX go to URL, a local server, instead of the fixture. For
+    /// a live stream, which a fixture cannot hold: the replay tool's
+    /// `--live-route` in Chromium (`swbtools live-serve` prints the URL).
+    /// ROUTE is `REGEX=http://127.0.0.1:PORT/PATH`; only `http:` URLs of the
+    /// loopback are accepted, so that a replay never reaches the network.
+    /// The first route that matches decides (docs/testing.md, "The
+    /// station page, the routes and the offline replay").
+    #[arg(
+        long = "replay-route",
+        value_name = "ROUTE",
+        requires = "replay",
+        allow_hyphen_values = true
+    )]
+    replay_route: Vec<String>,
 
     /// Record all responses into this fixture directory.
     #[arg(long, value_name = "DIR", conflicts_with = "record_missing")]
@@ -356,6 +372,18 @@ fn slow_replay(fetcher: Arc<dyn Fetcher>, rules: &[String]) -> Result<Arc<dyn Fe
     Ok(Arc::new(SlowFetcher::new(fetcher, rules)))
 }
 
+/// `fetcher` with the routes of `--replay-route` (the fetcher itself
+/// without routes).
+fn route_replay(fetcher: Arc<dyn Fetcher>, routes: &[String]) -> Result<Arc<dyn Fetcher>> {
+    if routes.is_empty() {
+        return Ok(fetcher);
+    }
+    let routes = RouteFetcher::parse_all(routes).context("bad --replay-route")?;
+    Ok(Arc::new(
+        RouteFetcher::new(fetcher, routes).context("bad --replay-route")?,
+    ))
+}
+
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let matches = Args::command()
@@ -394,6 +422,7 @@ fn main() -> Result<()> {
         .map(url_input::parse_command_line_url)
         .transpose()
         .map_err(anyhow::Error::msg)?;
+    let fetcher = route_replay(fetcher, &args.replay_route)?;
     let fetcher = init_script::wrap(fetcher, args.init_script.as_deref(), url.as_ref())?;
     let fetcher = slow_replay(fetcher, &args.replay_slow)?;
 
@@ -546,6 +575,27 @@ mod tests {
         assert!(
             Args::command()
                 .try_get_matches_from(["swb", "--replay-slow", "delay=1,match=a", "about:blank"])
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn replay_route_takes_a_local_url_and_needs_a_replay() {
+        let args = parse(&[
+            "swb",
+            "--replay",
+            "fixtures/x",
+            "--replay-route",
+            r"strm\d+\.1\.fm/=http://127.0.0.1:5000/live",
+            "about:blank",
+        ]);
+        assert_eq!(args.replay_route.len(), 1);
+        assert!(route_replay(Arc::new(NetworkFetcher::new()), &args.replay_route).is_ok());
+        let remote = ["a=http://example.test/live".to_owned()];
+        assert!(route_replay(Arc::new(NetworkFetcher::new()), &remote).is_err());
+        assert!(
+            Args::command()
+                .try_get_matches_from(["swb", "--replay-route", "a=http://127.0.0.1/", "x"])
                 .is_err()
         );
     }

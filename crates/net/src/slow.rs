@@ -191,18 +191,22 @@ impl SlowRule {
     /// matched and the steps are bounded; a match that runs out counts as
     /// no match.
     fn matches(&self, url: &str) -> bool {
-        // A URL is ASCII, so one byte is one code unit.
-        let bytes = url.as_bytes();
-        let bytes = bytes.get(..MAX_URL_UNITS).unwrap_or(bytes);
-        match self
-            .regex
-            .exec(Str16::Latin1(bytes), 0, MATCH_STEPS, MATCH_MEMORY)
-        {
-            Ok(found) => found.is_some(),
-            Err(error) => {
-                warn!("slow rule: {error}: the request counts as not matching");
-                false
-            }
+        url_matches(&self.regex, url)
+    }
+}
+
+/// True if `regex` is found in `url`. The part of the URL that is matched
+/// and the steps are bounded; a match that runs out counts as no match.
+/// Also the matching of the replay routes ([`crate::route`]).
+pub(crate) fn url_matches(regex: &Regex, url: &str) -> bool {
+    // A URL is ASCII, so one byte is one code unit.
+    let bytes = url.as_bytes();
+    let bytes = bytes.get(..MAX_URL_UNITS).unwrap_or(bytes);
+    match regex.exec(Str16::Latin1(bytes), 0, MATCH_STEPS, MATCH_MEMORY) {
+        Ok(found) => found.is_some(),
+        Err(error) => {
+            warn!("URL pattern: {error}: the request counts as not matching");
+            false
         }
     }
 }

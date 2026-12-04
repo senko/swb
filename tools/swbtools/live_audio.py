@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from swbtools.live_stream import LiveServer, Plan, Recording
-from swbtools.procsample import ProcessSampler, summarize
+from swbtools.procsample import AT_S, ProcessSampler, summarize
 
 log = logging.getLogger(__name__)
 
@@ -251,7 +251,7 @@ def run_headless(
         if server is not None:
             server.stop()
     result["exit"] = process.returncode
-    result["process"] = summarize(sampler.samples)
+    result["process"] = summarize(sampler.samples, at_s=AT_S)
     value = None
     for line in stdout.splitlines():
         if line.startswith('{"value"'):

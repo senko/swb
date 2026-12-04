@@ -70,7 +70,7 @@ async def capture_live(
     and the box dump is read again after it: Playwright's full-page capture
     must not change the layout."""
     replayer = Replayer(Fixture(fixture_path))
-    async with browser.session(viewport, system_fonts) as (_, context, page):
+    async with browser.session(viewport, system_fonts, offline=True) as (_, context, page):
         await replayer.attach(context, page)
         await load_settled(page, url)
         await click_and_settle(page, clicks)

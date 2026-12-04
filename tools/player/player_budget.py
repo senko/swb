@@ -98,7 +98,7 @@ async def measure_once(viewport: tuple[int, int], seconds: float) -> dict[str, A
     )
     result: dict[str, Any] = {"window": list(viewport)}
     async with browser.session(
-        viewport, False, javascript=True, start_time=parse_captured(meta.captured)
+        viewport, False, javascript=True, start_time=parse_captured(meta.captured), offline=True
     ) as (chromium, context, page):
         await replayer.attach(context, page)
         await context.add_init_script(script=init)

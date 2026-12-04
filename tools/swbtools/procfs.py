@@ -41,6 +41,19 @@ def status_value(text: str, key: str) -> int:
     return int(match.group(1)) if match else 0
 
 
+def pss_kib(pid: int) -> int | None:
+    """The proportional set size of a process in KiB (`Pss` of `/proc/PID/smaps_rollup`: a page
+    that n processes share counts 1/n for each); `None` if the file is missing or not readable
+    (no such kernel file, permission, the process has gone) or has no `Pss` line. A caller skips
+    such a sample: 0 would put a false low point in a series and the peak."""
+    try:
+        text = Path(f"/proc/{pid}/smaps_rollup").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    match = re.search(r"^Pss:\s+(\d+)", text, re.MULTILINE)
+    return int(match.group(1)) if match else None
+
+
 def status_kib(pid: int, key: str) -> int:
     """The `kB` field `key` of `/proc/PID/status`; 0 if the file is not readable."""
     try:

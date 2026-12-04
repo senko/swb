@@ -2,9 +2,10 @@
 streams"): `chromium_run` plays the page of `live_audio.page_html` against the live server
 (muted: the headless shell has `--mute-audio`), samples the CPU time and the resident
 memory of all of Chromium's processes (CDP `SystemInfo.getProcessInfo`,
-`/proc/PID/status`; `media_cpu.cpu_seconds`) before the click (the idle page) and during
-the run, and gives the time from the click to the first `playing` through the analysis of
-the page's marks. The numbers are those of `procsample.summarize_tree`; swb's come from
+`/proc/PID/status`, `/proc/PID/smaps_rollup`; `process_table`) before the click (the idle
+page) and during the run, and gives the time from the click to the first `playing` through
+the analysis of the page's marks. The numbers are those of `procsample.summarize_tree`
+(resident memory, PSS, the CPU of the tree and of each process); swb's come from
 `procsample.ProcessSampler`.
 """
 
@@ -17,8 +18,8 @@ from typing import Any
 
 from swbtools import browser, live_audio
 from swbtools.live_stream import LiveServer, Plan, Recording
-from swbtools.media_cpu import cpu_seconds
-from swbtools.procsample import INTERVAL_S, summarize_tree
+from swbtools.procfs import pss_kib, status_kib
+from swbtools.procsample import AT_S, INTERVAL_S, summarize_tree
 
 log = logging.getLogger(__name__)
 
@@ -45,7 +46,12 @@ async def chromium_run(
         stream = url if url is not None else server.url  # type: ignore[union-attr]
         page_file = work / "live-chromium.html"
         page_file.write_text(live_audio.page_html(stream, click=True), encoding="utf-8")
-        async with browser.session((400, 200), False, javascript=True) as (chromium, _, page):
+        # Offline when the local server serves the stream; a `url` is the real network.
+        async with browser.session((400, 200), False, javascript=True, offline=url is None) as (
+            chromium,
+            _,
+            page,
+        ):
             await page.goto(page_file.as_uri(), wait_until="load")
             cdp = await chromium.new_browser_cdp_session()
             idle = await sample_tree(cdp, idle_s, interval)
@@ -60,7 +66,7 @@ async def chromium_run(
     (work / "live-chromium.marks.json").write_text(json.dumps(marks), encoding="utf-8")
     result.update(live_audio.analyze(marks, seconds))
     result["idle"] = summarize_tree(idle, skip_s=min(5.0, idle_s / 2))
-    result["playing"] = summarize_tree(playing)
+    result["playing"] = summarize_tree(playing, at_s=AT_S)
     if server is not None and server.connections:
         result["server"] = [
             {
@@ -74,14 +80,37 @@ async def chromium_run(
     return result
 
 
+async def process_table(cdp: Any) -> dict[str, dict[str, Any]]:
+    """The processes of Chromium by id (a string): `type`, `cpu` (seconds, cumulative, from
+    CDP `SystemInfo.getProcessInfo`), `rss_kib` (`VmRSS`) and `pss_kib` (`Pss` of
+    `smaps_rollup`; `None` when it cannot be read: the process has gone). One CDP call, so
+    the numbers of a sample belong together."""
+    info = await cdp.send("SystemInfo.getProcessInfo")
+    table: dict[str, dict[str, Any]] = {}
+    for process in info["processInfo"]:
+        pid = int(process["id"])
+        table[str(pid)] = {
+            "type": process["type"],
+            "cpu": float(process["cpuTime"]),
+            "rss_kib": status_kib(pid, "VmRSS"),
+            "pss_kib": pss_kib(pid),
+        }
+    return table
+
+
 async def sample_tree(cdp: Any, seconds: float, interval: float) -> list[dict[str, Any]]:
     """Samples the CPU time and the resident memory of Chromium's processes by type every
     `interval` seconds for `seconds`: dicts for `summarize_tree`."""
     samples = []
     end = time.monotonic() + seconds
     while True:
-        cpu, rss = await cpu_seconds(cdp)
-        samples.append({"t": time.monotonic(), "cpu": cpu, "rss": rss})
+        procs = await process_table(cdp)
+        cpu: dict[str, float] = {}
+        rss: dict[str, int] = {}
+        for proc in procs.values():
+            cpu[proc["type"]] = cpu.get(proc["type"], 0.0) + proc["cpu"]
+            rss[proc["type"]] = rss.get(proc["type"], 0) + proc["rss_kib"]
+        samples.append({"t": time.monotonic(), "cpu": cpu, "rss": rss, "procs": procs})
         remaining = end - time.monotonic()
         if remaining <= 0:
             return samples

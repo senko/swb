@@ -276,6 +276,18 @@ def parse_slow_rule(text: str) -> SlowRule:
     )
 
 
+def parse_live_route(text: str) -> tuple[re.Pattern[str], str]:
+    """Parses `REGEX=URL` of `--live-route` (and the global `--js-route`): the URL starts at
+    the first `=http`. Raises `ValueError` for a text without it or a bad expression."""
+    pattern, sep, rest = text.partition("=http")
+    if not sep or not pattern:
+        raise ValueError(f"--live-route {text!r}: expected REGEX=http://HOST:PORT/PATH")
+    try:
+        return re.compile(pattern), "http" + rest
+    except re.error as error:
+        raise ValueError(f"--live-route {text!r}: bad regular expression: {error}") from error
+
+
 class Replayer(Interceptor):
     """Serves every request from the fixture. A URL that is not in it is
     served by a replay pattern of the fixture (`Fixture.lookup`) or fails; the

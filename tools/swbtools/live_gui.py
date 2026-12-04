@@ -43,7 +43,7 @@ from swbtools.media_gui import (
     start_swb,
 )
 from swbtools.media_gui_hero import read_wav, silent_runs
-from swbtools.procsample import ProcessSampler, summarize
+from swbtools.procsample import AT_S, ProcessSampler, summarize
 from swbtools.xinput import XDisplay
 
 log = logging.getLogger(__name__)
@@ -176,7 +176,7 @@ def run_live(case: Case, options: Options, setup: LiveSetup) -> dict[str, Any]:
             time.sleep(seconds)
         finally:
             sampler.stop()
-        result["process"] = summarize(sampler.samples)
+        result["process"] = summarize(sampler.samples, at_s=AT_S)
         gui_status = gui.poll()
         result["alive"] = int(gui_status is None)
     finally:

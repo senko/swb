@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- The intrinsic size keywords as the width of a block-level box in normal
+     flow: `fit-content` (the 1.fm headings), `min-content` and `max-content`;
+     with padding, a border, `box-sizing: border-box`, `margin: auto`,
+     `max-width`, a box that establishes a formatting context, and a nested
+     block. (The function form `fit-content(<length>)` is not valid for
+     `width` in Chromium 148; swb accepts it, a departure of
+     `crates/style/src/cssom/tests.rs`.) -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Width keywords on blocks</title>
+<style>
+  body { margin: 8px; font: 16px/20px sans-serif; }
+  .box { width: 300px; margin-bottom: 10px; background: #eee; }
+  .box > div { background: #cde; }
+  .fit { width: fit-content; }
+  .min { width: min-content; }
+  .max { width: max-content; }
+</style>
+</head>
+<body>
+  <div class="box"><div class="fit">Short heading</div></div>
+  <div class="box"><div class="fit">A long heading that wraps in the narrow box, more than its width</div></div>
+  <div class="box"><div class="min">three words here</div></div>
+  <div class="box"><div class="max">A line that is wider than the box</div></div>
+  <div class="box"><div class="fit" style="padding: 5px 10px; border: 2px solid #345; margin-left: 20px">Padded</div></div>
+  <div class="box"><div class="fit" style="box-sizing: border-box; padding: 5px 10px; border: 2px solid #345">Border box</div></div>
+  <div class="box"><div class="fit" style="margin: 0 auto">Centered</div></div>
+  <div class="box"><div class="fit" style="max-width: 60px">Clamped by max-width</div></div>
+  <div class="box"><div class="fit" style="min-width: 200px">Min-width</div></div>
+  <div class="box"><div class="fit" style="overflow: hidden">Formatting context</div></div>
+  <div class="box"><div class="fit"><p style="margin: 0">First paragraph</p><p style="margin: 0">Second, longer paragraph</p></div></div>
+  <div class="box"><div class="fit"></div></div>
+</body>
+</html>

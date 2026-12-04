@@ -103,7 +103,11 @@ async def measure(
         server = CaseServer(Path(tmp))
         server.media_folders.add("case-1")
         try:
-            async with browser.session(viewport, False, javascript=True) as (chromium, _, page):
+            async with browser.session(viewport, False, javascript=True, offline=True) as (
+                chromium,
+                _,
+                page,
+            ):
                 await page.goto(f"{server.origin}/case-1/case-1.html", wait_until="load")
                 await asyncio.wait_for(
                     page.evaluate(

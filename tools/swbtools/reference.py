@@ -27,7 +27,7 @@ from swbtools.pages import (
     list_fixtures,
     read_meta,
 )
-from swbtools.routing import Replayer
+from swbtools.routing import Replayer, parse_live_route
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ async def render_fixture(
     screenshot into `output`. Returns the URLs that were not in the fixture."""
     fixture = Fixture(fixture_path)
     replayer = Replayer(fixture)
-    async with browser.session(viewport, system_fonts) as (_, context, page):
+    async with browser.session(viewport, system_fonts, offline=True) as (_, context, page):
         await replayer.attach(context, page)
         await load_settled(page, url)
         dump = await browser.collect_boxes(page, url)
@@ -109,9 +109,20 @@ async def render_js_fixture(
     clock at `start_time`, and writes the box dump and the screenshot into
     `output`."""
     fixture = Fixture(fixture_path)
-    replayer = Replayer(fixture)
+    # The routes of the global `--js-route` (M16 step 3c): a local live server answers them;
+    # Chromium is offline (always, as in `replay`) and may reach the loopback.
+    routes = tuple(parse_live_route(text) for text in paths.js_routes())
+    replayer = Replayer(fixture, routes=routes)
+    extra_args = [browser.disable_features("LocalNetworkAccessChecks")] if routes else []
     result = JsRender()
-    async with browser.session(viewport, system_fonts, javascript=True, start_time=start_time) as (
+    async with browser.session(
+        viewport,
+        system_fonts,
+        javascript=True,
+        extra_args=extra_args,
+        start_time=start_time,
+        offline=True,
+    ) as (
         _,
         context,
         page,

@@ -4,6 +4,26 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-04: M16 step 3c, the 1.fm page on swb's replay
+
+- swb's replay can send the stream's requests to a local live server
+  (`--replay-route`), as the Chromium side does. On the 1.fm page, play,
+  the spinner, the stop button, stop and play again give Chromium's
+  events in Chromium's order; `playing` at 260 ms (Chromium 273 to 277).
+- One layout bug: `width: fit-content` on an ordinary block counted as
+  `auto`. Fixed in general code; the page's first view went from
+  geometry 0.9911 to 0.9978.
+- A target test holds the first view and the four phases. The review
+  found that it failed under CPU load (±60 ms windows); it now checks
+  order and states strictly and times only against a late bound.
+- Chromium on every replay is now offline also for WebSockets.
+- The process sampler has Pss and CPU per process, for the 30-minute
+  memory check of step 4.
+- Learned: a timing test that runs inside `just check` can only check
+  order and upper bounds; exact times belong in the measurement tools.
+- Next: step 4, the exit test of M16 (with the 30-minute memory check
+  and the owner's listening test), then the maintenance.
+
 ## 2026-12-04: M16 step 3b2, the stream forms of Icecast and Shoutcast
 
 - 38 probe cases of the forms that Icecast and Shoutcast servers send,

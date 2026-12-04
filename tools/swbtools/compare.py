@@ -118,6 +118,8 @@ def swb_js_options(javascript: bool, captured: str | None = None) -> list[str]:
     if not javascript:
         return []
     options = ["--js"]
+    for route in paths.js_routes():  # the global `--js-route` (M16 step 3c)
+        options += ["--replay-route", route]
     if captured is not None:
         start = parse_captured(captured)
         options += [

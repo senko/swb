@@ -1,0 +1,6 @@
+[
+ {"name": "play", "steps": [{"eval": "__ofm.watch('play')"}, {"click": "button[aria-label=\"Play Chillout Lounge\"]"}, {"wait": 2500}]},
+ {"name": "stop", "steps": [{"eval": "__ofm.watch('stop')"}, {"click": "button[aria-label=\"Stop Chillout Lounge\"]"}, {"wait": 1500}]},
+ {"name": "play again", "steps": [{"eval": "__ofm.watch('play again')"}, {"click": "button[aria-label=\"Play Chillout Lounge\"]"}, {"wait": 2500}]},
+ {"name": "stop again", "steps": [{"eval": "__ofm.watch('stop again')"}, {"click": "button[aria-label=\"Stop Chillout Lounge\"]"}, {"wait": 1500}, {"eval": "__ofm.stop()"}]}
+]

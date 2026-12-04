@@ -125,7 +125,9 @@ async def survey_fixture(directory: Path, javascript: bool) -> dict[str, Any]:
     meta = read_meta(directory)
     replayer = Replayer(Fixture(directory))
     start = parse_captured(meta.captured) if javascript else None
-    async with browser.session(meta.viewport, False, javascript=javascript, start_time=start) as (
+    async with browser.session(
+        meta.viewport, False, javascript=javascript, start_time=start, offline=True
+    ) as (
         _,
         context,
         page,
@@ -238,7 +240,11 @@ async def measure_cpu(
     use as a share of one core per process type and the number of running
     animations. The page has no `requestAnimationFrame` loop of its own: such
     a loop makes Chromium draw 60 frames per second."""
-    async with browser.session(viewport, False, javascript=True) as (chromium, context, page):
+    async with browser.session(viewport, False, javascript=True, offline=True) as (
+        chromium,
+        context,
+        page,
+    ):
         if target in SYNTHETIC_PAGES:
             await page.set_content(SYNTHETIC_PAGES[target])
         else:

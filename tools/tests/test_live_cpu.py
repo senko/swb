@@ -21,6 +21,12 @@ def test_chromium_plays_a_live_stream_and_the_run_measures_it(tmp_path: Path) ->
     playing = result["playing"]
     assert playing["samples"] >= 5 and playing["rss_end_mib"] > 50
     assert set(playing["cpu_pct_by_type"]) >= {"browser", "renderer"}
+    # M16 step 3c: the proportional set size (below the resident size: shared pages count
+    # once over the processes) and the CPU of each process, from one table per sample.
+    assert 50 < playing["pss_end_mib"] <= playing["rss_end_mib"]
+    assert {kind for kind, _ in playing["cpu_pct_by_process"].values()} >= {"browser", "renderer"}
+    assert len(playing["cpu_series_pct"]) == playing["samples"] - 1
+    assert playing["procs_end"] >= 2
     assert result["idle"]["rss_end_mib"] > 50
     assert (
         result["server"][0]["closed_by"] in ("client", "stop") and not result["server"][0]["late"]

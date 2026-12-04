@@ -8711,6 +8711,42 @@ Steps:
      the replay tool offline also for WebSockets (a host resolver rule
      in Chromium's arguments, with a test); the process sampler with
      `Pss` and per-process CPU deltas (for item 5 in step 4).
+
+     3c done (2026-12-04), with one review fix round (`docs/testing.md`
+     "The station page, the routes and the offline replay"):
+     - swb's replay has the live route of the Chromium side: `swb
+       --replay DIR --replay-route REGEX=URL` (`swb-net` `route.rs`;
+       only `http:` URLs on the loopback; a routed request has its own
+       fetcher and cookie jar), and `swbtools --js-route` for `reference
+       --js` and `compare --js`. Works item 1 holds: on a click on play,
+       both browsers make a new `Audio`, call `play()`, show the stop
+       label at once, the spinner after 10 to 20 ms, and `playing` with
+       the end of the spinner at 273 to 277 ms in Chromium, 260 ms in
+       swb. Stop and play again agree event by event.
+     - One difference, fixed in general code: `width: fit-content` (also
+       `min-content`, `max-content`) on a block in normal flow counted as
+       `auto`; the 1.fm headings were 1220 px wide (Chromium 296, 604 and
+       327). `block.rs` `keyword_width`, layout test
+       `tests/layout/block-width-keywords.html`. First view: geometry
+       0.9911 to 0.9978, pixels 0.9993.
+     - The test `crates/automation/tests/onefm.rs` (two tests, 14 s;
+       Chromium's data from `tools/onefm_records.py`): the first view (18
+       rectangles, 95 pixel points, no console error) and the four
+       phases (events and states in Chromium's order, 15 pixel points
+       after play). Times only have an upper bound (Chromium's latest +
+       1.5 s), so the test holds under load (review fix: it failed with
+       20 busy loops).
+     - Every `swbtools` path that runs Chromium on a replay or a local
+       server has the offline switches (`browser.chromium_args`: a host
+       resolver rule and a refusing proxy, the loopback excepted), so a
+       page's `WebSocket` does not reach the real host; `capture` uses
+       the network on purpose. Test `tools/tests/test_replay_offline.py`.
+     - The process sampler has `Pss` (from `smaps_rollup`), the CPU of
+       each interval and of each process of Chromium's tree, and the
+       memory at 600 and 1,800 s (`null` if the run is shorter), for
+       works item 5 in step 4.
+     - `swbtools live-cases` 61 of 61; hostile media set 41 of 41; works
+       item 3 holds (239 ms, 1,024 ms, no stall).
 4. The exit test of M16, then the maintenance.
 
 ## Pending decisions
@@ -8772,6 +8808,32 @@ Steps:
   Chromium reconnects, but the station answers from its live edge and
   Chromium's position does not move (`docs/live-audio-diagnosis.md`
   9.5).
+- Tests (flaky, from step 3a): `media_element.rs`
+  `a_missing_preload_reads_ahead_as_metadata_does` failed once in the
+  `just check-media-no-asan` of step 3c, 2 of 20 times alone, and 5 of
+  30 times on the base commit f7546af (so not from step 3c): the
+  `buffered` ends of the default and the `metadata` element differ by
+  two cache blocks (0.125 s) when their read-ahead races, and the test
+  asserts "within one block". A failure that passes alone counts as
+  green until the test is fixed (wait until both elements suspend, or
+  allow two blocks).
+- Layout (step 3c): `width: fit-content`, `min-content` and
+  `max-content` on blocks in normal flow work (`block.rs`
+  `keyword_width`), but not yet: the keywords as `min-width` and
+  `max-width` on blocks (13 cases of `tools/probes/flex-intrinsic.json`
+  still differ); `fit-content(<length>)` as `width`, which swb accepts
+  and Chromium 148 drops as invalid; `contain: inline-size` and
+  `aspect-ratio` with the keywords on a block that is not a formatting
+  context root (the path skips the rules that
+  `independent_content_sizes` applies).
+- Tools (step 3c): `procsample` `_tree_process_cpu` keys the processes
+  of Chromium's tree by PID, so a PID reused during a run merges two
+  processes. The probe tool, `layout_refs`, `measure`, `linebreaks` and
+  `font_sizes` start Chromium without the offline switches (they load
+  local files or the probe's loopback server; a probe case may use
+  another host name on purpose). Chromium's console on the 1.fm replay
+  now has `websocket error` lines (its `WebSocket` is refused); swb
+  has none (no `WebSocket`, see above).
 
 ## Backlog from M15
 
@@ -10982,7 +11044,9 @@ Steps:
   and measuring (load average about 16): `network_frames` (passed alone
   3 of 3), `osm_zagreb` (3 of 3), `probe_net` module graph (failed once
   alone, then 2 of 2) and `bbc.rs` "time limit exceeded" in the media
-  tests (3 of 3 alone).
+  tests (3 of 3 alone). M16 step 3c: `script_location.rs`
+  `at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once
+  in the implementer's `just check` (passed alone 3 of 3 times).
 - `:focus-visible`: in Chromium a Shift key alone sets the keyboard
   modality, Control and Alt alone do not; swb sets it for every key.
   No input path sends a modifier key alone today.

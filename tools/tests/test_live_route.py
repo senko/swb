@@ -117,3 +117,32 @@ def test_the_page_reads_the_live_stream_through_the_route(
     assert 1.5 < float(records[-1]["duration"]) < 2.5
     assert len(connections) == 1 and connections[0].sent
     assert json.dumps(records)
+
+
+def test_the_global_js_route_reaches_the_references_and_swb(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`swbtools --js-route R reference --js` and `compare --js`: the routes are in the
+    environment (`paths.js_routes`), swb gets `--replay-route` for each, and the output
+    directories are not the plain ones."""
+    from swbtools import compare, paths
+
+    monkeypatch.delenv(paths.JS_ROUTES_ENV, raising=False)
+    plain = paths.js_reference_dir("p")
+    assert paths.js_routes() == [] and "--replay-route" not in compare.swb_js_options(True)
+    args = build_parser().parse_args(
+        ["--js-route", "a=http://127.0.0.1:1/", "--js-route", "b=http://127.0.0.1:2/", "list"]
+    )
+    assert args.js_route == ["a=http://127.0.0.1:1/", "b=http://127.0.0.1:2/"]
+    monkeypatch.setenv(paths.JS_ROUTES_ENV, "\n".join(args.js_route))
+    assert paths.js_routes() == args.js_route
+    options = compare.swb_js_options(True)
+    assert options[:5] == [
+        "--js",
+        "--replay-route",
+        args.js_route[0],
+        "--replay-route",
+        args.js_route[1],
+    ]
+    assert paths.js_reference_dir("p") != plain and "routed" in str(paths.js_reference_dir("p"))
+    assert compare.swb_js_options(False) == []  # no JavaScript: no route either
