@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from swbtools import browser, paths
-from swbtools.live_stream import Plan
+from swbtools.live_stream import FORMS, Plan
 
 DEFAULT_VIEWPORT = browser.LAYOUT_VIEWPORT
 QUERY_KINDS = ("boxes", "rects", "style", "js", "ink", "pixels")
@@ -117,9 +117,16 @@ class LiveRoute:
     bit_rate: float | None = None
     """Bytes per second; `None`: the file's size over its audio seconds."""
     content_type: str | None = None
-    """The `Content-Type`; `None`: from the extension."""
+    """The `Content-Type`; `None`: from the extension; `""`: none is sent."""
     plan: Plan = field(default_factory=Plan)
     """The delivery (`live_stream.Plan`)."""
+    form: str = "http10"
+    """The shape of the response head (M16 step 3b2; `live_stream.FORMS`)."""
+    length: int | str | None = None
+    """A `Content-Length` to send: a number (a lie when it is larger than the stream) or
+    `"real"` (the file's size); `None`: none."""
+    accept_ranges: str | None = None
+    """A claim of ranges (`bytes`) that the server does not honour; `None`: the form's."""
 
 
 SERVE_MODES = ("stall", "endless", "endless-skip", "lie-range", "lie-total")
@@ -485,6 +492,18 @@ def _parse_plan(value: Any, where: str) -> Plan:
     return Plan(pauses=tuple((float(a), float(s)) for a, s in pauses), **options)
 
 
+_LIVE_ROUTE_KEYS = {
+    "file",
+    "burst_s",
+    "bit_rate",
+    "content_type",
+    "plan",
+    "form",
+    "length",
+    "accept_ranges",
+}
+
+
 def _parse_live(value: Any, where: str) -> tuple[LiveRoute, ...]:
     """The `live` routes of a case: a published name to `{file, burst_s, bit_rate,
     content_type, plan}`."""
@@ -496,7 +515,7 @@ def _parse_live(value: Any, where: str) -> tuple[LiveRoute, ...]:
             raise ProbeError(f"{where}: live name {name!r} must be a plain file name")
         if not isinstance(item, dict) or not isinstance(item.get("file"), str):
             raise ProbeError(f"{where}: live route {name!r} needs a file path")
-        extra = set(item) - {"file", "burst_s", "bit_rate", "content_type", "plan"}
+        extra = set(item) - _LIVE_ROUTE_KEYS
         if extra:
             raise ProbeError(f"{where}: unknown key {sorted(extra)[0]!r} in live route {name!r}")
         burst_s = item.get("burst_s", 20.0)
@@ -512,10 +531,26 @@ def _parse_live(value: Any, where: str) -> tuple[LiveRoute, ...]:
             )
         if kind is not None and not isinstance(kind, str):
             raise ProbeError(f"{where}: content_type of {name!r} must be a string")
+        form = item.get("form", "http10")
+        length = item.get("length")
+        ranges = item.get("accept_ranges")
+        if form not in FORMS:
+            raise ProbeError(f"{where}: form of {name!r} must be one of {', '.join(FORMS)}")
+        length_ok = (
+            length is None
+            or length == "real"
+            or (isinstance(length, int) and not isinstance(length, bool) and length >= 0)
+        )
+        if not length_ok:
+            raise ProbeError(f'{where}: length of {name!r} must be a number or "real"')
+        if ranges is not None and not isinstance(ranges, str):
+            raise ProbeError(f"{where}: accept_ranges of {name!r} must be a string")
         path = Path(item["file"])
         plan = _parse_plan(item.get("plan", {}), f"{where}, live route {name!r}")
         full = path if path.is_absolute() else paths.repo_root() / path
-        routes.append(LiveRoute(name, full, float(burst_s), bit_rate, kind, plan))
+        routes.append(
+            LiveRoute(name, full, float(burst_s), bit_rate, kind, plan, form, length, ranges)
+        )
     return tuple(routes)
 
 

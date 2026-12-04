@@ -32,7 +32,13 @@ from swbtools.linebreak_tables import write_tables
 from swbtools.linebreaks import linebreaks
 from swbtools.live_audio import QUIET_EVENTS, analyze, event_lines, probe_values, run_headless
 from swbtools.live_cases import compare_cases
-from swbtools.live_compare import ANSWERS_FILE, build_answers, format_reports, write_answers
+from swbtools.live_compare import (
+    ANSWERS_FILE,
+    build_answers,
+    format_reports,
+    load_answers,
+    write_answers,
+)
 from swbtools.live_cpu import chromium_run
 from swbtools.live_gui import LiveSetup, live_runner
 from swbtools.live_stream import (
@@ -414,6 +420,11 @@ def cmd_live_answers(args: argparse.Namespace) -> int:
         log.error("%s", error)
         return 2
     out = Path(args.out) if args.out else paths.repo_root() / ANSWERS_FILE
+    if args.merge and out.exists():
+        # The cases of these runs replace those of the file; the others stay.
+        kept = load_answers(out)
+        kept["cases"].update(answers["cases"])
+        answers = {**kept, "runs": max(kept["runs"], answers["runs"])}
     write_answers(out, answers)
     print(f"{len(answers['cases'])} cases from {len(texts)} runs written to {out}")
     return 0
@@ -1285,16 +1296,23 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("runs", nargs="+", metavar="PROBE_JSON")
     p.add_argument("--out", help=f"the answers file (default {ANSWERS_FILE})")
     p.add_argument("--source", help="the text of the file's `source` field")
+    p.add_argument(
+        "--merge",
+        action="store_true",
+        help="add the cases of these runs to the answers file (replacing those of the same "
+        "name) instead of writing the file anew: for cases that were run later",
+    )
     p.set_defaults(func=cmd_live_answers)
 
     p = commands.add_parser(
         "live-cases",
         help="run the live probe cases on swb (real time) and compare with Chromium's answers",
         description=(
-            "Runs the cases of tools/probes/live-audio.json on the swb binary (headless, "
-            "JavaScript, real time: the cases wait with timers against the live server's "
-            "clock; Chromium is not started) and compares each with the committed answers "
-            f"({ANSWERS_FILE}): the events and their order, the times (50 ms), readyState, "
+            "Runs the cases of tools/probes/live-audio.json and live-forms.json on the swb "
+            "binary (headless, JavaScript, real time: the cases wait with timers against the "
+            "live server's clock; Chromium is not started) and compares each with the committed "
+            f"answers ({ANSWERS_FILE}, live-forms-chromium.json): the events and their order, "
+            "the times (50 ms), readyState, "
             "networkState, duration, seekable and buffered at each event (0.05 s), the end "
             "state, the server's view and the case's own values. A difference that "
             "live_compare.DEPARTURES lists does not fail the run. Exit 1 on an unlisted "

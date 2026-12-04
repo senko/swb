@@ -1,0 +1,390 @@
+{
+  "javascript": true,
+  "viewport": [400, 200],
+  "cases": [
+    {
+      "name": "icy-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "form": "icy"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "icy-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "burst_s": 20, "form": "icy", "content_type": "audio/aacp"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "icy-lf-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "form": "icy-lf"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "icy-mp3-no-burst",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "form": "icy", "plan": {"burst": false}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "icecast2-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "form": "icecast2"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "icecast2-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "burst_s": 20, "form": "icecast2"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "chunked-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "form": "chunked"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "chunked-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "burst_s": 20, "form": "chunked"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "chunked-mp3-no-burst",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "form": "chunked", "plan": {"burst": false}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "chunked-mp3-end",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "form": "chunked", "plan": {"rate": 4}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(70000)"}]
+    },
+    {
+      "name": "chunked-mp3-lost",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "form": "chunked", "plan": {"close_at": 12, "reset": true}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(60000)"}]
+    },
+    {
+      "name": "close11-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "form": "close11"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "close11-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "burst_s": 20, "form": "close11"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "type-audio-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "content_type": "audio/mp3"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "type-octet-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "content_type": "application/octet-stream"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "type-none-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "content_type": ""}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "type-html-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "content_type": "text/html"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "type-aacp-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "burst_s": 20, "content_type": "audio/aacp"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "type-x-aac-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "burst_s": 20, "content_type": "audio/x-aac"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "type-octet-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "burst_s": 20, "content_type": "application/octet-stream"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "type-none-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "burst_s": 20, "content_type": ""}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "type-html-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "burst_s": 20, "content_type": "text/html"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "type-mpeg-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "burst_s": 20, "content_type": "audio/mpeg"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "type-aac-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "content_type": "audio/aac"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "redirect-302-same",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('listen.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "resources": {"listen.mp3": {"text": "", "status": 302, "headers": {"Location": "$ORIGIN/$FOLDER/live.mp3"}}},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "redirect-301-same",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('listen.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "resources": {"listen.mp3": {"text": "", "status": 301, "headers": {"Location": "$ORIGIN/$FOLDER/live.mp3"}}},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "redirect-302-other",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('listen.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "resources": {"listen.mp3": {"text": "", "status": 302, "headers": {"Location": "$OTHER/$FOLDER/live.mp3"}}},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "redirect-301-other",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('listen.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "resources": {"listen.mp3": {"text": "", "status": 301, "headers": {"Location": "$OTHER/$FOLDER/live.mp3"}}},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "length-int-max-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "length": 2147483647}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "length-54m-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "length": 54000000}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "length-int-max-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "burst_s": 20, "length": 2147483647}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "length-54m-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "burst_s": 20, "length": 54000000}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "length-54m-mp3-end",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "length": 54000000, "plan": {"rate": 4}}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(70000)"}]
+    },
+    {
+      "name": "length-54m-ranges-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "length": 54000000, "accept_ranges": "bytes"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "ranges-claimed-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "accept_ranges": "bytes"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "ranges-claimed-aac",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.aac')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.aac": {"file": "fixtures/media/live-aac.aac", "burst_s": 20, "accept_ranges": "bytes"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "ranges-claimed-length-mp3",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "accept_ranges": "bytes", "length": "real"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "liveRun(20000)"}]
+    },
+    {
+      "name": "ranges-claimed-seek",
+      "http": true,
+      "js_timeout_s": 150,
+      "html": "<!DOCTYPE html><script src=live-audio.js></script><button id=b>play</button><script>liveOnClick('live.mp3')</script>",
+      "files": {"live-audio.js": "tools/probes/live-audio.js"},
+      "live": {"live.mp3": {"file": "fixtures/media/live-mp3.mp3", "burst_s": 20, "accept_ranges": "bytes"}},
+      "steps": [{"click": "#b"}],
+      "measure": [{"js": "(async () => { await liveOnce('playing', 10000); await sleep(5000); const out = []; const at = async (label, t) => { mark(label + ' before'); let threw = null; try { a.currentTime = t; } catch (e) { threw = e.name; } const set = mark(label + ' set'); await sleep(3000); out.push({label, to: t, threw, ct_after_set: set.ct, ct_after_3s: mark(label + ' after 3 s').ct}); }; await at('back to 1', 1); const b = a.buffered; const end = b.length ? b.end(b.length - 1) : 0; await at('past buffered', end + 50); const r = await liveRun(0); r.seeks = out; return r; })()"}]
+    }
+  ]
+}

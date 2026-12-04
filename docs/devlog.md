@@ -4,6 +4,25 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-04: M16 step 3b2, the stream forms of Icecast and Shoutcast
+
+- 38 probe cases of the forms that Icecast and Shoutcast servers send,
+  measured in Chromium (three runs, committed answers): Chromium plays
+  every form as the plain stream and ignores the content type.
+- swb failed on the Shoutcast status line `ICY 200 OK` (ureq rejects
+  it); a connector of the media streams rewrites it to `HTTP/1.0`.
+- The review confirmed a hang on a server that claims ranges and a
+  length but sends from byte 0 at the pace of the media: FFmpeg's probe
+  of the MP3 tag at the end made swb read and discard the stream for
+  hours. Such a seek now fails at once when the measured rate cannot
+  reach it in 10 s.
+- `swbtools live-cases` runs 61 cases (23 + 38) against Chromium's
+  answers; all pass with listed departures.
+- Learned: the rate of a paced server is not the rate of its first
+  second (the burst); the sample needs its second half.
+- Next: step 3c (the 1.fm page on swb's replay, the replay tool offline
+  for WebSockets, the process sampler).
+
 ## 2026-12-03: M16 step 3b1, robust live streams
 
 - A TCP reset on a live stream is a wait, as in Chromium, not the end:

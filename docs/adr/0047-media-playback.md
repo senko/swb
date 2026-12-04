@@ -4619,3 +4619,100 @@ The log of the page (`console.warn`) shows the state. The cases, what each shows
 - **Tests of the tools** (`tools/tests/test_hostile_live.py`): the frames of the test streams, the seeded garbage, the
   ADTS frames of the huge-rate stream, the Ogg checksum against a real file's pages and the pages after a jump, and
   every mode of the server against a client (the head, the closed or open connection, the reset).
+
+## Implementation notes (M16 step 3b2)
+
+The stream forms of Icecast and Shoutcast servers (roadmap M16, works item 7). The forms were measured in Chromium
+first (38 probe cases, three runs each, `tools/probes/live-forms.json` and `live-forms-chromium.json`; the answers
+are in `docs/live-audio-diagnosis.md` 9.12), then run on swb (`swbtools live-cases`, now 61 cases in two files).
+
+- **What swb did before** (the build of 7404e8b against the answers): 23 of the 38 cases agreed with Chromium in the
+  events, their order and times (within 50 ms), the states and `buffered`; four failed outright (the Shoutcast
+  status line, below); two did not open in 20 s (a claim of ranges with a length, below); nine played with
+  the differences that are the departures below (a length that is a lie, the cases without a burst, the end
+  and a reset of a chunked stream, a seek). The agreeing cases: the content types (the
+  byte source and FFmpeg never use the `Content-Type` of a stream; Chromium does not either: `text/html` on MP3
+  data, none, `application/octet-stream`, `audio/aacp`, `audio/x-aac`, each codec under the other's type all play
+  as the plain stream), the redirects (301 and 302, to the same origin and to another origin: swb follows them
+  with the same `Range: bytes=0-` as Chromium), `Transfer-Encoding: chunked`, a close-delimited `HTTP/1.1` body,
+  Icecast 2's headers, and `Accept-Ranges: bytes` on a 200 without a length. `canPlayType` answers as Chromium's for
+  every type of the cases (probe `media-can-play-type.json` has them; `audio/x-mpegurl`, an HLS type, is `maybe` in
+  Chromium and `""` in swb: HLS is not in M16). Four cases failed: the Shoutcast status line.
+- **The Shoutcast status line is the one defect** (`swb-net`, `network/icy.rs`). A Shoutcast v1 server answers
+  `ICY 200 OK`, then `icy-*` headers, an empty line and the audio. `httparse` (inside `ureq` 3.4.2 and
+  `ureq-proto` 0.6.4) takes only `HTTP/1.0` and `HTTP/1.1` as the version, so `ureq` failed with a parse error
+  and the element ended with a media error (code 4, `play()` rejected with `NotSupportedError`); the four `icy-*`
+  cases failed. Chromium plays them. Reading `ureq`'s and `httparse`'s source was allowed (dependencies); neither
+  has a hook for the status line.
+- **The change.** A second `ureq` connector, `IcyConnector`, in the chain of the agents of streams (`DefaultConnector
+  .chain(IcyConnector).chain(LostConnectionConnector)`, one line in `build_agent`). Its transport passes
+  everything through but the first input of a response: when that starts with `ICY ` it replaces those four bytes
+  by `HTTP/1.0 `, so the parser reads a close-delimited HTTP/1.0 response. It waits for four bytes when the first
+  packet is shorter and a prefix of `ICY `. Lines that end in `\r\n` or `\n` and headers with or without a
+  space after the colon are what `httparse` reads already. The replacement is five bytes longer than the original,
+  and the input buffer (128 KiB) may be full after the first read (a burst): the transport consumes the input and
+  appends the rewritten bytes; what does not fit (at most five bytes, the last that arrived) waits and comes with
+  the next `await_input`, before any read of the connection (`ureq` calls it when it has used all its input).
+  Why a transport wrapper: the same reason as `lost.rs` (step 3b1): the status line is parsed inside `ureq`.
+  A rewrite of the response in a layer above `ureq` is not possible (the error comes first). No `unsafe`.
+- **Scope.** Streams only (`fetch_stream`, the media byte source); a page or other load (`fetch`) does not accept an
+  `ICY` status line, as before (a test). Chromium's behaviour for a *page* that loads from a Shoutcast server was
+  not measured. The `icy-lf` variant (head lines that end in `\n`) is a test of the reader's tolerance: no
+  source that I can name says that a server sends it; it plays in Chromium and in swb.
+- **Departures that stay** (`live_compare.DEPARTURES`, each with its reason there):
+  - A `Content-Length` that the server does not reach (2147483647 or 54,000,000 bytes, with `Accept-Ranges: none`
+    or none): Chromium takes it for the size of a file and estimates the duration from it and the bit rate
+    (178,956.97 s, 4,500 s, 6,650.66 s for the AAC stream), `seekable` `[0, 0]`, `networkState` 2, `progress` with
+    each read, the live window kept; swb reads the response as a live stream (`duration` `Infinity`, `seekable`
+    `[0, Infinity)`, `readyState` 3 at the first data, `suspend`). Both play it at rate 1.000 with one request. A
+    byte source that knew a size but could not seek would need a `ByteSource` with a length hint and a demuxer
+    that has a size without seek (`media-ffi`, ASan): not worth it for a duration that a station page does not use.
+    The same holds for a plain file that a server without ranges sends with its length: its duration comes
+    from the container, or (CBR MP3 without a Xing frame) not at all: backlog.
+  - The same server that closes the connection at the end of the stream with the length unmet: both wait
+    (`waiting`, `stalled`, no `error`, no `ended`); Chromium asks again with `Range: bytes=N-` six times and takes the
+    answers (a 200 from byte 0), swb does not reconnect (as for a reset, step 3b1).
+  - `Accept-Ranges: bytes` with a `Content-Length` (real or a lie) on a server that answers 200 to every
+    `Range` and sends the stream at the media's pace after a burst: Chromium opens it with one request at 36 to
+    39 ms. swb makes it a seekable resource that ignores `Range` (feature 6a); the MP3 demuxer seeks to the last 128
+    bytes (the ID3v1 probe: the debug log shows `seek to size-128`, 100 ms after the open, with the reader at byte
+    6,000). Before the fix round of 3b2 the byte source read and discarded the paced stream up to there and the
+    element did not open (no `error`; a bound of bytes only, 256 MiB). Now the seek fails at once as the seek's own
+    error (below) and the demuxer opens without the tag, with one request, as Chromium; it opens 2.0 s after the
+    click (the sample of the rate, below), `buffered` then holds the burst and 2 s more, and the lead while playing
+    differs (swb 20.5 to 21.8 s; Chromium 19.6 s with the real length, 2.3 s with the lie; cause unknown).
+- **A seek that cannot be reached in a short time** (`media/mod.rs`, `State::reach_distance`, `Inner::wait_reach`;
+  the fix round of 3b2). On a resource that ignores `Range` (`ignores_range`), a seek whose first missing block is
+  more than the next block of the running body (or behind it: a new body from byte 0) asks how long the job needs
+  to read and discard up to it: the distance over the server's rate. More than `REACH_MAX_SECONDS` (10 s) fails the
+  seek with an `io::Error` of that seek: the position stays, the job and its body go on, the resource does not
+  fail, and the demuxer reads on from where it was. 10 s: a fast server passes (600 MB at 60 MB/s; feature 6a's
+  seeks in files), a paced one (hours) fails, and a wait longer than that is a hang for a user. The rate is a
+  sample that begins at the seek, while the job reads: at 4 MiB the rate of the sample (fast), else after 2 s the
+  rate of its second half (`REACH_SAMPLE_*`). Why not the rate so far: a paced server begins with a burst (20 s of
+  media in 1 s in the probe cases; 240 kB/s measured in the first second against 12 kB/s after it), and the tag probe
+  comes 100 ms after the open; a rate from the first second made the 60 s file "reachable in 3 s" and the cases did
+  not open. A job that does not read (the cache holds enough, or it ended) has no sample: the rate of all its
+  reads. The cost: a far seek on such a server waits up to 2 s before it fails. A burst of more than 4 MiB at a
+  paced server counts as a fast server (the 256 MiB bound of feature 6a still holds). **A user's seek** on a paced
+  resource that ignores `Range` (a recording of a live source behind a `Content-Length`, hours of media behind a
+  lie) now fails the same way (before: it read and discarded at the stream's pace, for hours); a seek within
+  10 s of the reading, or any seek on a fast server, works as before. The engine's handling of a failed seek is
+  not changed (no GUI run).
+  - Chromium starts an ICY MP3 stream 20 to 40 ms later than the same stream with an HTTP status line (cause
+    unknown); with no burst it opens an ICY stream at 5,013 ms (64 KiB; plain: 32 KiB at 2,507 ms) and does not stall
+    in 20 s; swb opens at 1,001 ms with no stall (step 2c).
+  - The end of a chunked stream, a reset of a chunked stream and a chunked stream without a burst depart as their
+    plain forms do (`_CLOSE`, `_RESET`, `_NO_BURST`); at 4 times the bit rate Chromium's loader fills its window before the
+    first frame of a chunked stream (`readyState` 4), swb's does not.
+- **Tools.** `live_stream.form_head`, `FORMS`, `chunk_frame`; the probe route's `form`, `length`, `accept_ranges` and
+  `content_type: ""`; two files of cases and of answers read together by `live-cases`; `live-answers --merge`.
+- **Tests.** `swb-net`: `network/icy.rs` (the rewrite for every cut of the first packet and every buffer size,
+  other responses and a later `ICY ` in the body pass, a real TCP server with a head in one write, in pieces of 3
+  bytes and of 1 byte, with `\r\n` and `\n`, and a burst that fills the buffer; the media byte source opens such a
+  stream; a page does not accept it), `media/tests.rs` (a listen URL that redirects to a stream on another origin
+  plays it with the same `Range`; a far seek on a paced server that ignores `Range` fails at once while the reads
+  and a near seek go on and one request is sent, and the same seek on a fast one still seeks). A body that ends before its `Content-Length` is a wait, as in Chromium (`a_lost_connection_of_a_stream_is_a_wait_that_a_cancel_ends`, step 2c). Python:
+  `test_live_stream.py` (every form's head, the chunk framing, the last chunk, no last chunk after a reset),
+  `test_probe_live.py` (the options, the committed forms file), `test_live_compare.py` (the answers file has
+  every case; every departure names a case).

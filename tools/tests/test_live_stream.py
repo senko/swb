@@ -504,3 +504,129 @@ def test_respond_answers_on_a_given_socket(tmp_path: Path) -> None:
     assert data.startswith(b"HTTP/1.0 200 OK") and len(data.partition(b"\r\n\r\n")[2]) == 20 * KB
     assert server.connections[0].closed_by == "end"
     server.stop()
+
+
+# ----- The forms of the response head (M16 step 3b2) -----
+
+
+def form_head_text(form: str, **options: object) -> str:
+    rec = file_recording(MEDIA / "live-mp3.mp3", bit_rate=12000, form=form, **options)  # type: ignore[arg-type]
+    return rec.head_bytes().decode("latin-1")
+
+
+def test_the_shoutcast_form_has_an_icy_status_line_and_bare_colons() -> None:
+    text = form_head_text("icy")
+    lines = text.split("\r\n")
+    assert lines[0] == "ICY 200 OK" and text.endswith("\r\n\r\n")
+    assert "icy-name:swb test stream" in lines and "icy-br:96" in lines
+    assert "content-type:audio/mpeg" in lines  # lower case, no space after the colon
+    assert not any(line.lower().startswith(("connection", "accept-ranges")) for line in lines)
+    # The variant with `\n` only (a test of the reader's tolerance).
+    lf = form_head_text("icy-lf")
+    assert "\r" not in lf and lf.startswith("ICY 200 OK\nicy-notice1:") and lf.endswith("\n\n")
+
+
+def test_the_icecast_forms_have_the_headers_of_the_servers() -> None:
+    two = form_head_text("icecast2")
+    assert two.startswith("HTTP/1.0 200 OK\r\n")
+    for line in (
+        "Server: Icecast 2.4.4",
+        "Cache-Control: no-cache, no-store",
+        "Pragma: no-cache",
+        "Access-Control-Allow-Origin: *",
+        "icy-genre: Test",
+    ):
+        assert line in two.split("\r\n")
+    assert any(line.startswith("Expires: ") for line in two.split("\r\n"))
+    chunked = form_head_text("chunked")
+    assert chunked.startswith("HTTP/1.1 200 OK\r\n") and "Transfer-Encoding: chunked" in chunked
+    close = form_head_text("close11")
+    assert close.startswith("HTTP/1.1 200 OK\r\n") and "Connection: close" in close
+    assert "Content-Length" not in close and "Transfer-Encoding" not in close
+
+
+def test_the_content_type_the_length_and_the_range_claim_are_options() -> None:
+    assert "Content-Type" not in form_head_text("http10", content_type="")
+    assert "Content-Type: audio/mp3\r\n" in form_head_text("http10", content_type="audio/mp3")
+    assert "Content-Length: 2147483647\r\n" in form_head_text("close11", length=2147483647)
+    size = (MEDIA / "live-mp3.mp3").stat().st_size
+    assert f"Content-Length: {size}\r\n" in form_head_text("http10", length="real")
+    assert "Accept-Ranges: bytes\r\n" in form_head_text("http10", accept_ranges="bytes")
+    assert "Accept-Ranges: none\r\n" in form_head_text("http10")
+    with pytest.raises(RecordError):
+        form_head_text("nonsense")
+
+
+def dechunk(data: bytes) -> tuple[bytes, bool]:
+    """The body of a chunked message and whether it ended with the chunk of size 0."""
+    body = b""
+    while data:
+        size_line, _, data = data.partition(b"\r\n")
+        size = int(size_line, 16)
+        if size == 0:
+            return body, data == b"\r\n"
+        body += data[:size]
+        assert data[size : size + 2] == b"\r\n"
+        data = data[size + 2 :]
+    return body, False
+
+
+def test_a_chunked_stream_frames_each_send_and_ends_with_the_last_chunk(tmp_path: Path) -> None:
+    rec = fast_recording(tmp_path)
+    chunked = Recording(
+        rec.directory,
+        rec.url,
+        rec.request,
+        "HTTP/1.1 200 OK",
+        [("Transfer-Encoding", "chunked")],
+        rec.timeline,
+        chunked=True,
+    )
+    with LiveServer(chunked) as server:
+        data, _ = read_response(server.port)
+    head, _, rest = data.partition(b"\r\n\r\n")
+    assert head.startswith(b"HTTP/1.1 200 OK")
+    body, complete = dechunk(rest)
+    assert body == rec.body.read_bytes() and complete
+    # One chunk per send: the first is the 8 KiB of the burst.
+    assert rest.startswith(b"2000\r\n")
+    assert server.connections[0].sent[-1][1] == 20 * KB
+
+
+def test_a_reset_chunked_stream_has_no_last_chunk(tmp_path: Path) -> None:
+    rec = fast_recording(tmp_path)
+    chunked = Recording(
+        rec.directory,
+        rec.url,
+        rec.request,
+        "HTTP/1.1 200 OK",
+        [("Transfer-Encoding", "chunked")],
+        rec.timeline,
+        chunked=True,
+    )
+    with (
+        LiveServer(chunked, Plan(close_at=0.25, reset=True)) as server,
+        socket.create_connection(("127.0.0.1", server.port), timeout=10) as sock,
+    ):
+        sock.sendall(b"GET /x HTTP/1.1\r\n\r\n")
+        with pytest.raises(ConnectionResetError):
+            while sock.recv(65536):
+                pass
+
+
+def test_the_shoutcast_head_is_sent_as_it_is_written(tmp_path: Path) -> None:
+    rec = fast_recording(tmp_path)
+    icy = Recording(
+        rec.directory,
+        rec.url,
+        rec.request,
+        "ICY 200 OK",
+        [("icy-name", "x"), ("content-type", "audio/mpeg")],
+        rec.timeline,
+        line_end="\n",
+        colon=":",
+    )
+    with LiveServer(icy) as server:
+        data, _ = read_response(server.port)
+    assert data.startswith(b"ICY 200 OK\nicy-name:x\ncontent-type:audio/mpeg\n\n")
+    assert data.partition(b"\n\n")[2] == rec.body.read_bytes()

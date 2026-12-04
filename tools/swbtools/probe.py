@@ -86,7 +86,12 @@ A case file is JSON (committed ones are in `tools/probes/`):
   `loop`, `close_at`, `reset`, `silent`). The `__log` entry of the request
   has `sent`, `sends`, `late`, `blocked_s`, `closed_by`, `seconds` and
   `at_ms`. `js_timeout_s` (case, optional) changes how long a `js` query may
-  run (default `JS_TIMEOUT_S`). See `tools/probes/live-audio.json`.
+  run (default `JS_TIMEOUT_S`). See `tools/probes/live-audio.json`. A route
+  also takes (M16 step 3b2) `form` (`live_stream.FORMS`: the shape of the
+  response head, for example `icy` for `ICY 200 OK`, `chunked`), `content_type`
+  (`""` sends none), `length` (a `Content-Length` to send: a number or `"real"`)
+  and `accept_ranges` (`"bytes"`: a claim that the server does not honour); see
+  `tools/probes/live-forms.json`.
 - A step `{"shot": "name"}` (Chromium only) saves a PNG of the viewport as
   `SHOTS/CASE-name.png` (`--shots-dir`, default `out/probe-shots/`).
 - `time_zone` (file and case, optional): the IANA name of the time zone of

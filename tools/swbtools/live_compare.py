@@ -69,6 +69,10 @@ QUIET_EVENTS = ("progress", "suspend")
 checks their presence and the time of the first of each, not their count."""
 ANSWERS_FILE = "tools/probes/live-audio-chromium.json"
 """Where the committed answers are, from the repository root."""
+FORMS_ANSWERS_FILE = "tools/probes/live-forms-chromium.json"
+"""The answers to the cases of `tools/probes/live-forms.json` (the stream forms, M16 step 3b2)."""
+ANSWERS_FILES = (ANSWERS_FILE, FORMS_ANSWERS_FILE)
+"""Every file of answers; `live-cases` reads all of them."""
 
 # `(case, check)` -> why swb differs from Chromium. Checks: `events`, `event-times`, `states`,
 # `buffered` (the structure: empty or not, the number of ranges, their starts), `buffered-lead`
@@ -224,6 +228,146 @@ STATE_DEPARTURES: dict[tuple[str, str], str] = {
         "`buffered` (3.63 s of 7.26 s in Chromium; swb's 8.02 s gives 4.01 s)"
     ),
 }
+
+# --- The stream forms (M16 step 3b2, `tools/probes/live-forms.json`) ---------------------
+# Chromium plays every form as the plain stream: the content type is not used (any type, none,
+# a wrong one), a redirect is followed with the same `Range` header, a chunked body and a
+# close-delimited HTTP/1.1 body are the stream. swb agrees on all of them but the cases below.
+_ICY_START = (
+    "step 3b2: Chromium starts a Shoutcast (`ICY 200 OK`) MP3 stream 20 to 40 ms later than the "
+    "same stream with an HTTP status line (`loadeddata` at 61 to 80 ms, `progress` and `suspend` "
+    "at 104 ms; the AAC stream at 38 to 46 ms, within the tolerance); the cause is not known. "
+    "swb starts as it does for the other forms"
+)
+_ICY_NO_BURST = (
+    "step 3b2: with no burst Chromium opens an ICY stream at 5,013 ms (it waits for 64 KiB; the "
+    "plain stream: 32 KiB, 2,507 ms, and then it stalls) and keeps 2.3 s ahead, with no stall in "
+    "20 s; swb opens when the demuxer has enough (1,001 ms, step 2c) and has 0.9 to 1.0 s ahead, "
+    "because the link gives the bit rate and there are no more bytes to hold"
+)
+_CHUNKED_END = (
+    "step 3b2: the end of a chunked stream (the chunk of size 0) is the end of the plain one: "
+    "`durationchange` 0.5 to 0.8 s before Chromium's and the duration of the last packet (see "
+    "`_CLOSE`); with the server at 4 times the bit rate Chromium's loader has filled its window "
+    "at the first frame (`readyState` 4, `networkState` 1 as in `_FAST_LOADER`; its lead at "
+    "`canplaythrough` is 1.51 s, swb's 3.02 s) and both run dry at the end (the least lead "
+    "0.03 s in swb, 0.09 s in Chromium)"
+)
+_LENGTH_LIE = (
+    "step 3b2: a `Content-Length` that the server does not reach, on a response without `Accept-"
+    "Ranges: bytes`. Chromium takes the length for the size of the file and estimates the duration "
+    "from it and the bit rate (2147483647 bytes: 178,956.97 s at 96 kbit/s; 54,000,000: 4,500 s), "
+    "`seekable` is `[0, 0]`, `networkState` stays 2 and `progress` comes with every read; it "
+    "keeps the live window (2.3 s ahead). swb reads such a response as a live stream: `duration` "
+    "`Infinity`, `seekable` `[0, Infinity)`, `readyState` 3 at the first data, `suspend` at the "
+    "window. Both play it at rate 1.000. A page that wants a station plays it the same"
+)
+_LENGTH_END = (
+    _LENGTH_LIE
+    + "; the server closes the connection at the end of the file with the length unmet: both "
+    "wait (`waiting`, `stalled`, no `error`, no `ended`); Chromium asks again 6 times with "
+    "`Range: bytes=720353-`, the server answers 200 from byte 0, and Chromium's `buffered` grows "
+    "to 49.9 s ahead of the position (it uses the answer); its `waiting` comes 2.6 s earlier "
+    "(whole 32 KiB blocks, as in `_RESET`); swb does not reconnect"
+)
+_CLAIM_AND_LENGTH = (
+    "step 3b2: `Accept-Ranges: bytes` with a `Content-Length` (here the real size, or a lie) on a "
+    "server that answers 200 from byte 0 to every `Range` request and sends a burst of 20 s of "
+    "media and then the stream at the bit rate. Chromium opens it at once with one request "
+    "(`durationchange` at 36 to 39 ms, `duration` from the length, `seekable` `[0, duration]`). "
+    "swb makes it a seekable resource of that size that ignores `Range` (feature 6a, measured for "
+    "files). The MP3 demuxer seeks to the last 128 bytes 100 ms after the open (the probe of an "
+    "ID3v1 tag: the debug log shows `seek to size-128` with the reader at byte 6,000), and the "
+    "byte source cannot reach that byte in a short time at the stream's pace. It fails the seek "
+    "(the demuxer opens without the tag; one request, as Chromium) but only after a sample of "
+    "the server's rate: 2 s from the seek, whose second half is after the burst. So swb opens "
+    "2.0 s after the click (`durationchange` 1.97 s later than Chromium, the first `progress` "
+    "with it), and `buffered` then holds the burst and the 2 s after it"
+)
+_CLAIM_LEAD_REAL = (
+    _CLAIM_AND_LENGTH
+    + "; Chromium has 3.0 s ahead at its `canplay` and 19.6 s while it plays (the burst), swb "
+    "21.5 s at its open and 21.5 to 21.8 s while it plays (the extra 2 s is the delay)"
+)
+_CLAIM_LEAD_LIE = (
+    _CLAIM_AND_LENGTH
+    + "; with the lie of 54,000,000 bytes Chromium keeps 2.3 s ahead while it plays (the "
+    "window of a stream, as in `length-54m-mp3`), swb 20.5 to 21.8 s: a resource with a "
+    "known size has no window (step 3a), and the burst is in its cache; the cause of Chromium's "
+    "window here, and of its 19.6 s with the real length, is not known"
+)
+for _case in (
+    "length-int-max-mp3",
+    "length-54m-mp3",
+    "length-int-max-aac",
+    "length-54m-aac",
+    "length-54m-mp3-end",
+):
+    reason = _LENGTH_END if _case.endswith("-end") else _LENGTH_LIE
+    DEPARTURES[(_case, "quiet")] = reason
+    for _field in ("d", "sk", "rs", "ns"):
+        STATE_DEPARTURES[(_case, _field)] = reason
+    for _field in ("d", "sk", "ns"):
+        END_DEPARTURES[(_case, _field)] = reason
+for _case, _reason in (
+    ("length-54m-mp3-end", _LENGTH_END),
+    ("chunked-mp3-lost", _RESET),
+    ("chunked-mp3-end", _CHUNKED_END),
+):
+    DEPARTURES[(_case, "event-times")] = _reason
+    DEPARTURES[(_case, "stats")] = _reason
+for _case in ("length-54m-mp3-end", "chunked-mp3-lost"):
+    DEPARTURES[(_case, "server")] = (
+        "swb does not reconnect (Chromium asks again with `Range: bytes=N-`; see `lost-connection`)"
+    )
+DEPARTURES.update(
+    {
+        ("length-54m-mp3-end", "buffered-lead"): _LENGTH_END,
+        ("length-54m-mp3-end", "buffered-ahead"): _LENGTH_END,
+        ("chunked-mp3-end", "buffered-ahead"): _CHUNKED_END,
+        ("chunked-mp3-end", "buffered-lead"): _CHUNKED_END,
+        ("chunked-mp3-end", "end"): _CHUNKED_END,
+        ("icy-mp3", "event-times"): _ICY_START,
+        ("icy-mp3", "quiet"): _ICY_START,
+        ("icy-lf-mp3", "event-times"): _ICY_START,
+        ("icy-lf-mp3", "quiet"): _ICY_START,
+        ("icy-mp3-no-burst", "event-times"): _ICY_NO_BURST,
+        ("icy-mp3-no-burst", "quiet"): _ICY_NO_BURST,
+        ("icy-mp3-no-burst", "buffered-ahead"): _ICY_NO_BURST,
+        ("chunked-mp3-no-burst", "events"): _NO_BURST,
+        ("chunked-mp3-no-burst", "event-times"): _NO_BURST,
+        ("chunked-mp3-no-burst", "quiet"): _NO_BURST,
+        ("ranges-claimed-seek", "stats"): (
+            "the rate of the media time includes the jump of the seek past `buffered`, whose "
+            "target follows the length of `buffered` (see `seek`)"
+        ),
+    }
+)
+for _case, _lead in (
+    ("length-54m-ranges-mp3", _CLAIM_LEAD_LIE),
+    ("ranges-claimed-length-mp3", _CLAIM_LEAD_REAL),
+):
+    for _key in ("event-times", "quiet"):
+        DEPARTURES[(_case, _key)] = _CLAIM_AND_LENGTH
+    DEPARTURES[(_case, "buffered-ahead")] = _lead
+DEPARTURES[("length-54m-ranges-mp3", "buffered")] = _CLAIM_AND_LENGTH
+DEPARTURES[("ranges-claimed-length-mp3", "buffered-lead")] = _CLAIM_LEAD_REAL
+STATE_DEPARTURES.update(
+    {
+        ("chunked-mp3-lost", "ct"): _RESET,
+        ("length-54m-mp3-end", "ct"): _LENGTH_END,
+        ("chunked-mp3-end", "d"): _CLOSE,
+        ("chunked-mp3-end", "ct"): _CLOSE,
+        ("chunked-mp3-end", "rs"): _CHUNKED_END,
+        ("chunked-mp3-end", "ns"): _CHUNKED_END,
+        ("ranges-claimed-seek", "ns"): _SEEK_NS,
+        ("ranges-claimed-seek", "ct"): (
+            "`seeking`'s `currentTime` is the target that the case takes from the length of "
+            "`buffered` (57.29 s in Chromium, 58.02 s in swb: see `seek`)"
+        ),
+    }
+)
+END_DEPARTURES[("ranges-claimed-seek", "ns")] = _SEEK_NS
 
 
 @dataclass

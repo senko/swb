@@ -8679,6 +8679,32 @@ Steps:
        MiB.
      - Works item 3 holds (`playing` 250 ms with the burst, 1,251 ms
        without, no stall in 40 s); `swbtools live-cases` 23 of 23.
+
+     3b2 done (2026-12-04), with one review fix round (ADR 0047
+     "Implementation notes (M16 step 3b2)"; `docs/live-audio-diagnosis.md`
+     9.12):
+     - The forms of Icecast and Shoutcast servers, measured in Chromium:
+       38 probe cases (`tools/probes/live-forms.json`, three runs, answers
+       in `live-forms-chromium.json`): the status line `ICY 200 OK` (also
+       with `\n` line ends), HTTP/1.0 and HTTP/1.1 (close-delimited and
+       chunked), the `icy-*` and Icecast headers, eight content types,
+       301 and 302 to the same and another origin, a `Content-Length` that
+       is a lie, a claim of ranges that the server does not honour.
+       Chromium plays every form as the plain stream, ignores the content
+       type, and follows redirects with the same `Range`.
+     - swb agreed on all forms but two. The status line `ICY 200 OK` made
+       ureq fail (media error 4): `network/icy.rs` rewrites it to
+       `HTTP/1.0` for media streams (pages keep ureq's error). A server
+       that claims ranges and a length, ignores `Range` and sends at the
+       pace of the media never opened: FFmpeg's probe of the MP3 tag at
+       the end made the byte source read and discard the stream at its
+       pace. A seek that such a server cannot reach in 10 s at its
+       measured rate now fails at once as a seek; the demuxer reads on.
+       The stream opens at 2.0 s (Chromium 40 ms: the rate needs a 2 s
+       sample).
+     - `swbtools live-cases` 61 of 61 (23 + 38) with listed departures;
+       works item 3 holds (238 ms, 1,024 ms, no stall); hostile media set
+       41 of 41.
    - 3c, the page (item 1): swb's replay of the fixture with the
      recording served as a live stream; the first view, the spinner and
      the stop button, stop and play again. From the review of step 1b:
@@ -8724,6 +8750,24 @@ Steps:
   payload only, so it is late for containers with overhead. A finite
   stream without ranges that lost its start opens at the cached byte
   with times from 0.
+- Media (step 3b2): a stream whose `Content-Length` is a lie (no
+  `Accept-Ranges`): Chromium gives a finite `duration` (the length over
+  the bit rate), `seekable` [0, 0] and `networkState` 2; swb treats it as
+  live (`Infinity`). It needs a length hint in `ByteSource` and a
+  demuxer with a size but no seek (`media-ffi`). The same for a CBR MP3
+  without a Xing frame served without ranges.
+- Media (step 3b2): on a server that ignores `Range`, a user seek that
+  the body cannot reach in 10 s at its rate fails at once (before: read
+  and discard at the server's pace, bounded by 256 MiB). What the
+  element shows then (the pipeline's seek error path) is not checked.
+  A burst of more than 4 MiB before the pace counts as a fast server
+  (the 256 MiB bound holds). An open of such a stream waits 2 s for the
+  rate (Chromium 40 ms).
+- Media (step 3b2): an `ICY` status line on a page or another load
+  (`fetch`) is an error as before; Chromium is not measured. Not made:
+  HE-AAC streams, a chunked body that ends by a close without its last
+  chunk; `canPlayType('audio/x-mpegurl')` is `maybe` in Chromium and
+  `""` in swb (HLS, not in M16).
 - Media (step 3b1): no reconnect with `Range` after a lost connection.
   Chromium reconnects, but the station answers from its live edge and
   Chromium's position does not move (`docs/live-audio-diagnosis.md`
@@ -10908,8 +10952,11 @@ Steps:
   or animation code);
   `script_location.rs` `at_most_sixty_four_traversals_wait_and_reloads_are_one`
   (item "Tests (found in feature 12b2)" above) failed once in the media
-  tests of M15 step 7c1 (passed alone 3 of 3 times), and once in those
-  of step 7b1 (passed alone);
+  tests of M15 step 7c1 (passed alone 3 of 3 times), once in those
+  of step 7b1 (passed alone), and twice in M16 step 3b2: in the
+  implementer's `just check` and in the media tests of the
+  orchestrator's `just check-media-no-asan` (each time passed alone 3 of
+  3 times);
   `videojs_player.rs` `the_settings_menu_and_the_mute_button_give_chromiums_states`
   was not load-sensitive: it failed alone 2 of 3 times in M15 steps 7c
   and 7b1, because a completion during a wait asked for no hover update;

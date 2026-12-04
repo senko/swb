@@ -19,6 +19,7 @@ use ureq::unversioned::resolver::DefaultResolver;
 use ureq::unversioned::transport::{Connector as _, DefaultConnector};
 use url::Url;
 
+use super::icy::IcyConnector;
 use super::lost::{LostConnectionConnector, is_lost_connection};
 use super::{MAX_BODY_SIZE, USER_AGENT, decode};
 use crate::cookies::CookieJar;
@@ -369,12 +370,15 @@ fn build_agent(
         .user_agent(USER_AGENT)
         .tls_config(tls)
         .build();
-    // The default connectors; for streams, then the one that tells a lost
+    // The default connectors; for streams, then the one that reads the status
+    // line of a Shoutcast server (`icy.rs`) and the one that tells a lost
     // connection from a clean end (`lost.rs`).
     if marked {
         ureq::Agent::with_parts(
             config,
-            DefaultConnector::new().chain(LostConnectionConnector),
+            DefaultConnector::new()
+                .chain(IcyConnector)
+                .chain(LostConnectionConnector),
             DefaultResolver::default(),
         )
     } else {

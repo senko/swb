@@ -437,9 +437,16 @@ fn a_lying_length_costs_a_bounded_number_of_discarded_bytes() {
     assert_eq!(resource.size(), Some(CLAIMED));
     assert_eq!(read_exact(&mut resource, 1000), pattern(1000));
     let target = 900 << 20;
-    assert_eq!(resource.seek(target).unwrap(), target);
+    // The seek fails at once when the server's rate (M16 step 3b2) puts
+    // the target over `REACH_MAX_SECONDS`; else the read fails at the bound.
     let mut buf = [0u8; 100];
-    let error = resource.read(&mut buf);
+    let error = match resource.seek(target) {
+        Err(error) => Err(error),
+        Ok(at) => {
+            assert_eq!(at, target);
+            resource.read(&mut buf)
+        }
+    };
     assert!(error.is_err(), "{error:?}");
     let sent = server.bytes_sent();
     // The bound, the blocks of the first request, and what the sockets
@@ -448,6 +455,70 @@ fn a_lying_length_costs_a_bounded_number_of_discarded_bytes() {
         sent < MAX_DISCARDED_BYTES + 64 * MIB as u64,
         "{sent} bytes sent"
     );
+}
+
+/// M16 step 3b2: a server that ignores `Range` and sends at the pace of the
+/// media (a recording of a live source behind a `Content-Length`). A seek far
+/// ahead would read and discard for longer than `REACH_MAX_SECONDS`: it fails
+/// at once, as its own error. The resource, the job and the body go on: the
+/// reads continue from where they were, a near seek works, and no second
+/// request was sent (the MP3 demuxer's probe of a tag at the end of the file
+/// must fail and let it open).
+#[test]
+fn a_far_seek_on_a_paced_server_that_ignores_range_fails_and_the_reads_go_on() {
+    let len = 6 * MIB;
+    let server = TestServer::start(vec![(
+        "/v.mp3",
+        Route::bytes(pattern(len))
+            .without_ranges()
+            .with_header("Accept-Ranges", "bytes")
+            // 16 KiB per 40 ms: 400 kB/s, 15 s for the 6 MiB.
+            .paced(Duration::from_millis(40)),
+    )]);
+    let loader = loader();
+    let mut resource = loader.open_media(request(server.url("/v.mp3")));
+    assert_eq!(resource.size(), Some(len as u64));
+    assert_eq!(read_exact(&mut resource, 40_000), pattern(40_000));
+    let began = Instant::now();
+    let error = resource.seek(len as u64 - 128).unwrap_err();
+    // It waits for the sample of the rate (at most `REACH_SAMPLE_WAIT`),
+    // not for the body.
+    assert!(began.elapsed() < Duration::from_secs(4), "{error}");
+    // The position did not move; the body goes on.
+    assert_eq!(
+        read_exact(&mut resource, 5000),
+        pattern(45_000)[40_000..],
+        "{error}"
+    );
+    // A seek that the body reaches in a short time works.
+    let near = 40_000 + 200_000;
+    assert_eq!(resource.seek(near as u64).unwrap(), near as u64);
+    assert_eq!(
+        read_exact(&mut resource, 3000),
+        pattern(near + 3000)[near..]
+    );
+    assert_eq!(ranges(&server), ["/v.mp3 bytes=0-"]);
+    assert_eq!(resource.handle().stats().requests, 1);
+}
+
+/// M16 step 3b2: the same far seek on a fast server that ignores `Range`
+/// (M14 feature 6a) is not failed: the rate puts the target within
+/// `REACH_MAX_SECONDS`, and the job reads and discards up to it.
+#[test]
+fn a_far_seek_on_a_fast_server_that_ignores_range_still_seeks() {
+    let len = 20 * MIB;
+    let server = TestServer::start(vec![(
+        "/v.mp3",
+        Route::bytes(pattern(len))
+            .without_ranges()
+            .with_header("Accept-Ranges", "bytes"),
+    )]);
+    let loader = loader();
+    let mut resource = loader.open_media(request(server.url("/v.mp3")));
+    assert_eq!(read_exact(&mut resource, 40_000), pattern(40_000));
+    let target = len - 128;
+    assert_eq!(resource.seek(target as u64).unwrap(), target as u64);
+    assert_eq!(read_exact(&mut resource, 128), pattern(len)[target..]);
 }
 
 /// M14 feature 6a: the owner's notify and the `idle` flag of the stats (the
@@ -702,6 +773,32 @@ fn redirects_are_followed_and_later_ranges_go_to_the_final_url() {
             &format!("/c.mp4 bytes={}-", 10 * MIB),
         ]
     );
+}
+
+/// M16 step 3b2 (works item 7): a station's "listen" URL that redirects (301 or
+/// 302) to the stream on another origin: the element plays the stream, and the
+/// request to the other origin has the same `Range: bytes=0-` (Chromium, probe
+/// cases `redirect-30*-other`). The stream is a body without a length and
+/// without ranges, as a station's.
+#[test]
+fn a_listen_url_that_redirects_to_a_stream_on_another_origin_plays_the_stream() {
+    let station = TestServer::start(vec![(
+        "/stream",
+        Route::bytes(pattern(150_000))
+            .without_ranges()
+            .without_length(),
+    )]);
+    let listen = TestServer::start(vec![(
+        "/listen",
+        Route::redirect(station.url("/stream").as_str()),
+    )]);
+    let loader = loader();
+    let mut resource = loader.open_media(request(listen.url("/listen")));
+    assert_eq!(resource.size(), None);
+    assert_eq!(read_to_end(&mut resource), pattern(150_000));
+    assert_eq!(ranges(&listen), ["/listen bytes=0-"]);
+    assert_eq!(ranges(&station), ["/stream bytes=0-"]);
+    assert!(!resource.handle().stats().seekable);
 }
 
 #[test]

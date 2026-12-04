@@ -2437,7 +2437,7 @@ out. Code: `tools/swbtools/live_stream.py` (recorder, plan, server),
 | `swbtools media-gui live:playing:full:SECONDS --audio pw-private --live-dir DIR [plan options] [--quantum N]` | The same page in the GUI with sound on the private PipeWire daemon (its isolation proof first): a click starts it; the null sink's monitor is recorded (`--record-dir`); the marks come through the console into the log (no automation server in a run with sound); the gap finder compares the record with the recording decoded by `ffmpeg`. `--live-url URL` plays another stream (the real station: network) and `--live-page URL --live-click X,Y` runs a real page and clicks at a point of its viewport; both have no reference, so the result lists the silent runs only. `--quantum N` starts the daemon with a fixed cycle of N frames (512 default; Bluetooth sinks run 1024 to 8192). `--rust-log-extra swb_media=debug,swb_net::media=debug` adds the levels (below). |
 | `swbtools live-chromium RECORDING --seconds 300 [plan options] [--idle-s 20]` | M16 step 1b: Chromium (muted) plays the stream on the same page; the time to `playing`, the events, the media time, and the CPU and the resident memory of the Chromium process tree (idle page, then every 5 s). `RECORDING` is a recording directory or a plain audio file ("Live streams in Chromium" below). |
 | `swbtools live-analyze PROBE_JSON [--case NAME] [--events]` | The analysis of the cases of `swbtools probe tools/probes/live-audio.json --json` output, with the same numbers as `live-headless`. |
-| `swbtools live-answers RUN.json...` / `swbtools live-cases [--case NAME] [--jobs N]` | M16 step 3a: the committed answers of Chromium to the 23 probe cases (`tools/probes/live-audio-chromium.json`) and swb's run of the cases against them, in real time ("Live streams in swb" below). |
+| `swbtools live-answers RUN.json...` / `swbtools live-cases [--case NAME] [--jobs N]` | M16 step 3a: the committed answers of Chromium to the 23 probe cases (`tools/probes/live-audio-chromium.json`) and swb's run of the cases against them, in real time ("Live streams in swb" below); step 3b2 adds the 38 cases of the stream forms (`live-forms.json`, `live-forms-chromium.json`; "Live stream forms" below), which `live-cases` runs too, and `live-answers --merge` (adds cases to an answers file). |
 | `swbtools audio-gaps RECORD REFERENCE [--repeat N] [--json]` | The gap finder: `RECORD` is the WAV of `pw-private record` (32-bit float), `REFERENCE` the stream's bytes (or any file `ffmpeg` reads), decoded to 48 kHz stereo. Exit 1 when the record is not clean. |
 
 **The gap finder** cuts the record into segments of sound at its runs of digital
@@ -2616,6 +2616,46 @@ compares with them. Code: `tools/swbtools/live_compare.py` (the answers and the 
   not fail the run; a difference that is not listed fails (`!`). The list is in the notes of ADR
   0047, "Implementation notes (M16 step 3a)". The committed answers are the median of three
   runs of Chromium (the diagnosis, `docs/live-audio-diagnosis.md` 9.10, made six).
+
+### Live stream forms (M16 step 3b2)
+
+The forms of the response that Icecast and Shoutcast servers and the CDNs in front of them send, as test
+input for Chromium and swb. Report: docs/live-audio-diagnosis.md 9.12. Code: `tools/swbtools/live_stream.py`
+(`file_recording`, `form_head`, `FORMS`, `chunk_frame`), `probe_cases.py` and `probe_server.py` (the route's
+options), `live_cases.py` and `live_compare.py` (two files of cases and of answers); tests
+`tools/tests/test_live_stream.py`, `test_probe_live.py`, `test_live_compare.py`, and in `swb-net`
+`network/icy.rs`.
+
+- **The route's options** (`live` in a case, next to `file`, `burst_s`, `bit_rate`, `plan`): `form` is the
+  shape of the head, one of `http10` (the default: `HTTP/1.0 200 OK`, `Cache-Control: no-cache`,
+  `Accept-Ranges: none`, `Connection: close`), `icy` (Shoutcast v1: `ICY 200 OK`, `icy-notice1`, `icy-notice2`,
+  `icy-name`, `icy-genre`, `icy-url`, `icy-pub`, `icy-br` and a lower-case `content-type`, names and values
+  separated by `:` without a space, no `Connection`, no `Accept-Ranges`), `icy-lf` (the same with lines that end
+  in `\n` only: a test of the reader's tolerance; no source says that a server sends it), `icecast2` (Icecast
+  2.4: `HTTP/1.0 200 OK`, `icy-*`, `Server: Icecast 2.4.4`, `Cache-Control: no-cache, no-store`, `Pragma:
+  no-cache`, `Expires` in 1997, `Access-Control-Allow-Origin: *`), `chunked` (`HTTP/1.1 200 OK`,
+  `Transfer-Encoding: chunked`: one chunk per send, the chunk of size 0 when the server ends the stream, none after
+  a reset) and `close11` (`HTTP/1.1 200 OK`, `Connection: close`, no length). `content_type` `""` sends no
+  `Content-Type`. `length` is a `Content-Length` to send: a number (a lie when it is larger than what the server
+  sends before it closes) or `"real"` (the file's size). `accept_ranges` (`bytes`) claims ranges that the server
+  does not honour: every `Range` request still gets a 200 from byte 0.
+- **The cases** (`tools/probes/live-forms.json`, 38 cases, the page script of `live-audio.js`, 20 to 30 s each):
+  the forms on both test streams (`icy-*`, `icecast2-*`, `chunked-*`, `close11-*`, with no burst, an end, a
+  reset), the content types (`type-*`: `audio/mp3`, `application/octet-stream`, none, `text/html`, `audio/aacp`,
+  `audio/x-aac`, and each codec under the other's type), the redirects (`redirect-301-*`, `redirect-302-*`, to
+  the same origin and to the other port of `127.0.0.1`; a `resources` entry answers with the status and
+  `Location`), the lies about the length (`length-*`: 2147483647 and 54,000,000, with an end by close and with
+  `Accept-Ranges: bytes`) and the claims of ranges (`ranges-claimed-*`, one with a seek). In swb the two cases
+  with a length and claimed ranges (`ranges-claimed-length-mp3`, `length-54m-ranges-mp3`) open 2.0 s after the click:
+  the byte source fails the demuxer's seek to the last 128 bytes after a sample of the server's rate (ADR 0047 notes of
+  step 3b2); `RUST_LOG=swb_net=debug` shows the seek and its failure in the case's `.swb.log`.
+- **Runs and answers.** `swbtools live-cases` runs the cases of both case files
+  (`live_cases.CASES_FILES`) and compares each with the answers of both answers files
+  (`live_compare.ANSWERS_FILES`: `tools/probes/live-audio-chromium.json` and
+  `tools/probes/live-forms-chromium.json`, made by `swbtools live-answers --out
+  tools/probes/live-forms-chromium.json RUN1.json RUN2.json RUN3.json`; `--merge` adds the cases of later runs to
+  a file). The forms file takes about 14 minutes in Chromium in one process; three processes in parallel give
+  the same events.
 
 ### The videojs.org player (M15 step 1a)
 

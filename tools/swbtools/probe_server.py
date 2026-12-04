@@ -454,7 +454,13 @@ def _serve_case(case: Case, number: int, directory: Path, server: CaseServer) ->
     for route in case.live:
         try:
             recording = file_recording(
-                route.file, route.burst_s, route.bit_rate, route.content_type
+                route.file,
+                route.burst_s,
+                route.bit_rate,
+                route.content_type,
+                form=route.form,
+                length=route.length,
+                accept_ranges=route.accept_ranges,
             )
         except RecordError as error:
             raise ProbeError(f"case {case.name!r}: live route {route.name!r}: {error}") from error

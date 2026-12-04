@@ -12,6 +12,11 @@ burst, a link of a given speed, network pauses, a loop.
 
 The schedule (`schedule`) is a plain generator without sockets, so the tests need no
 network and the probe tool's server can call `LiveServer` or `schedule` later.
+
+M16 step 3b2: `file_recording` takes the shape of the response head (`form_head`, `FORMS`):
+the Shoutcast status line `ICY 200 OK`, Icecast 2's headers, `Transfer-Encoding: chunked`
+(`chunk_frame`), a close-delimited HTTP/1.1 body; a content type that is wrong or missing, a
+`Content-Length` that the stream does not reach, a claim of `Accept-Ranges: bytes`.
 """
 
 import contextlib
@@ -79,6 +84,13 @@ class Recording:
     from the timeline)."""
     chunk: int = 0
     """The size of the sends of a stream made from a file (0: `CHUNK`)."""
+    chunked: bool = False
+    """The body is sent in `Transfer-Encoding: chunked` framing, one chunk per send (the
+    head names the encoding; the end of the body is the chunk of size 0)."""
+    line_end: str = "\r\n"
+    """The end of each line of the head (`\\n` only in the `icy-lf` form)."""
+    colon: str = ": "
+    """What stands between a header's name and value (Shoutcast v1: `:` without a space)."""
 
     @property
     def body(self) -> Path:
@@ -97,8 +109,13 @@ class Recording:
 
     def head_bytes(self) -> bytes:
         """The response head as it was received (status line, headers, empty line)."""
-        lines = [self.status_line, *(f"{name}: {value}" for name, value in self.headers), "", ""]
-        return "\r\n".join(lines).encode("latin-1")
+        lines = [
+            self.status_line,
+            *(f"{name}{self.colon}{value}" for name, value in self.headers),
+            "",
+            "",
+        ]
+        return self.line_end.join(lines).encode("latin-1")
 
 
 def steady_rate(timeline: list[tuple[float, int]]) -> float:
@@ -283,14 +300,20 @@ def file_recording(
     content_type: str | None = None,
     chunk: int | None = None,
     burst_rate: float = BURST_RATE,
+    form: str = "http10",
+    length: int | str | None = None,
+    accept_ranges: str | None = None,
 ) -> Recording:
     """A live stream from a plain audio file, as a station sends it: `HTTP/1.0 200`
     without `Content-Length`, a burst of `burst_s` seconds of audio at `burst_rate`
     bytes a second, then the bit rate in sends of `chunk` bytes (default half a second
     of audio, as the 1.fm server's 16 KiB at 256 kbit/s). `bit_rate` is in bytes per
     second; by default the file's size over its audio seconds (`audio_seconds`). The
-    timeline is computed from the file, not recorded. Raises `RecordError` for an
-    unreadable or empty file."""
+    timeline is computed from the file, not recorded. `form` is the shape of the head
+    (`form_head`); `content_type` `""` sends no `Content-Type`; `length` is a
+    `Content-Length` to send (a number, or `"real"` for the file's size: a lie when it
+    is larger than the stream's end); `accept_ranges` a claim of ranges. Raises
+    `RecordError` for an unreadable or empty file or an unknown form."""
     try:
         size = path.stat().st_size
     except OSError as error:
@@ -309,24 +332,113 @@ def file_recording(
     while sent < size:
         sent = min(size, sent + send)
         timeline.append((round(start + (sent - burst_bytes) / steady, 4), sent))
-    kind = content_type or FILE_TYPES.get(path.suffix.lower(), "application/octet-stream")
-    headers = [
-        ("Content-Type", kind),
-        ("Cache-Control", "no-cache"),
-        ("Accept-Ranges", "none"),
-        ("Connection", "close"),
-    ]
+    if content_type is None:
+        content_type = FILE_TYPES.get(path.suffix.lower(), "application/octet-stream")
+    declared = size if length == "real" else length
+    status_line, headers, chunked, line_end, colon = form_head(
+        form, content_type, steady, declared, accept_ranges
+    )
     return Recording(
         path.parent,
         f"file://{path}",
         "GET /stream HTTP/1.1",
-        "HTTP/1.0 200 OK",
+        status_line,
         headers,
         timeline,
         body_file=path,
         steady=steady,
         chunk=send,
+        chunked=chunked,
+        line_end=line_end,
+        colon=colon,
     )
+
+
+FORMS = ("http10", "icy", "icy-lf", "icecast2", "chunked", "close11")
+"""The forms of the response head (`form_head`)."""
+
+_EXPIRED = "Mon, 26 Jul 1997 05:00:00 GMT"
+
+
+def _icy_headers(steady: float) -> list[tuple[str, str]]:
+    """The `icy-*` headers that Shoutcast and Icecast send (the values are made up)."""
+    return [
+        ("icy-name", "swb test stream"),
+        ("icy-genre", "Test"),
+        ("icy-url", "http://127.0.0.1/"),
+        ("icy-pub", "0"),
+        ("icy-br", str(round(steady * 8 / 1000))),
+    ]
+
+
+def form_head(
+    form: str,
+    content_type: str,
+    steady: float,
+    length: int | None = None,
+    accept_ranges: str | None = None,
+) -> tuple[str, list[tuple[str, str]], bool, str, str]:
+    """The head of a response in one of the `FORMS`: `(status line, headers, chunked, the
+    line end, the colon)`. `content_type` `""` sends none; `length` sends a
+    `Content-Length`; `accept_ranges` sends `Accept-Ranges` (the default of the form).
+
+    - `http10`: `HTTP/1.0 200 OK`, `Cache-Control: no-cache`, `Accept-Ranges: none`,
+      `Connection: close` (the 1.fm station).
+    - `icy`: Shoutcast v1: `ICY 200 OK`, lower-case header names, no space after the colon
+      (`icy-notice1`, `icy-notice2`, `icy-name`, `icy-genre`, `icy-url`, `icy-pub`,
+      `icy-br`), no `Connection` and no `Accept-Ranges`. `icy-lf` is the same with lines
+      that end in `\\n` only: a variant to test the reader's tolerance (not a form that a
+      server is known to send).
+    - `icecast2`: Icecast 2.4: `HTTP/1.0 200 OK`, `icy-*`, `Server: Icecast 2.4.4`,
+      `Cache-Control: no-cache, no-store`, `Pragma: no-cache`, an `Expires` in the past,
+      `Access-Control-Allow-Origin: *`.
+    - `chunked`: `HTTP/1.1 200 OK` with `Transfer-Encoding: chunked` (a CDN, Icecast 2.5).
+    - `close11`: `HTTP/1.1 200 OK` without a length, `Connection: close`.
+    """
+    if form not in FORMS:
+        raise RecordError(f"unknown form {form!r} (known: {', '.join(FORMS)})")
+    kind = [("Content-Type", content_type)] if content_type else []
+    size = [("Content-Length", str(length))] if length is not None else []
+    ranges = [("Accept-Ranges", accept_ranges)] if accept_ranges else []
+    if form in ("icy", "icy-lf"):
+        notice = [
+            ("icy-notice1", '<BR>This stream requires <a href="http://www.winamp.com/">Winamp</a><BR>'),
+            ("icy-notice2", "SHOUTcast Distributed Network Audio Server/Linux v1.9.2<BR>"),
+        ]  # fmt: skip
+        kind = [("content-type", content_type)] if content_type else []
+        headers = [*notice, *_icy_headers(steady), *kind, *size, *ranges]
+        return "ICY 200 OK", headers, False, "\n" if form == "icy-lf" else "\r\n", ":"
+    if form == "icecast2":
+        headers = [
+            *kind,
+            *_icy_headers(steady),
+            ("Server", "Icecast 2.4.4"),
+            ("Cache-Control", "no-cache, no-store"),
+            ("Pragma", "no-cache"),
+            ("Expires", _EXPIRED),
+            ("Access-Control-Allow-Origin", "*"),
+            *size,
+            *ranges,
+        ]
+        return "HTTP/1.0 200 OK", headers, False, "\r\n", ": "
+    if form == "chunked":
+        headers = [
+            *kind,
+            ("Cache-Control", "no-cache"),
+            ("Transfer-Encoding", "chunked"),
+            *size,
+            *ranges,
+        ]
+        return "HTTP/1.1 200 OK", headers, True, "\r\n", ": "
+    status = "HTTP/1.0 200 OK" if form == "http10" else "HTTP/1.1 200 OK"
+    headers = [
+        *kind,
+        ("Cache-Control", "no-cache"),
+        *size,
+        ("Accept-Ranges", accept_ranges or "none"),
+        ("Connection", "close"),
+    ]
+    return status, headers, False, "\r\n", ": "
 
 
 def load_stream(path: Path, burst_s: float = 20.0) -> Recording:
@@ -738,7 +850,8 @@ class LiveServer:
                     connection.closed_by = why
                     return connection
                 connection.sending_since = time.monotonic()
-                sock.sendall(body_slice(self._data, start, end))
+                piece = body_slice(self._data, start, end)
+                sock.sendall(chunk_frame(piece) if self.recording.chunked else piece)
                 connection.sending_since = None
                 done = time.monotonic() - t0
                 connection.sent.append((round(done, 4), end))
@@ -753,6 +866,8 @@ class LiveServer:
             if plan.reset:
                 _reset(sock)
                 return connection
+            if self.recording.chunked:
+                sock.sendall(LAST_CHUNK)  # a complete body: the server ended the stream
         except OSError:
             connection.closed_by = "client"
             connection.sending_since = None
@@ -774,6 +889,16 @@ class LiveServer:
             except OSError:
                 return "client"
         return ""
+
+
+LAST_CHUNK = b"0\r\n\r\n"
+"""The end of a chunked body."""
+
+
+def chunk_frame(data: bytes) -> bytes:
+    """One chunk of a `Transfer-Encoding: chunked` body (RFC 9112 section 7.1): the size in
+    hex, CRLF, the data, CRLF."""
+    return b"%x\r\n" % len(data) + data + b"\r\n"
 
 
 def _reset(sock: socket.socket) -> None:

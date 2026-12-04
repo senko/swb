@@ -16,7 +16,7 @@
 
 use std::io::{self, Read};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use log::{debug, warn};
 use url::Url;
@@ -422,10 +422,14 @@ impl Job {
                 return None;
             }
             let n = buf.len().min(BLOCK - total);
-            match body.read(&mut buf[..n]) {
+            let read_at = Instant::now();
+            let result = body.read(&mut buf[..n]);
+            let took = read_at.elapsed();
+            match result {
                 Ok(0) => return Some((Filled::End, total)),
                 Ok(n) => {
                     total += n;
+                    self.note_read(n, took);
                     // Counted for every network read, also of a job that a
                     // seek made stale and bytes that are discarded: the
                     // count tells that the network delivers (the engine's
@@ -441,6 +445,13 @@ impl Job {
             }
         }
         Some((Filled::Full, total))
+    }
+
+    /// Adds a network read to the rate of the server (`State::reach`).
+    fn note_read(&self, bytes: usize, took: Duration) {
+        let mut st = self.inner.lock();
+        st.body_bytes = st.body_bytes.saturating_add(bytes as u64);
+        st.body_time = st.body_time.saturating_add(took);
     }
 
     /// The window of a live stream (M16 step 3a): while the cache holds

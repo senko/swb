@@ -706,3 +706,55 @@ ring of 1 s (Fix D) needs no change for Chromium's behaviour (Chromium's window 
 - New: the committed streams (`fixtures/media/live-mp3.mp3`, `live-aac.aac`) and the live server's file mode are
   the inputs of the swb tests of steps 2 and 3 (a test that serves them through `swb-net`'s test server with a
   burst, no burst and a pause).
+
+### 9.12 The stream forms of Icecast and Shoutcast servers (step 3b2)
+
+**Method.** 38 probe cases (`tools/probes/live-forms.json`) on the committed test streams, each in the forms below,
+run three times in Chromium (the headless shell, `--mute-audio`, no sound; the events are the same in the three
+runs, the times of `playing` differ by 0 to 23 ms); the answers are committed in `tools/probes/live-forms-chromium.json`.
+`swbtools live-cases` runs them on swb. `length-54m-ranges-mp3` was added after the first runs, and
+`chunked-mp3-end`, `chunked-mp3-lost` and `length-54m-mp3-end` first ran 30 s, too short to see the end, so these four
+have runs of their own. The forms are made up from the descriptions of the servers (the 1.fm answer of step 1a
+for `http10`, the Shoutcast v1 and Icecast 2.4 header sets, chunked and close-delimited HTTP/1.1); the values are
+not from a recording. The head lines that end in `\n` only (`icy-lf`) are a test of the reader: no source that I can
+name says that a Shoutcast server sends them.
+
+**Chromium plays every form as the plain stream** (`HTTP/1.0 200`, no length), with the same events in the same
+order (`volumechange`, `play`, `waiting`, `loadstart`, `durationchange`, `loadedmetadata`, `loadeddata`, `canplay`,
+`playing`, `canplaythrough`), `readyState` 4, `networkState` 1, `duration` `Infinity`, `seekable` `[0, Infinity)`,
+`buffered` 2.3 s ahead, rate 1.000, no stall, one request with `Range: bytes=0-`:
+
+| Form | Result in Chromium |
+|---|---|
+| `ICY 200 OK` (`icy-mp3`, `icy-aac`, `icy-lf-mp3`) | plays; `loadeddata` and `playing` at 59 to 80 ms for MP3 (the other forms: 33 to 49 ms), 38 to 46 ms for AAC; `progress` and `suspend` at 104 ms |
+| `ICY`, no burst (`icy-mp3-no-burst`) | first data at **5,013 ms** (64 KiB); no stall in 20 s (the plain stream: 2,507 ms, then a stall every 5.5 s) |
+| Icecast 2 headers (`icecast2-mp3`, `-aac`) | the plain stream, `playing` at 38 to 39 ms |
+| `HTTP/1.1` chunked (`chunked-mp3`, `-aac`), close-delimited `HTTP/1.1` (`close11-*`) | the plain stream, `playing` at 36 to 40 ms |
+| chunked, no burst | first data at 2,512 ms, then three more `waiting` (as the plain stream) |
+| chunked, the server ends it (the chunk of size 0) | `durationchange` (60.003 s) at 57.8 s, `pause` and `ended` at 60.14 s (as `end-by-close`) |
+| chunked, a reset at 12 s | `waiting` at 30.0 s, `stalled` at 31.2 s; no `ended`, no `error`; asks again with `Range: bytes=378004-` three times (answered 200 from byte 0 and reset again) and a fourth time |
+| content type `audio/mp3`, `application/octet-stream`, none, `text/html` (MP3 data); `audio/aacp`, `audio/x-aac`, `application/octet-stream`, none, `text/html`, `audio/mpeg` (AAC data); `audio/aac` (MP3 data) | the plain stream: the type is not used |
+| 301 or 302 from a "listen" URL to the stream, same origin or another port of 127.0.0.1 | follows; the server sees `listen.mp3` and then `live.mp3`, each with `Range: bytes=0-`; the plain stream, `playing` at 33 to 43 ms |
+| `Content-Length: 2147483647` or `54000000` (`Accept-Ranges: none`) | plays at rate 1.000 with one request; **`duration` is finite**, the length over the bit rate: 178,956.97 s (96 kbit/s MP3), 4,500 s, 6,650.66 s (the AAC stream at 54,000,000: its rate as FFmpeg measures it); `seekable` `[0, 0]`; `readyState` 4 and `networkState` 2 at the first data; `progress` with each read (55 in 20 s), no `suspend`; `buffered` 2.3 s ahead |
+| the same, the server closes at the end of the file (rate 4, `length-54m-mp3-end`) | `waiting` at 57.4 s, `stalled` at 58.6 s; no `error`, no `ended`; 7 requests, `Range: bytes=720353-` six times, answered 200 from byte 0; `buffered` up to 49.9 s ahead of the position (it uses the answers) |
+| `Accept-Ranges: bytes`, no length | the plain stream (`seekable` `[0, Infinity)`); a seek to 1 s inside `buffered` plays on, a seek past it waits; still one request |
+| `Accept-Ranges: bytes` with the real length (720,353) | opens with one request; `duration` 60.029 s, `seekable` `[0, 60.029]`, `networkState` 2; it reads the whole burst (`buffered` 19.6 to 19.8 s ahead, as for a file) |
+| `Accept-Ranges: bytes` with 54,000,000 | opens with one request; `duration` 4,500 s, `seekable` `[0, 4,500]`, `buffered` 2.3 s ahead |
+
+`canPlayType` in Chromium (and swb): `audio/mpeg`, `audio/mp3`, `audio/aac` `probably`; `audio/aacp`, `audio/x-aac`,
+`application/octet-stream`, `text/html` and `audio/aac; codecs="mp4a.40.2"` `""`; so a `<source type="audio/aacp">` is
+skipped by both. (`audio/x-mpegurl`: Chromium `maybe`, swb `""`; HLS, not in M16.)
+
+**swb at 7404e8b**: 23 of the 38 cases agree. The four `ICY` cases **fail**: `ureq` rejects the status line, the
+element gets a media error (code 4) and `play()` rejects with `NotSupportedError`. Two cases do not open in 20 s (the
+claims of ranges with a length: the MP3 demuxer's probe of the last 128 bytes made the byte source read the paced
+stream to its end, see ADR 0047 notes of step 3b2; fixed in its fix round). The rest play with the differences listed in `live_compare.DEPARTURES`: the finite
+duration of a length that is a lie, the start without a burst, the end and the reset of a chunked stream.
+
+**swb after step 3b2**: the `ICY` cases play (`swb-net`, `network/icy.rs`); all 61 cases of both files pass with the
+listed departures (the 23 of step 3a unchanged). What stays different: the duration of a stream with a length (swb:
+`Infinity`), no reconnect after a cut, Chromium's slower start of an ICY MP3 stream and its 64 KiB for the first
+data of an ICY stream without a burst. The claims of ranges with a length open (one request) after the fix round:
+the demuxer's seek to the last 128 bytes fails at once (the byte source: a seek that a paced body that ignores
+`Range` cannot reach in 10 s), after a sample of 2 s of the server's rate, so swb opens at 2.0 s (Chromium 36 to
+39 ms) with 21.5 s in `buffered` (Chromium 3.0 s).

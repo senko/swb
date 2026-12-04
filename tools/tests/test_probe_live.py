@@ -75,6 +75,58 @@ def test_parse_live_routes() -> None:
     assert plain.live == () and plain.js_timeout_s is None
 
 
+def test_parse_live_forms() -> None:
+    (case,) = parse_cases(
+        case_json(
+            live={
+                "a.mp3": {
+                    "file": "x.mp3",
+                    "form": "icy",
+                    "content_type": "",
+                    "length": 2147483647,
+                    "accept_ranges": "bytes",
+                },
+                "b.mp3": {"file": "x.mp3", "length": "real"},
+                "c.mp3": {"file": "x.mp3"},
+            }
+        )
+    )
+    first, second, third = case.live
+    assert (first.form, first.content_type, first.length, first.accept_ranges) == (
+        "icy",
+        "",
+        2147483647,
+        "bytes",
+    )
+    assert second.length == "real" and second.form == "http10"
+    assert (third.form, third.length, third.accept_ranges) == ("http10", None, None)
+
+
+def test_the_case_server_serves_a_form(tmp_path: Path) -> None:
+    route = LiveRoute(
+        "live.mp3",
+        small_stream(tmp_path),
+        0.5,
+        20000.0,
+        "",
+        Plan(rate=4),
+        form="icy",
+        length=54000000,
+    )
+    case = Case("c", "<p>x", (400, 300), (), http=True, live=(route,))
+    server = CaseServer(tmp_path)
+    try:
+        _page, url = _serve_case(case, 1, tmp_path, server)
+        head, body = get_all(url.rsplit("/", 1)[0], "/case-1/live.mp3")
+    finally:
+        server.close()
+    lines = head.decode("latin-1").split("\r\n")
+    assert lines[0] == "ICY 200 OK" and "icy-name:swb test stream" in lines
+    assert "Content-Length:54000000" in lines  # a length that the stream does not reach
+    assert not any(line.lower().startswith("content-type") for line in lines)
+    assert len(body) == 20 * KB
+
+
 def test_parse_rejects_bad_live_routes() -> None:
     good = {"file": "x.mp3"}
     for bad in (
@@ -90,6 +142,11 @@ def test_parse_rejects_bad_live_routes() -> None:
         {"live": {"s.mp3": {"file": "x", "plan": {"burst": "yes"}}}},
         {"live": {"s.mp3": {"file": "x", "plan": {"pauses": [[1]]}}}},
         {"live": {"s.mp3": {"file": "x", "plan": {"close_at": True}}}},
+        {"live": {"s.mp3": {"file": "x", "form": "ftp"}}},
+        {"live": {"s.mp3": {"file": "x", "length": "huge"}}},
+        {"live": {"s.mp3": {"file": "x", "length": -1}}},
+        {"live": {"s.mp3": {"file": "x", "length": True}}},
+        {"live": {"s.mp3": {"file": "x", "accept_ranges": 3}}},
         {"live": []},
         {"js_timeout_s": 0},
         {"js_timeout_s": "9"},
@@ -199,6 +256,40 @@ def test_the_committed_case_file_parses_and_uses_the_shared_script() -> None:
         assert 1 <= len(case.live) <= 5
         for route in case.live:
             assert route.file.is_file() and route.file.stat().st_size < 1_000_000
+
+
+def test_the_committed_forms_file_parses_and_covers_every_form() -> None:
+    cases = read_cases(PROBES / "live-forms.json")
+    names = [case.name for case in cases]
+    assert len(names) == len(set(names)) and len(names) >= 30
+    for case in cases:
+        assert case.http and case.javascript and case.js_timeout_s
+        assert [name for name, _ in case.files] == ["live-audio.js"]
+        (route,) = case.live
+        assert route.file.is_file()
+    forms = {case.live[0].form for case in cases}
+    assert forms == {"http10", "icy", "icy-lf", "icecast2", "chunked", "close11"}
+    types = {case.live[0].content_type for case in cases}
+    for kind in (
+        "audio/mp3",
+        "audio/aacp",
+        "audio/x-aac",
+        "application/octet-stream",
+        "",
+        "text/html",
+    ):
+        assert kind in types, kind
+    lengths = {case.live[0].length for case in cases}
+    assert {2147483647, 54000000, "real"} <= lengths
+    assert any(case.live[0].accept_ranges == "bytes" for case in cases)
+    # The redirects: a resource that answers with `Location`, to the same and to the other origin.
+    redirects = [case for case in cases if case.name.startswith("redirect-")]
+    assert len(redirects) == 4
+    targets = {
+        resource.headers[0][1].split("/", 1)[0] for case in redirects for resource in case.resources
+    }
+    assert targets == {"$ORIGIN", "$OTHER"}
+    assert {resource.status for case in redirects for resource in case.resources} == {301, 302}
 
 
 def test_a_short_live_case_runs_in_chromium(tmp_path: Path) -> None:

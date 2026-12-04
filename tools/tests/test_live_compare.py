@@ -10,9 +10,10 @@ from pathlib import Path
 import pytest
 
 from swbtools import live_compare
-from swbtools.live_cases import CASES_FILE, swb_arguments
+from swbtools.live_cases import CASES_FILE, CASES_FILES, FORMS_CASES_FILE, swb_arguments
 from swbtools.live_compare import (
     ANSWERS_FILE,
+    FORMS_ANSWERS_FILE,
     LEAD_LESS_S,
     LEAD_MORE_S,
     TOLERANCE_BUFFERED_S,
@@ -295,6 +296,30 @@ def test_the_answers_file_has_every_case_of_the_cases_file() -> None:
         if name != "loadedmetadata-threshold":
             assert case["events"], name
             assert case["events"][0]["t"] <= case["events"][-1]["t"], name
+
+
+def test_the_forms_answers_have_every_case_of_the_forms_file() -> None:
+    names = [case.name for case in read_cases(ROOT / FORMS_CASES_FILE)]
+    answers = load_answers(ROOT / FORMS_ANSWERS_FILE)
+    assert len(names) == len(set(names))
+    assert sorted(answers["cases"]) == sorted(names)
+    assert not set(names) & {case.name for case in read_cases(ROOT / CASES_FILE)}
+    for name, case in answers["cases"].items():
+        assert case["server"] and case["events"], name
+        assert case["runs"] == 3, name
+
+
+def test_every_departure_names_a_case_that_the_files_have() -> None:
+    """A typo in a case name would leave a difference unlisted (the lists are reloaded: the
+    autouse fixture empties them)."""
+    names = {case.name for file in CASES_FILES for case in read_cases(ROOT / file)}
+    module = importlib.reload(live_compare)
+    try:
+        for table in (module.DEPARTURES, module.STATE_DEPARTURES, module.END_DEPARTURES):
+            for case, _key in table:
+                assert case in names, case
+    finally:
+        importlib.reload(live_compare)
 
 
 def test_the_answers_are_made_from_runs_and_keep_the_order_of_events() -> None:

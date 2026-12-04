@@ -16,7 +16,7 @@ from typing import Any
 
 from swbtools import paths
 from swbtools.live_compare import (
-    ANSWERS_FILE,
+    ANSWERS_FILES,
     CaseReport,
     compare_case,
     load_answers,
@@ -36,7 +36,11 @@ from swbtools.probe_server import CaseServer, _serve_case
 log = logging.getLogger(__name__)
 
 CASES_FILE = "tools/probes/live-audio.json"
-"""The cases, from the repository root."""
+"""The cases of the page's sequence, from the repository root."""
+FORMS_CASES_FILE = "tools/probes/live-forms.json"
+"""The cases of the stream forms of Icecast and Shoutcast servers (M16 step 3b2)."""
+CASES_FILES = (CASES_FILE, FORMS_CASES_FILE)
+"""Every file of live cases: `live-cases` runs the cases of all of them."""
 
 
 def swb_arguments(case: Case) -> list[str]:
@@ -100,11 +104,14 @@ def compare_cases(
     jobs: int = 1,
     out: Path | None = None,
 ) -> list[CaseReport]:
-    """Runs the cases (all of the file when `names` is empty) on swb and compares them with
-    the committed answers. `out` is a directory for swb's raw values (one JSON file each)."""
+    """Runs the cases (all of the files when `names` is empty) on swb and compares them with
+    the committed answers (those of every answers file, or of `answers_path` alone). `out` is
+    a directory for swb's raw values (one JSON file each)."""
     root = paths.repo_root()
-    cases = select_cases(read_cases(root / CASES_FILE), names)
-    answers = load_answers(answers_path or root / ANSWERS_FILE)["cases"]
+    cases = select_cases([c for file in CASES_FILES for c in read_cases(root / file)], names)
+    answers: dict[str, Any] = {}
+    for file in [answers_path] if answers_path else [root / f for f in ANSWERS_FILES]:
+        answers.update(load_answers(file)["cases"])
     work = out or root / "out" / "live-cases"
     results = run_cases(binary, cases, work / "run", jobs)
     reports = []

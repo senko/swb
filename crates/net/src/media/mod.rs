@@ -20,7 +20,10 @@
 //! bytes read and discarded so are bounded per seek
 //! ([`MAX_DISCARDED_BYTES`], 256 MiB): a seek that needs more fails the
 //! resource, so a server that claims a length that it does not have costs
-//! a bounded amount of bandwidth. Other statuses fail the resource with
+//! a bounded amount of bandwidth. A seek that the body cannot reach in
+//! `REACH_MAX_SECONDS` at the server's rate (a body at the pace of the
+//! media) fails at once as a seek, not as the resource (`Inner::wait_reach`,
+//! M16 step 3b2). Other statuses fail the resource with
 //! [`NetError::Status`]. Redirects, CORS and cookies are those of the
 //! request (`fetch_request_with`); the later requests go to the final URL.
 //!
@@ -290,7 +293,34 @@ pub(crate) struct State {
     /// The job of a stream waits because the cache holds the window ahead of
     /// the reader: the network is idle (`MediaStats::idle`).
     pub(crate) window_full: bool,
+    /// The bytes that the bodies of the resource gave, summed over all its
+    /// bodies, and the time that the network reads of them took (not the
+    /// waits for room): the rate of the server over its whole life, for the
+    /// seeks of a server that ignores `Range` (`Inner::wait_reach`).
+    pub(crate) body_bytes: u64,
+    pub(crate) body_time: Duration,
 }
+
+/// The most seconds that a seek far ahead of a body from byte 0 (a server
+/// that ignores `Range`) may take to read and discard the bytes up to its
+/// target, at the rate that the server shows (M16 step 3b2). A longer wait
+/// is a hang for the reader: a fast server passes (a file of 600 MB at 60
+/// MB/s), a server that sends at the pace of the media (a live recording
+/// behind a `Content-Length`: hours) fails at once. The demuxer's probe of a
+/// tag at the end of the file then fails, and it reads on.
+const REACH_MAX_SECONDS: f64 = 10.0;
+
+/// The rate of a body that is being read is that of a sample that ends at
+/// this many bytes (a fast server) or this much wall time (a slow one). A
+/// server that sends at the pace of the media starts with a burst (20 s of
+/// media at 20 times the pace, in the probe cases: 1 s), and the probe of a
+/// tag at the end comes 100 ms after the open (6,000 bytes read): the rate of
+/// the whole body so far, or of a short sample, is the rate of the burst. The
+/// second half of a sample of 2 s is after the burst. A burst larger than
+/// the byte limit counts as a fast server (the bound of
+/// [`MAX_DISCARDED_BYTES`] still holds).
+const REACH_SAMPLE_BYTES: u64 = 4 << 20;
+const REACH_SAMPLE_WAIT: Duration = Duration::from_secs(2);
 
 /// The most bytes that a job may read and discard to reach the block that
 /// the reader needs, on a server that ignores `Range`: the bound is per
@@ -410,6 +440,29 @@ impl State {
         let target = self.target_bytes();
         let threshold = if running { target } else { target / 2 };
         (missing_at <= pos || ahead < threshold).then_some(first_missing)
+    }
+
+    /// The bytes that the job must read and discard to reach the byte `pos`
+    /// of a server that ignores `Range` (M16 step 3b2), or `None` when the
+    /// seek needs none (a server that honours `Range`: a request reaches any
+    /// block; a target in the cache, past the end, or in the next block of
+    /// the running body). The first block from `pos` that the cache lacks is
+    /// read in the running body when it is not past that block, else in a new
+    /// body from byte 0. A distance of any size is a wait, as the rate says:
+    /// a recording of 60 s that the server sends at its pace is 720 kB.
+    fn reach_distance(&self, pos: u64) -> Option<u64> {
+        if !self.ignores_range {
+            return None;
+        }
+        let block = self.cache.first_missing(pos / BLOCK_U64);
+        if self.end.is_some_and(|end| block * BLOCK_U64 >= end) {
+            return None;
+        }
+        let from = match &self.job {
+            Some(job) if job.cur <= block => job.cur,
+            _ => 0,
+        };
+        (block > from + 1).then(|| (block - from) * BLOCK_U64)
     }
 
     /// Decides whether a job must start or restart for the reader's
@@ -726,10 +779,91 @@ impl Inner {
                 "the server does not support range requests: the resource cannot seek",
             ));
         }
-        let mut st = st;
+        debug!(
+            "media {}: seek to {pos} (size {:?}, reader at {})",
+            st.final_url, st.size, st.pos
+        );
+        let mut st = self.wait_reach(st, pos)?;
         st.pos = pos;
         drop(self.kick(st));
         Ok(pos)
+    }
+
+    /// Fails a seek that a server which ignores `Range` cannot serve in a
+    /// short time ([`State::reach_distance`] over the rate of the server,
+    /// [`REACH_MAX_SECONDS`]; M16 step 3b2). The failure is the seek's: the
+    /// position stays, the job and its body go on, and the reader reads on
+    /// from where it was (the demuxer's probe of a tag at the end of the file
+    /// fails and the demuxer opens without it).
+    ///
+    /// The rate is that of a sample that begins now, while the job reads: at
+    /// [`REACH_SAMPLE_BYTES`] bytes in the sample (a fast server) the rate of
+    /// the sample; else after [`REACH_SAMPLE_WAIT`] the rate of its second
+    /// half (a burst of a paced body, which the probe of a tag meets 100 ms
+    /// after the open, does not count). A job that does not read (the cache
+    /// holds enough, or it ended) has read for a long time already: the rate
+    /// of all its reads then.
+    fn wait_reach<'a>(
+        &'a self,
+        mut st: MutexGuard<'a, State>,
+        pos: u64,
+    ) -> io::Result<MutexGuard<'a, State>> {
+        let began = Instant::now();
+        let before = st.body_bytes;
+        // The time and the byte count at the middle of the sample.
+        let mut mid: Option<(Duration, u64)> = None;
+        loop {
+            if st.cancelled {
+                return Err(cancelled());
+            }
+            let Some(distance) = st.reach_distance(pos) else {
+                return Ok(st);
+            };
+            let sampled = st.body_bytes.saturating_sub(before);
+            let waited = began.elapsed();
+            if mid.is_none() && waited >= REACH_SAMPLE_WAIT / 2 {
+                mid = Some((waited, st.body_bytes));
+            }
+            let rate = if st.job.is_none() || st.stalled {
+                let time = st.body_time.as_secs_f64();
+                if time > 0.0 {
+                    st.body_bytes as f64 / time
+                } else if st.body_bytes > 0 {
+                    f64::INFINITY
+                } else {
+                    0.0
+                }
+            } else if sampled >= REACH_SAMPLE_BYTES {
+                sampled as f64 / waited.as_secs_f64()
+            } else if let Some((at, bytes)) = mid
+                && waited >= REACH_SAMPLE_WAIT
+            {
+                st.body_bytes.saturating_sub(bytes) as f64 / waited.saturating_sub(at).as_secs_f64()
+            } else {
+                let until = if mid.is_none() {
+                    REACH_SAMPLE_WAIT / 2
+                } else {
+                    REACH_SAMPLE_WAIT
+                };
+                st = self
+                    .reader_cv
+                    .wait_timeout(st, until.saturating_sub(waited))
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
+                continue;
+            };
+            let seconds = distance as f64 / rate;
+            if seconds <= REACH_MAX_SECONDS {
+                return Ok(st);
+            }
+            debug!(
+                "media {}: the seek to {pos} needs {distance} B read and discarded, {seconds:.0} s at {rate:.0} B/s: failed",
+                st.final_url
+            );
+            return Err(io::Error::other(
+                "the server ignores Range and sends too slowly to reach the target of the seek",
+            ));
+        }
     }
 
     fn size(&self) -> Option<u64> {
@@ -895,6 +1029,8 @@ impl MediaResource {
                 connection_lost: false,
                 stream_rate: None,
                 window_full: false,
+                body_bytes: 0,
+                body_time: Duration::ZERO,
             }),
             reader_cv: Condvar::new(),
             job_cv: Condvar::new(),
