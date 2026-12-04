@@ -166,6 +166,37 @@ def test_select_cases():
         select_cases(cases, ["z"])
 
 
+def test_now_key_of_file_and_case():
+    text = json.dumps(
+        {
+            "now": "2026-06-21T12:00:00+02:00",
+            "cases": [
+                {"name": "a", "html": "", "measure": [{"js": "1"}]},
+                {"name": "b", "html": "", "measure": [{"js": "1"}], "now": "2026-01-01T00:00:00Z"},
+            ],
+        }
+    )
+    a, b = parse_cases(text)
+    assert a.now is not None
+    assert int(a.now.timestamp()) == 1782036000
+    assert b.now is not None
+    assert int(b.now.timestamp()) == 1767225600
+    assert parse_cases(case_json())[0].now is None
+
+
+def test_now_frozen_needs_now():
+    assert parse_cases(case_json(now="2026-01-01T00:00:00Z", now_frozen=True))[0].now_frozen
+    assert not parse_cases(case_json(now="2026-01-01T00:00:00Z"))[0].now_frozen
+    with pytest.raises(ProbeError, match="now_frozen needs now"):
+        parse_cases(case_json(now_frozen=True))
+
+
+@pytest.mark.parametrize("value", ["2026-06-21T12:00:00", "yesterday", 5])
+def test_now_key_must_be_a_time_with_an_offset(value):
+    with pytest.raises(ProbeError, match="now"):
+        parse_cases(case_json(now=value))
+
+
 def test_cli_parses_swb_forms():
     parser = build_parser()
     assert not parser.parse_args(["probe", "f.json"]).with_swb
@@ -228,6 +259,14 @@ def test_format_json_has_the_same_data():
     assert first["swb"]["delta"] == [0.0, 0.0, 1.0, 0.0]
     assert second == {"kind": "js", "label": "1", "value": 1}
     assert format_text([result]).count("\n") == 2
+
+
+def test_format_json_compact_is_one_line_with_the_same_data():
+    result = CaseResult("c", (800, 600), [box_row(), Row("js", "1", {"value": 1})])
+    compact = format_json([result], compact=True)
+    assert "\n" not in compact
+    assert ": " not in compact
+    assert json.loads(compact) == json.loads(format_json([result]))
 
 
 # --- Comparison with swb ---------------------------------------------------

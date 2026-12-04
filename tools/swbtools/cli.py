@@ -200,6 +200,7 @@ def cmd_probe(args: argparse.Namespace) -> int:
         args.json,
         args.chromium_arg,
         args.shots_dir,
+        args.compact,
     )
 
 
@@ -714,6 +715,11 @@ def _add_probe(commands: Commands) -> None:
         help=f"maximum box difference in px (default {PROBE_TOLERANCE:g})",
     )
     p.add_argument("--json", action="store_true", help="print JSON instead of text")
+    p.add_argument(
+        "--compact",
+        action="store_true",
+        help="with --json: one line without spaces (smaller data files)",
+    )
     p.add_argument(
         "--chromium-arg",
         action="append",

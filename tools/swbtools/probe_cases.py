@@ -5,6 +5,7 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +102,12 @@ class Case:
     `http`)."""
     js_timeout_s: int | None = None
     """How long a `js` query may run in Chromium; `None`: `probe.JS_TIMEOUT_S`."""
+    now: datetime | None = None
+    """The time at which the page clock starts (M17 step 1; `Date` runs on from
+    there at real speed, in Chromium and in swb); `None`: the real time."""
+    now_frozen: bool = False
+    """True keeps `Date.now()` at `now` (swb: `--virtual-time`, so the clock
+    moves only when a timer is due)."""
 
 
 @dataclass(frozen=True)
@@ -219,6 +226,23 @@ def _parse_flag(value: Any, where: str, key: str) -> bool:
     return value
 
 
+def _parse_now(value: Any, where: str) -> datetime | None:
+    """The `now` key: an ISO 8601 time with an offset or `Z`, or `None`."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ProbeError(
+            f"{where}: now must be an ISO 8601 string with an offset (2026-06-21T12:00:00Z)"
+        )
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as error:
+        raise ProbeError(f"{where}: now {value!r}: {error}") from error
+    if parsed.tzinfo is None:
+        raise ProbeError(f"{where}: now {value!r} needs an offset or Z")
+    return parsed.astimezone(UTC)
+
+
 def _parse_javascript(value: Any, where: str) -> bool:
     return _parse_flag(value, where, "javascript")
 
@@ -230,6 +254,8 @@ def _parse_case(
     default_zone: str | None = None,
     default_javascript: bool = False,
     default_animations: bool = False,
+    default_now: datetime | None = None,
+    default_now_frozen: bool = False,
 ) -> Case:
     if not isinstance(item, dict):
         raise ProbeError(f"case {number}: must be an object")
@@ -254,6 +280,14 @@ def _parse_case(
         if "animations" in item
         else default_animations
     )
+    now = _parse_now(item["now"], where) if "now" in item else default_now
+    now_frozen = (
+        _parse_flag(item["now_frozen"], where, "now_frozen")
+        if "now_frozen" in item
+        else default_now_frozen
+    )
+    if now_frozen and now is None:
+        raise ProbeError(f"{where}: now_frozen needs now")
     files = _parse_files(item.get("files", {}), where)
     resources = _parse_resources(item.get("resources", {}), where)
     steps = parse_steps(item.get("steps", []), where)
@@ -292,6 +326,8 @@ def _parse_case(
         serve,
         live,
         js_timeout,
+        now,
+        now_frozen,
     )
 
 
@@ -588,8 +624,10 @@ def _parse_data(data: Any) -> list[Case]:
     zone = _parse_time_zone(data.get("time_zone"), "file")
     javascript = _parse_javascript(data.get("javascript", False), "file")
     animations = _parse_flag(data.get("animations", False), "file", "animations")
+    now = _parse_now(data.get("now"), "file")
+    now_frozen = _parse_flag(data.get("now_frozen", False), "file", "now_frozen")
     cases = [
-        _parse_case(item, i, viewport, zone, javascript, animations)
+        _parse_case(item, i, viewport, zone, javascript, animations, now, now_frozen)
         for i, item in enumerate(data["cases"], 1)
     ]
     seen: set[str] = set()

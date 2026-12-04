@@ -99,6 +99,16 @@ A case file is JSON (committed ones are in `tools/probes/`):
   page has the machine's zone. Chromium gets it as the `timezone_id` of a
   browser context; a case with its own zone runs in a context of that zone.
 
+- `now` (file and case, optional; M17 step 1): an ISO 8601 time with an offset
+  or `Z` (`"2026-06-21T12:00:00Z"`) at which the page clock starts. `Date`
+  then runs on from there at real speed, as in `reference --js`
+  (`browser.fix_start_time`, an init script that wraps `Date`); with
+  `--with-swb`, swb gets `--now MS`. `now_frozen` (file and case, optional;
+  default false) keeps `Date.now()` at that time, so that a page that reads
+  the clock once gets the same milliseconds in every run (swb gets
+  `--virtual-time` too: its clock moves only when a timer is due). A case
+  with its own `now` runs in a context of its own. Timers and
+  `performance.now()` keep the real clock.
 - `javascript` (file and case, optional; default false): true runs the
   scripts of the page. The case runs in a Chromium context with JavaScript
   on (contexts are keyed by time zone and this flag). With `--with-swb`, swb
@@ -828,6 +838,8 @@ async def _new_context_page(page: Page, case: Case) -> Page:
     except Exception as error:
         message = str(error).strip().splitlines()[0] if str(error).strip() else "failed"
         raise ProbeError(f"case {case.name!r}: time zone {case.time_zone!r}: {message}") from error
+    if case.now is not None:
+        await browser.fix_start_time(context, case.now, case.now_frozen)
     return await context.new_page()
 
 
@@ -844,6 +856,10 @@ def _compare_with_swb(
     attaches its boxes, ink and values to the result. A JavaScript case
     runs with `--js` and `--eval` for its `js` queries."""
     extra = [JS_OPTION] if case.javascript else []
+    if case.now is not None:
+        extra += ["--now", str(int(case.now.timestamp() * 1000))]
+        if case.now_frozen:
+            extra.append("--virtual-time")
     if case.live:
         # The live cases wait with timers against the live server's clock for up to
         # `js_timeout_s`: swb runs in real time (its default; never `--virtual-time`) and
@@ -877,12 +893,12 @@ async def _probe_all(
     shots: Path | None = None,
 ) -> list[CaseResult]:
     results = []
-    pages = {(None, False): page}
+    pages = {(None, False, None, False): page}
     needs_server = any(case.resources or case.http for case in cases)
     server = CaseServer(directory) if needs_server else None
     try:
         for number, case in enumerate(cases, 1):
-            key = (case.time_zone, case.javascript)
+            key = (case.time_zone, case.javascript, case.now, case.now_frozen)
             if key not in pages:
                 pages[key] = await _new_context_page(page, case)
             # Input steps get a page of their own: the mouse position of a
@@ -912,6 +928,7 @@ def probe(
     as_json: bool,
     chromium_args: Sequence[str] = (),
     shots_dir: Path | None = None,
+    compact: bool = False,
 ) -> int:
     """Runs the cases of the files and prints the results. Returns 1 if a
     query failed (a bad selector or expression) or if swb was compared and
@@ -939,7 +956,7 @@ def probe(
     except ProbeError as error:
         log.error("%s", error)
         return 2
-    print(format_json(results) if as_json else format_text(results))
+    print(format_json(results, compact) if as_json else format_text(results))
     if any_error(results):
         return 1
     return 1 if swb_binary is not None and any_outside(results) else 0

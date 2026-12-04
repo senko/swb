@@ -8903,7 +8903,8 @@ list of one value to tiny-skia, which refuses an odd count: "path
 dashing failed"), the labels (SVG `<text>` is not drawn, backlog of
 M13), and the rotation of the markers.
 
-What "works" means at the end of M17 (proposed; the owner confirms):
+What "works" means at the end of M17 (confirmed by the owner on
+2026-12-04, without the proposed midnight check):
 
 1. First view with JavaScript on, at fixed times (swb `--now`, the same
    clock in Chromium; several times of day and of the year): the clock
@@ -8914,18 +8915,16 @@ What "works" means at the end of M17 (proposed; the owner confirms):
    across a full hour, the rings and markers equal Chromium's at the
    same page time; the second ring starts again at the full minute.
 3. The theme button switches to dark and back as in Chromium.
-4. Midnight: a clock started a few seconds before midnight draws the new
-   day as Chromium does.
-5. A narrow window (the `max-width: 480px` rule) as in Chromium.
-6. In the GUI the clock moves smoothly; swb repaints only the clock, and
+4. A narrow window (the `max-width: 480px` rule) as in Chromium.
+5. In the GUI the clock moves smoothly; swb repaints only the clock, and
    its CPU use is at most Chromium's.
-7. With JavaScript off the page renders as in Chromium.
-8. SMIL beyond the page, as far as the probe cases of step 1 cover it,
+6. With JavaScript off the page renders as in Chromium.
+7. SMIL beyond the page, as far as the probe cases of step 1 cover it,
    as in Chromium: `<animate>`, `<set>` and `<animateTransform>` with
    `from`, `to`, `by` and `values`, `dur`, `begin` as an offset
    (negative too), `end`, `repeatCount`, `repeatDur`, `fill`, `calcMode`
    `linear` and `discrete`; numbers, lengths, colors and transforms.
-9. Hostile SMIL pages (many animations, a tiny `dur`, a huge
+8. Hostile SMIL pages (many animations, a tiny `dur`, a huge
    `repeatCount`, `begin` far in the past or the future, deep nesting)
    do not crash or hang swb. The other targets keep their scores with
    JavaScript on and off; no script error that Chromium does not have.
@@ -8935,13 +8934,14 @@ At the end the owner looks at the clock in the GUI.
 Not in M17: `begin` and `end` on events and on other animations
 (syncbase), `<animateMotion>`, `calcMode="paced"` and `"spline"`,
 `additive` and `accumulate` (unless the probes show them cheap), the
-SMIL script API (`beginElement`, `pauseAnimations`, `getCurrentTime`),
+SMIL script API other than the time control of step 3 (`beginElement`,
+`endElement` and the other methods of `SVGAnimationElement`),
 `<text>` in SVG image files (resvg has no fonts), `<textPath>`, text
 selection in SVG.
 
 Steps:
 
-1. Fixtures and measurements (`measurer`, and the orchestrator): the
+1. (Done 2026-12-04; results below.) Fixtures and measurements (`measurer`, and the orchestrator): the
    JS-off fixture `fixtures/pages/senko-clock` (committed; the owner's
    page) and the JS-on fixture `fixtures/js/senko-clock` (local); a
    fixed clock for Chromium's references next to swb's `--now`; probe
@@ -8958,10 +8958,147 @@ Steps:
 3. SMIL (`implementer-hard`, ADR 0049): the time container of the
    outermost `<svg>`, the intervals (`begin`, `dur`, `end`,
    `repeatCount`, `repeatDur`, `fill`), interpolation of the value
-   types of item 8, the animated value over the attribute, frames in the
+   types of item 7, the animated value over the attribute, frames in the
    GUI and virtual time in headless mode, repaint of the animated
-   elements only.
+   elements only. The time control of `SVGSVGElement`
+   (`pauseAnimations`, `unpauseAnimations`, `animationsPaused`,
+   `getCurrentTime`, `setCurrentTime`): the probe cases of step 1 sample
+   both browsers at a fixed time with it (step 1 results).
 4. The exit test of the works items, the GUI CPU check, hostile cases.
+
+#### Step 1 results (2026-12-04; Chromium 148; method and cases in docs/testing.md, "Probe SVG text, dashes and SMIL")
+
+Fixtures: `fixtures/pages/senko-clock` (JS off, committed: only
+`index.html`, since swb does not fetch the script with JavaScript off;
+geometry 1.0000, pixels 0.9999 at 80868e5) and `fixtures/js/senko-clock`
+(JS on, local). Probe files `svg-text.json` (55 cases), `svg-dash.json` (96),
+`smil.json` (311) and `smil-clock.json` (44) with Chromium's answers in
+`crates/engine/tests/data/` (three equal runs each, one exception). New
+probe keys: `now`, `now_frozen` (a fixed page clock in Chromium and swb) and
+`--compact`.
+
+- Baseline (80868e5): `compare --js senko-clock`: geometry 1.0000, pixels
+  0.9965 (the screenshots are 1 s apart in page time). Missing: the minute
+  and second rings, the labels ZG, TK and SF, the rotation of the markers
+  (the three marker lines stand at the unrotated place). The probe
+  `first-view-capture-time`: `ink` 6,553 in Chromium, 5,645 in swb.
+  `svg-dash.json` with swb: 25 of 96 cases differ (odd lists on circles, the
+  clock's rings, rounded caps with zero dashes, `pathLength`, percentages,
+  `vector-effect`, the start of a rounded rectangle); `svg-text.json`: all
+  that draw text differ (text is not drawn).
+- Test seam: the same `js` queries must run in both browsers, so swb needs
+  `pauseAnimations()`, `unpauseAnimations()`, `animationsPaused()`,
+  `getCurrentTime()` and `setCurrentTime()` on `SVGSVGElement` (proposal for
+  step 3: they are the SMIL script API that the plan leaves out, but they
+  are small: a paused flag and a set time on the timeline of the SVG, and
+  `smil.json` and `smil-clock.json` have no other way to choose the time;
+  `beginElement()` and the others stay out). `unpauseAnimations()` and
+  `animationsPaused()` are used by one case each.
+- Time origin: each outermost `<svg>` has a timeline that starts at 0 when
+  the element is made (the first rendering update after it; a read before it
+  gives 0) and runs in real time; a replaced SVG starts again at 0; a
+  detached one stays at 0; `display: none` does not stop it. `Date` and the
+  SMIL time are independent: `begin="-X s"` puts the animation X seconds
+  into its cycle at time 0, so at page time T the phase is `(X + T) mod dur`
+  (the clock's `update()` runs at the load, so page time T is SMIL time T within
+  one frame and the 10 to 30 ms of the load). A negative `begin` that
+  ends before time 0 (`begin=-6s dur=5s fill=freeze`) never shows (not frozen).
+- Which value wins: an animation beats the attribute, an author rule, the
+  `style` attribute and `:hover`; `!important` (author or inline) beats it;
+  `animateTransform` loses to an author `transform` rule. It ends with the
+  cascaded value; `fill="freeze"` keeps the last one. `getAttribute()` stays
+  at the base; `getComputedStyle()` (also `transform` as `matrix(...)`, `none`
+  after the end), `animVal`, `getBBox()`, `getBoundingClientRect()` and hit
+  testing show the animated value.
+- The clock's elements: `animate` of `stroke-dashoffset` interpolates
+  linearly between the two numbers and shows `691.15px` etc. in the computed
+  style; with `begin` `-X`, `dur` 60 or 3600 s and `repeatCount="indefinite"`
+  it gives dash offset `C * (1 - ((X + t) mod dur) / dur)` (the cases check
+  the cycle boundaries: 59.999, 60, 60.001). `animateTransform
+  type="rotate"` interpolates the three numbers of `from` and `to` as
+  numbers (the angle goes past 360 without a wrap; at 1 s of 86,400 s the matrix
+  has `7.2438e-05` at the off-diagonal), so a rotation about a changing
+  centre is not a rotation about the end points; a rotate list with two or
+  four numbers is invalid (no animation at all); `type` defaults to
+  `translate`; `matrix` is not accepted.
+- Dash rules (`svg-dash.json`): a list with an odd count is repeated (`10`
+  is `10 10`, `10 5 2` is `10 5 2 10 5 2`); a sum of 0, or a list with an
+  invalid, negative or non-numeric value, `none`, and `5 0` (gap 0) is a solid line; `0 5`
+  with a butt cap draws nothing, with a round or square cap it draws dots;
+  commas and spaces both separate; lengths take units, `em`, `%` (of
+  sqrt((w^2 + h^2) / 2) of the viewport, so 10 % of a 100 x 20 SVG is 7.2) and `calc()`; the `style` attribute and CSS beat the attribute.
+  `stroke-dashoffset` is the distance into the pattern at the start: a
+  positive value moves the pattern towards the start (offset 3 with `10 10`
+  gives a first dash of 7), a negative one away from it (a gap of 3 first);
+  values beyond the pattern length wrap. Dashes follow the user space
+  (`scale(2 1)` doubles them; `vector-effect: non-scaling-stroke` keeps them
+  in screen units); each subpath starts the pattern again. A `circle` and an `ellipse` start at 3 o'clock
+  and go clockwise on the screen (increasing y first); a `rect` starts at its
+  top left corner and goes right. The clock's form (`stroke-dasharray` =
+  `stroke-dashoffset` = `C`, `rotate(-90,cx,cy)`): the ring is empty at
+  offset `C`, grows clockwise from 12 o'clock, and is full at 0. Chromium's
+  `getTotalLength()` of a circle is 0.1 % below `2 * pi * r` (690.461 for
+  r = 110, 533.208 for r = 85): the dash `C` (from `toFixed(2)`) is longer
+  than the path, so a ring at offset 0 is full and every arc ends 0.1 %
+  further round (0.6 px at r = 110) than the fraction of `C` suggests.
+- Text rules (`svg-text.json`): the default position is `x = 0, y = 0`
+  (baseline at the top edge); `getBBox()` of a text has the font's ascent
+  plus descent as its height (27 for Liberation Sans 24 px: 22 above the
+  baseline, 5 below) and the advance width; `text-anchor` moves the start by
+  0, half or all of the width (the advance width, also after `rotate`);
+  `dominant-baseline` `auto` and `alphabetic` give the same ink; compared with
+  them the text moves down by about 0.25 of the font size for `middle`, 0.375
+  for `central`, 0.75 for `hanging`, 0.92 for `text-before-edge` and 0.46
+  for `mathematical`, and up by 0.2 for `text-after-edge` and `ideographic`; `text-top`
+  and `text-bottom` compute to `auto`; `use-script`, `no-change` and
+  `reset-size` draw like `auto`. `system-ui,sans-serif` is Liberation Sans in the test
+  fonts. CSS `font` and `font-size` beat the attributes; the `font`
+  attribute does nothing; `xml:space="preserve"` and `white-space: pre` keep
+  the spaces; text with `fill="none"` is hit only with `pointer-events: all`;
+  a `<text>` in `defs` shows through `use`. The clock's label (`font-size` 13, `middle`, `middle`, `ZG`) has
+  `getBBox()` 18.06 x 15 and sits in a `g` with the opposite rotation.
+- Which parts of SMIL cost little: the list is in docs/testing.md. Not needed
+  by the page and left out of step 3 as planned: `paced`, `spline`
+  (`keySplines` can use the CSS Bézier), syncbase, `animateMotion`, `min`
+  and `max`.
+- Hostile cases for step 4 (not files yet):
+  - Many: 10,000 `<animate>` on one attribute of one element; 10,000
+    elements with one animation each; 100,000 animation elements made by
+    `innerHTML`; `begin` lists of 100,000 entries; `values` (and
+    `keyTimes`) of 1e6 entries; `d` animation between paths of 1e5
+    commands; `points` of 1e6 numbers; 10,000 `<svg>`s with a timeline
+    each; one `display:none` `<svg>` with 10,000 animations (no repaint).
+  - Tiny and huge numbers: `dur="1e-9s"` with `repeatCount="indefinite"`
+    (the phase must cost O(1) per frame, not a loop over the cycles);
+    `dur="1e-300s"`; `repeatCount` 1e308 and 9999999999999999999999;
+    `repeatDur="1e300s"`; `begin` -1e15 s and -1e308 s with
+    `repeatCount="indefinite"`; `begin="1e300s"`;
+    `begin="-86400000000.123s"` (float precision of the phase);
+    `begin` NaN, INF and -INF; `setCurrentTime` of 1e300, -1e300 and
+    1.79e308, then reads.
+  - Values: `width` to 1e308 or NaN; `r` of 1e308;
+    `stroke-dasharray="0.0001 0.0001"` on a long path (the dash count
+    must have a limit); dashes animated to Infinity or NaN;
+    `stroke-dashoffset` 1e308; `scale` to 1e154; `rotate` by 1e300
+    degrees; matrices that overflow.
+  - Structure: 10,000 nested `<g>` each with an `animateTransform`;
+    5,000 nested `<svg>`s with animations; `animate` inside `animate`;
+    `animate` with `href` to itself or to an ancestor; a circular `use`
+    with an animated `href`; animations in `defs`, `symbol`,
+    `clipPath`, `mask`, `pattern`, `marker` and `foreignObject` (the
+    clock needs none, but they must not crash swb).
+  - Mutation: a script that removes the animation element, its target,
+    its `<svg>` or the whole host from a timer and from
+    `requestAnimationFrame`; listeners for `endEvent` and `repeatEvent`
+    (no events in M17; the listeners must do no harm); a script that
+    replaces the SVG with `innerHTML` in every frame (the clock's
+    `update()`) 100,000 times (the old timelines must be freed);
+    `setAttribute` of `dur`, `begin` and `values` 1e5 times in a loop on
+    one animation with 1e4 siblings (no quadratic recompute); the theme
+    button clicked 100,000 times.
+  - Geometry: a `viewBox` animated to 0 or a negative size;
+    `animateTransform` on the root `<svg>` or a `<use>` target with a
+    singular matrix.
 
 Then the maintenance of M17.
 
@@ -11316,7 +11453,10 @@ Then the maintenance of M17.
   failed once in `just check-media-no-asan` with an empty log
   (inferred: its `wait_until_idle` ends after 30 ms of real quiet,
   which load can give before the abort's rejection runs); passed alone
-  2 of 2 and with its file once.
+  2 of 2 and with its file once. M17 step 1: `script_location.rs`
+  `at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in
+  `just check` and once in three runs alone (the log of requests had four
+  entries); passed 2 of 3 alone; no code of that area changed in the step.
 - `:focus-visible`: in Chromium a Shift key alone sets the keyboard
   modality, Control and Alt alone do not; swb sets it for every key.
   No input path sends a modifier key alone today.

@@ -267,3 +267,19 @@ Measurements of the target pages are in the roadmap (M17, "Survey of
      quality is acceptable, if playback works. If the player protocol
      or YouTube's bot protection make playback impossible, the gains of
      M20 stay.
+- The owner confirmed the works list of M17 without the proposed
+  midnight check.
+- The clock and the strategy game (a single HTML file with its scripts
+  inline) are the owner's own pages. Their fixtures with JavaScript on
+  may be committed, scripts included.
+- The racing game is not free to copy. Its author
+  (https://github.com/elkarrde) gave the owner explicit permission to
+  include it in this repository with attribution: the author and the
+  source (https://iso3200.net/super-on-and-off-road/). Its fixture with
+  JavaScript on may be committed with that attribution, in the fixture
+  directory and in `THIRD_PARTY_NOTICES.md`. The permission covers this
+  repository only; the project's MIT license does not apply to the
+  game's files.
+- These two items are exceptions to the decision of 2026-10-22
+  ("Fixtures with JavaScript on ... are never committed") for these
+  three targets only.

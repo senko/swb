@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>The Clock</title>
+<script src="earth-clock.js"></script>
+<style>
+* { margin: 0; padding: 0; }
+body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  background: #fff;
+  font-family: serif;
+  transition: background 0.3s, color 0.3s;
+}
+body.dark {
+  background: #111;
+}
+h1 {
+  font-size: 4em;
+  margin: 0 0 0.1em;
+  text-align: center;
+  color: #222;
+}
+body.dark h1 {
+  color: #eee;
+}
+a {
+  color: #00f;
+  text-decoration: none;
+}
+body.dark a {
+  color: #88f;
+}
+a:hover {
+  text-decoration: underline;
+}
+.explanation {
+  font-size: 0.8em;
+  font-style: italic;
+  margin-top: 1em;
+  color: #666;
+}
+body.dark .explanation {
+  color: #999;
+}
+.mode-toggle {
+  position: fixed;
+  top: 1em;
+  right: 1em;
+  background: none;
+  border: 1.5px solid #999;
+  border-radius: 1em;
+  padding: 0.3em 0.8em;
+  font-family: serif;
+  font-size: 0.85em;
+  cursor: pointer;
+  color: #555;
+  transition: color 0.3s, border-color 0.3s;
+}
+body.dark .mode-toggle {
+  color: #aaa;
+  border-color: #666;
+}
+@media (max-width: 480px) {
+  h1 { font-size: 2.5em; }
+}
+earth-clock {
+  --ec-size: 500;
+  --ec-month-radius: 230;
+  --ec-year-radius: 200;
+  --ec-hour-radius: 140;
+  --ec-minute-radius: 110;
+  --ec-second-radius: 85;
+  --ec-stroke-width: 3.5;
+  --ec-sun-radius: 6;
+  --ec-tick-length: 7;
+  --ec-color-light: rgba(0, 0, 0, 0.45);
+  --ec-color-dark: rgba(0, 0, 0, 0.8);
+  --ec-color-sun: #111;
+  --ec-color-tick: rgba(0, 0, 0, 0.25);
+  --ec-color-tick-major: rgba(0, 0, 0, 0.5);
+  --ec-color-marker: #000;
+  max-width: 90vmin;
+  max-height: 90vmin;
+}
+body.dark earth-clock {
+  --ec-color-dark: rgba(255, 255, 255, 0.45);
+  --ec-color-light: rgba(255, 255, 255, 0.8);
+  --ec-color-sun: #fff;
+  --ec-color-tick: rgba(255, 255, 255, 0.25);
+  --ec-color-tick-major: rgba(255, 255, 255, 0.5);
+  --ec-color-marker: #fff;
+}
+</style>
+</head>
+<body>
+<button class="mode-toggle" onclick="document.body.classList.toggle('dark'); document.querySelector('earth-clock').update()">dark / light</button>
+<h1>The Clock</h1>
+<earth-clock locations='[
+  {"lat":45.815,"lng":15.982,"timezone":"Europe/Zagreb","initials":"ZG","name":"Zagreb"},
+  {"lat":35.6762,"lng":139.6503,"timezone":"Asia/Tokyo","initials":"TK","name":"Tokyo"},
+  {"lat":37.7749,"lng":-122.4194,"timezone":"America/Los_Angeles","initials":"SF","name":"San Francisco"}
+]'></earth-clock>
+<p class="explanation"><a href="https://blog.senko.net/the-clock">explanation</a></p>
+</body>
+</html>

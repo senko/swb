@@ -4,6 +4,33 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-04: M17 step 1, the clock's fixtures and Chromium probes
+
+- The owner confirmed the M17 works list without the midnight check, and
+  allowed the commit of the fixtures with JavaScript on of the clock and
+  the strategy game (the owner's pages) and of the racing game (with the
+  attribution that its author asks for). `.gitignore` names each such
+  fixture; `fixtures/js/senko-clock` is the first.
+- Fixtures: `senko-clock` with JavaScript off (geometry 1.0000, pixels
+  0.9999; the clock is empty without scripts, as in Chromium) and on
+  (pixels 0.9965 at the start: no minute and second rings, no labels, no
+  marker rotation).
+- Probe files with Chromium's answers: `svg-text.json` (55 cases),
+  `svg-dash.json` (96), `smil.json` (311), `smil-clock.json` (44). The
+  probe tool gets `now` and `now_frozen` (a fixed page clock in both
+  browsers) and `--compact`.
+- Learned: each outermost `<svg>` has its own SMIL timeline from 0; a
+  replaced SVG starts again at 0. A test samples Chromium at an exact
+  time with `pauseAnimations()` and `setCurrentTime()`, so these and
+  three other time methods of `SVGSVGElement` move into M17 step 3. An
+  animation beats the attribute and normal CSS; `!important` beats it.
+  An odd dash list is repeated; a circle's dashes start at 3 o'clock and
+  go clockwise.
+- Review: no must-fix; the docs now state the run-to-run variation of
+  `ink`, the limit of a frozen clock after a wait, and the hostile cases
+  for step 4 (moved from the notes to the roadmap).
+- Next: M17 step 2, SVG `<text>` and the dash fix.
+
 ## 2026-12-04: M17 to M21 chosen; M17 plan
 
 - Surveyed the target pages on the live sites with swb and Chromium
@@ -23,8 +50,8 @@ in commit messages, ADRs and other docs.
   racing game, M19 the strategy game, M20 the YouTube page, M21 YouTube
   playback; one target per milestone.
 - M17 plan in the roadmap: SVG `<text>`, stroke dashes with an odd
-  count, SMIL animation (ADR 0049 to come). The works list waits for the
-  owner's confirmation.
+  count, SMIL animation (ADR 0049 to come). The owner confirmed the
+  works list without the proposed midnight check.
 - Next: M17 step 1 (fixtures and Chromium measurements).
 
 ## 2026-12-04: M16 maintenance; end of M16

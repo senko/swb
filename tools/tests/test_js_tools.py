@@ -342,6 +342,30 @@ def test_start_time_sets_the_page_clock_and_nothing_else():
     }
 
 
+@pytest.mark.usefixtures("chromium")
+def test_a_frozen_start_time_keeps_the_page_clock_still():
+    start = datetime(2026, 3, 4, 5, 6, 7, 89000, tzinfo=UTC)
+
+    async def run() -> list[object]:
+        async with browser.session((400, 300), javascript=True) as (_, context, _):
+            await browser.fix_start_time(context, start, frozen=True)
+            page = await context.new_page()
+            await page.goto("data:text/html,<p>x")
+            return await page.evaluate(
+                """async () => {
+                  const a = Date.now();
+                  await new Promise((resolve) => setTimeout(resolve, 100));
+                  return [a, Date.now(), new Date().toISOString()];
+                }"""
+            )
+
+    assert asyncio.run(run()) == [
+        1772600767089,
+        1772600767089,
+        "2026-03-04T05:06:07.089Z",
+    ]
+
+
 # --- reference --js and compare --js -----------------------------------------------
 
 

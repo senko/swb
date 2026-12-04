@@ -1,0 +1,945 @@
+{
+ "viewport": [
+  400,
+  300
+ ],
+ "cases": [
+  {
+   "name": "text-basic",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text x=20 y=50 font-size=24 font-family='Liberation Sans'>Hello</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "pixels": "svg",
+     "points": [
+      [
+       20,
+       40
+      ],
+      [
+       22,
+       45
+      ],
+      [
+       30,
+       36
+      ],
+      [
+       60,
+       50
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "text-default-position",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=60 ><text font-size=24 font-family='Liberation Sans'>Hg</text><text x=100 font-size=24 font-family='Liberation Sans'>Hg</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "text-fill-default-black",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=60 ><text x=10 y=40 font-size=30>Mm</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    }
+   ]
+  },
+  {
+   "name": "text-anchor-start",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text x=120 y=50 font-size=24 font-family='Liberation Sans' text-anchor=start>Hello</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "js": "document.querySelector('text').getComputedTextLength()"
+    }
+   ]
+  },
+  {
+   "name": "text-anchor-middle",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text x=120 y=50 font-size=24 font-family='Liberation Sans' text-anchor=middle>Hello</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "js": "document.querySelector('text').getComputedTextLength()"
+    }
+   ]
+  },
+  {
+   "name": "text-anchor-end",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text x=120 y=50 font-size=24 font-family='Liberation Sans' text-anchor=end>Hello</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "js": "document.querySelector('text').getComputedTextLength()"
+    }
+   ]
+  },
+  {
+   "name": "text-anchor-css",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><style>.m{text-anchor:middle}.e{text-anchor:end}</style><svg id=s width=240 height=100 ><text class=m x=120 y=30 font-size=20 font-family='Liberation Sans'>Mid</text><text class=e x=120 y=70 font-size=20 font-family='Liberation Sans' text-anchor=start>End</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "style": "text",
+     "props": [
+      "text-anchor"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "text-anchor-tspans",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text x=120 y=50 font-size=20 font-family='Liberation Sans' text-anchor=middle>ab<tspan x=120 dy=20>cdefgh</tspan><tspan x=120 dy=20 text-anchor=end>ij</tspan></text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "text-anchor-rotated",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=120 ><text x=120 y=50 font-size=24 font-family='Liberation Sans' text-anchor=middle transform='rotate(30 120 50)'>Hello</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "text-anchor-rtl",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text x=120 y=50 font-size=24 font-family='Liberation Sans' text-anchor=start direction=rtl>Hello</text><text x=120 y=80 font-size=24 font-family='Liberation Sans' text-anchor=start style='direction:rtl'>Hello</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "dominant-baseline-values",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><div style='display:flex;flex-wrap:wrap;width:800px'><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='auto'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='middle'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='central'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='hanging'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='alphabetic'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='text-before-edge'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='text-after-edge'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='ideographic'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='mathematical'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='text-top'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='text-bottom'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='use-script'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='no-change'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='reset-size'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='inherit'>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline='bogus'>Hxg</text></svg></div>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "style": "text",
+     "props": [
+      "dominant-baseline"
+     ]
+    }
+   ],
+   "viewport": [
+    800,
+    600
+   ]
+  },
+  {
+   "name": "dominant-baseline-fonts",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><div style='display:flex;flex-wrap:wrap;width:800px'><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Sans' dominant-baseline=middle>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Serif' dominant-baseline=middle>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='Liberation Mono' dominant-baseline=middle>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='DejaVu Sans' dominant-baseline=middle>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='system-ui,sans-serif' dominant-baseline=middle>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='sans-serif' dominant-baseline=middle>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='serif' dominant-baseline=middle>Hxg</text></svg><svg width=100 height=60><text x=10 y=30 font-size=24 font-family='monospace' dominant-baseline=middle>Hxg</text></svg></div>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ],
+   "viewport": [
+    800,
+    600
+   ]
+  },
+  {
+   "name": "dominant-baseline-css-and-attr",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><style>.c{dominant-baseline:central}.h{dominant-baseline:hanging}</style><svg id=s width=240 height=60 ><text class=c x=10 y=30 font-size=20 font-family='Liberation Sans'>Cen</text><text class=h x=70 y=30 font-size=20 font-family='Liberation Sans' dominant-baseline=middle>Han</text><text x=140 y=30 font-size=20 font-family='Liberation Sans' dominant-baseline=middle style='dominant-baseline:alphabetic'>Alp</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "style": "text",
+     "props": [
+      "dominant-baseline"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "dominant-baseline-inherited",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=60 ><g dominant-baseline=middle><text x=10 y=30 font-size=20 font-family='Liberation Sans'>In<tspan dominant-baseline=hanging>tspan</tspan>x</text></g></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "dominant-baseline-sizes",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><div style='display:flex;flex-wrap:wrap;width:800px'><svg width=120 height=70><text x=10 y=35 font-size=10 font-family='Liberation Sans' dominant-baseline=middle>Hx</text></svg><svg width=120 height=70><text x=10 y=35 font-size=13 font-family='Liberation Sans' dominant-baseline=middle>Hx</text></svg><svg width=120 height=70><text x=10 y=35 font-size=16 font-family='Liberation Sans' dominant-baseline=middle>Hx</text></svg><svg width=120 height=70><text x=10 y=35 font-size=24 font-family='Liberation Sans' dominant-baseline=middle>Hx</text></svg><svg width=120 height=70><text x=10 y=35 font-size=40 font-family='Liberation Sans' dominant-baseline=middle>Hx</text></svg></div>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ],
+   "viewport": [
+    800,
+    600
+   ]
+  },
+  {
+   "name": "dominant-baseline-multiline-tspan",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=60 ><text x=10 y=30 font-size=20 font-family='Liberation Sans' dominant-baseline=middle>Aa<tspan font-size=30>Bb</tspan><tspan dy=-10 font-size=12>cc</tspan></text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "font-attributes",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text x=10 y=25 font-size=18 font-family='Liberation Serif'>Serif</text><text x=100 y=25 font-size=18 font-family='Liberation Mono'>Mono</text><text x=10 y=55 font-size=18 font-family='Liberation Sans' font-weight=bold>Bold</text><text x=100 y=55 font-size=18 font-family='Liberation Sans' font-style=italic>Italic</text><text x=10 y=85 font-size=18 font-family='DejaVu Sans' font-weight=700>DejaVu</text><text x=130 y=85 font-size=18 font-family='Liberation Sans' font-weight=normal font-style=oblique>Obl</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "font-css",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><style>.a{font:italic bold 20px 'Liberation Serif'}.b{font-family:'Liberation Mono';font-size:15px}.c{font-size:2em}</style><svg id=s width=240 height=100 ><text class=a x=10 y=30>Short</text><text class=b x=10 y=60>mono</text><text class=c x=100 y=60 font-family='Liberation Sans'>big</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "style": "text",
+     "props": [
+      "font-family",
+      "font-size",
+      "font-weight",
+      "font-style"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "font-css-over-attribute",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><style>text{font-size:30px}.x{font-family:'Liberation Mono'}</style><svg id=s width=240 height=100 ><text x=10 y=40 font-size=12 font-family='Liberation Sans'>CSS wins</text><text class=x x=10 y=80 font-family='Liberation Serif' font-size=14>CSS family</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "style": "text",
+     "props": [
+      "font-size",
+      "font-family"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "font-inherited-from-page",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><style>body{font:20px 'Liberation Mono'}.w{font-size:30px;font-family:'Liberation Serif'}</style><svg id=s width=240 height=100 ><text x=10 y=30>inherit</text><g><text x=10 y=70>g</text></g></svg><div class=w><svg width=200 height=50><text x=5 y=35>from div</text></svg></div>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "style": "text",
+     "props": [
+      "font-family",
+      "font-size"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "font-svg-element-style",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=50 style='font:22px Liberation Serif'><text x=10 y=30>Hi</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "font-size-forms",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text x=5 y=20 font-size=13 font-family='Liberation Sans'>13</text><text x=5 y=40 font-size='13px' font-family='Liberation Sans'>13px</text><text x=5 y=60 font-size='1.5em' font-family='Liberation Sans'>1.5em</text><text x=100 y=20 font-size='150%' font-family='Liberation Sans'>150%</text><text x=100 y=40 font-size=large font-family='Liberation Sans'>large</text><text x=100 y=60 font-size='13pt' font-family='Liberation Sans'>13pt</text><text x=100 y=80 font-size=0 font-family='Liberation Sans'>zero</text><text x=5 y=90 font-size='-5' font-family='Liberation Sans'>neg</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "style": "text",
+     "props": [
+      "font-size"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "font-system-ui",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=60 ><text x=10 y=30 font-family='system-ui,sans-serif' font-size=13 text-anchor=middle dominant-baseline=middle>ZG</text><text x=60 y=30 font-family=system-ui font-size=13>ZG</text><text x=110 y=30 font-family=sans-serif font-size=13>ZG</text><text x=160 y=30 font-size=13>ZG</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "style": "text",
+     "props": [
+      "font-family"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "font-family-quoted-and-lists",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=70 ><text x=5 y=25 font-size=18 font-family=\"'Liberation Mono', serif\">q1</text><text x=70 y=25 font-size=18 font-family='Nope, Liberation Serif'>q2</text><text x=140 y=25 font-size=18 font-family='Nope'>q3</text><text x=5 y=60 font-size=18 font-family='Liberation Sans'>Liberation Sans</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "font-shorthand-attribute",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=70 ><text x=10 y=30 font='italic 20px Liberation Serif'>font attr</text><text x=10 y=60 style=\"font:italic 20px 'Liberation Serif'\">font style</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "text-letter-word-spacing",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text x=10 y=25 font-size=18 font-family='Liberation Sans' letter-spacing=3>abc def</text><text x=10 y=55 font-size=18 font-family='Liberation Sans' word-spacing=10>abc def</text><text x=10 y=85 font-size=18 font-family='Liberation Sans'>abc def</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "js": "[...document.querySelectorAll('text')].map(e=>e.getComputedTextLength()).join()"
+    }
+   ]
+  },
+  {
+   "name": "text-decoration",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=70 ><text x=10 y=25 font-size=18 font-family='Liberation Sans' text-decoration=underline>under</text><text x=10 y=55 font-size=18 font-family='Liberation Sans' style='text-decoration:line-through'>strike</text><text x=100 y=25 font-size=18 font-family='Liberation Sans' text-decoration='overline'>over</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "paint-fill-stroke",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=260 height=60 ><text x=10 y=40 font-size=40 font-weight=bold font-family='Liberation Sans' fill=#06c>Ab</text><text x=90 y=40 font-size=40 font-weight=bold font-family='Liberation Sans' fill=none stroke=#c00 stroke-width=2>Ab</text><text x=170 y=40 font-size=40 font-weight=bold font-family='Liberation Sans' fill=#fc0 stroke=#000 stroke-width=3>Ab</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "pixels": "svg",
+     "points": [
+      [
+       18,
+       25
+      ],
+      [
+       100,
+       25
+      ],
+      [
+       180,
+       25
+      ],
+      [
+       182,
+       20
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "paint-fill-stroke-order",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><style>text{font:bold 50px 'Liberation Sans'}</style><svg id=s width=200 height=60 ><text x=10 y=50 fill=#06c stroke=#fc0 stroke-width=8>A</text><text x=70 y=50 fill=#06c stroke=#fc0 stroke-width=8 style='paint-order:stroke'>A</text><text x=130 y=50 fill=#06c stroke=#fc0 stroke-width=8 paint-order='stroke fill'>A</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "pixels": "svg",
+     "points": [
+      [
+       18,
+       30
+      ],
+      [
+       14,
+       30
+      ],
+      [
+       20,
+       35
+      ],
+      [
+       78,
+       35
+      ]
+     ]
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "paint-opacity",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=220 height=60 ><text x=10 y=40 font-size=40 font-weight=bold font-family='Liberation Sans' fill=#000 opacity=0.5>A</text><text x=60 y=40 font-size=40 font-weight=bold font-family='Liberation Sans' fill=#000 fill-opacity=0.5>A</text><text x=110 y=40 font-size=40 font-weight=bold font-family='Liberation Sans' fill=#000 stroke=#f00 stroke-width=6 opacity=0.5>A</text><text x=160 y=40 font-size=40 font-weight=bold font-family='Liberation Sans' fill=#000 stroke=#f00 stroke-width=6 fill-opacity=0.5 stroke-opacity=0.5>A</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "pixels": "svg",
+     "points": [
+      [
+       18,
+       25
+      ],
+      [
+       68,
+       25
+      ],
+      [
+       118,
+       25
+      ],
+      [
+       114,
+       25
+      ],
+      [
+       168,
+       25
+      ],
+      [
+       164,
+       25
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "paint-colors",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=80 ><text x=10 y=30 font-size=24 font-family='Liberation Sans' fill='rgba(255,0,0,0.5)'>rgba</text><text x=90 y=30 font-size=24 font-family='Liberation Sans' fill='hsl(120,100%,25%)'>hsl</text><text x=160 y=30 font-size=24 font-family='Liberation Sans' fill=currentColor style='color:#00f'>cc</text><text x=10 y=70 font-size=24 font-family='Liberation Sans' fill='#fffa'>8hex</text><text x=90 y=70 font-size=24 font-family='Liberation Sans' fill=bogus>bogus</text><text x=160 y=70 font-size=24 font-family='Liberation Sans' fill=transparent stroke=#000>t</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "style": "text",
+     "props": [
+      "fill",
+      "stroke"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "paint-fill-css-over-attr",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><style>.a{fill:#c00}text{stroke:#00c;stroke-width:1px}</style><svg id=s width=240 height=60 ><text class=a x=10 y=40 font-size=40 font-family='Liberation Sans' fill=#0c0>A</text><text x=60 y=40 font-size=40 font-family='Liberation Sans' stroke=#0c0>A</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "style": "text",
+     "props": [
+      "fill",
+      "stroke",
+      "stroke-width"
+     ]
+    },
+    {
+     "pixels": "svg",
+     "points": [
+      [
+       18,
+       25
+      ],
+      [
+       68,
+       25
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "paint-gradient-fill",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=70 ><defs><linearGradient id=g x1=0 x2=1><stop offset=0 stop-color=#f00 /><stop offset=1 stop-color=#00f /></linearGradient></defs><text x=10 y=50 font-size=48 font-weight=bold font-family='Liberation Sans' fill='url(#g)'>MMMM</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "pixels": "svg",
+     "points": [
+      [
+       20,
+       35
+      ],
+      [
+       100,
+       35
+      ],
+      [
+       170,
+       35
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "paint-visibility-display",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=80 ><text x=10 y=30 font-size=20 font-family='Liberation Sans' visibility=hidden>hid</text><text x=10 y=60 font-size=20 font-family='Liberation Sans' display=none>none</text><text x=100 y=30 font-size=20 font-family='Liberation Sans' opacity=0>zero</text><text x=100 y=60 font-size=20 font-family='Liberation Sans'>shown</text><text x=170 y=60 font-size=20 font-family='Liberation Sans' fill=none>nofill</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "transform-translate-scale",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text transform='translate(50 20)' x=10 y=30 font-size=20 font-family='Liberation Sans'>T</text><text transform='scale(2)' x=10 y=40 font-size=12 font-family='Liberation Sans'>S</text><text transform='scale(1 0.5)' x=60 y=100 font-size=20 font-family='Liberation Sans'>Y</text><text transform='matrix(1 0 0.5 1 0 0)' x=100 y=40 font-size=20 font-family='Liberation Sans'>Sk</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "transform-rotate-about-point",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=200 height=100 ><text x=100 y=50 font-size=24 font-family='Liberation Sans' text-anchor=middle transform='rotate(0 100 50)'>Rot</text><text x=100 y=50 font-size=24 font-family='Liberation Sans' text-anchor=middle transform='rotate(90 100 50)'>Rot</text><text x=100 y=50 font-size=24 font-family='Liberation Sans' text-anchor=middle transform='rotate(180 100 50)'>Rot</text><text x=100 y=50 font-size=24 font-family='Liberation Sans' text-anchor=middle transform='rotate(-45 100 50)'>Rot</text><circle cx=100 cy=50 r=2 fill=red /></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "transform-ancestor-g",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=140 ><g transform='translate(20 10)'><g transform='rotate(30)'><text x=40 y=40 font-size=20 font-family='Liberation Sans'>Nest</text></g></g><g transform='scale(1.5)'><text x=100 y=20 font-size=14 font-family='Liberation Sans' transform='translate(0 30)'>Sc</text></g></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "js": "JSON.stringify(document.querySelectorAll('text')[0].getBoundingClientRect())"
+    }
+   ]
+  },
+  {
+   "name": "transform-css",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=200 height=120 ><text x=100 y=50 font-size=24 font-family='Liberation Sans' style='transform:rotate(45deg);transform-origin:100px 50px;text-anchor:middle'>CSS</text><text x=20 y=90 font-size=24 font-family='Liberation Sans' style='transform:translate(50px,0px)'>Tr</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "transform-clock-label-upright",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=250 height=250 ><g transform='rotate(180 125 125)'><line x1=125 y1=0 x2=125 y2=250 stroke=#ccc /><g transform='rotate(-180 125 205)'><text x=125 y=205 fill=#000 font-family='system-ui,sans-serif' font-size=13 text-anchor=middle dominant-baseline=middle>ZG</text></g></g><g transform='rotate(90 125 125)'><g transform='rotate(-90 125 45)'><text x=125 y=45 fill=#000 font-family='system-ui,sans-serif' font-size=13 text-anchor=middle dominant-baseline=middle>TK</text></g></g><g transform='rotate(37.5 125 125)'><g transform='rotate(-37.5 125 20)'><text x=125 y=20 fill=#000 font-family='system-ui,sans-serif' font-size=13 text-anchor=middle dominant-baseline=middle>SF</text></g></g></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "pixels": "svg",
+     "points": [
+      [
+       125,
+       205
+      ],
+      [
+       121,
+       205
+      ],
+      [
+       125,
+       45
+      ],
+      [
+       125,
+       20
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "clock-label-form",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=250 height=100 ><text x=125.5 y=30 fill=#000000aa font-family='system-ui,sans-serif' font-size=13 text-anchor=middle dominant-baseline=middle>ZG</text><text x=125.5 y=70 fill=#000 font-family='system-ui,sans-serif' font-size=13 text-anchor=middle dominant-baseline=middle>SF</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "pixels": "svg",
+     "points": [
+      [
+       120,
+       30
+      ],
+      [
+       125,
+       30
+      ],
+      [
+       130,
+       30
+      ],
+      [
+       125,
+       70
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "viewbox-scaling",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=200 height=100 viewBox='0 0 500 250'><text x=250 y=100 font-size=26 font-family='Liberation Sans' text-anchor=middle dominant-baseline=middle>VB</text><text x=250 y=150 font-size=26 font-family='Liberation Sans' stroke=#f00 stroke-width=2>VB</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "js": "JSON.stringify(document.querySelector('text').getBoundingClientRect())"
+    },
+    {
+     "js": "document.querySelector('text').getComputedTextLength()"
+    }
+   ]
+  },
+  {
+   "name": "text-x-y-lists",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text x='10 30 50 70' y='30 40 30 40' font-size=20 font-family='Liberation Sans'>ABCDEF</text><text x=10 y=80 dx='5 10 15' dy='0 -5 5' font-size=20 font-family='Liberation Sans'>ABCDEF</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "js": "JSON.stringify([...Array(6).keys()].map(i=>{const p=document.querySelector('text').getStartPositionOfChar(i);return [p.x,p.y]}))"
+    }
+   ]
+  },
+  {
+   "name": "text-rotate-attr",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text x=20 y=50 rotate='0 20 40 60 80 -30' font-size=24 font-family='Liberation Sans'>ABCDEF</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "text-tspan-styles",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=80 ><text x=10 y=40 font-size=20 font-family='Liberation Sans'>a<tspan fill=red font-weight=bold>b</tspan><tspan x=10 dy=25 font-size=14 font-style=italic>c d</tspan> e</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text, tspan')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "pixels": "svg",
+     "points": [
+      [
+       30,
+       36
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "text-whitespace",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text x=10 y=30 font-size=18 font-family='Liberation Sans'>  a   b  </text><text x=10 y=60 font-size=18 font-family='Liberation Sans' xml:space=preserve>  a   b  </text><text x=10 y=90 font-size=18 font-family='Liberation Sans' style='white-space:pre'>  a   b  </text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "js": "[...document.querySelectorAll('text')].map(e=>e.getComputedTextLength()).join()"
+    }
+   ]
+  },
+  {
+   "name": "text-empty-and-entities",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=80 ><text x=10 y=30 font-size=18 font-family='Liberation Sans'></text><text x=10 y=60 font-size=18 font-family='Liberation Sans'>&lt;&amp;&#x263A;&#233;</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    },
+    {
+     "js": "[...document.querySelectorAll('text')].map(e=>e.getNumberOfChars()).join()"
+    }
+   ]
+  },
+  {
+   "name": "text-in-defs-use",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=80 ><defs><text id=t x=0 y=0 font-size=20 font-family='Liberation Sans'>Use</text></defs><use href='#t' x=20 y=30 /><use href='#t' x=100 y=60 fill=red /></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('use')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "text-clipped-by-svg",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 style='overflow:hidden'><text x=-10 y=30 font-size=30 font-family='Liberation Sans'>Clipped</text><text x=200 y=70 font-size=30 font-family='Liberation Sans'>Right</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "text-api",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text id=t x=20 y=50 font-size=20 font-family='Liberation Sans'>Hello</text></svg>",
+   "measure": [
+    {
+     "js": "(()=>{const t=document.getElementById('t');const e=t.getExtentOfChar(1);return JSON.stringify([t.getNumberOfChars(),t.getComputedTextLength(),t.getSubStringLength(1,2),t.getStartPositionOfChar(2).x,t.getEndPositionOfChar(2).x,[e.x,e.y,e.width,e.height],t.getCharNumAtPosition(new DOMPoint(45,45))])})()"
+    }
+   ]
+  },
+  {
+   "name": "text-hit-testing",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text x=20 y=50 font-size=30 font-family='Liberation Sans' fill=none>Hit</text><text x=120 y=50 font-size=30 font-family='Liberation Sans' fill=none pointer-events=all>Pall</text></svg>",
+   "measure": [
+    {
+     "js": "JSON.stringify([[25,40],[30,45],[22,20],[130,45],[135,5]].map(p=>{const e=document.elementFromPoint(p[0],p[1]);return e&&e.tagName}))"
+    }
+   ]
+  },
+  {
+   "name": "text-boxes-in-layout",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><div style='width:300px'><svg width=300 height=100 style='display:inline-block'><text x=10 y=50 font-size=24 font-family='Liberation Sans'>Layout</text></svg></div>",
+   "measure": [
+    {
+     "boxes": "svg, text"
+    },
+    {
+     "rects": "text"
+    },
+    {
+     "js": "JSON.stringify(document.querySelector('text').getBoundingClientRect())"
+    }
+   ]
+  },
+  {
+   "name": "text-in-inline-svg-no-size",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg viewBox='0 0 100 50'><text x=50 y=25 font-size=14 font-family='Liberation Sans' text-anchor=middle dominant-baseline=middle>Auto</text></svg>",
+   "measure": [
+    {
+     "boxes": "svg"
+    },
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "text-computed-properties",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=50 ><text x=10 y=30 font-size=18 font-family='Liberation Sans' style='user-select:none'>x</text></svg>",
+   "measure": [
+    {
+     "style": "text",
+     "props": [
+      "user-select",
+      "white-space",
+      "text-anchor",
+      "dominant-baseline",
+      "alignment-baseline",
+      "baseline-shift",
+      "text-rendering",
+      "font-kerning",
+      "unicode-bidi",
+      "writing-mode"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "alignment-baseline-and-shift",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=80 ><text x=10 y=40 font-size=20 font-family='Liberation Sans'>a<tspan alignment-baseline=middle>b</tspan><tspan alignment-baseline=hanging>c</tspan><tspan baseline-shift=super>d</tspan><tspan baseline-shift=sub>e</tspan><tspan baseline-shift=10>f</tspan><tspan baseline-shift=-10>g</tspan></text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "JSON.stringify([...document.querySelectorAll('text, tspan')].map(e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height].map(v=>Math.round(v*100)/100)}))"
+    }
+   ]
+  },
+  {
+   "name": "text-kerning",
+   "html": "<!DOCTYPE html><style>body{margin:0;background:#fff;font:16px 'Liberation Sans'}svg{display:block}</style><svg id=s width=240 height=100 ><text x=10 y=40 font-size=30 font-family='Liberation Sans'>AVAWA To</text><text x=10 y=80 font-size=30 font-family='Liberation Sans' style='font-kerning:none'>AVAWA To</text></svg>",
+   "measure": [
+    {
+     "ink": "svg"
+    },
+    {
+     "js": "[...document.querySelectorAll('text')].map(e=>e.getComputedTextLength()).join()"
+    }
+   ]
+  }
+ ]
+}

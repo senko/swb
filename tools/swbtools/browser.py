@@ -175,17 +175,18 @@ async def new_context(
 # Starts the page clock at a fixed time. The clock runs on from there at real
 # speed: `Date.now()` is the real time plus a constant offset. The wrapper
 # is a Proxy of the real `Date`, so statics, the prototype and `instanceof`
-# work as before. Not covered: `Intl.DateTimeFormat().format()` without an
-# argument, `Temporal` and workers. Each document computes its own offset, so
-# a frame that loads later than its parent also starts at the fixed time.
+# work as before. With `frozen`, `Date.now()` is the start time itself. Not
+# covered: `Intl.DateTimeFormat().format()` without an argument, `Temporal`
+# and workers. Each document computes its own offset, so a frame that loads
+# later than its parent also starts at the fixed time.
 # Playwright's `clock.install` is not used: it replaces the timer functions,
 # `requestAnimationFrame`, `performance` and `Date.prototype.constructor` with
 # its own implementations (measured in docs/testing.md, "Fixed start time").
 _FIXED_START_JS = """
 (() => {
   const RealDate = Date;
-  const offset = %d - RealDate.now();
-  const now = () => RealDate.now() + offset;
+  const offset = %(ms)d - RealDate.now();
+  const now = %(frozen)s ? () => %(ms)d : () => RealDate.now() + offset;
   const FakeDate = new Proxy(RealDate, {
     construct(target, args, newTarget) {
       const target2 = newTarget === FakeDate ? target : newTarget;
@@ -214,11 +215,14 @@ _NO_SHARED_WORKER_JS = "delete window.SharedWorker;"
 _NO_INTL_JS = "delete window.Intl;"
 
 
-async def fix_start_time(context: BrowserContext, start: datetime) -> None:
+async def fix_start_time(context: BrowserContext, start: datetime, frozen: bool = False) -> None:
     """Makes the page clock of every document in the context start at
-    `start` (see `_FIXED_START_JS`)."""
+    `start` (see `_FIXED_START_JS`). With `frozen`, `Date.now()` stays at
+    `start` (M17 step 1: a page that reads the clock once gets the same
+    milliseconds in every run)."""
     milliseconds = int(start.timestamp() * 1000)
-    await context.add_init_script(_FIXED_START_JS % milliseconds)
+    script = _FIXED_START_JS % {"ms": milliseconds, "frozen": "true" if frozen else "false"}
+    await context.add_init_script(script)
 
 
 @asynccontextmanager

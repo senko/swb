@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "method": "GET",
+      "url": "https://senko.net/clock/",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/html; charset=utf-8"
+        ]
+      ],
+      "body": "files/58ab77ef2eefb712.html"
+    },
+    {
+      "method": "GET",
+      "url": "https://senko.net/clock/earth-clock.js",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/javascript; charset=utf-8"
+        ]
+      ],
+      "body": "files/e7f5c3a1c0b2befc.js"
+    }
+  ]
+}

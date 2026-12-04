@@ -177,8 +177,8 @@ def format_text(results: Sequence[CaseResult]) -> str:
     return "\n".join(lines)
 
 
-def format_json(results: Sequence[CaseResult]) -> str:
-    """The same data as JSON."""
+def format_json(results: Sequence[CaseResult], compact: bool = False) -> str:
+    """The same data as JSON; `compact` writes one line without spaces."""
     cases = []
     for result in results:
         rows = []
@@ -218,4 +218,6 @@ def format_json(results: Sequence[CaseResult]) -> str:
         if result.swb_error:
             entry["swb_error"] = result.swb_error
         cases.append(entry)
+    if compact:
+        return json.dumps({"cases": cases}, separators=(",", ":"), ensure_ascii=False)
     return json.dumps({"cases": cases}, indent=2, ensure_ascii=False)

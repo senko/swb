@@ -557,7 +557,10 @@ above, with these differences:
 - The fixture goes to `fixtures/js/NAME/`, not `fixtures/pages/NAME/`. The
   directory is git-ignored and **never committed**: the fixture contains the
   sites' scripts, which are commercial code, and the repository is public.
-  `substitute` does not apply to it. `reference`, `compare` and the other
+  Exceptions (ground rules, 2026-12-04): the fixtures of the targets whose
+  scripts may be committed, each named in `.gitignore` with a `!` line
+  (`senko-clock`; later the racing game, with its attribution, and the
+  strategy game). `substitute` does not apply to it. `reference`, `compare` and the other
   commands do not see it (they list `fixtures/pages/`).
 - swb recording is off unless `--with-swb` is given (swb runs no scripts).
 - Scripts can keep the network busy for ever (ads, analytics), and a page can
@@ -1285,6 +1288,22 @@ temporary directory, loaded by navigation.
   set it. Chromium gets it as the `timezone_id` of the browser context;
   the cases of a zone share one context (`tools/probes/js-date.json`
   runs in seven zones).
+- `now` and `now_frozen` (file and case, optional; M17 step 1): `"now":
+  "2026-06-21T12:00:00Z"` starts the page clock at that time (an ISO 8601 time
+  with an offset or `Z`). `Date` then runs on from there at real speed, as in
+  `reference --js` (`browser.fix_start_time`); with `--with-swb`, swb gets
+  `--now MS`. `"now_frozen": true` keeps `Date.now()` at that time (swb gets
+  `--virtual-time` too: its clock moves only when a timer is due), so that a
+  page that reads the clock once, as the clock page does, gets the same
+  milliseconds in every run; the load takes 10 to 30 ms, which would
+  otherwise move `secElapsed` by that much. Timers, `performance.now()` and
+  the SMIL timeline keep the real clock. Limit: in Chromium a frozen
+  `Date` stays at `now` after a wait, but swb's virtual clock moves to the
+  timer's time, so a frozen case must not read `Date` after a
+  `setTimeout` wait (the two browsers would give different values). A
+  case with its own `now` runs in a context of its own. `--compact` (with `--json`) writes the answers on one
+  line without spaces (the data files of M17 are compact: about a quarter of
+  the size).
 - `javascript` (file and case, optional): `true` runs the scripts of the
   page (default `false`). The case runs in a Chromium context with JavaScript
   on; the contexts are keyed by time zone and this flag. The queries run
@@ -1795,6 +1814,160 @@ N]` measures the CPU time of the Chromium processes (CDP
 `N` seconds (default 10) after a 2 s wait, for the synthetic pages
 `idle`, `spinner` (the player's buffering spinner) and `marquee` (the
 page's) or for a fixture scrolled to `Y`.
+
+### Probe SVG text, dashes and SMIL (M17 step 1)
+
+Target 11, the clock (senko.net/clock/), needs SVG `<text>`, `stroke-dasharray`
+with an odd count and SMIL (`<animate>`, `<animateTransform>`). Four case
+files (Chromium 148; three runs each, equal output except as noted) and
+their answers as test data for steps 2 and 3. The committed JSON files are
+the source of the cases (scratch scripts wrote them once and are not kept);
+edit them by hand.
+
+| File (cases) | What it measures |
+|---|---|
+| `tools/probes/svg-text.json` (55) | Inline SVG `<text>`: `x`, `y` (also lists, `dx`, `dy`, `rotate`), `text-anchor`, `dominant-baseline` (all values, with five sizes and eight font families), `alignment-baseline` and `baseline-shift`, fonts by attribute and by CSS (and which wins), `font` as an attribute, `system-ui`, fill, stroke, opacity, `paint-order`, gradient fill, `transform` on the text, on ancestors and by CSS, `rotate(a cx cy)`, the clock's label form (`<text x y fill font-family="system-ui,sans-serif" font-size="13" text-anchor="middle" dominant-baseline="middle">` in a counter-rotated `<g>`), `viewBox` scaling, whitespace, `tspan`, `use`, hit testing, and the text API (`getBBox()`, `getComputedTextLength()`, `getStartPositionOfChar()`, `getExtentOfChar()`). Each case gives `ink`, `getBBox()` and a few pixels. |
+| `tools/probes/svg-dash.json` (96) | `stroke-dasharray` and `stroke-dashoffset` on `line`, `circle`, `ellipse`, `rect`, `path`, `polyline` and `polygon`: a list of 1, 2, 3 and 5 values, commas, units, percentages, `calc()`, zero, negative and invalid lists, offsets (positive, negative, larger than the pattern, units, percentages), the three caps, transforms, `vector-effect`, `pathLength`, the start point and the direction of each shape (pixels along the shape), and 18 cases of the clock's form (`stroke-dasharray = stroke-dashoffset = circumference`, `transform="rotate(-90,cx,cy)"`, at fractions of 0 to 1). `getTotalLength()` of circles. |
+| `tools/probes/smil.json` (311) | SMIL on its own (`"javascript": true`, `"animations": true`; see the method below): the time origin of parsed, `innerHTML`, replaced, detached and shadow-root `<svg>`s; the script API; `animate`, `set` and `animateTransform` with `from`, `to`, `by` and `values`; `keyTimes`; `calcMode`; `dur`, `begin` (offsets, negative, lists, syncbase), `end`, `min`, `max`, `repeatCount`, `repeatDur`, `restart`, `fill`, `additive`, `accumulate`; the value types (numbers, lengths, colors, discrete strings, dash lists, `d`, `points`, transform lists); the animated value against author CSS, `!important`, the `style` attribute and the attribute; what `getAttribute`, `getComputedStyle`, `animVal`, `getBBox`, `getBoundingClientRect` and hit testing show; mutation during a run; structure (`href`, `defs`, `use`, `clipPath`, `pattern`, `foreignObject`). |
+| `tools/probes/smil-clock.json` (44) | The clock page itself (`index.html` of the fixture and `tools/probes/earth-clock.js`, copied next to it by `files`), with a fixed clock (`now`, `now_frozen`) and `time_zone`: 12 first views at fixed times of day and of the year, 16 + 8 page times after the load (0 to 7200.25 s), seek order, the theme button, `update()`, the narrow window (400 x 800), midnight, and the mapping between `Date` and the SMIL time. |
+
+Answers: `crates/engine/tests/data/svg-text.json`, `svg-dash.json`,
+`smil.json` and `smil-clock.json` (compact, 0.67 MB together). Regenerate with
+
+```
+uv run --project tools swbtools probe --json --compact tools/probes/NAME.json > crates/engine/tests/data/NAME.json
+```
+
+and run it three times to compare the files. They are not byte-identical
+between runs: in `smil-clock`, `ink` values vary by up to about 0.01 %
+(the rasterizer; for example `motion-t61`, `first-view-month-end` and
+`theme-dark-first-view`), and so do a few `pixels` rows of
+`theme-dark-first-view`. The stored run is the first. Tests compare `ink`
+with a tolerance (about 1 % of the ink), not for equality. Steps 2 and 3
+of M17 add the tests that read these files.
+
+**The time method** (Chromium 148). Chromium's SMIL runs on one timeline
+for each outermost `<svg>`, in real time, so a test cannot wait for 3,600 s
+and cannot read at a fixed time while it runs. The method is the one of
+"Probe animations and transitions" with the SVG API:
+
+```js
+const s = clk();                // the clock's <svg> (a helper that the case adds to the page)
+s.pauseAnimations();
+s.setCurrentTime(59.5);         // SMIL time in seconds; any number, also backwards
+// getComputedStyle(), getBBox(), getBoundingClientRect() now read that time;
+// a later `pixels` or `ink` query of the case sees it too.
+```
+
+`at(t)` and `state()` of `smil-clock.json` do this and return the dash
+offsets, the marker transform and the boxes of the markers and labels.
+Facts (cases `origin-*`, `time-mapping-date-and-smil`, `api-*`):
+
+- The timeline of an `<svg>` starts at 0 when the element is made (the
+  parser, `innerHTML`, `createElementNS` and an insert) and runs in real time
+  from the first rendering update after that: `getCurrentTime()` reads 0 in
+  the same task and 0.0 to 0.02 a frame later; 0.5 s of `setTimeout` later it
+  reads 0.5 (within 100 ms). A script that replaces the SVG (`update()` of the
+  clock) gets a new timeline at 0; the old, removed SVG keeps counting (0.4,
+  then 0.8 after 0.4 s more). A detached SVG stays at 0
+  until it is inserted. A `display: none` or `visibility: hidden` ancestor
+  does not stop the clock. A nested `<svg>` has its own timeline: the
+  `setCurrentTime()` of the outer one does not move it.
+- `Date` and the SMIL time are independent. The clock's `begin="-X s"`
+  (X from `Date` at `update()`) makes the animation X seconds into its cycle
+  when the timeline is at 0; at SMIL time t the phase is `(X + t) mod dur`.
+  So "page time T after the load" is SMIL time T (within one frame and the
+  time of the load, 10 to 30 ms): with the date running on from `now`, 1.5 s
+  of real time after the load `Date` is 1.5 s later and `getCurrentTime()` is
+  1.5. The load itself moves `X` by 10 to 30 ms, which is why the clock cases
+  use `now_frozen` (swb: `--now MS --virtual-time`).
+- `pauseAnimations()` freezes the time (the read stays at the set value),
+  `setCurrentTime(t)` sets it (it throws `TypeError` for a missing argument,
+  `NaN` and `Infinity`; a negative value is 0; `null` is 0), `unpauseAnimations()`
+  continues from the set time. The time is a 32-bit float (`getCurrentTime()`
+  after `setCurrentTime(0.001)` is 0.0010000000474974513; 123456.789 reads
+  123456.7890625): compare numbers with a tolerance of 1e-4 s.
+  After a seek back, an animation that has not begun at that time shows its
+  base value again.
+- Right after an `innerHTML` the computed style still has the base value;
+  the animated value is there after the next rendering update (or a seek).
+
+**Which values win** (Chromium; cases `css-*`, `observe-*`, `transform-*`):
+
+- An animated attribute replaces the value of the attribute, of an author
+  rule and of the `style` attribute (all three without `!important`), also
+  `:hover` rules; an author `!important` and an inline `!important` beat the
+  animation. When the animation ends without `fill="freeze"` the value
+  returns to the cascaded one; with `freeze` the last value stays.
+- `animateTransform` on `transform` is below an author `transform` rule
+  (`rect { transform: translate(0,30px) }`): the animation has no effect,
+  also with `additive="sum"`. Without such a rule it replaces the
+  `transform` attribute, or with `additive="sum"` follows it (base, then
+  animation).
+- `getAttribute()` and the `style` attribute and `style.cssText` stay at the
+  base value; `getComputedStyle()` has the animated value for every
+  presentation attribute and CSS property (`width`, `r`, `cx`, `x`, `fill`,
+  `stroke-dashoffset`, `stroke-dasharray`, `d`, `opacity`, `transform`);
+  `r.animVal`, `getBBox()`, `getBoundingClientRect()`, `getScreenCTM()` and
+  hit testing follow it. Attributes that are not CSS properties (`x2` of a
+  `line`, `points`, `href`) show the animated value in the geometry only.
+- The computed `transform` of an element with a running `animateTransform`
+  is a `matrix(...)` also at the identity (`matrix(1, 0, 0, 1, 0, 0)`); when
+  the animation has ended it is `none` (or the base).
+
+**Compare swb with Chromium at the same time** (works items 1 and 2 of M17):
+
+```
+just probe --with-swb tools/probes/smil-clock.json
+just probe --with-swb --case first-view-capture-time --case motion-t59_5 tools/probes/smil-clock.json
+```
+
+Each case runs in both browsers with the same page, the same fixed `Date`
+and the same `js` queries (`at(T)`, `state()`), then `ink` and `pixels` of
+`earth-clock`: Chromium from its screenshot, swb from its full-page
+screenshot at the end of the case. This needs `pauseAnimations()`,
+`unpauseAnimations()`, `animationsPaused()`, `getCurrentTime()` and
+`setCurrentTime()` on `SVGSVGElement` in swb: the cases (and the
+`smil.json` ones) use no other way to choose the time. At the start
+(80868e5) swb has none of them, so every `at(T)` row differs
+(`TypeError: s.pauseAnimations is not a function`). The alternative, to wait
+in swb's virtual time, would need one expression for swb and one for
+Chromium, and Chromium cannot reach 3,600 s.
+
+At the start, `first-view-capture-time` has `ink` 6,553 in Chromium and 5,645
+in swb (the same box of 13,13,474,473: no ring, no label, the markers
+unrotated), and `just compare --js senko-clock` (one screenshot after the
+load and 1 s; the page time of the screenshots differs by about 1 s)
+gives geometry 1.0000, pixels 0.9965.
+
+**What each part costs** (from the answers; the bullets are for step 3):
+
+- Cheap: `animate`, `set`, `animateTransform`; `from`/`to`/`by`/`values`;
+  `calcMode` `linear` and `discrete` (discrete: the value changes at the
+  `keyTimes`, with no `keyTimes` at equal parts; from/to discrete flips at
+  half the duration); `keyTimes` (checked: the count must equal the number of
+  values, the first must be 0 and for `linear` the last 1, no decrease;
+  otherwise the animation has no effect); `dur` with units and clock values;
+  `begin` and `end` as offsets and lists; `repeatCount` and `repeatDur`;
+  `fill`; `additive` and `accumulate` (both exact: `accumulate="sum"` adds the
+  end value of each cycle); `restart`; numbers, lengths, colors and transform
+  lists; the discrete strings (`visibility`, `display`: flip at half).
+- Costs more: percentages and `em` in lengths; `d` and `points`
+  (interpolate only when both lists have the same commands: otherwise a flip
+  at about half); `stroke-dasharray` (the same length interpolates, other lengths flip at
+  half); `href`; `attributeType`; two animations on one attribute (the one with
+  the later begin wins, then the later in the document; `additive="sum"` adds
+  in that order).
+- Not needed for the clock and expensive or odd: `calcMode="paced"` and
+  `"spline"` (`keySplines` can reuse the CSS Bézier), syncbase
+  (`begin="a.end"`, `a.begin+1s`: Chromium supports it), `animateMotion`
+  (Chromium supports it; `animateColor` and `discard` it does not), `min`
+  and `max` (Chromium's answers for a `min` longer than `dur` are odd: the
+  value at the end of the minimum is neither `to` nor the base), `wallclock`
+  (ignored), `begin="click"` (never fires without input).
+
+The details that step 3 must reproduce are in the roadmap (M17, "Step 1
+results").
 
 ### Media: test files, real files and probes (M14)
 

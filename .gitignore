@@ -7,4 +7,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 /.claude/worktrees/
-/fixtures/js/
+# Fixtures with JavaScript on contain the sites' scripts and stay local,
+# except the targets whose scripts may be committed (ground rules,
+# 2026-12-04).
+/fixtures/js/*
+!/fixtures/js/senko-clock/

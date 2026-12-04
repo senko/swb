@@ -360,6 +360,14 @@ Format: source, license (for code), what it influenced.
   `webvtt.rs` decodes, written out by hand from the list) — the WebVTT
   parser and the text track objects of M15 step 4a (`crates/web/src/webvtt.rs`,
   `text_tracks.rs`, the IDL in `crates/web/idl/html.idl`)
+- W3C SVG 2 (text: §11; painting: `stroke-dasharray` and
+  `stroke-dashoffset`, §13) and W3C SVG Animations / SMIL Animation
+  (https://www.w3.org/TR/SVG2/, https://www.w3.org/TR/SVG-Animation/,
+  https://www.w3.org/TR/smil-animation/; read from memory, not fetched in
+  M17 step 1) — the cases of `tools/probes/svg-text.json`, `svg-dash.json`,
+  `smil.json` and `smil-clock.json` (which attributes, values and
+  boundaries to measure); the expected behaviour comes from the Chromium
+  answers in `crates/engine/tests/data/`, not from the documents.
 - GNU Lesser General Public License 2.1 (FSF), FFmpeg's `LICENSE.md`
   and its "License and Legal Considerations" checklist
   (https://ffmpeg.org/legal.html; from earlier reading, the page was not
