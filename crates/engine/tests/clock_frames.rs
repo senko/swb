@@ -14,21 +14,37 @@ use swb_paint::{PixelRect, cull_counts};
 
 mod common;
 use common::damage::DamageOracle;
-use common::{load_fixture, on_page_thread, value};
+use common::{CLOCK_NOW_MS, load_fixture, on_page_thread, value};
 
 const VIEW: Size = Size::new(1280.0, 800.0);
-
-/// The time of the replay (`--now` of the frame-loop measurements).
-const NOW_MS: f64 = 1_796_390_688_000.0;
 
 fn clock_page() -> Page {
     load_fixture("senko-clock", true, VIEW, |page| {
         page.set_animations(true);
-        page.set_clock(PageClock::new(ClockMode::Virtual, Some(NOW_MS)));
+        page.set_clock(PageClock::new(ClockMode::Virtual, Some(CLOCK_NOW_MS)));
         page.set_paints_frames(true);
         page.set_scroll_indicators(true);
     })
     .expect("the committed fixture is here")
+}
+
+/// The clock page and a pixmap of the viewport that holds its first render.
+fn rendered_clock() -> (Page, Pixmap) {
+    let mut page = clock_page();
+    let (width, height) =
+        swb_engine::device_size(page.viewport(), page.scale()).expect("a viewport size");
+    let mut kept = Pixmap::new(width, height).expect("a viewport pixmap");
+    page.render(&mut kept);
+    (page, kept)
+}
+
+/// Runs `count` frames of 17 ms: the event loop for one frame, then
+/// `each(page, tick)`.
+fn run_frames(page: &mut Page, count: usize, mut each: impl FnMut(&mut Page, usize)) {
+    for tick in 0..count {
+        page.run_event_loop(Duration::from_millis(17), Duration::from_secs(30));
+        each(page, tick);
+    }
 }
 
 /// 60 frames of 17 ms: each region frame equals a full render, and most
@@ -40,10 +56,9 @@ fn clock_frames_equal_full_renders() {
         let mut page = clock_page();
         let mut oracle = DamageOracle::default();
         oracle.step(&mut page, "clock: first");
-        for tick in 0..60 {
-            page.run_event_loop(Duration::from_millis(17), Duration::from_secs(30));
-            oracle.step(&mut page, &format!("clock: tick {tick}"));
-        }
+        run_frames(&mut page, 60, |page, tick| {
+            oracle.step(page, &format!("clock: tick {tick}"));
+        });
         assert!(
             oracle.region_frames >= 50,
             "the clock moves in region frames: {}",
@@ -72,11 +87,7 @@ const BOX_SLACK: f32 = 2.0;
 #[test]
 fn clock_frames_are_requested_lay_out_nothing_and_damage_the_clock_only() {
     let r = on_page_thread(|| {
-        let mut page = clock_page();
-        let (width, height) =
-            swb_engine::device_size(page.viewport(), page.scale()).expect("a viewport size");
-        let mut kept = Pixmap::new(width, height).expect("a viewport pixmap");
-        page.render(&mut kept);
+        let (mut page, mut kept) = rendered_clock();
         assert!(
             !page.frame_outdated(),
             "a render leaves no frame outdated (the clock has not moved yet)"
@@ -84,11 +95,10 @@ fn clock_frames_are_requested_lay_out_nothing_and_damage_the_clock_only() {
         let scale = page.scale();
         let before = page.flush_counters();
         let mut r = Frames::default();
-        for _ in 0..60 {
-            page.run_event_loop(Duration::from_millis(17), Duration::from_secs(30));
+        run_frames(&mut page, 60, |page, _| {
             if !page.frame_outdated() {
                 r.not_asked += 1;
-                continue;
+                return;
             }
             let damage = page.render_update(&mut kept);
             r.asked += 1;
@@ -99,7 +109,7 @@ fn clock_frames_are_requested_lay_out_nothing_and_damage_the_clock_only() {
             }
             // A frame is done: it does not ask for itself again before time passes.
             r.asked_again += u64::from(page.frame_outdated());
-        }
+        });
         let after = page.flush_counters();
         r.layouts = after.layout_runs - before.layout_runs;
         r.display_lists = after.display_list_runs - before.display_list_runs;
@@ -159,21 +169,17 @@ fn inside_clock_box(rect: &PixelRect, scale: f32) -> bool {
 #[test]
 fn the_clock_writes_no_error_to_the_console() {
     let bad = on_page_thread(|| {
-        let mut page = clock_page();
-        let mut pixmap = Pixmap::new(1280, 800).expect("a viewport pixmap");
-        page.render(&mut pixmap);
-        for _ in 0..60 {
-            page.run_event_loop(Duration::from_millis(17), Duration::from_secs(30));
+        let (mut page, mut pixmap) = rendered_clock();
+        run_frames(&mut page, 60, |page, _| {
             page.render_update(&mut pixmap);
-        }
+        });
         value(
             &mut page,
             "document.querySelector('.mode-toggle').click(), 1",
         );
-        for _ in 0..30 {
-            page.run_event_loop(Duration::from_millis(17), Duration::from_secs(30));
+        run_frames(&mut page, 30, |page, _| {
             page.render_update(&mut pixmap);
-        }
+        });
         page.console_messages()
             .into_iter()
             .filter(|m| matches!(m.level, ConsoleLevel::Error | ConsoleLevel::Warn))
@@ -187,11 +193,7 @@ fn the_clock_writes_no_error_to_the_console() {
 #[test]
 fn the_clock_box_is_where_the_test_expects_it() {
     let rect = on_page_thread(|| {
-        let mut page = clock_page();
-        let (width, height) =
-            swb_engine::device_size(page.viewport(), page.scale()).expect("a viewport size");
-        let mut pixmap = Pixmap::new(width, height).expect("a viewport pixmap");
-        page.render(&mut pixmap);
+        let (mut page, _) = rendered_clock();
         value(
             &mut page,
             "(() => { const r = document.querySelector('earth-clock')\
@@ -214,18 +216,13 @@ fn the_clock_box_is_where_the_test_expects_it() {
 #[test]
 fn clock_frames_skip_paths_that_touch_no_damage() {
     let (drawn, culled, frames) = on_page_thread(|| {
-        let mut page = clock_page();
-        let (width, height) =
-            swb_engine::device_size(page.viewport(), page.scale()).expect("a viewport size");
-        let mut kept = Pixmap::new(width, height).expect("a viewport pixmap");
-        page.render(&mut kept);
+        let (mut page, mut kept) = rendered_clock();
         let mut frames = 0u64;
         let before = cull_counts();
-        for _ in 0..60 {
-            page.run_event_loop(Duration::from_millis(17), Duration::from_secs(30));
+        run_frames(&mut page, 60, |page, _| {
             let damage = page.render_update(&mut kept);
             frames += u64::from(!damage.full && !damage.rects.is_empty());
-        }
+        });
         let after = cull_counts();
         (
             after.drawn - before.drawn,

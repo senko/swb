@@ -1494,7 +1494,9 @@ pub(crate) fn layout_sized(
                 media,
                 crate::geom::Size::new(content_width, height),
             ))),
-            (None, Some(svg)) => BoxContent::Svg(crate::svg::SvgContent::shaped(svg, ctx.fonts)),
+            (None, Some(svg)) => {
+                BoxContent::Svg(crate::svg::SvgContent::with_text_shaped(svg, ctx.fonts))
+            }
             // A canvas paints nothing (no script draws on it yet).
             (None, None) if r.canvas => BoxContent::None,
             (None, None) if r.frame => BoxContent::Frame(r.node),

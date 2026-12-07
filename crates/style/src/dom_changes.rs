@@ -288,13 +288,9 @@ impl DomChanges {
         // The attributes of a SMIL animation element draw nothing and layout
         // does not read them (the SMIL document does, ADR 0049 section 9): a
         // script that sets `dur` or `values` in a loop keeps the layout.
-        let animation = doc.element(element).is_some_and(|e| {
-            e.name.ns == swb_dom::ns!(svg)
-                && matches!(
-                    &**e.local_name(),
-                    "animate" | "set" | "animateTransform" | "animateMotion"
-                )
-        });
+        let animation = doc
+            .element(element)
+            .is_some_and(swb_dom::is_svg_animation_element);
         if !animation && !layout_free_attribute(name) {
             self.layout_free = false;
         }

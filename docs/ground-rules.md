@@ -283,3 +283,8 @@ Measurements of the target pages are in the roadmap (M17, "Survey of
 - These two items are exceptions to the decision of 2026-10-22
   ("Fixtures with JavaScript on ... are never committed") for these
   three targets only.
+
+## Decisions from 2026-12-07: the clock (M17)
+
+- The owner looked at the clock in the GUI after M17 step 4 ("the clock
+  runs great") and accepted target 11.

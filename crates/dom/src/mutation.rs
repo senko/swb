@@ -144,11 +144,8 @@ impl Document {
         // One test of the node kind for both element flags.
         let (is_template, undefined) = match &data {
             NodeData::Element(e) => {
-                if e.name.ns == ns!(svg) && !self.smil_created {
-                    self.smil_created = matches!(
-                        &**e.local_name(),
-                        "animate" | "set" | "animateTransform" | "animateMotion"
-                    );
+                if !self.smil_created {
+                    self.smil_created = crate::is_svg_animation_element(e);
                 }
                 (
                     e.is_html_named(&local_name!("template")),

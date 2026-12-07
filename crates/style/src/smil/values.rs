@@ -16,8 +16,9 @@
 use swb_dom::is_html_whitespace;
 
 use super::clock::plain_number;
-use super::paint::Paint;
+use super::color::AnimColor;
 use super::path::{self, Path};
+use crate::animation::interpolate::transform::{IDENTITY, multiply};
 
 /// The most entries of a `values` or `keyTimes` list; a longer list
 /// makes the animation have no effect.
@@ -117,12 +118,28 @@ fn number_length(text: &str) -> usize {
 }
 
 /// The shortest text of a finite number (`0` for one that is not finite).
-fn number_text(v: f64) -> String {
+pub(super) fn number_text(v: f64) -> String {
     if v.is_finite() {
         format!("{v}")
     } else {
         "0".to_owned()
     }
+}
+
+/// The text of a length that is a fixed part and a percentage:
+/// `calc(Apx + B%)` (ADR 0049 section 4). [`parse_mixed`] reads it.
+pub fn mixed_text(px: f64, pct: f64) -> String {
+    format!("calc({}px + {}%)", number_text(px), number_text(pct))
+}
+
+/// The `(px, percent)` parts of the text that [`mixed_text`] writes; `None`
+/// for any other text or a part that is not finite.
+pub fn parse_mixed(text: &str) -> Option<(f64, f64)> {
+    let inner = text.trim().strip_prefix("calc(")?.strip_suffix(')')?;
+    let (px, pct) = inner.split_once(" + ")?;
+    let px: f64 = px.strip_suffix("px")?.parse().ok()?;
+    let pct: f64 = pct.strip_suffix('%')?.parse().ok()?;
+    (px.is_finite() && pct.is_finite()).then_some((px, pct))
 }
 
 /// The numbers of a list of lengths (`stroke-dasharray`, `points`): commas
@@ -222,22 +239,6 @@ impl TransformType {
     }
 }
 
-/// `a` then `b` as one matrix (`a` is applied last: the transform list
-/// `a b`).
-fn multiply(a: [f64; 6], b: [f64; 6]) -> [f64; 6] {
-    [
-        a[0] * b[0] + a[2] * b[1],
-        a[1] * b[0] + a[3] * b[1],
-        a[0] * b[2] + a[2] * b[3],
-        a[1] * b[2] + a[3] * b[3],
-        a[0] * b[4] + a[2] * b[5] + a[4],
-        a[1] * b[4] + a[3] * b[5] + a[5],
-    ]
-}
-
-/// The identity matrix.
-const IDENTITY: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
-
 /// One value of an animation, or the result at a progress.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Sampled {
@@ -246,7 +247,7 @@ pub(crate) enum Sampled {
     /// A length of a fixed part and a percentage (`calc(Apx + B%)`).
     Mixed { px: f64, pct: f64 },
     /// A color.
-    Color(Paint),
+    Color(AnimColor),
     /// A list of numbers.
     List(Vec<Num>),
     /// Path data.
@@ -254,7 +255,7 @@ pub(crate) enum Sampled {
     /// The components of one transform function, interpolated one by one
     /// (measured: a rotation about a moving centre interpolates the angle
     /// and the centre, `transform-rotate-different-centers`).
-    Comps(TransformType, [f64; 3]),
+    Components(TransformType, [f64; 3]),
     /// A transform as a matrix.
     Matrix([f64; 6]),
     /// A string.
@@ -266,13 +267,11 @@ impl Sampled {
     pub(crate) fn text(&self) -> String {
         match self {
             Sampled::Num(n) => n.text(),
-            Sampled::Mixed { px, pct } => {
-                format!("calc({}px + {}%)", number_text(*px), number_text(*pct))
-            }
+            Sampled::Mixed { px, pct } => mixed_text(*px, *pct),
             Sampled::Color(c) => c.text(),
             Sampled::List(list) => list.iter().map(Num::text).collect::<Vec<_>>().join(", "),
             Sampled::Path(p) => path::serialize(p),
-            Sampled::Comps(kind, v) => matrix_text(kind.matrix(*v)),
+            Sampled::Components(kind, v) => matrix_text(kind.matrix(*v)),
             Sampled::Matrix(m) => matrix_text(*m),
             Sampled::Text(t) => t.clone(),
         }
@@ -314,10 +313,10 @@ impl Sampled {
                 )
                 .collect::<Option<Vec<Num>>>()
                 .map(Sampled::List),
-            (Sampled::Matrix(a), Sampled::Matrix(b)) => Some(Sampled::Matrix(multiply(*a, *b))),
-            (Sampled::Comps(t, a), Sampled::Comps(u, b)) if t == u => {
-                Some(Sampled::Comps(*t, std::array::from_fn(|k| a[k] + b[k])))
-            }
+            (Sampled::Matrix(a), Sampled::Matrix(b)) => Some(Sampled::Matrix(multiply(a, b))),
+            (Sampled::Components(t, a), Sampled::Components(u, b)) if t == u => Some(
+                Sampled::Components(*t, std::array::from_fn(|k| a[k] + b[k])),
+            ),
             _ => None,
         }
     }
@@ -335,7 +334,7 @@ impl Sampled {
             Sampled::List(l) => Some(Sampled::List(
                 l.iter().map(|n| n.with_value(n.value * k)).collect(),
             )),
-            Sampled::Comps(t, v) => Some(Sampled::Comps(*t, v.map(|x| x * k))),
+            Sampled::Components(t, v) => Some(Sampled::Components(*t, v.map(|x| x * k))),
             _ => None,
         }
     }
@@ -345,7 +344,7 @@ impl Sampled {
     fn zero_like(&self) -> Option<Sampled> {
         match self {
             Sampled::Num(n) => Some(Sampled::Num(n.with_value(0.0))),
-            Sampled::Color(Paint::Rgba(_)) => Some(Sampled::Color(Paint::Rgba([0.0; 4]))),
+            Sampled::Color(AnimColor::Rgba(_)) => Some(Sampled::Color(AnimColor::Rgba([0.0; 4]))),
             Sampled::List(l) => Some(Sampled::List(l.iter().map(|n| n.with_value(0.0)).collect())),
             _ => None,
         }
@@ -403,9 +402,9 @@ fn lerp(start: &Sampled, end: &Sampled, t: f64) -> Option<Sampled> {
         (Sampled::Path(from), Sampled::Path(to)) if path::compatible(from, to) => {
             Some(Sampled::Path(path::lerp(from, to, t)))
         }
-        (Sampled::Comps(kind, from), Sampled::Comps(other, to)) if kind == other => {
+        (Sampled::Components(kind, from), Sampled::Components(other, to)) if kind == other => {
             let comps = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * t);
-            Some(Sampled::Comps(*kind, comps))
+            Some(Sampled::Components(*kind, comps))
         }
         _ => None,
     }
@@ -591,9 +590,9 @@ impl Function {
     ) -> Option<Sampled> {
         match self.items.first()? {
             Sampled::Num(_) => Num::parse(text?).map(Sampled::Num),
-            Sampled::Color(_) => Paint::parse(text?).map(Sampled::Color),
+            Sampled::Color(_) => AnimColor::parse(text?).map(Sampled::Color),
             Sampled::List(_) => number_list(text?).map(Sampled::List),
-            Sampled::Comps(..) => Some(Sampled::Matrix(
+            Sampled::Components(..) => Some(Sampled::Matrix(
                 text.and_then(parse_transform).unwrap_or(IDENTITY),
             )),
             _ => None,
@@ -632,15 +631,9 @@ impl Function {
             value = sum;
         }
         match value {
-            Sampled::Comps(kind, v) => Sampled::Matrix(kind.matrix(v)),
+            Sampled::Components(kind, v) => Sampled::Matrix(kind.matrix(v)),
             other => other,
         }
-    }
-
-    /// The text of the value at `progress` in the first repeat.
-    #[cfg(test)]
-    pub(crate) fn value_at(&self, progress: f64) -> String {
-        self.sample(progress, 0.0).text()
     }
 
     /// The value index and the place between it and the next one at the
@@ -686,7 +679,7 @@ fn index_of(s: f64, max: usize) -> usize {
 /// The value `text` of the attribute as a [`Sampled`]; `None` if invalid.
 fn parse_item(text: &str, kind: ValueKind<'_>) -> Option<Sampled> {
     match kind {
-        ValueKind::Transform(t) => t.components(text).map(|v| Sampled::Comps(t, v)),
+        ValueKind::Transform(t) => t.components(text).map(|v| Sampled::Components(t, v)),
         ValueKind::Set { valid, shape } | ValueKind::Animate { valid, shape, .. } => {
             parse_valued(text, valid, shape)
         }
@@ -699,7 +692,7 @@ fn parse_valued(text: &str, valid: &dyn Fn(&str) -> bool, shape: Shape) -> Optio
         return None;
     }
     match shape {
-        Shape::Color => Paint::parse(text).map(Sampled::Color),
+        Shape::Color => AnimColor::parse(text).map(Sampled::Color),
         Shape::NumberList => number_list(text).map(Sampled::List),
         Shape::Path => path::parse(text).map(|p| Sampled::Path(path::absolute(&p))),
         Shape::Scalar => {
@@ -731,9 +724,9 @@ fn items_of(a: &ValueAttributes<'_>, kind: ValueKind<'_>) -> Option<(Vec<Sampled
             let zero = match kind {
                 // The identity of the function: 0, and 1 for a scale.
                 ValueKind::Transform(TransformType::Scale) => {
-                    Sampled::Comps(TransformType::Scale, [1.0, 1.0, 0.0])
+                    Sampled::Components(TransformType::Scale, [1.0, 1.0, 0.0])
                 }
-                ValueKind::Transform(t) => Sampled::Comps(t, [0.0; 3]),
+                ValueKind::Transform(t) => Sampled::Components(t, [0.0; 3]),
                 _ => by.zero_like()?,
             };
             return finish(Some(vec![zero, by]), true);
@@ -744,14 +737,14 @@ fn items_of(a: &ValueAttributes<'_>, kind: ValueKind<'_>) -> Option<(Vec<Sampled
                 ValueKind::Animate { underlying, .. } => match underlying.and_then(parse) {
                     Some(start) => start,
                     None if matches!(to, Sampled::Color(_)) => {
-                        Sampled::Color(Paint::Rgba([0.0, 0.0, 0.0, 255.0]))
+                        Sampled::Color(AnimColor::Rgba([0.0, 0.0, 0.0, 255.0]))
                     }
                     None => to.zero_like()?,
                 },
                 ValueKind::Transform(TransformType::Scale) => {
-                    Sampled::Comps(TransformType::Scale, [1.0, 1.0, 0.0])
+                    Sampled::Components(TransformType::Scale, [1.0, 1.0, 0.0])
                 }
-                ValueKind::Transform(t) => Sampled::Comps(t, [0.0; 3]),
+                ValueKind::Transform(t) => Sampled::Components(t, [0.0; 3]),
                 ValueKind::Set { .. } => return None,
             };
             vec![start, to]
@@ -799,6 +792,13 @@ fn key_times(text: &str, count: usize, mode: CalcMode) -> Option<Vec<f64>> {
 mod tests {
     use super::*;
 
+    impl Function {
+        /// The text of the value at `progress` in the first repeat.
+        pub(crate) fn value_at(&self, progress: f64) -> String {
+            self.sample(progress, 0.0).text()
+        }
+    }
+
     fn any(_: &str) -> bool {
         true
     }
@@ -833,6 +833,19 @@ mod tests {
         assert_eq!(Num::parse("10 px"), None);
         assert_eq!(Num::parse("red"), None);
         assert_eq!(Num::parse("NaN"), None);
+    }
+
+    #[test]
+    fn mixed_lengths_round_trip() {
+        assert_eq!(mixed_text(12.5, 40.0), "calc(12.5px + 40%)");
+        assert_eq!(parse_mixed("calc(12.5px + 40%)"), Some((12.5, 40.0)));
+        assert_eq!(parse_mixed(" calc(-3px + 0.5%) "), Some((-3.0, 0.5)));
+        let (px, pct) = (1.0 / 3.0, 66.0 + 2.0 / 3.0);
+        assert_eq!(parse_mixed(&mixed_text(px, pct)), Some((px, pct)));
+        assert_eq!(parse_mixed("calc(5px+10%)"), None);
+        assert_eq!(parse_mixed("calc(5em + 10%)"), None);
+        assert_eq!(parse_mixed("calc(infpx + 10%)"), None);
+        assert_eq!(parse_mixed("10%"), None);
     }
 
     #[test]

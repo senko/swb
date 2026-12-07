@@ -18,9 +18,10 @@ use swb_css::{ComponentValue, Parser, parse_component_values};
 use crate::parse::color::parse_color;
 use crate::values::{Color, Rgba, named_color};
 
-/// A color value of an animation.
+/// A color value of an animation: not [`Color`], which the cascade
+/// computes, and not `SvgPaint`, the value of `fill` and `stroke`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Paint {
+pub(crate) enum AnimColor {
     /// Red, green, blue and alpha, each 0 to 255.
     Rgba([f64; 4]),
     /// The element's `color`.
@@ -30,10 +31,10 @@ pub(crate) enum Paint {
     Mix { current: f64, other: [f64; 4] },
 }
 
-impl Paint {
+impl AnimColor {
     /// `text` as a color; `None` for anything that is not one (see the
     /// module documentation).
-    pub(crate) fn parse(text: &str) -> Option<Paint> {
+    pub(crate) fn parse(text: &str) -> Option<AnimColor> {
         let tokens: Vec<ComponentValue> = parse_component_values(text);
         let mut p = Parser::new(&tokens);
         // A lone identifier must be a named color, `transparent` or
@@ -47,15 +48,15 @@ impl Paint {
         let color = parse_color(&mut p).ok()?;
         p.expect_exhausted().ok()?;
         Some(match color {
-            Color::CurrentColor => Paint::Current,
-            Color::Rgba(c) => Paint::from_rgba(c),
+            Color::CurrentColor => AnimColor::Current,
+            Color::Rgba(c) => AnimColor::from_rgba(c),
             // A `color()` or `lab()` value or a mix: its painted color.
-            other @ Color::Special(_) => Paint::from_rgba(other.resolve(Rgba::BLACK)),
+            other @ Color::Special(_) => AnimColor::from_rgba(other.resolve(Rgba::BLACK)),
         })
     }
 
-    fn from_rgba(c: Rgba) -> Paint {
-        Paint::Rgba([
+    fn from_rgba(c: Rgba) -> AnimColor {
+        AnimColor::Rgba([
             f64::from(c.r),
             f64::from(c.g),
             f64::from(c.b),
@@ -64,42 +65,44 @@ impl Paint {
     }
 
     /// The color between `self` and `other` at `t`.
-    pub(crate) fn lerp(self, other: Paint, t: f64) -> Paint {
+    pub(crate) fn lerp(self, other: AnimColor, t: f64) -> AnimColor {
         match (self, other) {
-            (Paint::Rgba(a), Paint::Rgba(b)) => {
-                Paint::Rgba(std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t))
+            (AnimColor::Rgba(a), AnimColor::Rgba(b)) => {
+                AnimColor::Rgba(std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t))
             }
-            (Paint::Current, Paint::Current) => Paint::Current,
+            (AnimColor::Current, AnimColor::Current) => AnimColor::Current,
             // The mix of `currentColor` and a color, resolved by the
             // cascade (a `color-mix()`).
-            (Paint::Current, Paint::Rgba(c)) => Paint::Mix {
+            (AnimColor::Current, AnimColor::Rgba(c)) => AnimColor::Mix {
                 current: 1.0 - t,
                 other: c,
             },
-            (Paint::Rgba(c), Paint::Current) => Paint::Mix {
+            (AnimColor::Rgba(c), AnimColor::Current) => AnimColor::Mix {
                 current: t,
                 other: c,
             },
-            (mix @ Paint::Mix { .. }, _) | (_, mix @ Paint::Mix { .. }) => mix,
+            (mix @ AnimColor::Mix { .. }, _) | (_, mix @ AnimColor::Mix { .. }) => mix,
         }
     }
 
     /// `self` plus `other`, each channel clamped to 255 (the sum of the
     /// animation sandwich); `None` if one is not a plain color.
-    pub(crate) fn sum(self, other: Paint) -> Option<Paint> {
+    pub(crate) fn sum(self, other: AnimColor) -> Option<AnimColor> {
         match (self, other) {
-            (Paint::Rgba(a), Paint::Rgba(b)) => Some(Paint::Rgba(std::array::from_fn(|k| {
-                (a[k] + b[k]).clamp(0.0, 255.0)
-            }))),
+            (AnimColor::Rgba(a), AnimColor::Rgba(b)) => {
+                Some(AnimColor::Rgba(std::array::from_fn(|k| {
+                    (a[k] + b[k]).clamp(0.0, 255.0)
+                })))
+            }
             _ => None,
         }
     }
 
     /// The color times `k` (for `accumulate`); `None` if it is not a plain
     /// color.
-    pub(crate) fn scaled(self, k: f64) -> Option<Paint> {
+    pub(crate) fn scaled(self, k: f64) -> Option<AnimColor> {
         match self {
-            Paint::Rgba(a) => Some(Paint::Rgba(a.map(|v| v * k))),
+            AnimColor::Rgba(a) => Some(AnimColor::Rgba(a.map(|v| v * k))),
             _ => None,
         }
     }
@@ -107,9 +110,9 @@ impl Paint {
     /// The text of the color for a declaration.
     pub(crate) fn text(self) -> String {
         match self {
-            Paint::Current => "currentcolor".to_owned(),
-            Paint::Rgba(c) => rgba_text(c),
-            Paint::Mix { current, other } => {
+            AnimColor::Current => "currentcolor".to_owned(),
+            AnimColor::Rgba(c) => rgba_text(c),
+            AnimColor::Mix { current, other } => {
                 let share = (current.clamp(0.0, 1.0) * 1e4).round() / 1e2;
                 format!(
                     "color-mix(in srgb, currentcolor {share}%, {})",
@@ -144,25 +147,25 @@ mod tests {
 
     #[test]
     fn parse_and_mix() {
-        let red = Paint::parse("red").unwrap();
-        let blue = Paint::parse("#00f").unwrap();
+        let red = AnimColor::parse("red").unwrap();
+        let blue = AnimColor::parse("#00f").unwrap();
         assert_eq!(red.lerp(blue, 0.5).text(), "rgba(128, 0, 128, 1)");
-        let transparent = Paint::parse("transparent").unwrap();
+        let transparent = AnimColor::parse("transparent").unwrap();
         assert_eq!(
             transparent.lerp(red, 0.5).text(),
             "rgba(128, 0, 0, 0.5019607843137255)"
         );
-        assert_eq!(Paint::parse("canvastext"), None);
-        assert_eq!(Paint::parse("none"), None);
-        assert_eq!(Paint::parse("url(#a) red"), None);
-        assert_eq!(Paint::parse("red blue"), None);
-        assert_eq!(Paint::parse("currentColor"), Some(Paint::Current));
+        assert_eq!(AnimColor::parse("canvastext"), None);
+        assert_eq!(AnimColor::parse("none"), None);
+        assert_eq!(AnimColor::parse("url(#a) red"), None);
+        assert_eq!(AnimColor::parse("red blue"), None);
+        assert_eq!(AnimColor::parse("currentColor"), Some(AnimColor::Current));
         assert_eq!(
-            Paint::Current.lerp(red, 0.25).text(),
+            AnimColor::Current.lerp(red, 0.25).text(),
             "color-mix(in srgb, currentcolor 75%, rgba(255, 0, 0, 1))"
         );
         assert_eq!(
-            red.sum(red).map(Paint::text).as_deref(),
+            red.sum(red).map(AnimColor::text).as_deref(),
             Some("rgba(255, 0, 0, 1)")
         );
     }

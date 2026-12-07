@@ -262,7 +262,10 @@ fn same_colors(a: &str, b: &str) -> bool {
         })
 }
 
-/// The text without its numbers, and the numbers.
+/// The text without its numbers, and the numbers. Not the same as
+/// `split_numbers` of `smil.rs`: a number here may start with `-` or `.`
+/// before a digit or a `.`, and its exponent is a lowercase `e` with an
+/// optional sign.
 fn split_numbers(text: &str) -> (String, Vec<f64>) {
     let mut skeleton = String::new();
     let mut numbers = Vec::new();

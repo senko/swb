@@ -45,7 +45,7 @@ pub const MAX_NODES: u32 = 32;
 pub type Matrix2 = [f64; 6];
 
 /// The identity matrix.
-const IDENTITY: Matrix2 = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+pub(crate) const IDENTITY: Matrix2 = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 /// The parts of a decomposed 2D matrix.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,7 +61,7 @@ pub struct Decomposed {
 }
 
 /// The product `m × n` (`n` applied first).
-fn multiply(m: &Matrix2, n: &Matrix2) -> Matrix2 {
+pub(crate) fn multiply(m: &Matrix2, n: &Matrix2) -> Matrix2 {
     [
         m[0] * n[0] + m[2] * n[1],
         m[1] * n[0] + m[3] * n[1],

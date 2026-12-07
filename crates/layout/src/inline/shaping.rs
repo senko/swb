@@ -244,7 +244,7 @@ fn same_font(a: &ComputedStyle, b: &ComputedStyle) -> bool {
 /// `font-variant-numeric` and `font-feature-settings`, in this order: a
 /// later setting of a feature wins, so `font-feature-settings` overrides
 /// the variants (CSS Fonts 4 section 6.12; measured in Chromium 148).
-fn style_features(style: &ComputedStyle) -> Vec<Feature> {
+pub(crate) fn style_features(style: &ComputedStyle) -> Vec<Feature> {
     style
         .font_variant_ligatures
         .features()

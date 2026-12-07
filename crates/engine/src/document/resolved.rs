@@ -159,6 +159,14 @@ impl DocumentState {
         )
     }
 
+    /// The value of the attribute `name` of `node` that a SMIL animation
+    /// sets now (ADR 0049); `None` if none does or the animations are
+    /// borrowed.
+    fn animated_attribute(&self, node: NodeId, name: &str) -> Option<String> {
+        let animations = self.animations.try_borrow().ok()?;
+        animations.smil().attribute(node, name).map(str::to_owned)
+    }
+
     /// The resolved value of `property` of an element inside inline SVG
     /// (no CSS box) where it differs from the computed style's: `transform`
     /// as a `matrix()`, and the geometry properties (`x`, `width`, `r`, ...)
@@ -185,10 +193,7 @@ impl DocumentState {
             if &**e.local_name() != "path" {
                 return None;
             }
-            let animations = self.animations.try_borrow().ok();
-            let animated = animations
-                .as_ref()
-                .and_then(|a| a.smil().attribute(node, "d").map(str::to_owned));
+            let animated = self.animated_attribute(node, "d");
             return Some(match animated.or_else(|| e.attr("d").map(str::to_owned)) {
                 Some(text) => swb_style::smil::computed_path(&text),
                 None => "none".to_owned(),
@@ -204,10 +209,7 @@ impl DocumentState {
             ),
             _ => return None,
         };
-        let animations = self.animations.try_borrow().ok();
-        let animated = animations
-            .as_ref()
-            .and_then(|a| a.smil().attribute(node, &name).map(str::to_owned));
+        let animated = self.animated_attribute(node, &name);
         let size = matches!(name.as_str(), "width" | "height" | "rx" | "ry");
         let css_size = match name.as_str() {
             "width" if !style.width.is_auto() => true,
@@ -293,17 +295,8 @@ fn resolve_percentages(text: &str, basis: f64) -> String {
     if let Some(pct) = t.strip_suffix('%').and_then(|n| n.parse::<f64>().ok()) {
         return format!("{}px", pct / 100.0 * basis);
     }
-    let mixed = t
-        .strip_prefix("calc(")
-        .and_then(|r| r.strip_suffix(')'))
-        .and_then(|r| r.split_once(" + "))
-        .and_then(|(px, pct)| {
-            let px = px.strip_suffix("px")?.parse::<f64>().ok()?;
-            let pct = pct.strip_suffix('%')?.parse::<f64>().ok()?;
-            Some(px + pct / 100.0 * basis)
-        });
-    match mixed {
-        Some(px) => format!("{px}px"),
+    match swb_style::smil::parse_mixed(t) {
+        Some((px, pct)) => format!("{}px", px + pct / 100.0 * basis),
         None => text.to_owned(),
     }
 }

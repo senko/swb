@@ -2,6 +2,7 @@
 //! shading of the border styles.
 
 use super::*;
+use swb_style::BorderStyle;
 
 fn border(widths: [f32; 4], colors: [Rgba; 4], style: BorderStyle, radius: f32) -> DisplayItem {
     DisplayItem::Border {

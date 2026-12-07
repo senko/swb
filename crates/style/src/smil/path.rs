@@ -155,14 +155,6 @@ pub(crate) fn parse(text: &str) -> Option<Path> {
     first.cmd.eq_ignore_ascii_case(&b'M').then_some(path)
 }
 
-fn num(v: f64) -> String {
-    if v.is_finite() {
-        format!("{v}")
-    } else {
-        "0".to_owned()
-    }
-}
-
 /// The text of a path as Chromium's computed `d` shows it: the letter and
 /// the numbers of each segment separated by single spaces.
 pub(crate) fn serialize(path: &[Seg]) -> String {
@@ -174,7 +166,7 @@ pub(crate) fn serialize(path: &[Seg]) -> String {
         out.push(char::from(seg.cmd));
         for v in seg.args.iter().take(arity(seg.cmd).unwrap_or(0)) {
             out.push(' ');
-            out.push_str(&num(*v));
+            out.push_str(&super::values::number_text(*v));
         }
     }
     out

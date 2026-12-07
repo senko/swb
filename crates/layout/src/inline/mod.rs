@@ -63,7 +63,7 @@ use crate::positioned::{StaticParent, placeholder};
 
 use overflow::{Cut, GroupText, Purpose};
 use shaping::{Piece, Run, snapped_width};
-pub(crate) use shaping::{ShapedText, shape as shape_ifc};
+pub(crate) use shaping::{ShapedText, shape as shape_ifc, style_features};
 
 /// The result of laying out an inline formatting context.
 pub(crate) struct InlineLayout {

@@ -7,11 +7,8 @@ one remainder."""
 
 import json
 
-from swbtools.hostile_cases.core import Page, case, doc, nest, virtual_run
+from swbtools.hostile_cases.core import RUNNING, Page, case, doc, nest, virtual_run
 from swbtools.paths import repo_root
-
-RUNNING = virtual_run(3000)
-"""Scripts and 3 s of virtual time."""
 
 FRAMES = ("--js", "--frame-loop-ms", "2000")
 """Scripts and 2 s of the window's frame loop in real time (painted frames)."""

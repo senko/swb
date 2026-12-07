@@ -1882,6 +1882,7 @@ equal.
 
 ### 19. Done in feature 4c
 
+(Feature 4c of M13, not step 4c of M17, which section 18 describes.)
 Feature 4c meets the frame budgets of the diagnosis (section 5) on videojs:
 the frame time maximum, the pointer move to frame p90 and the idle CPU with
 the marquee in view. A page at rest renders as before (snapshot byte-equal,

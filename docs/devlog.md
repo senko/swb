@@ -4,6 +4,24 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-07: M17 maintenance; end of M17
+
+- The owner looked at the clock in the GUI ("the clock runs great") and
+  accepted target 11.
+- Maintenance: two read-only reviews (60 items), one implementer session.
+  Duplicates merged where the copies were equal (animation element names,
+  the mixed length text, the matrix product, the font features of text,
+  the Bézier of the cull, layer and shape literals, the probe-row checks of
+  the tests); `paint/src/raster.rs` split (layers, geometry helpers);
+  clearer names; docs brought to the state after step 4. Copies that
+  differ in rounding or rules stay apart and are listed.
+- The tests got stricter: a stale departure row now fails
+  `svg_text_dash.rs` (two rows had become equal), and `m16_exit.rs` checks
+  `#[test]` as `m17_exit.rs` does.
+- Behaviour unchanged: snapshot of 390 files equal, all scores equal, the
+  hostile SVG and SMIL cases pass.
+- Next: M18, the racing game (target 12).
+
 ## 2026-12-07: M17 step 4, the exit test and the cost of the clock's frame
 
 - 4a (measurements): the clock in the GUI draws 60 frames per second without

@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use std::sync::Arc;
 
 use super::{BoxKind, Resolver, UsedBox, layout_px, number, px, rgba, snap};
+use crate::animation::interpolate::transform::{IDENTITY, multiply};
 use crate::properties::LonghandId;
 use crate::values::{
     Alignment, BackgroundBox, BackgroundRepeatKeyword, BackgroundSize, BoxSizing, ClipPath, Color,
@@ -428,9 +429,9 @@ pub(super) fn transform_of(style: &ComputedStyle, (w, h): (f32, f32)) -> String 
     if style.transform.is_empty() {
         return "none".to_owned();
     }
-    let mut m = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    let mut m = IDENTITY;
     for f in style.transform.iter() {
-        m = multiply(m, function_matrix(f, w, h));
+        m = multiply(&m, &function_matrix(f, w, h));
     }
     let parts: Vec<String> = m
         .iter()
@@ -483,18 +484,6 @@ fn sin_cos(deg: f64) -> (f64, f64) {
         };
     }
     deg.to_radians().sin_cos()
-}
-
-/// `a × b` for 2D matrices `[a, b, c, d, e, f]`.
-fn multiply(a: [f64; 6], b: [f64; 6]) -> [f64; 6] {
-    [
-        a[0] * b[0] + a[2] * b[1],
-        a[1] * b[0] + a[3] * b[1],
-        a[0] * b[2] + a[2] * b[3],
-        a[1] * b[2] + a[3] * b[3],
-        a[0] * b[4] + a[2] * b[5] + a[4],
-        a[1] * b[4] + a[3] * b[5] + a[5],
-    ]
 }
 
 // ----- Computed values -----

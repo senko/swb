@@ -9,10 +9,7 @@ video: with the default build each load fails at once; run them with a build tha
 feature `media` (`just build-media`, then `swbtools hostile --swb target/release/swb NAME...`)
 to decode and draw the frames."""
 
-from swbtools.hostile_cases.core import Page, case, doc, fixture, steps_args, virtual_run
-
-RUNNING = virtual_run(3000)
-"""Scripts and 3 s of virtual time: the selections and the events run."""
+from swbtools.hostile_cases.core import RUNNING, Page, case, doc, fixture, steps_args, virtual_run
 
 
 @case(

@@ -25,7 +25,8 @@ with its own style, `transform`, `opacity`, clip and hit shape. It draws
 with the commands of any shape: `Fill` and `Stroke` of a path, so that
 `fill`, `stroke`, `stroke-width`, dashes, `opacity`, transforms of the text
 and its ancestors, `viewBox` scaling and the clip of the `<svg>` work as for
-a path. No new display item and no new raster code exist.
+a path. No new display item exists; the raster change of this ADR is in
+"Resolution of strokes" (and the culling of step 4c, ADR 0044 section 18).
 
 The path is the outline of the glyphs. `swb_text` gets
 `FontContext::glyph_outline` (unhinted, in px, y down, with the synthetic
@@ -52,7 +53,7 @@ of the coverage.
   the spaces. The lists `x`, `y`, `dx` and `dy` of the element and of its
   `<tspan>`s give a character its own position; a list of a `<tspan>` starts at
   its first character, and the position of the innermost element wins.
-- **Shape** (`SvgContent::shaped`, called by `layout_sized` with the font
+- **Shape** (`SvgContent::with_text_shaped`, called by `layout_sized` with the font
   context of the layout). The content is copied with each text shaped: its
   advance, its outline with the origin at the pen position, and the
   ascent, descent and x-height of the primary font (rounded as for HTML
@@ -165,7 +166,9 @@ overhang of the ink of a glyph (italic `t`, `f`), swb's is the advance.
 - Text in inline SVG costs path rasterization, so the budgets of paths
   (ADR 0023) bound it; a page with many large glyphs is cut by the path work
   budget and the outline limit.
-- `SvgContent` is copied for each layout of a box that has text.
+- `SvgContent` is copied once per box tree for a box that has text
+  (`SvgContent::with_text_shaped`; the copy is the cache, ADR 0049 section 6).
+  The first version of this ADR copied it for each layout.
 - `Stroke` items of strokes wider than a pixel are made as outlines with
   finer curves: other targets with strokes of curves change by about a
   pixel of ink (`just snapshot`, roadmap M17 step 2 results).

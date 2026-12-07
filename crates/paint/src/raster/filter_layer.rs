@@ -118,15 +118,13 @@ impl Rasterizer<'_> {
                     // layer draws nothing that matters.
                     Some(None) => Region::new(vec![Rect::new(area.x, area.y, 1.0, 1.0)]),
                 };
-                self.layers.push(Layer {
-                    pixmap: Some(pixmap),
-                    direct: false,
-                    origin: (area.x as i32, area.y as i32),
-                    opacity: 1.0,
-                    kind: LayerKind::Filter(Box::new(layer)),
-                    rect_clip: false,
-                    drawn: true,
-                });
+                self.layers.push(Layer::new(
+                    Some(pixmap),
+                    false,
+                    (area.x as i32, area.y as i32),
+                    1.0,
+                    LayerKind::Filter(Box::new(layer)),
+                ));
             }
             None => self.layers.push(passthrough()),
         }
@@ -248,28 +246,12 @@ impl Rasterizer<'_> {
 /// A layer that draws its content directly (a group without painted
 /// steps, or one that did not fit into the budgets).
 fn passthrough() -> Layer {
-    Layer {
-        pixmap: None,
-        direct: true,
-        origin: (0, 0),
-        opacity: 1.0,
-        kind: LayerKind::Opacity,
-        rect_clip: false,
-        drawn: true,
-    }
+    Layer::new(None, true, (0, 0), 1.0, LayerKind::Opacity)
 }
 
 /// A layer that draws nothing (the group is not visible).
 fn hidden() -> Layer {
-    Layer {
-        pixmap: None,
-        direct: false,
-        origin: (0, 0),
-        opacity: 1.0,
-        kind: LayerKind::Opacity,
-        rect_clip: false,
-        drawn: true,
-    }
+    Layer::new(None, false, (0, 0), 1.0, LayerKind::Opacity)
 }
 
 /// `r` grown by `m` px on each side.

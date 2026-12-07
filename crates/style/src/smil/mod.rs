@@ -1,11 +1,16 @@
-//! SMIL animation of inline SVG (ADR 0049, M17 step 3a): `<animate>`,
-//! `<set>` and `<animateTransform>` with offset times.
+//! SMIL animation of inline SVG (ADR 0049, M17 steps 3a and 3b): `<animate>`,
+//! `<set>` and `<animateTransform>`, with offset times (step 3a), and with
+//! colors, lists, path data and the animation sandwich (`additive`,
+//! `accumulate`; step 3b).
 //!
 //! - `clock`: the time values of the timing attributes.
 //! - `timing`: the intervals of one animation element and the progress at
 //!   a time.
 //! - `values`: the animation function (`from`, `to`, `by`, `values`,
 //!   `keyTimes`, `calcMode`) and the text of the value at a progress.
+//! - `color`: the color values (`AnimColor`): the parse, the mix and the sum.
+//! - `path`: the path data of `d`: the parse, the interpolation of paths of
+//!   one shape and the text of the computed `d`.
 //! - `document`: [`SmilDocument`], the timelines of the `svg` elements and
 //!   the animated values of a document.
 //!
@@ -25,13 +30,14 @@
 //! (the time control of `SVGSVGElement`).
 
 mod clock;
+mod color;
 mod document;
-mod paint;
 mod path;
 mod timing;
 mod values;
 
-pub use document::{ElementValues, MAX_ANIMATIONS, SmilChanges, SmilDocument, is_smil_element};
+pub use document::{ElementValues, SmilChanges, SmilDocument, is_smil_element};
+pub use values::{mixed_text, parse_mixed};
 
 /// The computed value of the property `d` for the path data `text`, as
 /// Chromium's `getComputedStyle()` shows it (`path("M 10 10 L 50 10")`:

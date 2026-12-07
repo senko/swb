@@ -156,6 +156,30 @@ pub(super) struct ShapeGeometry {
     pub(super) text: Option<Arc<PlacedText>>,
 }
 
+impl ShapeGeometry {
+    /// A shape with this `path` (if it draws) and fill box, which takes part
+    /// in the box of the parent group.
+    fn shape(path: Option<Arc<SvgPath>>, bbox: Rect) -> Self {
+        ShapeGeometry {
+            path,
+            bbox,
+            contributes: true,
+            text: None,
+        }
+    }
+
+    /// A shape that draws nothing and does not take part in the box of the
+    /// parent group; `bbox` is its box.
+    fn nothing(bbox: Rect) -> Self {
+        ShapeGeometry {
+            path: None,
+            bbox,
+            contributes: false,
+            text: None,
+        }
+    }
+}
+
 /// What the pass over the nodes found out about each node.
 #[derive(Clone)]
 struct Resolved {
@@ -949,28 +973,14 @@ pub(super) fn shape_geometry(geometry: &Geometry, viewport: Viewport) -> ShapeGe
     // the document when the content was built.
     let mut budget = 16;
     let point_box = |p: Point| Rect::new(p.x, p.y, 0.0, 0.0);
-    let nothing = |bbox: Rect| ShapeGeometry {
-        path: None,
-        bbox,
-        contributes: false,
-        text: None,
-    };
     let finite = |v: f32| if v.is_finite() { v.max(0.0) } else { 0.0 };
     match geometry {
-        Geometry::Path(p) => ShapeGeometry {
-            path: Some(Arc::clone(p)),
-            bbox: p.fill_bounds().unwrap_or_default(),
-            contributes: true,
-            text: None,
-        },
-        Geometry::Point(Some(p)) => ShapeGeometry {
-            path: None,
-            bbox: point_box(*p),
-            contributes: true,
-            text: None,
-        },
+        Geometry::Path(p) => {
+            ShapeGeometry::shape(Some(Arc::clone(p)), p.fill_bounds().unwrap_or_default())
+        }
+        Geometry::Point(Some(p)) => ShapeGeometry::shape(None, point_box(*p)),
         // The pieces of a text are placed by `text_geometry`.
-        Geometry::Text(_) | Geometry::Point(None) => nothing(Rect::default()),
+        Geometry::Text(_) | Geometry::Point(None) => ShapeGeometry::nothing(Rect::default()),
         Geometry::Rect {
             x,
             y,
@@ -984,18 +994,16 @@ pub(super) fn shape_geometry(geometry: &Geometry, viewport: Viewport) -> ShapeGe
             let (w, h) = (finite(corner.x), finite(corner.y));
             let bbox = Rect::new(origin.x, origin.y, w, h);
             if !(w > 0.0 && h > 0.0) {
-                return nothing(bbox);
+                return ShapeGeometry::nothing(bbox);
             }
             // SVG 2 §10.2: `auto` takes the other radius; both are
             // clamped to half the size.
             let (rx, ry) = radii(rx.as_ref(), ry.as_ref(), viewport);
             let (rx, ry) = (rx.min(w / 2.0), ry.min(h / 2.0));
-            ShapeGeometry {
-                path: path::rect_path(bbox, rx, ry, &mut budget).map(Arc::new),
+            ShapeGeometry::shape(
+                path::rect_path(bbox, rx, ry, &mut budget).map(Arc::new),
                 bbox,
-                contributes: true,
-                text: None,
-            }
+            )
         }
         Geometry::Circle { cx, cy, r } => {
             let c = resolve_point(cx, cy, size);
@@ -1016,12 +1024,7 @@ pub(super) fn shape_geometry(geometry: &Geometry, viewport: Viewport) -> ShapeGe
                 (to.x - from.x).abs(),
                 (to.y - from.y).abs(),
             );
-            ShapeGeometry {
-                path: path::line_path(from, to, &mut budget).map(Arc::new),
-                bbox,
-                contributes: true,
-                text: None,
-            }
+            ShapeGeometry::shape(path::line_path(from, to, &mut budget).map(Arc::new), bbox)
         }
     }
 }
@@ -1046,17 +1049,10 @@ fn radii(
 fn ellipse(c: Point, rx: f32, ry: f32, budget: &mut usize) -> ShapeGeometry {
     let bbox = Rect::new(c.x - rx, c.y - ry, 2.0 * rx, 2.0 * ry);
     if !(rx > 0.0 && ry > 0.0) {
-        return ShapeGeometry {
-            path: None,
-            bbox: Rect::new(c.x, c.y, 0.0, 0.0),
-            contributes: false,
-            text: None,
-        };
+        return ShapeGeometry::nothing(Rect::new(c.x, c.y, 0.0, 0.0));
     }
-    ShapeGeometry {
-        path: path::ellipse_path(c.x, c.y, rx, ry, budget).map(Arc::new),
+    ShapeGeometry::shape(
+        path::ellipse_path(c.x, c.y, rx, ry, budget).map(Arc::new),
         bbox,
-        contributes: true,
-        text: None,
-    }
+    )
 }

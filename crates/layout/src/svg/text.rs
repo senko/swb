@@ -40,13 +40,14 @@ use std::sync::Arc;
 
 use swb_dom::{ElementData, NodeId, ns};
 use swb_style::{ComputedStyle, DominantBaseline, LengthPercentage, SpaceCollapse, TextAnchor};
-use swb_text::{Feature, FontContext, FontId, GlyphId, OutlineSegment, ShapeOptions};
+use swb_text::{FontContext, FontId, GlyphId, OutlineSegment, ShapeOptions};
 
 use super::draw::Viewport;
 use super::path::{PathSegment, SvgPath};
 use super::{Builder, parse_length};
 use crate::fonts;
 use crate::geom::{Point, Rect};
+use crate::inline::style_features;
 
 /// The most characters of the `<text>` elements of one document.
 pub(crate) const MAX_TEXT_CHARS: usize = 50_000;
@@ -152,18 +153,6 @@ impl TextBlock {
     }
 }
 
-/// The features of a style, as HTML text shapes them.
-fn features(style: &ComputedStyle) -> Vec<Feature> {
-    style
-        .font_variant_ligatures
-        .features()
-        .into_iter()
-        .chain(style.font_variant_numeric.features())
-        .chain(style.font_feature_settings.iter().copied())
-        .map(|(tag, value)| Feature::from_setting(tag, value))
-        .collect()
-}
-
 fn shape_piece(
     fonts: &mut FontContext,
     piece: &Piece,
@@ -191,7 +180,7 @@ fn shape_piece(
     if size <= 0.0 {
         return shaped;
     }
-    let features = features(style);
+    let features = style_features(style);
     let options = ShapeOptions {
         features: &features,
         ..ShapeOptions::default()
@@ -257,7 +246,7 @@ fn add_outline(
 }
 
 /// How far `dominant-baseline` moves the baseline down, for a piece.
-fn baseline_shift(baseline: DominantBaseline, piece: &Shaped) -> f32 {
+fn dominant_baseline_offset(baseline: DominantBaseline, piece: &Shaped) -> f32 {
     match baseline {
         DominantBaseline::Middle => piece.x_height / 2.0,
         DominantBaseline::Central => (piece.ascent - piece.descent) / 2.0,
@@ -286,7 +275,7 @@ pub(super) fn place(block: &TextBlock, style: &ComputedStyle, viewport: Viewport
             bbox: None,
         };
     };
-    let shift = baseline_shift(style.dominant_baseline, first);
+    let shift = dominant_baseline_offset(style.dominant_baseline, first);
     let at = |v: &Option<LengthPercentage>, basis: f32| v.as_ref().map(|v| v.resolve(basis));
     let mut pen = Point::default();
     let mut chunk = (0_usize, 0.0_f32);

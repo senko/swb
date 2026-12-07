@@ -118,7 +118,7 @@ fn run_fixture(name: &str, javascript: bool, seed: u64) -> Option<usize> {
                 // page does not change between the renders.
                 p.set_clock(PageClock::new(
                     ClockMode::Virtual,
-                    Some(1_796_390_688_000.0),
+                    Some(common::CLOCK_NOW_MS),
                 ));
             }
         })?;

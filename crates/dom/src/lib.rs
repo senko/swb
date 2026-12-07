@@ -74,6 +74,6 @@ pub use transplant::{Placed, Subtree, SubtreeSize};
 pub use tree::{
     Attribute, Children, Descendants, Document, ElementData, Limits, MAX_NODES, MAX_TEXT_BYTES,
     Node, NodeData, NodeId, QuirksMode, ShadowRootData, ShadowRootMode, SlotAssignment,
-    is_html_whitespace,
+    is_html_whitespace, is_svg_animation_element,
 };
 pub use work::{ArenaWork, DeadIds, WORK_PER_CHECK};

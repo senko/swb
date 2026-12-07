@@ -3,6 +3,7 @@ use super::transform_layer::{grid_area, transform_scale, transform_size};
 use super::*;
 use crate::display_list::DisplayList;
 use crate::group_bounds::transform_ends;
+use crate::image::MAX_DIMENSION;
 
 #[test]
 fn blit_blends_and_clips() {

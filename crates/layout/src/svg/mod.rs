@@ -127,16 +127,16 @@ pub struct SvgContent {
     /// The groups and shapes in paint order.
     nodes: Vec<Node>,
     /// True if a shape is a `<text>`: layout shapes its characters
-    /// ([`SvgContent::shaped`]).
+    /// ([`SvgContent::with_text_shaped`]).
     has_text: bool,
     /// The content with its text shaped, made by the first
-    /// [`SvgContent::shaped`] of a layout: the box of an `<svg>` is laid
+    /// [`SvgContent::with_text_shaped`] of a layout: the box of an `<svg>` is laid
     /// out more than once in some layouts (a flex item is measured, then
     /// placed), and its text is shaped once.
     shaped: ShapedCache,
 }
 
-/// The cache of [`SvgContent::shaped`]: a copy of the content does not
+/// The cache of [`SvgContent::with_text_shaped`]: a copy of the content does not
 /// copy it, and two contents compare equal whatever their caches hold.
 #[derive(Debug, Default)]
 struct ShapedCache(std::sync::OnceLock<Arc<SvgContent>>);
@@ -217,7 +217,7 @@ impl SvgContent {
     /// layout of the box; the first call of a box tree shapes, the others
     /// get the same copy. Each layout builds a new box tree, so a new font
     /// gives new glyphs.
-    pub(crate) fn shaped(
+    pub(crate) fn with_text_shaped(
         content: &Arc<SvgContent>,
         fonts: &mut swb_text::FontContext,
     ) -> Arc<SvgContent> {
@@ -912,10 +912,7 @@ impl Builder<'_> {
         // An animated geometry attribute of a SMIL animation replaces the
         // attribute (in the copy of a `use` too: the copy is the element).
         let smil = self.smil;
-        let length = |name: &str| {
-            let animated = smil.and_then(|s| s.attribute(node, name));
-            parse_length(animated.or_else(|| e.attr(name))?, font_size)
-        };
+        let length = |name: &str| parse_length(animated_attr(smil, node, e, name)?, font_size);
         let zero = || LengthPercentage::ZERO;
         let size = |name: &str| {
             length(name)
@@ -1056,10 +1053,8 @@ fn animated_attr<'a>(
 /// The `calc(Apx + B%)` that a SMIL animation makes between a length and a
 /// percentage (ADR 0049 section 4); `None` for any other text.
 fn parse_mixed_length(text: &str) -> Option<LengthPercentage> {
-    let inner = text.trim().strip_prefix("calc(")?.strip_suffix(')')?;
-    let (px, pct) = inner.split_once(" + ")?;
-    let px: f32 = px.strip_suffix("px")?.parse().ok()?;
-    let pct: f32 = pct.strip_suffix('%')?.parse().ok()?;
+    let (px, pct) = swb_style::smil::parse_mixed(text)?;
+    let (px, pct) = (px as f32, pct as f32);
     (px.is_finite() && pct.is_finite()).then(|| {
         LengthPercentage::Calc(Arc::new(swb_style::ComputedCalc::Sum(vec![
             swb_style::ComputedCalc::Px(crate::geom::clamp_length(px)),

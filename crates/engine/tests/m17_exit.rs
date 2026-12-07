@@ -465,7 +465,7 @@ mod item7_smil {
         ("crates/style/src/smil/values.rs", "colors_lists_and_paths"),
         ("crates/style/src/smil/values.rs", "sums_and_accumulation"),
         ("crates/style/src/smil/values.rs", "set_values"),
-        ("crates/style/src/smil/paint.rs", "parse_and_mix"),
+        ("crates/style/src/smil/color.rs", "parse_and_mix"),
         (
             "crates/style/src/smil/document/tests.rs",
             "the_later_begin_wins",
@@ -790,10 +790,10 @@ mod guards {
     /// An entry of the step 1 list of hostile cases (roadmap, "Step 1 results"), the cases that
     /// check it (function names of `smil.py`, `svg_text.py` or a test name), and, for an entry
     /// that no case checks, the reason and the test or backlog line that covers it.
-    pub(super) struct Entry {
-        pub(super) text: &'static str,
-        pub(super) cases: &'static [&'static str],
-        pub(super) reason: &'static str,
+    struct Entry {
+        text: &'static str,
+        cases: &'static [&'static str],
+        reason: &'static str,
     }
 
     const fn e(text: &'static str, cases: &'static [&'static str], reason: &'static str) -> Entry {
@@ -805,7 +805,7 @@ mod guards {
     }
 
     /// The step 1 list, entry by entry (35 entries; some lines of the roadmap list several).
-    pub(super) const HOSTILE_LIST: &[Entry] = &[
+    const HOSTILE_LIST: &[Entry] = &[
         // Many.
         e(
             "10,000 <animate> on one attribute of one element",
@@ -996,5 +996,20 @@ mod guards {
             "the list changed: update the table and the docs"
         );
         assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
+
+    /// The probe tool serves its own copy of the clock's script (`tools/probes/earth-clock.js`,
+    /// the `files` of `smil-clock.json` and of the hostile cases), so that it does not depend on
+    /// the fixture, whose file has the name of a content hash. The two must not drift: the copy
+    /// is the script of the committed fixture.
+    #[test]
+    fn the_probe_copy_of_the_clock_script_is_the_fixtures_script() {
+        let copy = read("tools/probes/earth-clock.js");
+        let fixture = read("fixtures/js/senko-clock/files/e7f5c3a1c0b2befc.js");
+        assert!(
+            copy == fixture,
+            "tools/probes/earth-clock.js differs from the script of fixtures/js/senko-clock: copy \
+             the fixture's file again"
+        );
     }
 }

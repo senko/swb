@@ -800,8 +800,36 @@ mod guards {
     /// Whether `source` defines the test `name` (a Rust function or a Python test): a line that
     /// starts with `fn NAME(` or `def NAME(`, after its indent and the qualifiers `pub`,
     /// `pub(crate)`, `pub(super)`, `async`, `const` and `unsafe`. The name in a comment or a
-    /// string does not count.
+    /// string does not count. A Rust function must also be a test that runs: the attributes
+    /// and comments right above it have `#[test]` and no `#[ignore]` (a test that lost its
+    /// attribute would leave its map pointing at nothing that runs). Copied from
+    /// `crates/engine/tests/m17_exit.rs`.
     fn defines(file: &str, source: &str, name: &str) -> bool {
+        let python = std::path::Path::new(file)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("py"));
+        let lines: Vec<&str> = source.lines().collect();
+        lines
+            .iter()
+            .enumerate()
+            .any(|(i, line)| heads(line, name, python) && (python || runs_as_test(&lines[..i])))
+    }
+
+    /// Whether the attributes and comments at the end of `above` (the lines above a function)
+    /// mark it as a test that runs: `#[test]` and no `#[ignore]`.
+    fn runs_as_test(above: &[&str]) -> bool {
+        let marks: Vec<&str> = above
+            .iter()
+            .rev()
+            .map(|l| l.trim())
+            .take_while(|l| l.starts_with("#[") || l.starts_with("//"))
+            .collect();
+        marks.iter().any(|l| l.starts_with("#[test]"))
+            && !marks.iter().any(|l| l.starts_with("#[ignore"))
+    }
+
+    /// Whether `line` starts the definition of `name` (`fn NAME(`, or `def NAME(` in Python).
+    fn heads(line: &str, name: &str, python: bool) -> bool {
         const QUALIFIERS: [&str; 6] = [
             "pub(crate) ",
             "pub(super) ",
@@ -810,21 +838,16 @@ mod guards {
             "const ",
             "unsafe ",
         ];
-        let head = if std::path::Path::new(file)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("py"))
-        {
+        let head = if python {
             format!("def {name}(")
         } else {
             format!("fn {name}(")
         };
-        source.lines().any(|line| {
-            let mut rest = line.trim_start();
-            while let Some(stripped) = QUALIFIERS.iter().find_map(|q| rest.strip_prefix(q)) {
-                rest = stripped;
-            }
-            rest.starts_with(&head)
-        })
+        let mut rest = line.trim_start();
+        while let Some(stripped) = QUALIFIERS.iter().find_map(|q| rest.strip_prefix(q)) {
+            rest = stripped;
+        }
+        rest.starts_with(&head)
     }
 
     /// Each test that a map names is defined in its file, and each file exists.

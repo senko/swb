@@ -98,6 +98,11 @@ pub(crate) fn html_response(request: &Request, status: u16, body: Vec<u8>) -> Re
 /// The URL of the page that [`OnePage`] serves.
 pub(crate) const CASE_PAGE: &str = "file:///case.html";
 
+/// The time of the replays of the clock page (`senko-clock`), in ms since
+/// the Unix epoch (`--now` of the frame-loop measurements): 2026-12-04
+/// 13:24:48 UTC.
+pub(crate) const CLOCK_NOW_MS: f64 = 1_796_390_688_000.0;
+
 /// A fetcher that serves one page at [`CASE_PAGE`]; other URLs get a 404, and
 /// `data:` URLs are fetched if the page was made `with_data_urls`.
 pub(crate) struct OnePage {

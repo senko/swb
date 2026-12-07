@@ -49,7 +49,7 @@ use serde_json::Value;
 use swb_engine::{ClockMode, Page, PageClock, Pixmap, TimeZone, Url};
 use swb_net::{Fetcher, NetError, Request, Response};
 
-use common::probe_rows::{area_of, ink_in, load_cases, number, viewport_of};
+use common::probe_rows::{self, load_cases, viewport_of};
 use common::{CASE_PAGE, answer, html_response, new_page, on_page_threads, repo_root};
 
 /// The largest difference of a number of a `js` row: times, dash offsets
@@ -70,11 +70,15 @@ const BOX_TOLERANCE: f64 = 1.05;
 /// `motion-t61`), the same with and without SMIL.
 const INK_TOLERANCE: f64 = 0.015;
 
+/// The smallest allowed difference of ink, in pixels of full ink.
+const INK_FLOOR: f64 = 0.5;
+
 /// The largest difference of one channel at a point.
 const PIXEL_TOLERANCE: i32 = 64;
 
 /// The points of `pixels` rows where swb departs from Chromium: (case,
-/// point, why).
+/// point, why). The point is not compared; a point that is equal now fails
+/// the test.
 const PIXEL_DEPARTURES: &[(&str, [i64; 2], &str)] = &[
     (
         "first-view-capture-time",
@@ -223,7 +227,7 @@ fn open(case: &Value, results: &Value) -> Page {
     let mut page = new_page(Arc::new(site), 2, viewport_of(results));
     page.set_javascript(true);
     let now = case["now"].as_str().map(|now| {
-        let parsed = chrono_ms(now);
+        let parsed = iso_utc_ms(now);
         assert!(parsed.is_some(), "the case's `now` is an ISO time: {now}");
         parsed.unwrap_or_default()
     });
@@ -246,7 +250,7 @@ fn open(case: &Value, results: &Value) -> Page {
 }
 
 /// The milliseconds since the Unix epoch of a UTC time `YYYY-MM-DDTHH:MM:SS(.fff)Z`.
-fn chrono_ms(text: &str) -> Option<f64> {
+fn iso_utc_ms(text: &str) -> Option<f64> {
     let (date, time) = text.strip_suffix('Z')?.split_once('T')?;
     let mut date_parts = date.split('-').map(|part| part.parse::<i64>().ok());
     let (year, month, day) = (
@@ -270,6 +274,11 @@ fn chrono_ms(text: &str) -> Option<f64> {
 }
 
 /// The numbers and the other text of `s`: numbers become `#` in the text.
+/// Not the same as `split_numbers` of `css_small_features.rs` and
+/// `common/media_probe.rs`: a number here starts with a digit, a digit after
+/// `-` or a digit after `.`, and has an exponent of `e` or `E` with digits or
+/// a `-` after it (no `+`); the others differ in these rules, so the three
+/// stay apart.
 fn split_numbers(s: &str) -> (String, Vec<f64>) {
     let mut text = String::new();
     let mut numbers = Vec::new();
@@ -378,82 +387,6 @@ fn same_text(x: &str, y: &str, boxes: bool) -> bool {
         })
 }
 
-/// The failure of an `ink` row.
-fn ink_row(case: &str, row: usize, pixmap: &Pixmap, result: &Value) -> Option<String> {
-    let want = number(&result["ink"]);
-    let (ink, bbox) = ink_in(pixmap, area_of(result));
-    let mut ok = (ink - want).abs() <= (INK_TOLERANCE * want).max(0.5);
-    let want_box: Option<Vec<i64>> = result["bbox"]
-        .as_array()
-        .map(|b| b.iter().map(|v| v.as_i64().unwrap()).collect());
-    match (&bbox, &want_box) {
-        (None, None) => {}
-        (Some(got), Some(want)) => {
-            let edges = |r: &[i64]| [r[0], r[1], r[0] + r[2], r[1] + r[3]];
-            let got: Vec<i64> = got.iter().map(|v| i64::from(*v)).collect();
-            ok &= edges(&got)
-                .iter()
-                .zip(edges(want))
-                .all(|(a, b)| (a - b).abs() <= 1);
-        }
-        _ => ok = false,
-    }
-    (!ok).then(|| {
-        format!(
-            "{case} #{row} ink: swb {ink:.2} {bbox:?}, Chromium {want:.2} {:?}",
-            result["bbox"]
-        )
-    })
-}
-
-/// The failure of a `pixels` row.
-#[allow(clippy::cast_possible_truncation)]
-fn pixels_row(case: &str, row: usize, pixmap: &Pixmap, result: &Value) -> Option<String> {
-    let area = area_of(result);
-    let (left, top) = (area[0].round() as i64, area[1].round() as i64);
-    let points = result["points"].as_array().unwrap();
-    let want = result["pixels"].as_array().unwrap();
-    let mut bad = Vec::new();
-    for (point, want) in points.iter().zip(want) {
-        let (px, py) = (point[0].as_i64().unwrap(), point[1].as_i64().unwrap());
-        if PIXEL_DEPARTURES
-            .iter()
-            .any(|d| d.0 == case && d.1 == [px, py])
-        {
-            continue;
-        }
-        let x = left + px;
-        let y = top + py;
-        let got = match (u32::try_from(x), u32::try_from(y)) {
-            (Ok(x), Ok(y)) => common::rgb(pixmap, x, y),
-            _ => (255, 255, 255),
-        };
-        let got = [i32::from(got.0), i32::from(got.1), i32::from(got.2)];
-        let want: Vec<i32> = want
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_i64().unwrap() as i32)
-            .collect();
-        if got
-            .iter()
-            .zip(&want)
-            .any(|(a, b)| (a - b).abs() > PIXEL_TOLERANCE)
-        {
-            bad.push(format!("{point} swb {got:?} Chromium {want:?}"));
-        }
-    }
-    (!bad.is_empty()).then(|| {
-        let shown: Vec<String> = bad.iter().take(6).cloned().collect();
-        format!(
-            "{case} #{row} pixels: {} of {} points differ: {}",
-            bad.len(),
-            points.len(),
-            shown.join("; ")
-        )
-    })
-}
-
 /// The failures of one case.
 fn run_case(case: &Value, results: &Value) -> Vec<String> {
     let name = case["name"].as_str().unwrap();
@@ -461,6 +394,8 @@ fn run_case(case: &Value, results: &Value) -> Vec<String> {
     let rows = results["results"].as_array().unwrap();
     let mut failures = Vec::new();
     let mut shot: Option<Pixmap> = None;
+    // For each of `PIXEL_DEPARTURES`: whether a row of this case differs at it.
+    let mut departing = vec![false; PIXEL_DEPARTURES.len()];
     for (row, result) in rows.iter().enumerate() {
         let failure = match result["kind"].as_str().unwrap() {
             "js" => {
@@ -479,14 +414,38 @@ fn run_case(case: &Value, results: &Value) -> Vec<String> {
             kind @ ("ink" | "pixels") => {
                 let pixmap = shot.get_or_insert_with(|| page.screenshot(true).unwrap());
                 if kind == "ink" {
-                    ink_row(name, row, pixmap, result)
+                    probe_rows::ink_row(name, row, pixmap, result, INK_TOLERANCE, INK_FLOOR)
                 } else {
-                    pixels_row(name, row, pixmap, result)
+                    for (i, d) in PIXEL_DEPARTURES.iter().enumerate() {
+                        // The departure still differs in this row.
+                        let differs = d.0 == name
+                            && probe_rows::pixels_row(name, row, pixmap, result, |point, _| {
+                                (point == d.1).then_some(PIXEL_TOLERANCE)
+                            })
+                            .is_some();
+                        departing[i] |= differs;
+                    }
+                    probe_rows::pixels_row(name, row, pixmap, result, |point, _| {
+                        let departs = PIXEL_DEPARTURES.iter().any(|d| d.0 == name && d.1 == point);
+                        (!departs).then_some(PIXEL_TOLERANCE)
+                    })
                 }
             }
             other => Some(format!("{name} #{row}: unknown kind {other}")),
         };
         failures.extend(failure);
+    }
+    // A point of the list that no row of the case has, or that is equal to
+    // Chromium's in every row that has it: the list is out of date.
+    for (d, _) in PIXEL_DEPARTURES
+        .iter()
+        .zip(&departing)
+        .filter(|(d, departing)| d.0 == name && !**departing)
+    {
+        failures.push(format!(
+            "{name}: the pixel departure {:?} is equal to Chromium's now or is not a point of the case; remove it from PIXEL_DEPARTURES ({})",
+            d.1, d.2
+        ));
     }
     failures
 }

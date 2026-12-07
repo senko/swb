@@ -20,6 +20,7 @@
 use std::cell::Cell;
 
 use swb_layout::Rect;
+use swb_layout::bezier::at_f32;
 use swb_style::FillRule;
 
 use super::REGION_SLACK;
@@ -162,20 +163,12 @@ fn cut(segments: impl Iterator<Item = Segment>, pieces: &[Rect], reach: f32) -> 
                 close(&mut lines, start, current);
                 // A point alone is a line without length (a cap draws
                 // around it).
-                lines.push(Line {
-                    a: p,
-                    b: p,
-                    error: 0.0,
-                });
+                lines.push(chord(p, p));
                 start = Some(p);
                 current = p;
             }
             Segment::Line(p) => {
-                lines.push(Line {
-                    a: current,
-                    b: p,
-                    error: 0.0,
-                });
+                lines.push(chord(current, p));
                 current = p;
             }
             Segment::Quad(c, p) => {
@@ -242,11 +235,7 @@ fn hull(points: &[Xy]) -> Line {
 /// Adds the line that closes the subpath from `current` back to `start`.
 fn close(lines: &mut Vec<Line>, start: Option<Xy>, current: Xy) {
     if let Some(start) = start.filter(|s| *s != current) {
-        lines.push(Line {
-            a: current,
-            b: start,
-            error: 0.0,
-        });
+        lines.push(chord(current, start));
     }
 }
 
@@ -266,21 +255,15 @@ fn curve(lines: &mut Vec<Line>, points: &[Xy], n: u32, error: f32) {
     }
 }
 
-/// The point of the Bézier curve with control `points` at `t` (de
-/// Casteljau).
+/// The point of the quadratic or cubic Bézier curve with control `points`
+/// (3 or 4) at `t`.
 fn bezier(points: &[Xy], t: f32) -> Xy {
-    let mut work = [(0.0f32, 0.0f32); 4];
-    for (slot, p) in work.iter_mut().zip(points) {
-        *slot = *p;
+    let (mut x, mut y) = ([0.0f32; 4], [0.0f32; 4]);
+    for ((x, y), p) in x.iter_mut().zip(y.iter_mut()).zip(points) {
+        (*x, *y) = *p;
     }
     let count = points.len().min(4);
-    for level in (1..count).rev() {
-        for i in 0..level {
-            let (a, b) = (work[i], work[i + 1]);
-            work[i] = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
-        }
-    }
-    work[0]
+    (at_f32(&x[..count], t), at_f32(&y[..count], t))
 }
 
 fn add(a: Xy, b: Xy) -> Xy {

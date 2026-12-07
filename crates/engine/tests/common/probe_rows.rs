@@ -1,11 +1,11 @@
 //! The rows of the Chromium probe cases that several engine tests check
 //! (`cascade_layers.rs`, `container_queries.rs`, `css_small_features.rs`,
 //! `shadow_rendering.rs`, `top_layer.rs`, `backdrop_filter.rs`,
-//! `inline_alignment.rs`, `svg_text_dash.rs`, `smil.rs`): `ink` areas,
-//! `boxes` rows (border boxes, within a tolerance),
-//! `style` rows (computed values), and the loading of a probe file with
-//! Chromium's answers. Each test keeps its own `js` and `pixels` rows and its
-//! lists of departures.
+//! `inline_alignment.rs`, `clip_path.rs`, `svg_text_dash.rs`, `smil.rs`): `ink`
+//! areas and `ink` rows, `pixels` rows, `boxes` rows (border boxes, within a
+//! tolerance), `style` rows (computed values), and the loading of a probe
+//! file with Chromium's answers. Each test keeps its own `js` rows, its
+//! tolerances and its lists of departures.
 
 // Test helpers unwrap too.
 #![allow(clippy::unwrap_used)]
@@ -221,4 +221,91 @@ pub(crate) fn ink_in(pixmap: &Pixmap, area: [f64; 4]) -> (f64, Option<[i32; 4]>)
 pub(crate) fn area_of(result: &Value) -> [f64; 4] {
     let a = result["area"].as_array().unwrap();
     [number(&a[0]), number(&a[1]), number(&a[2]), number(&a[3])]
+}
+
+/// The failure of an `ink` row: swb's ink within `tolerance` (relative to
+/// Chromium's, but at least `floor`, in pixels of full ink), and each edge of
+/// the box of the ink within 1 px.
+pub(crate) fn ink_row(
+    case: &str,
+    row: usize,
+    pixmap: &Pixmap,
+    result: &Value,
+    tolerance: f64,
+    floor: f64,
+) -> Option<String> {
+    let want = number(&result["ink"]);
+    let (ink, bbox) = ink_in(pixmap, area_of(result));
+    let mut ok = (ink - want).abs() <= (tolerance * want).max(floor);
+    let want_box: Option<Vec<i64>> = result["bbox"]
+        .as_array()
+        .map(|b| b.iter().map(|v| v.as_i64().unwrap()).collect());
+    match (&bbox, &want_box) {
+        (None, None) => {}
+        (Some(got), Some(want)) => {
+            let edges = |r: &[i64]| [r[0], r[1], r[0] + r[2], r[1] + r[3]];
+            let got: Vec<i64> = got.iter().map(|v| i64::from(*v)).collect();
+            ok &= edges(&got)
+                .iter()
+                .zip(edges(want))
+                .all(|(a, b)| (a - b).abs() <= 1);
+        }
+        _ => ok = false,
+    }
+    (!ok).then(|| {
+        format!(
+            "{case} #{row} ink: swb {ink:.2} {bbox:?}, Chromium {want:.2} {:?}",
+            result["bbox"]
+        )
+    })
+}
+
+/// The failure of a `pixels` row: the color of each point of the area of a
+/// screenshot against Chromium's. `limit` gives the largest difference of a
+/// channel at a point (the point `[x, y]` relative to the area, Chromium's
+/// color), or `None` for a point that is not compared. A point outside the
+/// screenshot is white.
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn pixels_row(
+    case: &str,
+    row: usize,
+    pixmap: &Pixmap,
+    result: &Value,
+    limit: impl Fn([i64; 2], &[i32]) -> Option<i32>,
+) -> Option<String> {
+    let area = area_of(result);
+    let (left, top) = (area[0].round() as i64, area[1].round() as i64);
+    let points = result["points"].as_array().unwrap();
+    let want = result["pixels"].as_array().unwrap();
+    let mut bad = Vec::new();
+    for (point, want) in points.iter().zip(want) {
+        let (px, py) = (point[0].as_i64().unwrap(), point[1].as_i64().unwrap());
+        let want: Vec<i32> = want
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_i64().unwrap() as i32)
+            .collect();
+        let Some(limit) = limit([px, py], &want) else {
+            continue;
+        };
+        let (x, y) = (left + px, top + py);
+        let got = match (u32::try_from(x), u32::try_from(y)) {
+            (Ok(x), Ok(y)) => super::rgb(pixmap, x, y),
+            _ => (255, 255, 255),
+        };
+        let got = [i32::from(got.0), i32::from(got.1), i32::from(got.2)];
+        if got.iter().zip(&want).any(|(a, b)| (a - b).abs() > limit) {
+            bad.push(format!("{point} swb {got:?} Chromium {want:?}"));
+        }
+    }
+    (!bad.is_empty()).then(|| {
+        let shown: Vec<String> = bad.iter().take(6).cloned().collect();
+        format!(
+            "{case} #{row} pixels: {} of {} points differ: {}",
+            bad.len(),
+            points.len(),
+            shown.join("; ")
+        )
+    })
 }

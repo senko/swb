@@ -173,6 +173,10 @@ def fixture(name: str) -> bytes:
     return (paths.repo_root() / "fixtures/media" / name).read_bytes()
 
 
+RUNNING = virtual_run(3000)
+"""Scripts and 3 s of virtual time (the cases of SMIL, CSS animations and transitions, and
+media)."""
+
 RUNNING_LONG = virtual_run(60_000)
 """Scripts and 60 s of virtual time (the cases of Media Source Extensions and of text tracks:
 appends and events take no virtual time; the cases that wait use `sleep` and finish long before

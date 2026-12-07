@@ -68,15 +68,15 @@ use std::sync::Arc;
 
 use swb_dom::NodeId;
 use swb_layout::{GroupTransform, Matrix, Point, Rect, StickyCache, has_rounded_corner};
-use swb_style::{BorderStyle, MixBlendMode, Rgba};
+use swb_style::{MixBlendMode, Rgba};
 use swb_text::FontContext;
 use tiny_skia::{
     FillRule, FilterQuality, IntSize, Mask, Paint, Path, PathBuilder, Pattern, Pixmap, PixmapMut,
-    PixmapPaint, Shader, SpreadMode, Stroke, Transform,
+    PixmapPaint, SpreadMode, Stroke, Transform,
 };
 
 use crate::display_list::{DisplayItem, ImageRef, Radii};
-use crate::image::{DecodedImage, ImageKind, MAX_DIMENSION};
+use crate::image::{DecodedImage, ImageKind};
 use crate::mask::{self, MaskLayer, MaskLayerImage};
 use crate::reduce::Reductions;
 use crate::svg::{FrameBudget, MAX_RENDER_PIXELS, VectorCache};
@@ -91,7 +91,9 @@ mod coverage;
 mod cull;
 mod filter_layer;
 mod frame;
+mod geometry;
 mod gradient;
+mod layers;
 mod masks;
 mod path;
 mod region;
@@ -104,9 +106,14 @@ pub use cache::{CacheStats, RasterCache};
 use composited::Composited;
 #[doc(hidden)]
 pub use cull::{CullCounts, cull_counts};
-use filter_layer::FilterLayer;
 pub use frame::FrameContent;
+use geometry::{
+    AlphaMask, blit_mask, clip_mask, is_tiled, push_rounded_rect, render_size, rounded_rect_path,
+    scale_radii, shade, skia_rect, snap, snap_by_size, snap_out, solid_paint, subpixel_position,
+    to_skia_color, vector_render_size,
+};
 use gradient::{degenerate_color, gradient_line, gradient_shader, gradient_tile};
+use layers::{Budget, Layer, LayerKind, NewLayer, Skipped, SvgClipLayer};
 use region::Region;
 pub use strips::{rasterize, rasterize_in_strips, rasterize_region};
 use svg_clip::ClipResult;
@@ -336,215 +343,6 @@ pub(crate) fn used_stroke_width(size: f32, width: f32) -> Option<f32> {
     Some(width.min((2.0 * size).max(16.0)))
 }
 
-/// What the budgets of a strip left out.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-struct Skipped {
-    /// A group layer did not fit into [`MAX_GROUP_LAYER_PIXELS`].
-    layers: bool,
-    /// A mask group did not fit into [`MAX_MASK_PIXELS`].
-    masks: bool,
-    /// A filter group did not fit into [`MAX_FILTER_PIXELS`].
-    filters: bool,
-    /// A transform group was nested deeper than [`MAX_TRANSFORM_DEPTH`] or
-    /// did not fit into [`MAX_TRANSFORM_PIXELS`].
-    transforms: bool,
-    /// An SVG path did not fit into [`path::MAX_PATH_WORK`].
-    paths: bool,
-    /// An SVG stroke had more than [`crate::path_cost::MAX_DASHES`] dashes.
-    dashes: bool,
-    /// A frame did not fit into [`frame::MAX_FRAME_ITEMS`], or its groups
-    /// nested too deep.
-    frames: bool,
-}
-
-impl Skipped {
-    /// True if a budget left something out.
-    fn any(self) -> bool {
-        self.layers
-            || self.masks
-            || self.filters
-            || self.transforms
-            || self.paths
-            || self.dashes
-            || self.frames
-    }
-
-    /// Adds what `other` left out.
-    fn merge(&mut self, other: Skipped) {
-        self.layers |= other.layers;
-        self.masks |= other.masks;
-        self.filters |= other.filters;
-        self.transforms |= other.transforms;
-        self.paths |= other.paths;
-        self.dashes |= other.dashes;
-        self.frames |= other.frames;
-    }
-
-    /// Logs a warning for each budget that left something out.
-    fn warn(self) {
-        let table = [
-            (
-                self.layers,
-                "opacity, mask and transform groups: the layer memory budget ran out; some \
-                 opacity groups are drawn without their opacity, some groups are not drawn",
-            ),
-            (
-                self.masks,
-                "masks: the work budget of this frame ran out; some masked boxes are not drawn",
-            ),
-            (
-                self.filters,
-                "filters: the work budget of this frame ran out; some filtered boxes are drawn \
-                 without their filter",
-            ),
-            (
-                self.transforms,
-                "transforms: the nesting depth or the work budget of layers ran out; some \
-                 transformed boxes are not drawn",
-            ),
-            (
-                self.paths,
-                "inline SVG: the path work budget ran out; some shapes are not drawn",
-            ),
-            (
-                self.dashes,
-                "inline SVG: a stroke has too many dashes; it is drawn solid",
-            ),
-            (
-                self.frames,
-                "frames: the display lists of the visible frames are too long for one frame of \
-                 the page, or nest too deep; some frames or groups in them are not drawn",
-            ),
-        ];
-        for (skipped, message) in table {
-            if skipped {
-                log::warn!("{message}");
-            }
-        }
-    }
-}
-
-/// The budgets of one strip. The rasterizer of a transform layer takes
-/// them over while it draws, so that the groups inside the layer count
-/// too.
-#[derive(Default)]
-struct Budget {
-    /// The pixels of the open layers' pixmaps, together: group layers,
-    /// transform layers and temporary mask layers.
-    layer_pixels: u64,
-    /// The budget of `layer_pixels` (see [`MAX_GROUP_LAYER_PIXELS`]).
-    max_layer_pixels: u64,
-    /// The mask work so far (see [`MAX_MASK_PIXELS`]).
-    mask_pixels: u64,
-    /// The budget of `mask_pixels`.
-    max_mask_pixels: u64,
-    /// The filter work so far (see [`MAX_FILTER_PIXELS`]).
-    filter_pixels: u64,
-    /// The budget of `filter_pixels`.
-    max_filter_pixels: u64,
-    /// The pixels of the transform layers so far (see
-    /// [`MAX_TRANSFORM_PIXELS`]).
-    transform_pixels: u64,
-    /// The budget of `transform_pixels`.
-    max_transform_pixels: u64,
-    /// The work of SVG paths so far (see [`path::MAX_PATH_WORK`]).
-    path_work: f64,
-    /// The budget of `path_work`.
-    max_path_work: f64,
-    /// The items of the frames drawn so far (see
-    /// [`frame::MAX_FRAME_ITEMS`]).
-    frame_items: u64,
-    /// What the budgets left out.
-    skipped: Skipped,
-    /// The most `layer_pixels` since the last mark of a raster cache entry
-    /// (`raster/cache.rs`).
-    layer_high: u64,
-    /// The path work charges since the last mark of a raster cache entry,
-    /// in order; `None` when no entry is being made.
-    path_log: Option<Vec<f64>>,
-}
-
-/// The layer of an open opacity or mask group.
-struct Layer {
-    /// The pixels; `None` if the group draws nothing visible (opacity 0,
-    /// or bounds outside the clip) or draws directly. Drawing is then
-    /// skipped, unless `direct`.
-    pixmap: Option<Pixmap>,
-    /// True if the group draws onto the surface below it (an opacity group
-    /// whose layer did not fit into the layer budget).
-    direct: bool,
-    /// The position of the layer's top-left pixel on the target.
-    origin: (i32, i32),
-    opacity: f32,
-    /// What the group does to its pixels when it ends.
-    kind: LayerKind,
-    /// True if the layer did not fit into the budget and the group draws
-    /// directly with a rectangle clip on `clips` (the fallback of a
-    /// rounded overflow clip, see [`SvgClipLayer`]).
-    rect_clip: bool,
-    /// False while nothing has drawn into the pixmap (and no pixmap of a
-    /// nested group was composited onto it): a layer of an opacity group
-    /// that is still clear at its end changes no pixel of its parent, so a
-    /// raster of parts skips its composite (see [`Rasterizer::pop_layer`]).
-    drawn: bool,
-}
-
-/// The kind of a group.
-enum LayerKind {
-    /// An opacity group (also the temporary layer of a mask layer).
-    Opacity,
-    /// An opacity group that blends with the surface below it when it
-    /// ends (`mix-blend-mode`, CSS Compositing and Blending 1 §3.2).
-    Blend(MixBlendMode),
-    /// The group is multiplied by the mask layers.
-    Mask(Arc<[MaskLayer]>),
-    /// The group is multiplied by the coverage of a clip path.
-    SvgClip(SvgClipLayer),
-    /// The `filter` functions change the group's pixels.
-    Filter(Box<FilterLayer>),
-}
-
-/// An SVG clip path with the matrix from its coordinates to the list's,
-/// and whether the group falls back to a rectangle clip when its layer or
-/// coverage does not fit into the budgets (a rounded overflow clip),
-/// instead of hiding its content.
-struct SvgClipLayer {
-    clip: Arc<swb_layout::svg::ClipPath>,
-    /// The matrix from the clip path's coordinates to the display list's.
-    transform: Matrix,
-    rect_fallback: bool,
-    /// True if the group is a backdrop root (see
-    /// [`DisplayItem::PushSvgClip`]).
-    backdrop_root: bool,
-}
-
-/// A group that [`Rasterizer::push_layer`] starts.
-struct NewLayer {
-    opacity: f32,
-    /// The area that the group draws in (list coordinates).
-    bounds: Rect,
-    /// The area of the group's content fixed to the viewport, at the
-    /// viewport scroll offset.
-    fixed_bounds: Option<Rect>,
-    kind: LayerKind,
-    /// True if the group contains content fixed to the viewport, which the
-    /// enclosing clips do not clip.
-    escapes_clips: bool,
-}
-
-impl NewLayer {
-    /// An opaque group of `kind` in `bounds`.
-    fn new(bounds: Rect, kind: LayerKind) -> NewLayer {
-        NewLayer {
-            opacity: 1.0,
-            bounds,
-            fixed_bounds: None,
-            kind,
-            escapes_clips: false,
-        }
-    }
-}
-
 struct Rasterizer<'a> {
     /// The pixels of the target (or of a strip of it), premultiplied RGBA.
     target: &'a mut [u8],
@@ -613,6 +411,23 @@ struct FrameNesting {
     /// The number of enclosing transform groups inside frames (each adds
     /// to the stack of the rasterizer).
     groups: u32,
+}
+
+/// The pixels that drawing goes to: those of the innermost layer that does
+/// not draw directly (which then counts as drawn), else the target of
+/// `size`. `None` if that layer has no pixels.
+fn top_pixmap<'t>(
+    layers: &'t mut [Layer],
+    target: &'t mut [u8],
+    size: (u32, u32),
+) -> Option<PixmapMut<'t>> {
+    match layers.iter_mut().rev().find(|l| !l.direct) {
+        None => PixmapMut::from_bytes(target, size.0, size.1),
+        Some(layer) => {
+            layer.drawn = true;
+            layer.pixmap.as_mut().map(Pixmap::as_mut)
+        }
+    }
 }
 
 impl Rasterizer<'_> {
@@ -922,14 +737,7 @@ impl Rasterizer<'_> {
     }
 
     fn surface_mut(&mut self) -> Option<PixmapMut<'_>> {
-        let (width, height) = self.target_size;
-        match self.layers.iter_mut().rev().find(|l| !l.direct) {
-            None => PixmapMut::from_bytes(self.target, width, height),
-            Some(layer) => {
-                layer.drawn = true;
-                layer.pixmap.as_mut().map(Pixmap::as_mut)
-            }
-        }
+        top_pixmap(&mut self.layers, self.target, self.target_size)
     }
 
     /// The part of the current surface inside the clip, in target device
@@ -996,14 +804,7 @@ impl Rasterizer<'_> {
             mask,
             ..
         } = self;
-        let pixmap = match layers.iter_mut().rev().find(|l| !l.direct) {
-            None => PixmapMut::from_bytes(target, target_size.0, target_size.1),
-            Some(layer) => {
-                layer.drawn = true;
-                layer.pixmap.as_mut().map(Pixmap::as_mut)
-            }
-        };
-        let Some(mut pixmap) = pixmap else {
+        let Some(mut pixmap) = top_pixmap(layers, target, *target_size) else {
             return;
         };
         let mask = if needs_mask { mask.as_ref() } else { None };
@@ -1104,15 +905,7 @@ impl Rasterizer<'_> {
                     drawn: false,
                 }
             }
-            _ => Layer {
-                pixmap: None,
-                direct: false,
-                origin: (0, 0),
-                opacity,
-                kind,
-                rect_clip: false,
-                drawn: true,
-            },
+            _ => Layer::new(None, false, (0, 0), opacity, kind),
         };
         self.layers.push(layer);
     }
@@ -1717,255 +1510,6 @@ enum LayerPixels {
     /// Not rendered: the temporary layer did not fit into the layer
     /// budget.
     OverBudget,
-}
-
-/// True if `area` extends past `tile`, so that the tile repeats.
-fn is_tiled(area: Rect, tile: Rect) -> bool {
-    // How far the area may extend past the tile and still count as one
-    // tile (CSS px).
-    const EPSILON: f32 = 0.01;
-    area.x < tile.x - EPSILON
-        || area.y < tile.y - EPSILON
-        || area.right() > tile.right() + EPSILON
-        || area.bottom() > tile.bottom() + EPSILON
-}
-
-/// The pixel size to render a vector image at for a tile of `device` px:
-/// the tile size, rounded. A size above [`MAX_RENDER_PIXELS`] or
-/// [`MAX_DIMENSION`] is reduced, keeping its proportions; the drawing then
-/// scales the rendering up. `None` for an empty tile.
-fn vector_render_size(device: Rect) -> Option<IntSize> {
-    render_size(device, MAX_RENDER_PIXELS)
-}
-
-/// [`vector_render_size`] with at most `max_pixels` pixels.
-fn render_size(device: Rect, max_pixels: u32) -> Option<IntSize> {
-    let valid = |v: f32| v > 0.0 && v.is_finite();
-    if !(valid(device.width) && valid(device.height)) {
-        return None;
-    }
-    // f64: the product of two large f32 sizes overflows f32.
-    let mut width = f64::from(device.width).round().max(1.0);
-    let mut height = f64::from(device.height).round().max(1.0);
-    let max_dimension = f64::from(MAX_DIMENSION);
-    let reduction = (f64::from(max_pixels) / (width * height))
-        .sqrt()
-        .min(max_dimension / width)
-        .min(max_dimension / height);
-    if reduction < 1.0 {
-        width = (width * reduction).floor().max(1.0);
-        height = (height * reduction).floor().max(1.0);
-    }
-    IntSize::from_wh(width as u32, height as u32)
-}
-
-/// A mask that covers `clip` (target device px) on a surface at `surface`.
-fn clip_mask(clip: Rect, surface: Rect) -> Option<Mask> {
-    let mut mask = Mask::new(surface.width as u32, surface.height as u32)?;
-    if let Some(rect) = tiny_skia::Rect::from_xywh(
-        clip.x - surface.x,
-        clip.y - surface.y,
-        clip.width,
-        clip.height,
-    ) {
-        mask.fill_path(
-            &PathBuilder::from_rect(rect),
-            FillRule::Winding,
-            false,
-            Transform::identity(),
-        );
-    }
-    Some(mask)
-}
-
-/// Rounds the edges of a rectangle to whole pixels. A rectangle that is
-/// not empty stays at least one pixel wide and high.
-fn snap(r: Rect) -> Rect {
-    let snap_axis = |start: f32, size: f32| {
-        let a = start.round();
-        let mut b = (start + size).round();
-        if size > 0.0 && b <= a {
-            b = a + 1.0;
-        }
-        (a, (b - a).max(0.0))
-    };
-    let (x, width) = snap_axis(r.x, r.width);
-    let (y, height) = snap_axis(r.y, r.height);
-    Rect::new(x, y, width, height)
-}
-
-/// Rounds the origin and the size of a rectangle to whole pixels, each by
-/// itself (a video frame; [`ImageSource::rounds_size`]). A rectangle that is
-/// not empty stays at least one pixel wide and high.
-fn snap_by_size(r: Rect) -> Rect {
-    let snap_axis = |start: f32, size: f32| {
-        let width = size.round();
-        (start.round(), if size > 0.0 { width.max(1.0) } else { 0.0 })
-    };
-    let (x, width) = snap_axis(r.x, r.width);
-    let (y, height) = snap_axis(r.y, r.height);
-    Rect::new(x, y, width, height)
-}
-
-/// The smallest rectangle with whole-pixel edges that contains `r`.
-fn snap_out(r: Rect) -> Rect {
-    let x = r.x.floor();
-    let y = r.y.floor();
-    Rect::new(x, y, r.right().ceil() - x, r.bottom().ceil() - y)
-}
-
-fn skia_rect(r: Rect) -> Option<tiny_skia::Rect> {
-    tiny_skia::Rect::from_xywh(r.x, r.y, r.width, r.height)
-}
-
-/// The pixel column and the subpixel offset in quarter pixels (0 to 3) of
-/// a glyph at device x position `x`.
-fn subpixel_position(x: f32) -> (f32, u8) {
-    let floor = x.floor();
-    let quarters = ((x - floor) * 4.0).round();
-    if quarters >= 4.0 {
-        (floor + 1.0, 0)
-    } else {
-        (floor, quarters as u8)
-    }
-}
-
-fn scale_radii(radii: &Radii, s: f32) -> Radii {
-    radii.map(|(h, v)| (h * s, v * s))
-}
-
-fn to_skia_color(c: Rgba) -> tiny_skia::Color {
-    tiny_skia::Color::from_rgba8(c.r, c.g, c.b, c.a)
-}
-
-fn solid_paint(c: Rgba, anti_alias: bool) -> Paint<'static> {
-    Paint {
-        shader: Shader::SolidColor(to_skia_color(c)),
-        anti_alias,
-        ..Paint::default()
-    }
-}
-
-/// Shading for 3D border styles, as browsers do it: the top and left sides
-/// of `inset`/`groove` are darker, the others lighter (and the reverse for
-/// `outset`/`ridge`).
-fn shade(c: Rgba, style: BorderStyle, side: usize) -> Rgba {
-    let top_left = side == 0 || side == 3;
-    let darken = match style {
-        BorderStyle::Inset | BorderStyle::Groove => top_left,
-        BorderStyle::Outset | BorderStyle::Ridge => !top_left,
-        _ => return c,
-    };
-    if darken {
-        Rgba::new(c.r / 3 * 2, c.g / 3 * 2, c.b / 3 * 2, c.a)
-    } else {
-        c
-    }
-}
-
-fn rounded_rect_path(rect: Rect, radii: &Radii) -> Option<Path> {
-    if rect.width <= 0.0 || rect.height <= 0.0 {
-        return None;
-    }
-    let mut pb = PathBuilder::new();
-    push_rounded_rect(&mut pb, rect, radii);
-    pb.finish()
-}
-
-/// Appends a rectangle with elliptical corners to `pb`.
-fn push_rounded_rect(pb: &mut PathBuilder, r: Rect, radii: &Radii) {
-    const K: f32 = swb_layout::KAPPA;
-    if r.width <= 0.0 || r.height <= 0.0 {
-        return;
-    }
-    let [(tlx, tly), (trx, try_), (brx, bry), (blx, bly)] = *radii;
-    let (x0, y0, x1, y1) = (r.x, r.y, r.right(), r.bottom());
-    pb.move_to(x0 + tlx, y0);
-    pb.line_to(x1 - trx, y0);
-    if trx > 0.0 || try_ > 0.0 {
-        pb.cubic_to(
-            x1 - trx + trx * K,
-            y0,
-            x1,
-            y0 + try_ - try_ * K,
-            x1,
-            y0 + try_,
-        );
-    }
-    pb.line_to(x1, y1 - bry);
-    if brx > 0.0 || bry > 0.0 {
-        pb.cubic_to(x1, y1 - bry + bry * K, x1 - brx + brx * K, y1, x1 - brx, y1);
-    }
-    pb.line_to(x0 + blx, y1);
-    if blx > 0.0 || bly > 0.0 {
-        pb.cubic_to(x0 + blx - blx * K, y1, x0, y1 - bly + bly * K, x0, y1 - bly);
-    }
-    pb.line_to(x0, y0 + tly);
-    if tlx > 0.0 || tly > 0.0 {
-        pb.cubic_to(x0, y0 + tly - tly * K, x0 + tlx - tlx * K, y0, x0 + tlx, y0);
-    }
-    pb.close();
-}
-
-/// An alpha mask: one coverage byte per pixel, row by row.
-struct AlphaMask<'a> {
-    data: &'a [u8],
-    width: u32,
-    height: u32,
-}
-
-/// Blends `mask` in `color` into a premultiplied RGBA pixmap, with the
-/// mask's top-left corner at `origin` (pixmap px), clipped to `clip`.
-fn blit_mask(
-    pixmap: &mut PixmapMut<'_>,
-    mask: &AlphaMask<'_>,
-    origin: (i64, i64),
-    color: Rgba,
-    clip: Rect,
-) {
-    let (left, top) = origin;
-    let width = i64::from(pixmap.width());
-    let height = i64::from(pixmap.height());
-    let x_min = left.max(clip.x.floor() as i64).max(0);
-    let y_min = top.max(clip.y.floor() as i64).max(0);
-    let x_max = left
-        .saturating_add(i64::from(mask.width))
-        .min(clip.right().ceil() as i64)
-        .min(width);
-    let y_max = top
-        .saturating_add(i64::from(mask.height))
-        .min(clip.bottom().ceil() as i64)
-        .min(height);
-    if x_min >= x_max || y_min >= y_max {
-        return;
-    }
-    let alpha = u32::from(color.a);
-    let (red, green, blue) = (u32::from(color.r), u32::from(color.g), u32::from(color.b));
-    let mask_width = mask.width as usize;
-    let data = pixmap.data_mut();
-    // All indices below are inside the mask and the pixmap: the ranges
-    // were clamped to both above.
-    for row in y_min..y_max {
-        let mask_row = (row - top) as usize * mask_width;
-        let pixel_row = (row * width) as usize * 4;
-        for column in x_min..x_max {
-            let Some(&coverage) = mask.data.get(mask_row + (column - left) as usize) else {
-                continue;
-            };
-            let a = u32::from(coverage) * alpha / 255;
-            if a == 0 {
-                continue;
-            }
-            let i = pixel_row + column as usize * 4;
-            let inverse = 255 - a;
-            let blend =
-                |src: u32, dst: u8| ((src * a + u32::from(dst) * inverse + 127) / 255) as u8;
-            data[i] = blend(red, data[i]);
-            data[i + 1] = blend(green, data[i + 1]);
-            data[i + 2] = blend(blue, data[i + 2]);
-            data[i + 3] = ((a * 255 + u32::from(data[i + 3]) * inverse + 127) / 255) as u8;
-        }
-    }
 }
 
 #[cfg(test)]

@@ -78,15 +78,13 @@ impl Rasterizer<'_> {
         let Some(pixmap) = self.layer_pixmap(size.width(), size.height()) else {
             return LayerPixels::OverBudget;
         };
-        self.layers.push(Layer {
-            pixmap: Some(pixmap),
-            direct: false,
+        self.layers.push(Layer::new(
+            Some(pixmap),
+            false,
             origin,
-            opacity: 1.0,
-            kind: LayerKind::Opacity,
-            rect_clip: false,
-            drawn: true,
-        });
+            1.0,
+            LayerKind::Opacity,
+        ));
         self.mask = None;
         match &layer.image {
             MaskLayerImage::Empty => {}

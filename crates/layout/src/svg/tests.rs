@@ -1393,8 +1393,8 @@ fn the_text_of_an_svg_is_shaped_once_per_box_tree() {
         &mut SvgBudget::default(),
     ));
     let mut fonts = swb_text::FontContext::for_tests();
-    let first = SvgContent::shaped(&content, &mut fonts);
-    let second = SvgContent::shaped(&content, &mut fonts);
+    let first = SvgContent::with_text_shaped(&content, &mut fonts);
+    let second = SvgContent::with_text_shaped(&content, &mut fonts);
     assert!(Arc::ptr_eq(&first, &second));
     assert!(!Arc::ptr_eq(&first, &content));
 }

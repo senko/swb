@@ -961,7 +961,6 @@ impl<'a> Styler<'a> {
         self.pseudo_transitions || self.doc.flat_element_children(node).next().is_some()
     }
 
-    /// The presentational hints of the element `el` ([`crate::hints`]).
     /// The cascade context of the element's own tree: 0 without scoped
     /// rules, else the depth of its tree scope.
     fn own_context(&mut self, scoped: &[ScopedMatch]) -> u32 {
@@ -997,6 +996,7 @@ impl<'a> Styler<'a> {
         (hints, smil)
     }
 
+    /// The presentational hints of the element `el` ([`crate::hints`]).
     fn hints_of(&self, el: &DomElement<'_>) -> Vec<PropertyDeclaration> {
         let mut hints = Vec::new();
         let dimension_source = self

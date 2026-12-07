@@ -28,8 +28,9 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use swb_engine::{Page, Pixmap, Size, Url};
+use swb_engine::{Page, Size, Url};
 
+use common::probe_rows::ink_in;
 use common::{OnePage, answer, differences, new_page, on_page_threads};
 
 /// A probe case with JavaScript queries: (query, Chromium's value).
@@ -140,44 +141,6 @@ fn syntax_values_stacking_and_hit_testing() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The ink of the area `area` (x, y, width, height) of a screenshot, as
-/// the probe tool measures it: the sum of the darkness of the pixels (by
-/// luminance, 1 for black), and the bounding box of the pixels that are
-/// not white, relative to the area.
-#[allow(clippy::many_single_char_names, clippy::cast_possible_truncation)]
-fn ink_in(pixmap: &Pixmap, area: [f32; 4]) -> (f64, Option<[i32; 4]>) {
-    let [x, y, w, h] = area;
-    let (x0, y0) = (x.round() as i32, y.round() as i32);
-    let (x1, y1) = ((x + w).round() as i32, (y + h).round() as i32);
-    let mut ink = 0.0;
-    let mut bbox: Option<[i32; 4]> = None;
-    for py in y0..y1 {
-        for px in x0..x1 {
-            let (Ok(ux), Ok(uy)) = (u32::try_from(px), u32::try_from(py)) else {
-                continue;
-            };
-            let Some(p) = pixmap.pixel(ux, uy) else {
-                continue;
-            };
-            let p = p.demultiply();
-            let luma = (f64::from(p.red()) * 299.0
-                + f64::from(p.green()) * 587.0
-                + f64::from(p.blue()) * 114.0)
-                / 1000.0;
-            let darkness = 255.0 - luma.round();
-            if darkness > 0.0 {
-                ink += darkness / 255.0;
-                let (rx, ry) = (px - x0, py - y0);
-                bbox = Some(match bbox {
-                    None => [rx, ry, rx, ry],
-                    Some([a, b, c, d]) => [a.min(rx), b.min(ry), c.max(rx), d.max(ry)],
-                });
-            }
-        }
-    }
-    (ink, bbox.map(|[a, b, c, d]| [a, b, c - a + 1, d - b + 1]))
-}
-
 /// True if swb's ink is as the probe tool's comparison accepts it: the ink
 /// within 4 % (at least 2) and each edge of the box within 2 px.
 fn ink_matches(ink: f64, bbox: Option<[i32; 4]>, want: &(f64, Option<[i32; 4]>)) -> bool {
@@ -205,7 +168,7 @@ fn run_paint_case(case: &'static PaintCase) -> Vec<String> {
         if SWB_INK.iter().any(|d| d.0 == case.name && d.1 == index) {
             continue;
         }
-        let (got_ink, got_bbox) = ink_in(&pixmap, *area);
+        let (got_ink, got_bbox) = ink_in(&pixmap, area.map(f64::from));
         if !ink_matches(got_ink, got_bbox, &(*ink, *bbox)) {
             failures.push(format!(
                 "{} #{index}: expected ink {ink:.2} box {bbox:?}, got ink {got_ink:.2} box {got_bbox:?}",

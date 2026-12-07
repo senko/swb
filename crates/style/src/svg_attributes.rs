@@ -92,13 +92,8 @@ pub(crate) fn collect_svg_hints(
         }
         let name = &*attr.name.local;
         let value = &*attr.value;
-        if PROPERTY_ATTRIBUTES.contains(&name) {
-            let tokens: Vec<ComponentValue> = parse_component_values(value);
-            parse_declaration(name, &tokens, &cx, out);
-        } else if LENGTH_ATTRIBUTES.contains(&name) {
-            let text = unitless_as_px(value);
-            let tokens: Vec<ComponentValue> = parse_component_values(&text);
-            parse_declaration(name, &tokens, &cx, out);
+        if is_presentation_attribute(name) {
+            declare_presentation(name, value, &cx, out);
         } else if name == "transform" {
             if let Some(matrix) = parse_transform_attribute(value) {
                 out.push(PropertyDeclaration::Value(LonghandValue::Transform(
@@ -134,17 +129,28 @@ pub(crate) fn presentation_declarations(
     cx: &ParserContext,
 ) -> Option<Vec<PropertyDeclaration>> {
     let mut out = Vec::new();
-    let parsed = if PROPERTY_ATTRIBUTES.contains(&name) {
-        let tokens: Vec<ComponentValue> = parse_component_values(value);
-        parse_declaration(name, &tokens, cx, &mut out)
-    } else if LENGTH_ATTRIBUTES.contains(&name) {
-        let text = unitless_as_px(value);
-        let tokens: Vec<ComponentValue> = parse_component_values(&text);
-        parse_declaration(name, &tokens, cx, &mut out)
-    } else {
-        false
-    };
+    let parsed = is_presentation_attribute(name) && declare_presentation(name, value, cx, &mut out);
     (parsed && !out.is_empty()).then_some(out)
+}
+
+/// Parses the value of the presentation attribute `name` (see
+/// [`is_presentation_attribute`]) into `out`: a length attribute takes a
+/// number without unit as px. True if the value is valid.
+fn declare_presentation(
+    name: &str,
+    value: &str,
+    cx: &ParserContext,
+    out: &mut Vec<PropertyDeclaration>,
+) -> bool {
+    let text;
+    let value = if PROPERTY_ATTRIBUTES.contains(&name) {
+        value
+    } else {
+        text = unitless_as_px(value);
+        &text
+    };
+    let tokens: Vec<ComponentValue> = parse_component_values(value);
+    parse_declaration(name, &tokens, cx, out)
 }
 
 /// Replaces the hints of the attributes that SMIL animates at the level of

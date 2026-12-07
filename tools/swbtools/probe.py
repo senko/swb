@@ -99,16 +99,12 @@ A case file is JSON (committed ones are in `tools/probes/`):
   page has the machine's zone. Chromium gets it as the `timezone_id` of a
   browser context; a case with its own zone runs in a context of that zone.
 
-- `now` (file and case, optional; M17 step 1): an ISO 8601 time with an offset
-  or `Z` (`"2026-06-21T12:00:00Z"`) at which the page clock starts. `Date`
-  then runs on from there at real speed, as in `reference --js`
-  (`browser.fix_start_time`, an init script that wraps `Date`); with
-  `--with-swb`, swb gets `--now MS`. `now_frozen` (file and case, optional;
-  default false) keeps `Date.now()` at that time, so that a page that reads
-  the clock once gets the same milliseconds in every run (swb gets
-  `--virtual-time` too: its clock moves only when a timer is due). A case
-  with its own `now` runs in a context of its own. Timers and
-  `performance.now()` keep the real clock.
+- `now` and `now_frozen` (file and case, optional; M17 step 1): an ISO 8601
+  time (`"2026-06-21T12:00:00Z"`) at which the page clock starts, and whether
+  `Date.now()` stays at it (default false). With `--with-swb`, swb gets
+  `--now MS` (and `--virtual-time` for `now_frozen`). A case with its own
+  `now` runs in a context of its own. Details and limits: docs/testing.md,
+  "Probe Chromium behaviour", the key `now`.
 - `javascript` (file and case, optional; default false): true runs the
   scripts of the page. The case runs in a Chromium context with JavaScript
   on (contexts are keyed by time zone and this flag). With `--with-swb`, swb

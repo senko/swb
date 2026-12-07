@@ -118,6 +118,17 @@ pub(crate) mod flags {
     pub(crate) const FULLSCREEN: u8 = 64;
 }
 
+/// True for an element in the SVG namespace that is a SMIL animation
+/// element: `animate`, `set`, `animateTransform` or `animateMotion` (ADR 0049).
+#[inline]
+pub fn is_svg_animation_element(e: &ElementData) -> bool {
+    e.name.ns == ns!(svg)
+        && matches!(
+            &**e.local_name(),
+            "animate" | "set" | "animateTransform" | "animateMotion"
+        )
+}
+
 impl ElementData {
     /// Creates element data. An HTML element with a valid custom element
     /// name starts in the custom element state `undefined`, any other in

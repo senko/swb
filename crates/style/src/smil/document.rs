@@ -24,7 +24,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use swb_dom::{Document, ElementData, NodeId, local_name, ns};
+use swb_dom::{Document, ElementData, NodeId, is_svg_animation_element, local_name, ns};
 
 use super::timing::{Next, Sample, Timing, TimingAttributes};
 use super::values::{Function, Num, Sampled, Shape, TransformType, ValueAttributes, ValueKind};
@@ -33,7 +33,7 @@ use crate::properties::PropertyDeclaration;
 
 /// The most animation elements of one document that run; the rest have no
 /// effect (a warning says so once).
-pub const MAX_ANIMATIONS: usize = 100_000;
+pub(crate) const MAX_ANIMATIONS: usize = 100_000;
 
 /// The most timelines of `svg` elements that left the document that are
 /// kept; past it the oldest go (their time reads 0 again).
@@ -73,11 +73,7 @@ impl Kind {
 /// [`SmilDocument::note`]: an `svg` element or an animation element
 /// (`animateMotion` included, which swb does not run yet).
 pub fn is_smil_element(e: &ElementData) -> bool {
-    e.name.ns == ns!(svg)
-        && matches!(
-            &**e.local_name(),
-            "svg" | "animate" | "set" | "animateTransform" | "animateMotion"
-        )
+    is_svg_animation_element(e) || (e.name.ns == ns!(svg) && *e.local_name() == local_name!("svg"))
 }
 
 /// Where the value of an animated attribute goes.
@@ -317,6 +313,7 @@ impl SmilDocument {
     }
 
     /// True if the document has animation elements that run.
+    #[cfg(test)]
     pub fn has_animations(&self) -> bool {
         self.live > 0
     }

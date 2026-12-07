@@ -34,7 +34,8 @@ from these specifications:
   the `transform` attribute (§8.5), the interface `SVGSVGElement` (§5.11 and
   the SVG 1.1 members that it refers to).
 
-This ADR is steps 3a and 3b of M17. Step 3a: the model, the value types of
+This ADR is steps 3a and 3b of M17; section 6 also has the results of
+step 4c, and the notes at the end are those of step 4b. Step 3a: the model, the value types of
 the clock and the cheap ones next to them, the time control, frames and
 repaint. Step 3b: colors, lists, paths, strings, `additive` and `accumulate`
 (the animation sandwich), conditional processing, and the limits and
@@ -159,7 +160,8 @@ animated (`shape_of` in `document.rs`):
   `fill-opacity`, `stroke-opacity`, `stroke-miterlimit`) takes plain numbers
   only (measured: `opacity` from `100%` has no effect).
 - Colors (`fill`, `stroke`, `color`, `stop-color`, `flood-color`,
-  `lighting-color`; `paint.rs`): the channels interpolate in sRGB, not
+  `lighting-color`; `color.rs`, `AnimColor`; the file was `paint.rs` until
+  the maintenance of M17): the channels interpolate in sRGB, not
   premultiplied, from the 8-bit values of the parsed colors (`rgba(255, 0, 0,
   .5)` is alpha 128/255), and the result is rounded to 8 bits (measured:
   `type-color-fill-rgba`, `color-modern-syntax`: alpha .5 to 1 at a quarter
@@ -238,6 +240,11 @@ attribute, the same of the ancestors for an inherited property, and the
 initial value (`underlying_text`, read when the animation is read): an author
 rule that sets the value is not seen (`to-underlying-css-rule`; backlog).
 
+What holds now: the departures of this section that remain are a `to`
+animation under an author rule, `inherit` as a color, and a mix with
+`currentColor` that `getComputedStyle()` shows as `color(srgb ...)`; the
+departure lists of `crates/engine/tests/smil.rs` hold the rows.
+
 ### 5. Where the values go
 
 Measured precedence (`css-*` and `transform-*` cases): an animated
@@ -312,8 +319,8 @@ A paint-only change of a text's style keeps its shaped glyphs
 (`SvgContent::replace_styles`), and the text of an `<svg>` is shaped once per
 box tree (a cache in `SvgContent`), not at each layout of the box. The
 clock's frame is a targeted restyle of 18 elements, a paint-only refresh, a
-display list and a damage raster: about 1.3 ms in a release build, 60
-frames per second.
+display list and a damage raster: about 1.3 ms in a release build (before
+step 4c; see below), 60 frames per second.
 
 The raster was most of it (step 4c, measured with `--frame-loop-ms` and
 callgrind): the damage of a clock frame is one box of about 238 x 254 device
@@ -359,7 +366,9 @@ servers in inline SVG, backlog of M13), `inherit` as a color value, the
 rule or an `!important` declaration of `width` on a shape), and the value under
 a `to` animation from an author style rule. The measured state of each case of
 `smil.json` and `smil-3b.json` is the departure lists of
-`crates/engine/tests/smil.rs`, with a reason for each.
+`crates/engine/tests/smil.rs`, with a reason for each. The text features
+that ADR 0050 does not support ("Not supported") and the roadmap backlog are
+the lists to keep current; this section is the state at the end of step 3b.
 
 ### 9. Limits and robustness
 

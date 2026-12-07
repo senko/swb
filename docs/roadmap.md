@@ -8822,7 +8822,7 @@ equal, and `just check` and the media checks (with the sanitizers) pass.
        known failure `nest-div-100000`, 33 media-only cases skipped;
        media 41 of 41.
 
-## M17: The clock (senko.net/clock) — in progress
+## M17: The clock (senko.net/clock) — done
 
 Owner decisions (2026-12-04, ground rules): the next targets are, in
 this order and one target per milestone, the clock (M17), the racing
@@ -9323,7 +9323,36 @@ probe keys: `now`, `now_frozen` (a fixed page clock in Chromium and swb) and
 - The clock's frame cost: `--frame-loop-ms 3000` on the clock page, before and
   after: 180 frames, 0.32 s of CPU, equal.
 
-Then the maintenance of M17.
+The owner looked at the clock in the GUI on 2026-12-07 and accepted
+target 11.
+
+Then the maintenance of M17. Done 2026-12-07: two read-only reviews (the
+Rust code of M17 with ADRs 0049, 0050 and 0044 section 18; the tests,
+Python tools and testing docs) listed 60 items and no bug in the code to
+clean up. One implementer session applied most of them: one
+`swb_dom::is_svg_animation_element` for the five lists of animation
+element names; one writer and parser of the mixed length `calc(Apx + B%)`;
+one 2D matrix product; `style_features` shared by SVG text and inline
+text; `cull.rs` uses `swb_layout::bezier`; `Layer::new`, `top_pixmap` and
+`ShapeGeometry` constructors for repeated literals;
+`paint/src/raster.rs` (1,972 lines) gives its layer types to
+`raster/layers.rs` and its free helpers to `raster/geometry.rs` (1,516
+left); names (`AnimColor` in `smil/color.rs`, `dominant_baseline_offset`,
+`Sampled::Components`, `SvgContent::with_text_shaped`); test-only items
+under `#[cfg(test)]`; the tests share `ink_row` and `pixels_row`
+(`common/probe_rows.rs`), one constant for the clock's time, and a stale
+departure row now fails `svg_text_dash.rs` (two rows were equal and are
+gone); `m16_exit.rs` requires `#[test]` as `m17_exit.rs` does; a test that
+the probe's copy of the clock's script equals the fixture's; one
+`RUNNING` of the hostile cases; docs (ADR 0049 "what holds now" and the
+state of each number, ADR 0050, ADR 0044, `architecture.md`, `testing.md`
+without the history of step 1). Kept apart (they differ): the unit tables
+in f64, the inherited names of the SMIL underlying value, three
+`split_numbers` of the tests, the three path data parsers and two `viewBox`
+parsers (backlog). Behaviour unchanged: the snapshot of 390 files equals
+8e31557's, every score with JavaScript on and off is equal, the 26
+hostile SVG text and SMIL cases pass, the `--help` texts are equal, and
+`just check` passes.
 
 ### After M17 (owner, 2026-12-04)
 
@@ -9356,12 +9385,13 @@ Then the maintenance of M17.
   target's animations dirty on such a change, or read the value in
   `compute`, as the additive path does. Not measured in Chromium. The
   clock does not need it (its theme changes CSS).
-- SMIL (M17 step 3b review, small): `Paint::lerp` (`smil/paint.rs`)
-  returns the mix and drops the other operand when one side is a `Mix`
-  (rare; undocumented); the layout-free check of animation-element
-  attributes in `crates/style/src/dom_changes.rs` lists the element names
-  instead of using `is_smil_element`; no unit test that an `href` change
-  on an animation element restyles the old and the new target.
+- SMIL (M17 step 3b review, small): `AnimColor::lerp` (`smil/color.rs`,
+  `Paint` in `smil/paint.rs` before the maintenance) returns the mix and
+  drops the other operand when one side is a `Mix` (rare; undocumented);
+  no unit test that an `href` change on an animation element restyles the
+  old and the new target. (The list of element names in
+  `dom_changes.rs` became `swb_dom::is_svg_animation_element` in the
+  maintenance.)
 - SMIL (M17 step 3b, ADR 0049): the departures of `SMIL_DEPARTURES` and
   `SMIL_3B_DEPARTURES` in `crates/engine/tests/smil.rs`, each with a reason,
   in the order of the likely need: CSS geometry properties on SVG shapes
@@ -9394,6 +9424,24 @@ Then the maintenance of M17.
   an estimated 100 to 150 µs per frame, about 1 % of a core. A skipped path
   still pays its budget estimate (`plan_path`, about 5 % of the raster), so
   that a region raster draws what a full raster draws.
+- SVG lengths (M17 maintenance review, not verified): `parse_length` in
+  `crates/layout/src/svg/mod.rs` tries the mixed form `calc(Apx + B%)`
+  (made for SMIL values) for every length attribute, so a static
+  `<rect width="calc(10px + 50%)">` now draws with that width; before M17
+  `svgtypes` refused it. Probe Chromium; if it ignores a static `calc()` in
+  a geometry attribute, accept the mixed form only for animated values.
+- SMIL (M17 maintenance review, not measured): `transform_matrix`
+  (`crates/style/src/svg_attributes.rs`) widens the f32 parse of the
+  `transform` attribute to f64, so the base value under an additive
+  `animateTransform` has f32 precision (digits past the 7th).
+- Code (M17 maintenance review, kept apart): three parsers of path data
+  (`style/src/smil/path.rs`, `style/src/properties/path_data.rs`,
+  `layout/src/svg/path.rs`) that differ in error policy (no effect, a valid
+  prefix draws, invalid), in number text and in the segment form; the SMIL
+  one could be built on `svgtypes::PathParser`. Two `viewBox` parsers
+  (`engine/src/document/resolved.rs` in f64, `layout/src/svg/viewport.rs`
+  in f32). Optional pure moves of `style/src/smil/document.rs` and
+  `values.rs` (under 1,500 lines).
 - Tests (M17 step 4b): five entries of the step 1 hostile list have no
   hostile case (a hidden `svg` with 10,000 animations, dashes animated to
   NaN, `stroke-dashoffset` 1e308, `endEvent` listeners, an animated `href`

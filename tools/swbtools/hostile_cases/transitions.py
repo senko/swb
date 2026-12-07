@@ -7,10 +7,7 @@ inherited `color` that starts transitions on 100,000 elements through one class 
 body. Chromium has no limits for these; swb bounds the records (100,000 per page), and
 events run only in rendering updates."""
 
-from swbtools.hostile_cases.core import Page, case, doc, virtual_run
-
-RUNNING = virtual_run(3000)
-"""Scripts and 3 s of virtual time: the transitions run."""
+from swbtools.hostile_cases.core import RUNNING, Page, case, doc, virtual_run
 
 
 @case(

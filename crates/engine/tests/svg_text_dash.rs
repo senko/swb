@@ -21,8 +21,9 @@
 //!   px.
 //!
 //! The departures, each with its reason, are in [`DEPARTURES`] (rows that
-//! are not compared) and in the notes of the case list of `docs/roadmap.md`
-//! (M17 "Step 2 results").
+//! differ from Chromium's: a row of the list that is equal now fails the
+//! test) and in the notes of the case list of `docs/roadmap.md` (M17 "Step 2
+//! results").
 //!
 //! The pages are served from memory; the test fonts are bundled.
 
@@ -37,9 +38,7 @@ use std::time::Duration;
 use serde_json::Value;
 use swb_engine::{Page, Pixmap, Size, Url};
 
-use common::probe_rows::{
-    area_of, box_row, ink_in, load_cases, number, style_row_at_once, viewport_of,
-};
+use common::probe_rows::{self, box_row, load_cases, style_row_at_once, viewport_of};
 use common::{OnePage, answer, new_page, on_page_threads};
 
 /// The largest difference of one channel at a point that Chromium paints
@@ -196,18 +195,8 @@ const DEPARTURES: &[(&str, usize, &str)] = &[
         "the box of Chromium includes the overhang of the ink of an italic glyph (+1.4 px); swb's is the advance",
     ),
     (
-        "transform-ancestor-g",
-        2,
-        "Chromium measures the font at the scaled size (the metrics round at the device size)",
-    ),
-    (
         "viewbox-scaling",
         1,
-        "Chromium measures the font at the scaled size (the metrics round at the device size)",
-    ),
-    (
-        "viewbox-scaling",
-        2,
         "Chromium measures the font at the scaled size (the metrics round at the device size)",
     ),
     // The end of a dash on a circle.
@@ -232,7 +221,9 @@ fn open(html: &str, size: Size) -> Page {
     page
 }
 
-/// The failure of an `ink` row.
+/// The failure of an `ink` row. The floor of half a pixel of full ink lets an
+/// area without ink (0 in both browsers) pass; it is too small to hide a
+/// missing glyph.
 fn ink_row(
     case: &str,
     row: usize,
@@ -240,71 +231,16 @@ fn ink_row(
     result: &Value,
     tolerance: f64,
 ) -> Option<String> {
-    let want = number(&result["ink"]);
-    let (ink, bbox) = ink_in(pixmap, area_of(result));
-    // The floor of half a pixel of full ink lets an area without ink (0
-    // in both browsers) pass; it is too small to hide a missing glyph.
-    let mut ok = (ink - want).abs() <= (tolerance * want).max(INK_FLOOR);
-    let want_box: Option<Vec<i64>> = result["bbox"]
-        .as_array()
-        .map(|b| b.iter().map(|v| v.as_i64().unwrap()).collect());
-    match (&bbox, &want_box) {
-        (None, None) => {}
-        (Some(got), Some(want)) => {
-            let edges = |r: &[i64]| [r[0], r[1], r[0] + r[2], r[1] + r[3]];
-            let got: Vec<i64> = got.iter().map(|v| i64::from(*v)).collect();
-            ok &= edges(&got)
-                .iter()
-                .zip(edges(want))
-                .all(|(a, b)| (a - b).abs() <= 1);
-        }
-        _ => ok = false,
-    }
-    (!ok).then(|| {
-        format!(
-            "{case} #{row} ink: swb {ink:.2} {bbox:?}, Chromium {want:.2} {:?}",
-            result["bbox"]
-        )
-    })
+    probe_rows::ink_row(case, row, pixmap, result, tolerance, INK_FLOOR)
 }
 
 /// The failure of a `pixels` row.
 fn pixels_row(case: &str, row: usize, pixmap: &Pixmap, result: &Value) -> Option<String> {
-    let area = area_of(result);
-    let (left, top) = (area[0].round() as i64, area[1].round() as i64);
-    let points = result["points"].as_array().unwrap();
-    let want = result["pixels"].as_array().unwrap();
-    let mut bad = Vec::new();
-    for (point, want) in points.iter().zip(want) {
-        let x = left + point[0].as_i64().unwrap();
-        let y = top + point[1].as_i64().unwrap();
-        let got = match (u32::try_from(x), u32::try_from(y)) {
-            (Ok(x), Ok(y)) => common::rgb(pixmap, x, y),
-            _ => (255, 255, 255),
-        };
-        let want: Vec<i32> = want
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|v| v.as_i64().unwrap() as i32)
-            .collect();
-        let got = [i32::from(got.0), i32::from(got.1), i32::from(got.2)];
+    probe_rows::pixels_row(case, row, pixmap, result, |_, want| {
         let solid = want.iter().all(|&c| c == 0 || c == 255) && want[0] == want[1];
         // A point that Chromium leaves white or paints solid next to an edge
         // may get up to 1/16 of the coverage of the edge in swb.
-        let limit = if solid { 20 } else { PIXEL_TOLERANCE };
-        if got.iter().zip(&want).any(|(a, b)| (a - b).abs() > limit) {
-            bad.push(format!("{point} swb {got:?} Chromium {want:?}"));
-        }
-    }
-    (!bad.is_empty()).then(|| {
-        let shown: Vec<String> = bad.iter().take(6).cloned().collect();
-        format!(
-            "{case} #{row} pixels: {} of {} points differ: {}",
-            bad.len(),
-            points.len(),
-            shown.join("; ")
-        )
+        Some(if solid { 20 } else { PIXEL_TOLERANCE })
     })
 }
 
@@ -362,9 +298,7 @@ fn run_case(case: &Value, results: &Value, ink_tolerance: f64) -> Vec<String> {
     let pixmap = page.screenshot(true).unwrap();
     let mut failures = Vec::new();
     for (row, result) in results["results"].as_array().unwrap().iter().enumerate() {
-        if DEPARTURES.iter().any(|d| d.0 == name && d.1 == row) {
-            continue;
-        }
+        let departure = DEPARTURES.iter().find(|d| d.0 == name && d.1 == row);
         let failure = match result["kind"].as_str().unwrap() {
             "ink" => ink_row(name, row, &pixmap, result, ink_tolerance),
             "pixels" => pixels_row(name, row, &pixmap, result),
@@ -376,7 +310,15 @@ fn run_case(case: &Value, results: &Value, ink_tolerance: f64) -> Vec<String> {
             "rects" => None,
             other => Some(format!("{name} #{row}: unknown kind {other}")),
         };
-        failures.extend(failure);
+        match (failure, departure) {
+            (failure, None) => failures.extend(failure),
+            // A row of the list differs from Chromium's: as expected.
+            (Some(_), Some(_)) => {}
+            (None, Some(d)) => failures.push(format!(
+                "{name} #{row}: the row is equal to Chromium's now; remove it from DEPARTURES ({})",
+                d.2
+            )),
+        }
     }
     failures
 }

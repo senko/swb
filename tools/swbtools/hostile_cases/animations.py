@@ -14,10 +14,7 @@ viewport. Feature 4a adds the paint-only path (`paint-only-*`): a color animatio
 elements, an inherited `color` animation on a tree of 100,000 text fragments, a transform
 animation inside 1,000 nested scroll containers, and `opacity` toggled on 10,000 elements."""
 
-from swbtools.hostile_cases.core import JS, Page, case, doc, nest, virtual_run
-
-RUNNING = virtual_run(3000)
-"""Scripts and 3 s of virtual time: the animations run (one update per iteration)."""
+from swbtools.hostile_cases.core import JS, RUNNING, Page, case, doc, nest, virtual_run
 
 COUNT_ANIMATIONS = (
     "<script>setTimeout(() => console.warn('animations ' + document.getAnimations().length"
