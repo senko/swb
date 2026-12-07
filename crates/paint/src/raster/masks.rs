@@ -85,6 +85,7 @@ impl Rasterizer<'_> {
             opacity: 1.0,
             kind: LayerKind::Opacity,
             rect_clip: false,
+            drawn: true,
         });
         self.mask = None;
         match &layer.image {

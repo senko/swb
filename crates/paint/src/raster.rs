@@ -88,6 +88,7 @@ mod cache;
 mod composite;
 mod composited;
 mod coverage;
+mod cull;
 mod filter_layer;
 mod frame;
 mod gradient;
@@ -101,6 +102,8 @@ mod transform_layer;
 use blend::blend_mode;
 pub use cache::{CacheStats, RasterCache};
 use composited::Composited;
+#[doc(hidden)]
+pub use cull::{CullCounts, cull_counts};
 use filter_layer::FilterLayer;
 pub use frame::FrameContent;
 use gradient::{degenerate_color, gradient_line, gradient_shader, gradient_tile};
@@ -479,6 +482,11 @@ struct Layer {
     /// directly with a rectangle clip on `clips` (the fallback of a
     /// rounded overflow clip, see [`SvgClipLayer`]).
     rect_clip: bool,
+    /// False while nothing has drawn into the pixmap (and no pixmap of a
+    /// nested group was composited onto it): a layer of an opacity group
+    /// that is still clear at its end changes no pixel of its parent, so a
+    /// raster of parts skips its composite (see [`Rasterizer::pop_layer`]).
+    drawn: bool,
 }
 
 /// The kind of a group.
@@ -917,7 +925,10 @@ impl Rasterizer<'_> {
         let (width, height) = self.target_size;
         match self.layers.iter_mut().rev().find(|l| !l.direct) {
             None => PixmapMut::from_bytes(self.target, width, height),
-            Some(layer) => layer.pixmap.as_mut().map(Pixmap::as_mut),
+            Some(layer) => {
+                layer.drawn = true;
+                layer.pixmap.as_mut().map(Pixmap::as_mut)
+            }
         }
     }
 
@@ -987,7 +998,10 @@ impl Rasterizer<'_> {
         } = self;
         let pixmap = match layers.iter_mut().rev().find(|l| !l.direct) {
             None => PixmapMut::from_bytes(target, target_size.0, target_size.1),
-            Some(layer) => layer.pixmap.as_mut().map(Pixmap::as_mut),
+            Some(layer) => {
+                layer.drawn = true;
+                layer.pixmap.as_mut().map(Pixmap::as_mut)
+            }
         };
         let Some(mut pixmap) = pixmap else {
             return;
@@ -1087,6 +1101,7 @@ impl Rasterizer<'_> {
                     opacity,
                     kind,
                     rect_clip,
+                    drawn: false,
                 }
             }
             _ => Layer {
@@ -1096,6 +1111,7 @@ impl Rasterizer<'_> {
                 opacity,
                 kind,
                 rect_clip: false,
+                drawn: true,
             },
         };
         self.layers.push(layer);
@@ -1124,6 +1140,14 @@ impl Rasterizer<'_> {
         // The budget gets the layer's pixels back after its pixels are
         // final (a clip can crop the layer to a region).
         let layer_pixels = u64::from(pixmap.width()) * u64::from(pixmap.height());
+        // Nothing drew into the layer of an opacity group (in a raster of
+        // parts, the culling skipped all its items): it is transparent,
+        // and compositing it changes no pixel.
+        if self.region.is_some() && !layer.drawn && matches!(layer.kind, LayerKind::Opacity) {
+            self.budget.layer_pixels = self.budget.layer_pixels.saturating_sub(layer_pixels);
+            cull::count_layer_skipped();
+            return;
+        }
         let mut origin = layer.origin;
         let visible = match &layer.kind {
             LayerKind::Opacity | LayerKind::Blend(_) | LayerKind::Filter(_) => true,

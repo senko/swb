@@ -315,6 +315,30 @@ clock's frame is a targeted restyle of 18 elements, a paint-only refresh, a
 display list and a damage raster: about 1.3 ms in a release build, 60
 frames per second.
 
+The raster was most of it (step 4c, measured with `--frame-loop-ms` and
+callgrind): the damage of a clock frame is one box of about 238 x 254 device
+px around the rings, and the region raster drew every path whose bounding box
+held a part, as a whole on the full-size pixmap: 29 fills of outlines per
+frame, 530,000 instructions each, 83 % of the frame in tiny-skia's
+`fill_path`. The month and year rings (radius 190 and 168) and their arcs have
+boxes that hold the damage box but strokes that pass outside it. The region
+raster now skips a path whose outline touches no part (ADR 0044 section 18,
+"What a region raster skips of the paths"): per frame 16 of the 57 paths that
+reach the planning are skipped, and the raster of a frame falls from 1.0 ms to
+0.44 ms (release, `frame_damage` debug line). In the GUI (three runs of
+`gui-latency senko-clock --js --trace idle-10s --idle 20`, a private Xvfb): 60
+frames per second, no interval above 18.0 ms, `render` median 0.6 ms (p90 0.7,
+max 1.0 to 1.1; before 1.1, 1.8, 2.2), CPU 5.3 to 5.8 % in the trace and 5.0
+to 5.4 % idle (before 8.3 to 9.3 %; Chromium 6.0 to 6.4 %).
+
+What remains of the raster is the drawing of the paths that really lie in the
+box: the hour ring (a circle and two arcs), the dashed minute and second
+rings and the arcs that cross a corner of the box (about 6 strokes and 20
+small fills per frame, 4 of them 47 to 90 µs each). They are static for most
+frames; only the dash of the second ring and the markers change. A damage
+box per changed item (not one box around all of them) would draw only
+those (not done).
+
 ### 7. Interfaces
 
 `SVGSVGElement` gets `pauseAnimations`, `unpauseAnimations`,
@@ -389,3 +413,88 @@ limits; each is a constant with a test:
   measurements.
 - Seconds as `f64` without the µs grid: differs from Chromium at repeat
   boundaries of short durations.
+
+## Implementation notes (M17 step 4b)
+
+The exit test of M17 and the verdict per works item (roadmap, "M17
+plan"). The runs are step 4a's (GUI, scores, hostile set) and step 4c's
+(the cost of the clock's frame); this step wrote the test and the one
+deterministic test that the GUI item lacked. No Chromium run was needed.
+
+- **The exit test** `crates/engine/tests/m17_exit.rs` (in `swb-engine`
+  with `smil.rs`, `svg_text_dash.rs` and `clock_frames.rs`; it reads
+  files, so it needs no local fixture). One module per works item with
+  the map in its docs (tests, probe cases, answer files, tool runs with
+  their numbers, hostile cases, departures, what no test checks).
+  Guards: every test and file that a map names exists (a Rust test with
+  `#[test]` and without `#[ignore]`); the 44 cases of `smil-clock.json`
+  each have an answer from Chromium and belong to one of the items 1 to
+  4; the 19 hostile SMIL cases are the cases of `hostile_cases/smil.py`;
+  each of the 35 entries of the step 1 hostile list names its cases or
+  says why it has none (13 entries have a reason: 5 with no case at all
+  (a hidden `svg` with 10,000 animations, dashes animated to NaN,
+  `stroke-dashoffset` 1e308, `endEvent` listeners, an animated `href` in
+  a cycle), which unit tests or section 8 cover; 8 with cases that run a
+  smaller size than the list or cover a part of the entry, such as
+  25,000 replacements of the SVG instead of 100,000).
+- **The gap of item 5**, `clock_frames.rs` (virtual time, painted
+  frames, no wall clock): 60 ticks of 17 ms. Each tick asks for a frame
+  (`Page::frame_outdated`) and a rendered frame is not outdated; the 60
+  frames run no layout, no paint-only fallback (61 refreshes and 60
+  display lists); none is a full raster (180 damage rectangles, 3 per
+  frame); each rectangle lies in the box of `earth-clock` (500 x 500 CSS
+  px at (390, 176.3), within 2 px; the test reads the box from the
+  layout). A second test checks that the load, 60 frames and a click on
+  the theme button write nothing at `error` and `warn` to the console.
+  No new API: `flush_counters()` and `frame_outdated()` were public.
+  Chromium's console on the clock was not recorded.
+- **Verdicts.**
+  1. First view: *met with departures*. All 12 `first-view-*` cases
+     equal Chromium's; `compare --js senko-clock` geometry 1.0000, pixels
+     0.9996 (0.9965 before step 3; the two screenshots are some tens of ms
+     apart in page time). Departures: five pixel points on the glyph
+     edges of TK and SF (unhinted outlines, ADR 0050); the clock's ink 1.0
+     to 1.3 % above Chromium's (circle strokes have 2 to 4 % more ink,
+     backlog); dashes of a circle end up to 0.2 px early.
+  2. Motion: *met*. 24 `motion-*` cases (1 s to 7,200.25 s, the minute
+     and hour boundaries), the seek order, the redraw at midnight,
+     `update()` and the mapping of `Date` and the SMIL time: 44 of 44
+     equal.
+  3. Theme button: *met*. `theme-dark-first-view`, `theme-dark-and-back`
+     equal. Not checked: the frames of the 0.3 s transition. Backlog: the
+     cost of `update()` grows with the number of calls.
+  4. Narrow window: *met with a departure*. Both cases equal; the label
+     boxes differ by up to 0.8 px (Chromium measures the font at the
+     scaled size).
+  5. GUI: *met*. Three runs on a private Xvfb after step 4c: 60 frames
+     per second, longest interval 18.0 ms, `render` median 0.6 ms (p90
+     0.7, max 1.0 to 1.1), swb 5.0 to 5.8 % of a core (5.3 to 5.8 in the
+     trace, 5.0 to 5.4 idle); Chromium's process tree 6.0 to 6.4 % (three
+     runs). Before step 4c: swb 8.3 to 9.3 %, render median 1.1 ms: over
+     Chromium's. The damage of a frame is 3 rectangles of 61,973 device
+     px in all; only the first frame and the start are full rasters (2 or
+     3 of 1,864 to 1,866 frames in the frame logs of step 4a's runs).
+     Departures: the CPU values are of two kinds (one process against a
+     tree with its GPU process); the goal of step 4c of at most 5 % was
+     reached only by the idle number of one run, and 0.44 ms of raster per
+     frame did not reach the aim of 0.4 ms; a damage box per changed item
+     would save about 1 % (not done). The owner looks at the clock in the
+     GUI.
+  6. JavaScript off: *met*. `compare senko-clock` geometry 1.0000, pixels
+     0.9999; the ratchet in `fixtures/scores.json`.
+  7. SMIL beyond the page: *met with departures*. `smil.json` 282 of 311
+     equal (29 departures), `smil-3b.json` 91 of 96 (5). Of these, out of
+     the item's list: `paced`, `spline`, syncbase, `min`, `max`,
+     `animateMotion`, the members of `SVGAnimationElement`, `animVal`,
+     paint servers, `class`, `href` and `viewBox`. Inside it: the computed
+     value of a `currentColor` mix, a color at an exact half of an 8-bit
+     step, `inherit` as a color, `flood-color`, geometry as CSS properties
+     and the `to` value under an author rule (roadmap backlog).
+  8. Hostile pages and the other targets: *met*. The default hostile set
+     (684 cases): all 19 `smil-*` and the 7 `svg-text-*` cases ok (72 to
+     298 MiB; 1,102 MiB for `smil-100500-animations-by-innerhtml` against
+     its 2,048 limit); the other results are the known failure
+     `nest-div-100000`, 33 media cases skipped and one `inactive` row that
+     passes alone. JavaScript off and on: no score of the other targets
+     changed (the M16 end against now, videojs with media too), only the
+     clock rose. No script error in swb's console on the clock.

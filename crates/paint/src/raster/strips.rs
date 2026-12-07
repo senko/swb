@@ -223,14 +223,23 @@ fn fill_part(target: &mut Pixmap, part: PixelRect, color: Rgba) {
     let bytes = [pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()];
     let width = target.width() as usize;
     let data = target.data_mut();
-    for row in part.y..part.bottom() {
+    // The first row is filled pixel by pixel, the others are copies of it
+    // (a copy is much faster than the per-pixel loop).
+    let span = |row: u32| {
         let from = (row as usize * width + part.x as usize) * 4;
-        let to = from + part.width as usize * 4;
-        if let Some(line) = data.get_mut(from..to) {
-            for px in line.as_chunks_mut::<4>().0 {
-                *px = bytes;
-            }
+        from..from + part.width as usize * 4
+    };
+    let Some(first) = data.get_mut(span(part.y)) else {
+        return;
+    };
+    for px in first.as_chunks_mut::<4>().0 {
+        *px = bytes;
+    }
+    for row in part.y + 1..part.bottom() {
+        if span(row).end > data.len() {
+            break;
         }
+        data.copy_within(span(part.y), span(row).start);
     }
 }
 

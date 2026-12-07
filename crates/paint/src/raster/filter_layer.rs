@@ -125,6 +125,7 @@ impl Rasterizer<'_> {
                     opacity: 1.0,
                     kind: LayerKind::Filter(Box::new(layer)),
                     rect_clip: false,
+                    drawn: true,
                 });
             }
             None => self.layers.push(passthrough()),
@@ -254,6 +255,7 @@ fn passthrough() -> Layer {
         opacity: 1.0,
         kind: LayerKind::Opacity,
         rect_clip: false,
+        drawn: true,
     }
 }
 
@@ -266,6 +268,7 @@ fn hidden() -> Layer {
         opacity: 1.0,
         kind: LayerKind::Opacity,
         rect_clip: false,
+        drawn: true,
     }
 }
 

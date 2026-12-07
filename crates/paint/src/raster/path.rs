@@ -34,7 +34,7 @@ use swb_layout::{Matrix, Point, Rect};
 use swb_style::{FillRule, Rgba, StrokeLinecap, StrokeLinejoin};
 use tiny_skia::{LineCap, LineJoin, Path, PathBuilder, Stroke, StrokeDash, Transform};
 
-use super::{LayerKind, NewLayer, Rasterizer, SvgClipLayer, solid_paint};
+use super::{LayerKind, NewLayer, REGION_SLACK, Rasterizer, SvgClipLayer, cull, solid_paint};
 use crate::display_list::{DisplayItem, path_bounds, stroke_extent};
 use crate::path_cost::edges::{Draw, EdgeSweep, Segment, flat_steps};
 use crate::path_cost::spans::{self, Rule};
@@ -146,6 +146,9 @@ impl Rasterizer<'_> {
         if !self.path_work_fits(work) {
             return;
         }
+        if self.outside_region(path, &device, bounds, cull::Shape::Fill(rule)) {
+            return;
+        }
         let rule = skia_rule(rule);
         let paint = solid_paint(color, anti_alias);
         if !anti_alias {
@@ -158,6 +161,7 @@ impl Rasterizer<'_> {
                 return;
             };
             self.draw(bounds, |p, t, m| {
+                cull::count_drawn();
                 p.fill_path(&flat, &paint, rule, t, m);
             });
             return;
@@ -167,8 +171,33 @@ impl Rasterizer<'_> {
         };
         let ts = skia_transform(&device);
         self.draw(bounds, |p, t, m| {
+            cull::count_drawn();
             p.fill_path(&sk_path, &paint, rule, t.pre_concat(ts), m);
         });
+    }
+
+    /// True if a raster of parts can skip the path: its outline (with
+    /// `shape`) touches no part of the region inside `bounds` (see
+    /// [`cull`]). Always false for a raster of everything.
+    fn outside_region(
+        &self,
+        path: &SvgPath,
+        device: &Matrix,
+        bounds: Rect,
+        shape: cull::Shape,
+    ) -> bool {
+        let Some(region) = &self.region else {
+            return false;
+        };
+        if path.segments().len() > cull::MAX_SEGMENTS {
+            return false;
+        }
+        let pieces = region.pieces(bounds.outset(REGION_SLACK));
+        let skip = cull::misses(device_segments(path, device), &pieces, shape);
+        if skip {
+            cull::count_culled();
+        }
+        skip
     }
 
     /// Strokes `path` (drawn with `transform`, list coordinates).
@@ -211,9 +240,18 @@ impl Rasterizer<'_> {
                 return;
             }
         }
+        let scale = matrix_scale(&device);
+        // The stroke (also with dashes, caps and joins) stays within
+        // `scan.grow` of the path in path units, so within `scan.grow`
+        // times the largest stretch of the transform in device px.
+        let shape = cull::Shape::Stroke {
+            reach: scan.grow * matrix_stretch(&device),
+        };
+        if self.outside_region(path, &device, bounds, shape) {
+            return;
+        }
         let paint = solid_paint(color, anti_alias);
         let ts = skia_transform(&device);
-        let scale = matrix_scale(&device);
         // A stroke wider than a pixel is made with finer offset curves than
         // tiny-skia's own (see [`STROKE_RESOLUTION`]); a hairline is left to
         // tiny-skia.
@@ -222,6 +260,7 @@ impl Rasterizer<'_> {
             .flatten();
         if let Some(outline) = outline {
             self.draw(bounds, |p, t, m| {
+                cull::count_drawn();
                 p.fill_path(
                     &outline,
                     &paint,
@@ -234,6 +273,7 @@ impl Rasterizer<'_> {
         }
         let sk_stroke = skia_stroke(stroke, dash);
         self.draw(bounds, |p, t, m| {
+            cull::count_drawn();
             p.stroke_path(&sk_path, &paint, &sk_stroke, t.pre_concat(ts), m);
         });
     }
@@ -441,6 +481,18 @@ fn matrix_scale(device: &Matrix) -> f32 {
     device.a.hypot(device.b).max(device.c.hypot(device.d))
 }
 
+/// The largest stretch of `device` (its largest singular value): no
+/// distance of path units grows by more than this factor in device px.
+/// Under a shear, or a rotation with a non-uniform scale, it is up to
+/// sqrt(2) times [`matrix_scale`]. For the matrix with the columns (a, b)
+/// and (c, d), it is |(a + d, b - c)| / 2 + |(a - d, b + c)| / 2.
+fn matrix_stretch(device: &Matrix) -> f32 {
+    f32::midpoint(
+        (device.a + device.d).hypot(device.b - device.c),
+        (device.a - device.d).hypot(device.b + device.c),
+    )
+}
+
 /// The work of the dashes of a stroke as separate spans: the dashes of
 /// `path` are made into the outline of the stroke (as tiny-skia does when
 /// it draws), and the outline is charged as a non-zero fill, with the work
@@ -561,6 +613,25 @@ fn flat_device_path(path: &SvgPath, device: &Matrix) -> Option<Path> {
         }
     }
     pb.finish()
+}
+
+/// The segments of `path` in device px.
+fn device_segments<'a>(
+    path: &'a SvgPath,
+    device: &'a Matrix,
+) -> impl Iterator<Item = Segment> + 'a {
+    use swb_layout::svg::PathSegment as S;
+    let point = move |p: Point| {
+        let q = device.apply(p);
+        (q.x, q.y)
+    };
+    path.segments().iter().map(move |segment| match *segment {
+        S::MoveTo(p) => Segment::Move(point(p)),
+        S::LineTo(p) => Segment::Line(point(p)),
+        S::QuadTo(c, p) => Segment::Quad(point(c), point(p)),
+        S::CubicTo(c1, c2, p) => Segment::Cubic(point(c1), point(c2), point(p)),
+        S::Close => Segment::Close,
+    })
 }
 
 /// The tiny-skia fill rule.

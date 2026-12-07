@@ -10,7 +10,7 @@
 // Test helpers outside `#[test]` functions unwrap too.
 #![allow(clippy::unwrap_used)]
 
-use swb_engine::{Page, Pixmap, Point, Size};
+use swb_engine::{ClockMode, Page, PageClock, Pixmap, Point, Size};
 use swb_paint::PixelRect;
 
 mod common;
@@ -111,8 +111,17 @@ fn run_fixture(name: &str, javascript: bool, seed: u64) -> Option<usize> {
     let mut rng = Rng::new(seed);
     let mut parts = 0;
     for scale in [1.0, 1.5] {
-        let mut page =
-            common::load_fixture(name, javascript, VIEW, |p| p.set_viewport(VIEW, scale))?;
+        let mut page = common::load_fixture(name, javascript, VIEW, |p| {
+            p.set_viewport(VIEW, scale);
+            if name == "senko-clock" {
+                // The clock reads the time: a still clock, so that the
+                // page does not change between the renders.
+                p.set_clock(PageClock::new(
+                    ClockMode::Virtual,
+                    Some(1_796_390_688_000.0),
+                ));
+            }
+        })?;
         page.update_layout();
         for offset in [0.0, 700.0, 1900.0] {
             page.scroll_to(Point::new(0.0, offset));
@@ -307,6 +316,13 @@ fn region_raster_equals_full_raster_on_page_fixtures() {
     );
     let parts: usize = runs.iter().flatten().sum();
     eprintln!("parts compared: {parts}");
+}
+
+#[test]
+fn region_raster_equals_full_raster_on_the_clock() {
+    let parts = on_page_threads([|| run_fixture("senko-clock", true, 301)]);
+    assert!(parts[0].is_some_and(|n| n > 0), "the clock fixture is here");
+    eprintln!("parts compared: {}", parts[0].unwrap_or(0));
 }
 
 #[test]

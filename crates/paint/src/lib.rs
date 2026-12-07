@@ -64,8 +64,8 @@ pub use image::{
 };
 pub use mask::{MaskLayer, MaskLayerImage};
 pub use raster::{
-    CacheStats, FrameContent, ImageSource, PixelRect, RasterCache, RasterParams, RasterReport,
-    rasterize, rasterize_in_strips, rasterize_region,
+    CacheStats, CullCounts, FrameContent, ImageSource, PixelRect, RasterCache, RasterParams,
+    RasterReport, cull_counts, rasterize, rasterize_in_strips, rasterize_region,
 };
 pub use reduce::reduced_copy;
 pub use scroll_indicator::scroll_indicators;

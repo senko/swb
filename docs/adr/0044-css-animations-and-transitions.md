@@ -1680,6 +1680,55 @@ viewport costs 10.6 ms against 11.5 ms for a full raster (3.7 ms of it are
 the clip coverage of 0.93 Mpx of rounded boxes); a first version drew each
 part in its own pass and paid these once per part (52 ms).
 
+**What a region raster skips of the paths (M17 step 4c,
+`crates/paint/src/raster/cull.rs`).** The culling by bounding box kept every
+path whose box held a part, and tiny-skia filled its whole outline on the
+full-size pixmap: the SVG clock's month and year rings (a circle and an arc
+each, radius 190 and 168) have boxes that hold the damage box, but their
+strokes pass outside it. A fill or the stroke of a path is now skipped if its
+outline cannot touch a pixel of the region, and the result stays the one of
+a full raster, because a skipped path would not have changed a pixel of a
+part:
+
+- The path (in device px, with `device_matrix`) is cut into lines (a curve
+  into 4 to 64 lines, as `flat_steps`), and each line has an error bound for
+  the cut. A part (inside the path's bounds grown by `REGION_SLACK`) is
+  touched if the box of a line is within `REGION_SLACK` (2 px: the reach of
+  anti-aliasing and of the offset curves of a stroke) plus the error from
+  it. A curve whose control box is farther away than that is one line (its
+  chord): the area between curve and chord lies in the box, so no part and
+  no winding number changes.
+- A part that is not touched is wholly inside or wholly outside the fill
+  (the cut path is a set of lines at least that far from it): the winding
+  number or the crossings of the fill rule at one point (its centre) decide.
+  A touched part, or one that is inside, draws.
+- A stroke lies within `stroke_extent` (half the width, times the miter limit
+  for miter joins, at least √2 for square caps) times the largest stretch of
+  the transform of the path (its largest singular value: under a shear, or a
+  rotation with a non-uniform scale, up to √2 times the larger column norm;
+  the review found a miter tip under a shear that the column norm missed),
+  also with dashes. A part farther away than that
+  plus the slack is outside: no winding test (a part inside the band is
+  within the reach of the path, so it is touched). Hairlines use the same
+  reach (tiny-skia draws them with a width of at least one pixel).
+- The test is bounded: a path with more than 1,024 segments, or whose cut
+  has more than 8,192 lines, or whose lines times the parts are more than
+  100,000, or that is not finite, is drawn as before (a
+  hostile path of 100,000 segments does not pay for the test). The budgets
+  are charged as before, also for a skipped path (the pass keeps drawing
+  what a full raster draws).
+- A clear layer is skipped: a layer of an opacity group that no item drew
+  into (all its paths were skipped, or the group is empty in the region) is
+  transparent, and compositing a transparent layer changes no pixel. A layer
+  has a `drawn` mark that `draw` and `surface_mut` set, so no drawing path
+  can be missed. Mask, clip, filter and blend layers are composited as before.
+
+Drawing a path partly outside the parts is still done in full on the whole
+pixmap: tiny-skia's clipping of an anti-aliased fill to a smaller rectangle
+moves the edge pixels, so a path that crosses a part is not cut to it. The
+counts of a raster of parts are in `swb_paint::cull_counts()` (a thread-local,
+for tests: `crates/engine/tests/clock_frames.rs`).
+
 **The GUI** (`swb/src/gui/compose.rs`). The composer keeps the page pixmap;
 a new composer (new window size or scale) renders in full with
 `Page::render`, later frames with `Page::render_update`. A navigation gives a

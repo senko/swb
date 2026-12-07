@@ -8978,6 +8978,81 @@ Steps:
      transform types, mutation during a run), and robustness against the
      hostile cases of step 1.
 4. The exit test of the works items, the GUI CPU check, hostile cases.
+   Two parts, then the owner looks at the clock in the GUI:
+   - 4a (`measurer`, on a quiet machine): the runs. Item 5: three GUI
+     runs of the clock on a private Xvfb (`gui-latency senko-clock --js`,
+     no input): frames per second, frame times, the damage of each frame
+     against the box of the clock, swb's CPU; Chromium's CPU on the same
+     fixture (`animation-cpu senko-clock --js`, three runs). Items 1 and
+     6: `compare --js senko-clock` and `compare senko-clock`. Item 8: the
+     scores of the other targets with JavaScript on and off against the
+     M16 end (80868e5, `out/m16-maint/`), the hostile set.
+   - 4c (`implementer`, after 4a found item 5's CPU over Chromium's):
+     the cost of the clock's frame. A region raster culls the paths of
+     SVG by the box of the item, then fills the whole path: the month and
+     year rings, their arcs and the layers of the faint circles are drawn
+     in each frame, though none of their pixels is in the damage. Cull a
+     path whose outline does not touch the region (exact: the pixels of a
+     region raster stay those of a full raster), and a layer whose items
+     all cull.
+   - 4b (`implementer`): the exit test file (one module per works item,
+     naming the tests, probe files and runs that cover it, guards, and
+     new tests for the gaps) and the verdict per item.
+
+   4a and 4c done (2026-12-07; runs and logs in `out/m17-s4a/`,
+   `out/m17-s4c/`):
+   - 4a: in the GUI (private Xvfb, 3 runs of `gui-latency senko-clock --js
+     --trace idle-10s --idle 20`) the clock draws 60 frames per second, no
+     frame interval above 18.5 ms, each frame a region raster of 61,973
+     device px (3 parts, the largest 238 x 254 around the centre) inside
+     the clock's box (500 x 500 at (390, 176.3)); swb's CPU 8.3 to 9.3 % of
+     a core. Chromium's (`animation-cpu senko-clock --js --seconds 20`, 3
+     runs): 6.0 to 6.4 % (renderer 4.9 to 5.2, GPU 1.1 to 1.2). Item 5
+     missed on CPU. `compare --js senko-clock`: geometry 1.0000, pixels
+     0.9996 (0.9965 at step 1); `compare senko-clock` 1.0000, 0.9999. All
+     other targets with JavaScript on and off, and the player pages with
+     the media build, have the scores of the M16 end. Hostile set (684
+     cases): 649 ok, 33 skipped (media), the known failure
+     `nest-div-100000`, and `large-message-to-a-frame-in-a-loop-js-on`
+     inactive (load-sensitive, backlog of M9; ok alone).
+   - The cause (callgrind of `--frame-loop-ms`): 90 % of a frame was the
+     region raster, 29 path fills of about 530,000 instructions each. The
+     region raster culled a path by its bounding box and then filled the
+     whole path; the bounding boxes of the month and year rings and arcs
+     hold the damage, their strokes do not.
+   - 4c (`implementer`; ADR 0044 section 18, "What a region raster skips
+     of the paths"): `raster/cull.rs` skips a path whose outline touches no
+     part of the region, exactly (the outline cut into lines with an error
+     bound; an untouched part is wholly inside or outside, which the
+     winding number or the crossings at its centre decide; a stroke's reach
+     is its extent times the largest stretch of the transform); bounded (at
+     most 1,024 segments, 8,192 lines, 100,000 line-part tests per path; past
+     a bound the path draws as before). An opacity layer that got no pixel is
+     not composited. The clock skips 16 of 57 paths per frame; its raster
+     fell from 1.0 to 0.44 ms per frame; in the GUI (3 runs) 60 frames per
+     second, longest interval 18.0 ms, render p90 0.7 ms (1.8 before), CPU
+     5.3 to 5.8 % (idle 5.0 to 5.4 %): below Chromium's. Region, damage and
+     frame oracles pass (the region oracle has the clock in virtual time);
+     snapshot unchanged; the hostile SVG, path, dash and SMIL cases pass;
+     `perf` of osm-zagreb, github-swb and videojs unchanged. Review: one
+     must-fix (the reach of a miter tip under a shear used the larger column
+     norm of the matrix, up to √2 below the largest stretch: a part at the
+     tip was skipped; test `a_miter_tip_under_a_shear_draws`), and the bound
+     of 100,000 tests.
+   - 4b done (2026-12-07; ADR 0049 "Implementation notes (M17 step 4b)"):
+     the exit test `crates/engine/tests/m17_exit.rs` (a module per works
+     item with its map; guards: every named test and file exists, each of
+     the 44 cases of `smil-clock.json` has Chromium's answer and an item,
+     the 19 hostile SMIL cases are the set's, each of the 35 entries of the
+     step 1 hostile list names its cases or a reason). `clock_frames.rs`
+     closes the gap of item 5: in 60 frames of virtual time each tick asks
+     for a frame, no frame lays out or falls back from the paint-only path,
+     and all 180 damage rectangles lie in the clock's box; the clock writes
+     no error or warning to the console. Verdicts: met 2, 3, 5 (after 4c),
+     6, 8; met with listed departures 1 (glyph edges, ink 1.0 to 1.3 %
+     above, dash ends up to 0.2 px), 4 (label boxes up to 0.8 px), 7
+     (`smil.json` 282 of 311, `smil-3b.json` 91 of 96, each departure with a
+     reason). Then the owner looks at the clock in the GUI.
 
 #### Step 1 results (2026-12-04; Chromium 148; method and cases in docs/testing.md, "Probe SVG text, dashes and SMIL")
 
@@ -9311,6 +9386,22 @@ Then the maintenance of M17.
 - Script cost (M17 step 3b): an attribute change and a style read on a
   document with 10,000 SVG elements cost 0.33 ms each (a loop of 100,000 takes
   33 s), also for an attribute that nothing reads (`data-x`).
+- `paint` (M17 step 4c): the clock's frame is a region raster of 0.44 ms.
+  Of it, 255 µs are four rings and arcs that lie inside the damage box but
+  do not change (the hour ring, two arcs, the minute ring): the damage is
+  one box per changed group, not the boxes of the changed items. Damage
+  per changed SVG item (the second ring's dash end, the markers) would save
+  an estimated 100 to 150 µs per frame, about 1 % of a core. A skipped path
+  still pays its budget estimate (`plan_path`, about 5 % of the raster), so
+  that a region raster draws what a full raster draws.
+- Tests (M17 step 4b): five entries of the step 1 hostile list have no
+  hostile case (a hidden `svg` with 10,000 animations, dashes animated to
+  NaN, `stroke-dashoffset` 1e308, `endEvent` listeners, an animated `href`
+  in a `use` cycle; unit tests cover parts), nor does `animateTransform` on
+  the root `svg`; the cases of SVG replacement and theme clicks run 25,000
+  and 1,000 times, not 100,000 (the cost of `update()` grows with the calls,
+  item above). Chromium's console on the clock was never recorded:
+  `clock_frames.rs` checks swb's console only.
 - `getComputedStyle` (M17 step 3a review): the `transform` of an SVG
   element other than `<svg>` is a `matrix()` computed with a reference box
   of zero size, so a percentage in `translate` gives 0; Chromium uses the
@@ -11675,6 +11766,8 @@ Then the maintenance of M17.
   `at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in
   `just check` and once in three runs alone (the log of requests had four
   entries); passed 2 of 3 alone; no code of that area changed in the step.
+  M17 step 4a: `large-message-to-a-frame-in-a-loop-js-on` inactive once in
+  the whole hostile set (ok alone, 1.6 s, 679 MiB).
 - `:focus-visible`: in Chromium a Shift key alone sets the keyboard
   modality, Control and Alt alone do not; swb sets it for every key.
   No input path sends a modifier key alone today.

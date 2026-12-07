@@ -3369,6 +3369,22 @@ JavaScript on and off and the hostile sets are run by `just compare`, `swbtools 
 --swb TARGET/release/swb videojs videojs-player` for target 9 with media) and `just hostile` and `just
 hostile-media` (the numbers are in the ADR notes of step 4b).
 
+**M17 exit test (step 4b).** `crates/engine/tests/m17_exit.rs` has one module per works item of M17 (the map of
+the tests, probe cases, answer files, tool runs with their numbers and hostile cases that check the item, in the
+module docs). It lives in `swb-engine` next to `smil.rs`, `svg_text_dash.rs` and `clock_frames.rs` and reads files
+only: `cargo test -p swb-engine --test m17_exit` (`just test` runs it). The JS fixture of the clock is committed, so
+nothing skips. Items 5 (GUI CPU, frames per second, damage) and 8 (the other targets, the hostile set) have tool runs
+(`swbtools gui-latency senko-clock --js`, `animation-cpu senko-clock --js` for Chromium, `just compare`, `swbtools
+compare --js --all`, `just hostile`); the module docs name them and the numbers. Guards: `every_test_of_the_maps_exists`,
+`every_probe_case_of_the_clock_has_an_answer_and_an_item` (the 44 cases of `smil-clock.json`, by item: `first-view-*` 1,
+`motion-*` and the cases of the clock's redraws 2, `theme-*` 3, `narrow-*` 4), `the_hostile_smil_cases_are_in_the_set`
+(the 19 cases of `hostile_cases/smil.py`) and `every_entry_of_the_step_1_hostile_list_is_mapped` (the table
+`HOSTILE_LIST`: each entry of the step 1 list names its cases or says why it has none). A new case in `smil-clock.json`
+needs its answer (the probe tool) and an entry in a module's `CASES`; a new hostile SMIL case needs an entry in
+`HOSTILE`. `clock_frames.rs` holds the deterministic tests of item 5 (virtual time, painted frames): region frames equal
+full renders, paths are skipped, each tick asks for a frame, a frame lays nothing out, the damage lies in the clock's
+box, and the console has no error.
+
 ## Hostile-page set
 
 swb must never panic, hang or exhaust memory on content from the network.

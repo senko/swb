@@ -4,6 +4,36 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-07: M17 step 4, the exit test and the cost of the clock's frame
+
+- 4a (measurements): the clock in the GUI draws 60 frames per second without
+  a long frame, and each frame repaints only a part of the clock. But swb
+  used 8.3 to 9.3 % of a core, Chromium 6.0 to 6.4 %: works item 5 missed.
+  All other targets keep their scores with JavaScript on and off; the
+  hostile set passes (the known failure and one load-sensitive case).
+- Cause (callgrind of the headless frame loop): 90 % of a frame was the
+  region raster. It culled a path by its bounding box and then filled the
+  whole path, so the month and year rings, whose boxes hold the damage but
+  whose strokes pass outside it, were filled in every frame.
+- 4c: a region raster skips a path whose outline touches no part of the
+  region (`raster/cull.rs`, ADR 0044 section 18). The test is exact: the
+  outline is cut into lines with an error bound, and a part that no line
+  reaches is wholly inside or outside the fill, which one point decides.
+  It is bounded for hostile paths. Raster per frame 1.0 -> 0.44 ms; GUI CPU
+  5.3 to 5.8 %, below Chromium's. Review: the reach of a stroke used the
+  larger column norm of the transform; under a shear a miter tip reaches up
+  to √2 farther, and a part at the tip was skipped. Fixed with the largest
+  singular value of the matrix, and a test.
+- 4b: the exit test `crates/engine/tests/m17_exit.rs` (a module per works
+  item, guards) and three tests of the clock's frames in virtual time (no
+  layout, damage inside the clock, no console error). Verdicts: items 2, 3,
+  5, 6 and 8 met; 1, 4 and 7 met with listed departures (ADR 0049).
+- Learned: a bounding box is a poor cull for rings and arcs; the damage of
+  one changed group is one box, so static content inside it is drawn again
+  (damage per item would save about 1 % more; backlog).
+- Next: the owner looks at the clock in the GUI; then the maintenance of
+  M17.
+
 ## 2026-12-04: M17 step 3b, the breadth of SMIL and its limits
 
 - 96 new Chromium probe cases (`tools/probes/smil-3b.json`) for what step
