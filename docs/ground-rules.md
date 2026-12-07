@@ -288,3 +288,11 @@ Measurements of the target pages are in the roadmap (M17, "Survey of
 
 - The owner looked at the clock in the GUI after M17 step 4 ("the clock
   runs great") and accepted target 11.
+
+## Decisions from 2026-12-07: the racing game (M18)
+
+- The owner confirmed the works list of M18 (roadmap, "M18 plan"), with
+  item 5 (the game in the GUI) without a frame-rate number: the game must
+  be playable with the keyboard; slow frames are acceptable.
+- The game runs silent in M18: Web Audio is not in scope (the game tests
+  for it).

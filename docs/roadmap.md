@@ -9366,6 +9366,138 @@ hostile SVG text and SMIL cases pass, the `--help` texts are equal, and
   the heap limit, AVIF thumbnails, the canvas animations.
 - M21, YouTube playback (target 14) at any quality.
 
+## M18: The racing game (iso3200.net/super-on-and-off-road) — in progress
+
+Owner decisions (2026-12-04, ground rules): start the race on the Dust
+Bowl track and drive; slow frames are acceptable; no JIT and no tuning
+of the interpreter for it. The game is not free to copy: its author gave
+the owner permission to include it in this repository with attribution
+(ground rules). The rules of M9 apply.
+
+### M18 plan
+
+What the page does (page source and runs in Chromium 148 on 2026-12-07):
+
+- One `<canvas id="screen" width="480" height="300">`, scaled by a script
+  to the window (`style.width`/`height`, whole-number steps of 1/4 from
+  2x) and by CSS with `image-rendering: pixelated` (then `crisp-edges`).
+  17 scripts (401 KB) draw everything with Canvas 2D; the logic runs on a
+  fixed step of 1/60 s inside `requestAnimationFrame`.
+- Before the boot the script waits for the pixel font: `document.fonts.load('8px
+  "Press Start 2P"')` or 2.5 s, if `document.fonts` exists. The font is a
+  WOFF2 web font (`@font-face`, SIL Open Font License).
+- Loading: the first track and its cars are built behind a loading screen,
+  pixel by pixel: in 9 s of loading and title screen Chromium counted 3.4
+  million `fillRect` calls (each after a `fillStyle` set of a hex color),
+  867 `getImageData` and `putImageData` pairs, 954 canvases. The other cars
+  are built in the background, about 3 ms per frame.
+- A race frame (`?demo`, 300 frames): 1,167 `fillRect`, 1,149 `fillStyle`
+  sets (hex), 702 `globalAlpha` sets, 42 `drawImage` of sprite canvases
+  (5 x 5 to 26 x 26), 8 `drawImage` of 480 x 300 canvases with
+  `globalCompositeOperation` `lighter`, `multiply`, `screen` and
+  `destination-out`, 16 `fillText` (`8px "Press Start 2P", monospace`,
+  `textBaseline` `top`), 82 `rect` paths with 9 `fill` and 3 `clip`, 4
+  linear gradients, 5 `ellipse` paths, `save`/`restore`, one `clearRect`.
+  Also used: radial gradients, `arc`, `translate`, `rotate`,
+  `createImageData`, `imageSmoothingEnabled = false`. Not used: strokes,
+  shadows, filters, patterns, `measureText`, `toDataURL`.
+- Keyboard by `code` (arrows, WASD, Enter, Space, Escape, `KeyN`, `KeyM`,
+  `KeyL`); gamepads, touch, Web Audio (sound effects and music), IndexedDB
+  (the sprite cache, replays) and the wake lock only if they exist. The
+  records and ghost laps go to the game's server (`api/*.php`, `fetch`);
+  `localStorage` keeps settings.
+- Switches in the URL for tests: `?demo` (a race on autopilot), `?t=N`
+  (fast-forward N seconds at boot, synchronously), `?track=N`, `?nocache`,
+  `?fps`.
+
+At the start (95494ea, live page): `getContext('2d')` returns `null` (the
+M12 decision: no Canvas 2D), so the first script throws ("Cannot set
+properties of null (setting 'imageSmoothingEnabled')") and the canvas stays
+empty; `document.fonts` is `undefined`; `image-rendering` is not
+supported.
+
+What "works" means at the end of M18 (confirmed by the owner on
+2026-12-07, without a frame-rate number in item 5):
+
+1. Loading and title: the loading screen (the logo over a spinning tyre)
+   and the title screen render as in Chromium: the canvas pixels at fixed
+   page times (virtual time, the fixture's clock) equal Chromium's; draws
+   of whole pixels exactly, anti-aliased edges and gradients within a small
+   tolerance. No script error that Chromium does not have.
+2. Menus: Enter and the arrow keys go through the title menu and start a
+   race on Dust Bowl as in Chromium (the same screens after the same keys).
+3. The race: the frames of the game's demo race at several race times
+   (`?demo&t=N`) equal Chromium's: track, cars, effects, the text of the
+   HUD in the pixel font.
+4. Driving: the arrow keys and WASD steer, accelerate and brake; a fixed
+   sequence of keys in virtual time gives the race state of Chromium (the
+   positions and the times of the game).
+5. In the GUI the game runs and can be played with the keyboard: the canvas
+   is scaled crisp to the window as in Chromium, and swb repaints only the
+   canvas (no layout in a frame). No frame-rate number (owner); slow
+   frames are acceptable, and the interpreter is not tuned for the game.
+   Step 6 measures the frame rate and the CPU against Chromium for the
+   record.
+6. The pixel font in canvas text, loaded through `document.fonts.load` as
+   the game asks.
+7. With JavaScript off the page renders as in Chromium (the black canvas).
+8. Canvas 2D beyond the game, as far as the probe cases of step 1 cover
+   it, as in Chromium.
+9. Hostile canvas pages (huge canvases, millions of draws, huge
+   `getImageData`, `NaN` and infinite arguments, deep `save` stacks, a
+   canvas drawn into itself) do not crash or hang swb. The other targets
+   keep their scores with JavaScript on and off (their scripts now find a
+   2D context); no script error that Chromium does not have.
+
+At the end the owner plays the game in the GUI.
+
+Not in M18: sound (Web Audio: the game runs silent, as in a browser
+without it), IndexedDB (the sprite cache and replays), gamepads, touch,
+the wake lock, sending records and ghost laps (tests serve the fixture's
+recorded answers), WebGL, `OffscreenCanvas`, `createImageBitmap`, and the
+parts of Canvas 2D that the game does not use (strokes, shadows, filters,
+patterns, `measureText`, `toDataURL`: M19 needs some of them).
+
+Steps:
+
+1. Fixtures and measurements (`measurer`, and the orchestrator): the JS-off
+   fixture and the JS-on fixture `super-on-and-off-road` (committed, with
+   the attribution file and a `THIRD_PARTY_NOTICES.md` entry; the font's
+   OFL text); Chromium probe cases for Canvas 2D (the calls above with their
+   argument forms: colors and their serialization, `globalAlpha`, the
+   composite operations, `drawImage` with and without smoothing, the
+   round trip of `getImageData` and `putImageData` with alpha, gradients,
+   `rect`, `arc` and `ellipse` paths, `clip`, transforms, `save` and
+   `restore`, `fillText` in the pixel font at 8 to 32 px with its alignment
+   and baselines, the canvas element scaled with `image-rendering`, the
+   errors) and for the game's states (loading, title, menus, the demo race
+   at fixed times, a key sequence); which of the game's draws depend on
+   real time (the background building of cars) and how the cases avoid it;
+   Chromium's CPU on the race.
+2. Canvas 2D, the core (`implementer-hard`, ADR 0051): where the bitmap and
+   the context live; the state (`fillStyle` colors, `globalAlpha`, the
+   composite operations, transforms, `save` and `restore`); `fillRect` and
+   `clearRect` with a fast path for the game's form; `drawImage` (canvas and
+   image sources, `imageSmoothingEnabled`); `getImageData`,
+   `putImageData`, `createImageData`; the canvas element in rendering (its
+   bitmap as replaced content, `image-rendering`, repaint of the canvas
+   only when the bitmap changes, the size reset by `width` and `height`);
+   the limits for memory and work.
+3. Paths, `clip` and gradients (`implementer`): `beginPath`, `moveTo`,
+   `lineTo`, `rect`, `arc`, `ellipse`, `closePath`, `fill`, `clip`, linear
+   and radial gradients.
+4. Text (`implementer`): `font`, `textAlign`, `textBaseline`, `fillText`
+   with swb's text stack and the document's web fonts; `document.fonts`
+   (`FontFaceSet` with `load`, `check` and `ready`) as far as the game and
+   the probes need it.
+5. The game in swb (`implementer`): items 1 to 4 and 6 against Chromium's
+   states; the cost of the loading and of a race frame (the bindings of
+   `fillRect` and `fillStyle`, the raster), without interpreter tuning.
+6. The GUI (`implementer`): the game loop in the window, the keyboard, the
+   scaled canvas per frame; frame rate and CPU against Chromium (measured,
+   no goal).
+7. The exit test of the works items, hostile cases, the other targets.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout

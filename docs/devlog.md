@@ -4,6 +4,25 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-07: M18 plan (the racing game)
+
+- The game draws everything in one 480 x 300 canvas with Canvas 2D, which
+  swb does not have (`getContext('2d')` is `null`), so its first script
+  throws. Counted in Chromium: a race frame makes about 1,167 `fillRect`,
+  1,149 `fillStyle` sets, 702 `globalAlpha` sets, 50 `drawImage` (8 of
+  them full-screen layers with `lighter`, `multiply`, `screen` and
+  `destination-out`) and 16 `fillText` in a pixel web font; the loading
+  phase builds the sprites pixel by pixel (3.4 million `fillRect` in 9 s).
+  Not used: strokes, shadows, filters, patterns, `measureText`.
+- The game has switches for tests (`?demo`, `?t=N` fast-forward at boot,
+  `?track=N`): with virtual time, its frames can be compared with
+  Chromium's.
+- Plan: 7 steps (fixtures and probes; the Canvas 2D core, ADR 0051; paths,
+  clip, gradients; text and `document.fonts`; the game; the GUI; the exit
+  test). The owner confirmed the works list without a frame-rate number:
+  the game must be playable in the GUI; it runs silent (no Web Audio).
+- Next: M18 step 1.
+
 ## 2026-12-07: M17 maintenance; end of M17
 
 - The owner looked at the clock in the GUI ("the clock runs great") and
