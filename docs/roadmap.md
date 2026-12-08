@@ -9366,7 +9366,7 @@ hostile SVG text and SMIL cases pass, the `--help` texts are equal, and
   the heap limit, AVIF thumbnails, the canvas animations.
 - M21, YouTube playback (target 14) at any quality.
 
-## M18: The racing game (iso3200.net/super-on-and-off-road) — in progress
+## M18: The racing game (iso3200.net/super-on-and-off-road) — done
 
 Owner decisions (2026-12-04, ground rules): start the race on the Dust
 Bowl track and drive; slow frames are acceptable; no JIT and no tuning
@@ -9838,7 +9838,9 @@ continued from its patch.
   (2400 x 800); the box of `#screen` holds only the canvas's own colors
   (nearest sampling; fails with `image-rendering: auto`); held ArrowUp with
   repeats drives the car; the window's `blur` releases the game's held
-  keys; `set_window_focus` fires `blur` and `focus` once.
+  keys; `set_window_focus` fires `blur` and `focus` once. (The M18
+  maintenance moved the last test and the `repeat` test, which need no game,
+  to `script_input.rs`: `race_frames.rs` has 5.)
 - Review: no must-fix; the focus, synthetic presses and the crisp scaling
   test came from it, with five nits.
 
@@ -9857,7 +9859,9 @@ continued from its patch.
   `color-mix-200000-distinct-colors` over its memory limit (1,035 of
   1,024 MiB): the code of the end of M17 (d50b6a1) measures 1,033 MiB on
   this machine now (1,022 MiB in M17), so M18 did not cause it; its limit
-  is 1,100 MiB now. All 29 canvas cases ok (at most 5.07 s). The release
+  is 1,100 MiB now. All 29 canvas cases ok (at most 5.07 s): the 28 of
+  `hostile_cases/canvas.py` and the older `canvas-huge-sizes-js-on` of
+  `inline_svg.py`. The release
   test of the two slow game cases passed (24.5 s).
 - 7b (`implementer`): the exit test, a module per works item with its map
   (tests, probe cases, runs, hostile cases, what no test checks) and guards:
@@ -9881,7 +9885,16 @@ continued from its patch.
   on several lines, the departures of items 5 and 6 named in full, the
   Ars Technica test's need of the local fixture stated, counts and
   wording.
-- Next: the owner plays the game in the GUI; then the M18 maintenance.
+- The owner played the game in the GUI and accepted target 12
+  (2026-12-08; ground rules).
+
+Then the maintenance of M18. Done 2026-12-08: two read-only reviews (the
+Rust source of M18 with ADR 0051: 18 items; the tests, Python tools and
+docs: 33 items) and one implementer session applied most of them; the
+rest is in the backlog ("M18 maintenance, not applied"). No behaviour
+change: the snapshot of all fixtures and layout tests equals 93634fd7's,
+the 29 canvas hostile cases pass, the help texts of the tools are equal,
+and the exact tests of the canvas and the game pass.
 
 ## Pending decisions
 
@@ -9938,8 +9951,8 @@ continued from its patch.
   mask clips cost one mask each (a clip past the memory budget clips
   everything); the number of segments of a cubic curve is chosen, not
   measured; a path under a singular matrix adds nothing (Chromium's rule for
-  curves not measured); the game-like layer case has no byte-exact check
-  (dither); `Path2D`, `roundRect`, `createPattern` and strokes do not exist.
+  curves not measured); `Path2D`, `roundRect`, `createPattern` and strokes
+  do not exist.
 - Canvas 2D text (M18 step 4): `stroke()` and `strokeText()` draw nothing
   (stubs for Ars Technica's WAF fingerprint; M19 needs real strokes:
   first in its list); `measureText`, `letterSpacing`, `fontKerning`,
@@ -9988,6 +10001,28 @@ continued from its patch.
   use the trace `race-drive` as a measure (the owner chose no tuning for
   the game in M18). The GUI drops winit's synthetic key presses after a
   focus change; no test covers it (it needs a winit event).
+- Two rules for a quarter turn (M18 maintenance): `swb_canvas::Matrix::rotation`
+  rounds sine and cosine below 1e-15 to 0, `swb_web::matrix::sin_cos_degrees`
+  is exact at multiples of 90 degrees. Measure `rotate(Math.PI / 2)` and
+  near values in Chromium with a probe case before one rule replaces the
+  other (it can change values).
+- Tools (M18 maintenance): `xinput.key_event` has no test that the release
+  is sent when the press path fails (it needs a fake X display).
+- M18 maintenance, not applied (behaviour-neutral, for a later
+  maintenance): split `crates/web/src/canvas_2d.rs` (1,578 lines, about
+  560 of them one generated-trait impl) into a module directory by pure
+  moves, then order its sections; one mapping of the generic font families
+  for canvas text and layout (`canvas_2d.rs` `font_spec` and
+  `layout/src/fonts.rs`: no crate can hold a shared `From` without a new
+  dependency); the test helpers: one case server per crate for
+  `canvas_2d.rs`, `race_game.rs` and `smil.rs`, `race_game.rs`'s pixel and
+  box rows against the engine's `common/probe_rows.rs`, the frame loops of
+  `race_frames.rs` and `clock_frames.rs`, `race_game.rs` `check_cases`
+  (150 lines) split and its worker pool against `on_page_threads`;
+  `m18_exit.rs` doc comments that carry run numbers (they belong in the ADR
+  and the devlog); `PIXEL_DEPARTURES` of `canvas_2d.rs` as (case, points);
+  the property counts of `computed_style.rs`, which every new property
+  changes.
 
 ## Backlog from M17
 

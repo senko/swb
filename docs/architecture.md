@@ -881,8 +881,16 @@ ADR 0051. The path of a draw and of its frame:
    `drawImage` resolves its source in the bindings: another canvas through
    its context object (a snapshot of its bitmap; its own, a copy), an `<img>`
    through `EngineHost::image_pixels` (the decoded raster, shared with the
-   engine's image; `ImageDraw`), and the origin of an image against the
-   document's URL decides the origin-clean flag that `getImageData` reads.
+   engine's image; `ImageDraw`): each loaded image records whether its
+   response (after the redirects, with an opaque response tainting) is
+   cross-origin against the document's origin, and that decides the
+   origin-clean flag that `getImageData` reads. Text (`fillText`) shapes with
+   the page's font context, which the engine lends for the call
+   (`EngineHost::with_canvas_fonts`); text that needs a web face starts its
+   load, and `document.fonts` (`web/src/font_loading.rs`,
+   `document/fonts_api.rs`) reports the faces and their status. The canvases
+   of a document share one `DocumentCanvasState` (the memory budget, the work
+   budget of a task, the changed flag).
 3. `Page::frame_outdated` is true while the flag is set; before each render
    `DocumentState::sync_canvas_images` takes a snapshot (`Arc`) of each
    connected canvas that changed into `Images::set_canvas`, which bumps the

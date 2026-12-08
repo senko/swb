@@ -43,6 +43,7 @@ from swbtools.perf import perf
 from swbtools.pixels import DEFAULT_THRESHOLD
 from swbtools.probe import DEFAULT_TOLERANCE as PROBE_TOLERANCE
 from swbtools.probe import probe
+from swbtools.probe_cases import query_problem
 from swbtools.reference import reference, reference_js
 from swbtools.replay import DEFAULT_PAUSE_MS, replay_command
 from swbtools.scoring import DEFAULT_TOLERANCE, Scores
@@ -645,10 +646,9 @@ def _add_perf(commands: Commands) -> None:
 
 def query_argument(value: str) -> str:
     """The `--query` of a fixture's URL: empty, or a query that starts with `?` and has no `#`."""
-    if value and not value.startswith("?"):
-        raise argparse.ArgumentTypeError(f"a query starts with '?': {value!r}")
-    if "#" in value:
-        raise argparse.ArgumentTypeError(f"a query has no '#': {value!r}")
+    problem = query_problem(value)
+    if problem:
+        raise argparse.ArgumentTypeError(f"{problem}: {value!r}")
     return value
 
 

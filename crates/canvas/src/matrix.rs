@@ -2,8 +2,10 @@
 //! <https://html.spec.whatwg.org/multipage/canvas.html#transformations>): a
 //! 2D affine matrix in `f64`, as `DOMMatrix` keeps it.
 
-// The names of the standard: a, b, c, d, e, f.
-#![allow(clippy::many_single_char_names)]
+#![allow(
+    clippy::many_single_char_names,
+    reason = "the names of the standard: a, b, c, d, e, f"
+)]
 
 /// The matrix `[a c e; b d f; 0 0 1]`: a point `(x, y)` maps to
 /// `(a x + c y + e, b x + d y + f)`.

@@ -10,69 +10,37 @@
 
 mod common;
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
-use swb_engine::{ClockMode, PageClock, Size, Url};
-use swb_net::{Fetcher, Headers, NetError, Request, Response};
+use swb_net::{Headers, Request, Response};
 
-use common::{answer, html_response, new_page, on_page_thread, pump_for};
+use common::{LoggedSite, answer, on_page_thread, png_response, pump_for};
 
 /// `http://a.test/page.html` is the page; `/gone.woff2` is a 404;
 /// `/real.ttf` is a font (the test font `DejaVuSans.ttf`); `http://b.test/x.png`
 /// is a picture of another origin.
-struct Site {
-    requests: Mutex<Vec<String>>,
-    page: String,
-}
-
-impl Fetcher for Site {
-    fn fetch(&self, request: &Request) -> Result<Response, NetError> {
-        let url = request.url.as_str();
-        self.requests.lock().unwrap().push(url.to_owned());
-        if request.url.scheme() == "data" {
-            return swb_net::NetworkFetcher::new().fetch(request);
+fn serve(request: &Request) -> Option<Response> {
+    match request.url.as_str() {
+        "http://a.test/real.ttf" => {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../fixtures/fonts/DejaVuSans.ttf");
+            let headers: Headers = [("content-type", "font/ttf")].into_iter().collect();
+            Some(Response {
+                url: request.url.clone(),
+                status: 200,
+                headers,
+                body: std::fs::read(path).unwrap(),
+                redirected: false,
+            })
         }
-        Ok(match url {
-            "http://a.test/page.html" => html_response(request, 200, self.page.as_bytes().to_vec()),
-            "http://a.test/real.ttf" => {
-                let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("../../fixtures/fonts/DejaVuSans.ttf");
-                let headers: Headers = [("content-type", "font/ttf")].into_iter().collect();
-                Response {
-                    url: request.url.clone(),
-                    status: 200,
-                    headers,
-                    body: std::fs::read(path).unwrap(),
-                    redirected: false,
-                }
-            }
-            "http://b.test/x.png" => {
-                let headers: Headers = [("content-type", "image/png")].into_iter().collect();
-                Response {
-                    url: request.url.clone(),
-                    status: 200,
-                    headers,
-                    body: common::tiny_png(),
-                    redirected: false,
-                }
-            }
-            _ => html_response(request, 404, b"not found".to_vec()),
-        })
+        "http://b.test/x.png" => Some(png_response(&request.url, false)),
+        _ => None,
     }
 }
 
-fn open(page_html: &str) -> (swb_engine::Page, Arc<Site>) {
-    let site = Arc::new(Site {
-        requests: Mutex::new(Vec::new()),
-        page: page_html.to_owned(),
-    });
-    let mut page = new_page(site.clone(), 2, Size::new(800.0, 600.0));
-    page.set_javascript(true);
-    page.set_clock(PageClock::new(ClockMode::Virtual, None));
-    page.navigate(Url::parse("http://a.test/page.html").unwrap());
-    assert!(page.wait_until_loaded(Duration::from_secs(30)));
-    (page, site)
+fn open(page_html: &str) -> (swb_engine::Page, Arc<LoggedSite>) {
+    common::open_site(page_html, serve)
 }
 
 const FONTS: &str = "<!DOCTYPE html><style>\

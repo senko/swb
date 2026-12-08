@@ -333,30 +333,8 @@ pub enum ImageDraw {
 }
 
 /// The loading state of a face of `document.fonts` (CSS Font Loading,
-/// `FontFaceLoadStatus`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FontFaceStatus {
-    /// No text needed the face yet.
-    Unloaded,
-    /// A source is being fetched.
-    Loading,
-    /// The face is ready.
-    Loaded,
-    /// No source loaded.
-    Error,
-}
-
-impl FontFaceStatus {
-    /// The name of the enumeration value.
-    pub fn name(self) -> &'static str {
-        match self {
-            FontFaceStatus::Unloaded => "unloaded",
-            FontFaceStatus::Loading => "loading",
-            FontFaceStatus::Loaded => "loaded",
-            FontFaceStatus::Error => "error",
-        }
-    }
-}
+/// `FontFaceLoadStatus`): the state that the text crate keeps.
+pub use swb_text::WebFaceStatus as FontFaceStatus;
 
 /// A face of `document.fonts`: an `@font-face` rule of the document, with
 /// the descriptors as `FontFace` reports them.

@@ -37,6 +37,8 @@ strategy and its reasons are in [ADR 0005](adr/0005-testing-strategy.md).
 | SMIL animation         | M17 step 3a, ADR 0049. `crates/engine/tests/smil.rs`: every case of `tools/probes/smil-clock.json` (44, the clock page with its fixed clock and `earth-clock.js`) and `smil.json` (311) in swb with Chromium's answers from `tests/data/smil-clock.json` and `smil.json`; the rows run in order, each `ink` and `pixels` row on a screenshot after the `js` rows before it. `js` rows by value with numbers within 0.01, also inside strings (`685.15px`, `matrix(...)`), and boxes (`lines`, `labels`, `rect=`, `bbox=`) within 1.05 px; `ink` within 1.5 % and its box within 1 px; `pixels` within 64 per channel. `smil-clock.json` must be equal but for `PIXEL_DEPARTURES` (five points on the edges of label glyphs); a `smil.json` case must be equal unless it is in `SMIL_DEPARTURES` (29 cases at step 3b, by reason: not in M17, no paint servers, CSS geometry properties, not SMIL), and a listed case that is equal fails the test (the list is out of date); the same for the 96 cases of `tools/probes/smil-3b.json` (step 3b: visibility and string switches, colors, `to` and `by` underlying values, dash lists, `points`, `d`, `additive` and `accumulate`, `set` without `to`, conditional processing, percentages) with `SMIL_3B_DEPARTURES` (5 cases). `SMIL_SHOW_DEPARTURES=1` prints the failing rows of the listed cases. The clock's answers assume the time zone `Europe/Zagreb` of the development machine. Unit tests: `crates/style/src/smil/` (clock values, intervals, repeats, freezes, the µs grid, values and transforms, timelines, precedence, frames, hostile numbers). Hostile cases `smil-*` in `hostile_cases/smil.py` | no |
 | SMIL clock frames and path culling | M17 step 4, ADR 0044 section 18, ADR 0049 section 6. `crates/engine/tests/clock_frames.rs` (needs `fixtures/js/senko-clock`, which is committed): 60 frames of 17 ms of the clock page in virtual time with painted frames: each region frame equals a full render (`DamageOracle`), paths are skipped (`cull_counts`), each tick asks for a frame, a frame lays nothing out, the damage lies in the clock's box, and the console has no error. `crates/engine/tests/region_oracle.rs`, `region_raster_equals_full_raster_on_the_clock`: the region raster of random parts equals the full raster of the clock at scales 1 and 1.5 and three scroll offsets. `crates/paint/src/raster/tests/region_cull.rs` (10 cases): what a region raster skips of paths (fills, strokes, dashes, curves, the limits). | no |
 | M18 exit test          | M18 step 7b, ADR 0051 section 16. `crates/engine/tests/m18_exit.rs`: a module per works item of the racing game (1 to 9) with its map (tests, probe cases, tool runs, hostile cases, departures, what no test checks) and guards (every named test exists; the 54 cases of `race-game.json` and the 108 of `canvas-2d.json` have answers and items; the 28 hostile canvas cases; `CANVAS_GAP_ERRORS` empty; the game's JS-off score row at 1.0; the ignored release test). Reads files only. See "M18 exit test (step 7b)" below. `fixture_scores.rs` `the_racing_game_without_javascript_is_chromiums_screenshot` (every pixel of the JS-off page within 2 levels of Chromium's screenshot). | no |
+| Canvas 2D tests        | M18, ADR 0051. `crates/engine/tests/canvas_2d.rs`: the 108 cases of `tools/probes/canvas-2d.json` against Chromium's answers (below, "The test of the Canvas 2D cases"); `canvas_taint.rs` (the origin-clean flag of `drawImage` by response, redirects and opaque origins); `canvas_text.rs` (missing font files, `document.fonts`, text that starts a face load, `toDataURL`, `stroke`); unit tests in `crates/canvas` | no |
+| Racing game tests      | M18 steps 5 and 6, ADR 0051 sections 14 and 15. `crates/automation/tests/race_game.rs`: the 54 cases of `tools/probes/race-game.json` (about 6 minutes; two slow cases in an ignored release test; `SWB_RACE_CASES=a,b`, `SWB_RACE_REPORT=1`); `crates/engine/tests/race_frames.rs` (frames, damage, held keys, nearest-sampling scale; 5 tests, about 30 s); `damage_oracle.rs` `a_canvas_that_changes`; `fixture_scores.rs` (the JavaScript-off game page); `crates/automation/tests/real_input.rs` (the `keydown` and `keyup` steps hold a key until `keyup`) | no |
 | Inline SVG tests       | `crates/engine/tests/inline_svg.rs` (sizes, the box dump of the `<svg>` and its descendants, painting at other scales, page styles, `<style>` in the SVG, the content-box clip, the baseline, links, `clipPath`, `use`, `shape-rendering`, hit testing of shapes); `tests/layout/inline-svg-boxes.html` (the boxes of `g`, shapes and `use` against Chromium) | no |
 | Scrolling tests        | `crates/engine/tests/scrolling.rs` (scroll containers: wheel, keys, scroll into view, paint, hit testing) | no |
 | Positioning tests      | `crates/engine/tests/positioning.rs` (fixed and sticky boxes while scrolling, clips, z-index order, transforms, `clip`; hit testing and pixels) | no |
@@ -1183,7 +1185,7 @@ least the last event's time; an idle trace has no events. The traces:
 | `idle-10s` | No input for 10 s: the CPU and the frames of a page at rest. |
 | `pointer-sweep` | A diagonal pointer sweep, 125 moves per second for 3 s. |
 | `wheel-burst` | The pointer to the page's middle, 10 notches down and 10 up, 30 ms apart. |
-| `race-drive` | The racing game (M18 step 6; 26 s, window 1280 x 840): `keydown` and `keyup` events (`key` is an X key symbol name: `Return`, `Up`, `Left`, `a`, `Escape`): Enter on the title screen, `Up` held for 16 s with `Left`, `Right`, `a`, `d` and `Down` pressed during it, `Escape` twice. The X server repeats a held key (650 ms delay, about 24 a second), so the GUI sees more key events than the trace has; the report counts them and gives no latency per key. Run with `--settle 10` (the boot): `swbtools gui-latency super-on-and-off-road --js --trace race-drive --settle 10 --window 1280x840`. The trace does not need `?demo` (Enter starts a race). `--query` (here and in `animation-cpu`) adds a query to the fixture's URL, for example `--query ?demo` for the demo race without keys; it must start with `?` and have no `#`. The fixture's manifest has an entry for `?demo` (the same body as the main URL; `fixtures/js/super-on-and-off-road/ATTRIBUTION.md`), and no other query is served. The report adds the frame interval, the full rasters and the damage per frame. `animation-cpu NAME --js --query ?demo` measures Chromium on the same page. The test `crates/engine/tests/race_frames.rs` (7 tests, about 30 s) checks the frames, the damage, the keys, the window focus and the nearest-sampling scale of the canvas without a window. `tools/make_traces.py synthetic` makes the trace (`race_drive_trace`). |
+| `race-drive` | The racing game (M18 step 6; 26 s, window 1280 x 840): `keydown` and `keyup` events (`key` is an X key symbol name: `Return`, `Up`, `Left`, `a`, `Escape`): Enter on the title screen, `Up` held for 16 s with `Left`, `Right`, `a`, `d` and `Down` pressed during it, `Escape` twice. The X server repeats a held key (650 ms delay, about 24 a second), so the GUI sees more key events than the trace has; the report counts them and gives no latency per key. Run with `--settle 10` (the boot): `swbtools gui-latency super-on-and-off-road --js --trace race-drive --settle 10 --window 1280x840`. The trace does not need `?demo` (Enter starts a race). `--query` (here and in `animation-cpu`) adds a query to the fixture's URL, for example `--query ?demo` for the demo race without keys; it must start with `?` and have no `#`. The fixture's manifest has an entry for `?demo` (the same body as the main URL; `fixtures/js/super-on-and-off-road/ATTRIBUTION.md`), and no other query is served. The report adds the frame interval, the full rasters and the damage per frame. `animation-cpu NAME --js --query ?demo` measures Chromium on the same page. The test `crates/engine/tests/race_frames.rs` (5 tests, about 30 s) checks the frames, the damage, the held keys, the lost window focus and the nearest-sampling scale of the canvas without a window; `script_input.rs` has the generic tests of `KeyboardEvent.repeat` and of `set_window_focus`. `tools/make_traces.py synthetic` makes the trace (`race_drive_trace`). |
 | `videojs-page` | The front page of videojs.org (M13 feature 1; 19.24 s, window 1280 x 840 = toolbar and a 1280 x 800 viewport): the pointer glides at 60 Hz (24 moves) to eight elements and rests 0.7 s on each (the links Blog, Docs, GitHub and Discord of the header, the play button, the settings button and the timeline of the player, then the video), a click on the appearance button and one on a blank area (the menu opens and closes), 12 wheel notches 100 ms apart (the bars come into view), 25 notches 50 ms apart (the end of the page) and a gesture of 3 notches 30 ms apart there (the page's spring), then 1.5 s of rest. 195 moves, 40 notches, 2 clicks. `tools/make_traces.py synthetic` makes it (`videojs_page_trace` in `swbtools/traces.py`; the centers of the elements are from the Chromium reference of `fixtures/js/videojs`). |
 | `osm-map` | The map of openstreetmap.org (M12 feature 1b; 13.07 s, window 1280 x 900, the pointer in the part of the window that the map covers: x 360 to 1200, y 150 to 840, toolbar included): five drags of 200 to 364 px in different directions (press, 36 moves at 60 Hz over 0.6 s, a rest of 0.1 s, release, 0.8 s between drags), then wheel notches over the map: three in and three out one at a time 400 ms apart, and a burst of five in 30 ms apart. 186 moves (the tool counted 182: moves to the place where the pointer already is give no X event), 11 notches, 5 clicks. |
 
@@ -1987,10 +1989,9 @@ results").
 ### Probe Canvas 2D and the racing game (M18 step 1)
 
 Target 12, the racing game (iso3200.net/super-on-and-off-road/), draws its one
-480 x 300 canvas with Canvas 2D from 17 scripts. This step recorded what
-Chromium 148 does, for steps 2 to 7 of M18. swb had no Canvas 2D then
-(`getContext('2d')` is `null`): every `js` row of the files below differs
-under `--with-swb` until step 2. The JSON files are the source of the cases
+480 x 300 canvas with Canvas 2D from 17 scripts. M18 step 1 recorded what
+Chromium 148 does; the tests of steps 2 to 7 compare swb with these files.
+The JSON files are the source of the cases
 (scratch scripts wrote them once and are not kept); edit them by hand.
 
 Fixtures (the game's author allowed their commit with attribution, ground
@@ -2119,14 +2120,14 @@ keys of fills under a rotation, per premultiplied channel within the
 tolerance of `LIST_TOLERANCES`), the
 `boxes` rows within 0.5 px and the `pixels` rows within 2 levels. The probe
 tool rounds the corner of a `pixels` area half to even (Python's `round`),
-and so does the test. The members of later steps are departures by key or by
-case with their step (`DEPARTURES`), and points of
+and so does the test. What swb does not do as Chromium does is a departure by key
+or by case with its reason (`DEPARTURES`), and points of
 `pixels` rows can depart too (`PIXEL_DEPARTURES`). A departure that is equal
-to Chromium now fails the test: remove it when a step implements its
-member. The composite tables also run without JavaScript in the unit tests
+to Chromium now fails the test: remove it when swb implements the member.
+`SWB_TOL0=1` (below) sets every tolerance to 0 to measure them. The composite tables also run without JavaScript in the unit tests
 of `swb-canvas` (`composite/tests.rs`, reading the same answers file).
 
-**Step 2b** (`drawImage`, ADR 0051 section 9): the case page serves `data:` URLs (the
+**`drawImage`** (ADR 0051 section 9): the case page serves `data:` URLs (the
 `<img>` of `drawimage-image-element`) and its `files` over `file:` (the tainting image of
 the new case `drawimage-taint`: a `file:` image is another origin from the `file:` page). The
 keys of `drawimage-*` and the `image` and `image_alpha50` tables of the composite cases
@@ -2135,8 +2136,7 @@ are equal except the departures in `DEPARTURES`: `globalAlpha` on an image
 rotated edges (the tolerances of `LIST_TOLERANCES`). The unit tests of `drawImage` are in
 `crates/canvas/src/image/tests.rs`.
 
-**Step 3** (paths, `clip`, gradients, `isPointInPath`, ADR 0051 section 10): the
-statements that step 2 took out of in-scope cases (`STRIPPED`) run now, and the list is gone. The
+**Paths, `clip`, gradients, `isPointInPath`** (ADR 0051 section 10): the
 cases `path-*`, `gradient-*`, `composite-clip-and-restrict-to-source-area`,
 `composite-fillrect-translucent-on-gradient-bg` and the path and clip keys of
 `clearrect-state`, `state-save-restore`, `canvas-element-width-height` and
@@ -2154,8 +2154,8 @@ measurement of the table). `createPattern` (`gradient-radial-errors`
 cases `canvas-path-*`, `canvas-clip-*` and `canvas-gradients-*` in
 `tools/swbtools/hostile_cases/canvas.py`.
 
-**Step 4** (text, `document.fonts`, `toDataURL`, ADR 0051 section 13): the 8 cases `font-*` and `text-*`
-and the text keys of `state-save-restore` and `canvas-element-width-height` run now. Equal to Chromium:
+**Text, `document.fonts`, `toDataURL`** (ADR 0051 section 13): the 8 cases `font-*` and `text-*`
+and the text keys of `state-save-restore` and `canvas-element-width-height`. Equal to Chromium:
 `font-loading-states` (but the fallback text before the load), `font-api-load-check-forms`,
 `font-property-values`, `text-pixel-font-sizes`, `text-pixel-font-exact-rows` (the pixel font byte for
 byte) and the alignment and baseline keys. Departures: `text-fallback-fonts` and the fallback text of
@@ -2164,7 +2164,7 @@ of the sans and serif families is 1 or 2 px higher), the hashes of a text at a f
 (`TEXT_COVERAGE`: one level off in some pixels), `measureText`; the text keys with a gradient, a `maxWidth`
 or a fractional translation are compared within 1 or 2 levels (`LIST_TOLERANCES`). A text probe needs
 a `file:` page with the font in `files` (the case page serves them). More tests: `crates/engine/tests/canvas_text.rs`
-(its own `Site` serves a font, a 404 and a picture of another origin), unit tests in
+(`common::open_site` serves a font, a 404 and a picture of another origin), unit tests in
 `crates/canvas/src/text/tests.rs`, `png.rs` and `crates/style/src/cssom/canvas_font.rs`, and the hostile cases
 `canvas-text-*`, `canvas-fonts-load-in-a-loop` and `canvas-to-data-url-huge`. The AWS WAF script of Ars Technica
 runs without a console error (`CANVAS_GAP_ERRORS` in `ars_technica.rs` is empty; it needs `strokeText` and
@@ -4033,8 +4033,9 @@ same. The step also marked the M14 case `media-controls-click-flood` `media_only
   fullscreen and removes it in its `fullscreenchange` handler: 400 events; the page checks no element left, 20
   clicks at least and at most two requests that never settled; 5.1 s, 80 MiB).
 
-**The cases of M18 step 2a** (ADR 0051 section 7; module `hostile_cases/canvas.py`; all with `--js`; each page
-reports its end with `console.warn('canvas done ...')`). `canvas-huge` (canvases of 100,000 x 100,000, 32,768 x 1
+**Canvas 2D (M18; module `hostile_cases/canvas.py`, 28 cases, all with `--js`; `canvas-huge-sizes-js-on` of
+`inline_svg.py` is the 29th canvas case; each page reports its end with `console.warn('canvas done ...')`).**
+Core cases (ADR 0051 section 7): `canvas-huge` (canvases of 100,000 x 100,000, 32,768 x 1
 and 20,000 x 20,000 px get no bitmap; expects the warning `larger than swb allows`), `canvas-many` (2,000 canvases
 of 1,024 x 1,024 px against the document's 512 MiB; expects `hold too much memory`; 0.1 s, 333 MiB),
 `canvas-huge-get-image-data` (`RangeError` before any allocation for 50,000 x 50,000 and 2^31 - 1 x 2),
@@ -4044,7 +4045,7 @@ of 1,024 x 1,024 px against the document's 512 MiB; expects `hold too much memor
 4,096 x 4,096 canvas scaled pixelated to the window, 20 rotated fills with composite operations in animation
 frames, `--frame-loop-ms 5000`; 5.1 s, 240 MiB).
 
-**The cases of M18 step 2b** (ADR 0051 sections 7 and 9; the same module and rules; release build).
+`drawImage` cases (ADR 0051 sections 7 and 9; release build):
 `canvas-draw-image-one-pixel-scaled` (a 1 x 1 canvas drawn to an 8,192 x 8,192 canvas and to a 2e9 x 2e9 px
 destination, 60 times with the three qualities, the first a `high` draw of 805 M units that now falls back to
 `low`; the later draws do not fit and are skipped, so no `did more than`; 1.6 s, 340 MiB),
@@ -4054,6 +4055,12 @@ the work budget; expects `did more than`; 0.25 s, 197 MiB), `canvas-draw-image-b
 with NaN, infinities, 1e308 and 1e-320 in all forms; 0.25 s) and `canvas-draw-image-tainting-image` (a `file:`
 image drawn into 1,000 canvases, each read with `getImageData`: tainted, then readable after a new size; the
 page reports `canvas done 1000 1000`; 0.05 s).
+Paths, clips and gradients (ADR 0051 section 10): `canvas-path-million-segments` (0.6 s),
+`canvas-path-huge-arcs` (0.5 s), `canvas-clip-nested-deep` (10,000 nested mask clips; 1.0 s, 260 MiB),
+`canvas-clip-in-a-loop` (1.1 s), `canvas-gradients-many-stops` (1.2 s) and `canvas-gradients-bad-numbers`
+(0.9 s). Text, fonts and `toDataURL` (section 13): `canvas-text-megabyte` (0.65 s), `canvas-text-huge-font`
+(0.3 s), `canvas-text-many-fonts` (0.5 s), `canvas-fonts-load-in-a-loop` (100,000 `load` and `check` calls;
+2.5 s) and `canvas-to-data-url-huge` (huge canvases with and without a context in loops).
 
 The limits depend on the machine, so the set is not part of `just check`.
 Implementers run `just hostile` after a change to layout, style, paint or

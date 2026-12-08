@@ -358,3 +358,59 @@ fn body_onload_is_the_window_handler() {
         );
     });
 }
+
+/// `blur` and `focus` at the window and `document.hasFocus()` follow `set_window_focus`; a
+/// repeated call fires nothing.
+#[test]
+fn set_window_focus_fires_blur_and_focus_once() {
+    let log = on_page_thread(|| {
+        let html = "<script>window.log = []; for (const t of ['blur', 'focus']) \
+                    addEventListener(t, e => log.push(t + ':' + (e.target === window) + ':' + \
+                    document.hasFocus()));</script><p>x</p>";
+        let mut page = new_page(
+            Arc::new(common::OnePage::new(html)),
+            1,
+            Size::new(400.0, 300.0),
+        );
+        page.set_javascript(true);
+        page.navigate(common::CASE_PAGE.parse().expect("a URL"));
+        assert!(page.wait_until_loaded(Duration::from_secs(10)));
+        assert_eq!(common::value(&mut page, "document.hasFocus()"), "true");
+        page.set_window_focus(true); // already focused: nothing
+        page.set_window_focus(false);
+        page.set_window_focus(false); // a repeat: nothing
+        assert_eq!(common::value(&mut page, "document.hasFocus()"), "false");
+        page.set_window_focus(true);
+        page.set_window_focus(true);
+        assert_eq!(common::value(&mut page, "document.hasFocus()"), "true");
+        common::value(&mut page, "log.join()")
+    });
+    assert_eq!(log, "\"blur:true:false,focus:true:true\"");
+}
+
+/// `repeat` of `keydown` and `keypress` on an ordinary page.
+#[test]
+fn a_repeat_of_a_held_key_has_repeat_true() {
+    let log = on_page_thread(|| {
+        let html = "<script>window.log = []; for (const t of ['keydown', 'keypress', 'keyup']) \
+                    addEventListener(t, e => log.push(t + ':' + e.repeat));</script><p>x</p>";
+        let mut page = new_page(
+            Arc::new(common::OnePage::new(html)),
+            1,
+            Size::new(400.0, 300.0),
+        );
+        page.set_javascript(true);
+        page.navigate(common::CASE_PAGE.parse().expect("a URL"));
+        assert!(page.wait_until_loaded(Duration::from_secs(10)));
+        let none = swb_engine::Modifiers::NONE;
+        let key = swb_engine::Key::Character("a".to_owned());
+        page.key_down(&key, none);
+        page.key_down_repeating(&key, none, true);
+        page.key_up(&key, none);
+        common::value(&mut page, "log.join()")
+    });
+    assert_eq!(
+        log,
+        "\"keydown:false,keypress:false,keydown:true,keypress:true,keyup:false\""
+    );
+}

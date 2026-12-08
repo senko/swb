@@ -410,7 +410,7 @@ impl Canvas {
             return;
         }
         let m = self.state.transform;
-        if m.is_singular() || self.bitmap.is_none() || self.memory.exhausted() {
+        if m.is_singular() || self.bitmap.is_none() || self.budget.exhausted() {
             return;
         }
         // HTML: ASCII whitespace is replaced by U+0020.
@@ -422,11 +422,11 @@ impl Canvas {
             return;
         }
         let cost = (text.len() as u64).saturating_mul(CHAR_WORK);
-        if cost > self.memory.work_left() {
-            self.memory.note_skipped("a fillText");
+        if cost > self.budget.work_left() {
+            self.budget.note_skipped("a fillText");
             return;
         }
-        if !self.memory.spend(cost) {
+        if !self.budget.spend_work(cost) {
             return;
         }
         let state = self.state.text.clone();
@@ -517,7 +517,7 @@ impl Canvas {
         let bytes = coverage.bytes();
         let shape = Shape::Map(coverage);
         self.fill_shape(&shape);
-        self.memory.release(bytes);
+        self.budget.release_bytes(bytes);
     }
 
     /// The union of the masks as one coverage map over the part of the
@@ -549,12 +549,12 @@ impl Canvas {
         let (x0, y0, x1, y1) = bounds?;
         let (w, h) = (u32::try_from(x1 - x0).ok()?, u32::try_from(y1 - y0).ok()?);
         let area = u64::from(w) * u64::from(h);
-        if area > self.memory.work_left() {
-            self.memory.note_skipped("a fillText");
+        if area > self.budget.work_left() {
+            self.budget.note_skipped("a fillText");
             return None;
         }
-        if !self.memory.reserve(area) {
-            self.memory
+        if !self.budget.reserve_bytes(area) {
+            self.budget
                 .note_skipped("a fillText: the memory of the canvases is used up");
             return None;
         }
@@ -624,7 +624,10 @@ impl Canvas {
                 };
                 add_outline(&mut path, &outline, map);
                 let added = path.len().saturating_sub(before) as u64;
-                if !self.memory.spend(added.saturating_mul(OUTLINE_POINT_WORK)) {
+                if !self
+                    .budget
+                    .spend_work(added.saturating_mul(OUTLINE_POINT_WORK))
+                {
                     return;
                 }
             }

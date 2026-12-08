@@ -89,24 +89,7 @@ pub(crate) fn encode(input: &str) -> Option<String> {
     for c in input.chars() {
         bytes.push(u8::try_from(u32::from(c)).ok()?);
     }
-    let mut output = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let [a, b, c] = [
-            chunk.first().copied().unwrap_or(0),
-            chunk.get(1).copied().unwrap_or(0),
-            chunk.get(2).copied().unwrap_or(0),
-        ];
-        let bits = (u32::from(a) << 16) | (u32::from(b) << 8) | u32::from(c);
-        for (i, shift) in [18, 12, 6, 0].into_iter().enumerate() {
-            if i <= chunk.len() {
-                let index = ((bits >> shift) & 63) as usize;
-                output.push(char::from(ALPHABET.get(index).copied().unwrap_or(b'A')));
-            } else {
-                output.push('=');
-            }
-        }
-    }
-    Some(output)
+    Some(encode_bytes(&bytes))
 }
 
 /// The base64 encoding of bytes, with padding.

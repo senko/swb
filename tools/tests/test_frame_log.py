@@ -1,10 +1,8 @@
 """The frame log parser, the mapping of events to batches and the report."""
 
-import argparse
-
 import pytest
 
-from swbtools import cli, frame_log, gui_latency
+from swbtools import frame_log, gui_latency
 from swbtools.frame_log import Batch, Frame
 from swbtools.traces import Trace
 
@@ -209,16 +207,3 @@ def test_the_report_and_its_tables():
     assert "| move | 2 |" in text
     assert "no frame needed" in text
     assert "Count mismatch (wheel)" in text
-
-
-def test_a_query_starts_with_a_question_mark_and_has_no_fragment():
-    assert cli.query_argument("") == ""
-    assert cli.query_argument("?demo") == "?demo"
-    for bad in ("demo", "#x", "/../", "?a#b"):
-        with pytest.raises(argparse.ArgumentTypeError):
-            cli.query_argument(bad)
-    parser = cli.build_parser()
-    args = parser.parse_args(["animation-cpu", "x", "--query", "?demo"])
-    assert args.query == "?demo"
-    with pytest.raises(SystemExit):
-        parser.parse_args(["gui-latency", "x", "--query", "#x"])

@@ -424,6 +424,12 @@ Format: source, license (for code), what it influenced.
   version of this code (conics cut into quadratic curves with a bit-length
   rule) had the structure of an existing rasterizer's published method and
   was replaced; the code now has no part of it.
+- The ordered dither of canvas gradients in `crates/canvas/src/gradient.rs`
+  (ADR 0051 section 14): an 8 x 8 matrix of 64 distinct thresholds (the table
+  `DITHER`) and the offset `(64.5 - k) / 64 - 0.5` of a threshold `k`. Both
+  were fitted to the output of Chromium on the probe cases `gradient-dither-*`
+  (black-box measurement; no source code read or copied), as the other
+  fitted constants of the canvas are.
 - Donald E. Knuth, The Art of Computer Programming, vol. 3, §6.4
   (multiplicative hashing with the golden ratio) — the name cache of
   `js-syntax/src/interner.rs`.

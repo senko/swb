@@ -12,13 +12,15 @@
 
 mod common;
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
-use swb_engine::{ClockMode, PageClock, Size, Url};
-use swb_net::{Fetcher, Headers, NetError, NetworkFetcher, Request, Response};
+use swb_engine::Url;
+use swb_net::{Headers, Request, Response};
 
-use common::{answer, html_response, new_page, on_page_thread, pump_for, tiny_png};
+use common::{
+    LoggedSite, answer, base64, html_response, on_page_thread, png_response, pump_for, tiny_png,
+};
 
 /// `http://a.test/` is the document's origin. `/same.png` is served from it;
 /// `/hop.png` is a redirect to `http://b.test/x.png` (the response has the
@@ -27,50 +29,31 @@ use common::{answer, html_response, new_page, on_page_thread, pump_for, tiny_png
 /// the origin and returns (a.test, b.test, a.test); `http://b.test/direct.png`
 /// is another origin. `/frame.html` draws `same.png` and reports the result
 /// as a request for `/report-<result>`.
-struct Site {
-    requests: Mutex<Vec<String>>,
-    page: String,
-}
-
-impl Fetcher for Site {
-    fn fetch(&self, request: &Request) -> Result<Response, NetError> {
-        let url = request.url.as_str();
-        self.requests.lock().unwrap().push(url.to_owned());
-        if request.url.scheme() == "data" {
-            return NetworkFetcher::new().fetch(request);
+fn serve(request: &Request) -> Option<Response> {
+    let url = request.url.as_str();
+    let png = |final_url: &str, redirected: bool| {
+        png_response(&Url::parse(final_url).unwrap(), redirected)
+    };
+    let redirect = |to: &str| {
+        let headers: Headers = [("location", to)].into_iter().collect();
+        Response {
+            url: request.url.clone(),
+            status: 302,
+            headers,
+            body: Vec::new(),
+            redirected: false,
         }
-        let png = |final_url: &str, redirected: bool| {
-            let headers: Headers = [("content-type", "image/png")].into_iter().collect();
-            Response {
-                url: Url::parse(final_url).unwrap(),
-                status: 200,
-                headers,
-                body: tiny_png(),
-                redirected,
-            }
-        };
-        let redirect = |to: &str| {
-            let headers: Headers = [("location", to)].into_iter().collect();
-            Response {
-                url: request.url.clone(),
-                status: 302,
-                headers,
-                body: Vec::new(),
-                redirected: false,
-            }
-        };
-        Ok(match url {
-            "http://a.test/page.html" => html_response(request, 200, self.page.as_bytes().to_vec()),
-            "http://a.test/frame.html" => html_response(request, 200, FRAME.as_bytes().to_vec()),
-            "http://a.test/same.png" | "http://b.test/direct.png" => png(url, false),
-            "http://a.test/hop.png" => png("http://b.test/x.png", true),
-            "http://a.test/back.png" => png("http://a.test/other.png", true),
-            "http://a.test/loop.png" => redirect("http://b.test/mid.png"),
-            "http://b.test/mid.png" => redirect("http://a.test/same.png"),
-            _ if url.starts_with("http://a.test/report-") => png(url, false),
-            _ => html_response(request, 404, b"not found".to_vec()),
-        })
-    }
+    };
+    Some(match url {
+        "http://a.test/frame.html" => html_response(request, 200, FRAME.as_bytes().to_vec()),
+        "http://a.test/same.png" | "http://b.test/direct.png" => png(url, false),
+        "http://a.test/hop.png" => png("http://b.test/x.png", true),
+        "http://a.test/back.png" => png("http://a.test/other.png", true),
+        "http://a.test/loop.png" => redirect("http://b.test/mid.png"),
+        "http://b.test/mid.png" => redirect("http://a.test/same.png"),
+        _ if url.starts_with("http://a.test/report-") => png(url, false),
+        _ => return None,
+    })
 }
 
 const FRAME: &str = "<!DOCTYPE html><script>\
@@ -85,37 +68,8 @@ const FRAME: &str = "<!DOCTYPE html><script>\
     i.src = 'same.png';\
     </script>";
 
-/// The base64 of `bytes` (for a `data:` URL).
-fn base64(bytes: &[u8]) -> String {
-    const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
-        for k in 0..4 {
-            if k <= chunk.len() {
-                out.push(char::from(DIGITS[((n >> (18 - 6 * k)) & 63) as usize]));
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
-
-fn open(page_html: &str) -> (swb_engine::Page, Arc<Site>) {
-    let site = Arc::new(Site {
-        requests: Mutex::new(Vec::new()),
-        page: page_html.to_owned(),
-    });
-    let mut page = new_page(site.clone(), 2, Size::new(800.0, 600.0));
-    page.set_javascript(true);
-    page.set_clock(PageClock::new(ClockMode::Virtual, None));
-    page.navigate(Url::parse("http://a.test/page.html").unwrap());
-    assert!(page.wait_until_loaded(Duration::from_secs(30)));
-    (page, site)
+fn open(page_html: &str) -> (swb_engine::Page, Arc<LoggedSite>) {
+    common::open_site(page_html, serve)
 }
 
 /// Draws the image `id` into a fresh canvas and tells whether

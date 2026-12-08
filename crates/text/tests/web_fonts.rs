@@ -835,6 +835,9 @@ fn local_faces_follow_the_rules_of_url_faces() {
     assert_close(half, full / 2.0);
 }
 
+/// `document.fonts` (CSS Font Loading): the faces that match a font query are found, and
+/// requesting them starts their loads and moves their status from `Unloaded` to `Loading`, then
+/// `Loaded` or `Error`.
 #[test]
 fn document_fonts_find_and_start_the_faces_of_a_query() {
     use swb_text::WebFaceStatus;

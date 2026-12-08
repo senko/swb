@@ -594,11 +594,8 @@ mod guards {
         Named, item1_first_view as i1, item2_motion as i2, item3_theme as i3, item4_narrow as i4,
         item5_gui as i5, item6_javascript_off as i6, item7_smil as i7, item8_hostile as i8,
     };
+    use crate::common::exit_guards::{defines, hostile_functions, probe_cases, read};
     use crate::common::repo_root;
-
-    fn read(path: &str) -> String {
-        std::fs::read_to_string(repo_root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
-    }
 
     /// The tests and files of every map.
     fn all() -> Vec<(&'static str, &'static [Named], &'static [&'static str])> {
@@ -614,58 +611,6 @@ mod guards {
         ]
     }
 
-    /// Whether `source` defines the test `name` (a Rust function or a Python test): a line that
-    /// starts with `fn NAME(` or `def NAME(`, after its indent and the qualifiers `pub`,
-    /// `pub(crate)`, `pub(super)`, `async`, `const` and `unsafe`. The name in a comment or a
-    /// string does not count. A Rust function must also be a test that runs: the attributes
-    /// and comments right above it have `#[test]` and no `#[ignore]` (a test that lost its
-    /// attribute would leave its map pointing at nothing that runs).
-    fn defines(file: &str, source: &str, name: &str) -> bool {
-        let python = std::path::Path::new(file)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("py"));
-        let lines: Vec<&str> = source.lines().collect();
-        lines
-            .iter()
-            .enumerate()
-            .any(|(i, line)| heads(line, name, python) && (python || runs_as_test(&lines[..i])))
-    }
-
-    /// Whether the attributes and comments at the end of `above` (the lines above a function)
-    /// mark it as a test that runs: `#[test]` and no `#[ignore]`.
-    fn runs_as_test(above: &[&str]) -> bool {
-        let marks: Vec<&str> = above
-            .iter()
-            .rev()
-            .map(|l| l.trim())
-            .take_while(|l| l.starts_with("#[") || l.starts_with("//"))
-            .collect();
-        marks.iter().any(|l| l.starts_with("#[test]"))
-            && !marks.iter().any(|l| l.starts_with("#[ignore"))
-    }
-
-    /// Whether `line` starts the definition of `name` (`fn NAME(`, or `def NAME(` in Python).
-    fn heads(line: &str, name: &str, python: bool) -> bool {
-        const QUALIFIERS: [&str; 6] = [
-            "pub(crate) ",
-            "pub(super) ",
-            "pub ",
-            "async ",
-            "const ",
-            "unsafe ",
-        ];
-        let head = if python {
-            format!("def {name}(")
-        } else {
-            format!("fn {name}(")
-        };
-        let mut rest = line.trim_start();
-        while let Some(stripped) = QUALIFIERS.iter().find_map(|q| rest.strip_prefix(q)) {
-            rest = stripped;
-        }
-        rest.starts_with(&head)
-    }
-
     /// Each test that a map names is defined in its file, and each file exists.
     #[test]
     fn every_test_of_the_maps_exists() {
@@ -674,7 +619,7 @@ mod guards {
             for (file, name) in tests {
                 let path = repo_root().join(file);
                 match std::fs::read_to_string(&path) {
-                    Ok(source) if defines(file, &source, name) => {}
+                    Ok(source) if defines(file, &source, name, false) => {}
                     Ok(_) => problems.push(format!("{item}: {file} has no test {name}")),
                     Err(e) => problems.push(format!("{item}: {file}: {e}")),
                 }
@@ -686,17 +631,6 @@ mod guards {
             }
         }
         assert!(problems.is_empty(), "{}", problems.join("\n"));
-    }
-
-    /// The names of the cases of a probe file (`{"cases": [{"name": ...}]}`).
-    fn probe_cases(path: &str) -> Vec<String> {
-        let parsed: Value = serde_json::from_str(&read(path)).unwrap();
-        parsed["cases"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| c["name"].as_str().unwrap().to_owned())
-            .collect()
     }
 
     /// Every case of `smil-clock.json` has Chromium's answer with rows, belongs to one of the
@@ -751,21 +685,6 @@ mod guards {
         // `update-replaces-the-svg` is in two modules (items 2 and 3).
         assert_eq!(listed, cases.len() + 1, "the lists of the modules changed");
         assert!(problems.is_empty(), "{}", problems.join("\n"));
-    }
-
-    /// The names of the cases (functions with an `@case(` decorator) of a Python file of
-    /// hostile cases that start with `prefix`, with the number of decorators.
-    fn hostile_functions(path: &str, prefix: &str) -> (Vec<String>, usize) {
-        let source = read(path);
-        let mut names: Vec<String> = source
-            .lines()
-            .filter_map(|l| l.strip_prefix("def "))
-            .filter_map(|l| l.split('(').next())
-            .filter(|n| n.starts_with(prefix))
-            .map(str::to_owned)
-            .collect();
-        names.sort_unstable();
-        (names, source.matches("\n@case(").count())
     }
 
     /// The 19 hostile SMIL cases of item 8 are the cases of `hostile_cases/smil.py`, no more and

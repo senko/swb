@@ -2,9 +2,10 @@
 //! fixture `fixtures/js/super-on-and-off-road` with its real `requestAnimationFrame` loop in
 //! virtual time. While the game runs, each frame is asked for (`frame_outdated`), lays nothing out
 //! (no style, no layout), and equals a full render; at a viewport where the canvas covers less than
-//! half of the page the damage is the canvas's box and nothing else. Keys: a repeat of a held key
-//! has `repeat` true, held keys drive the car, a lost window focus releases them, and the canvas
-//! is scaled with nearest sampling. The tests take about 30 s together.
+//! half of the page the damage is the canvas's box and nothing else. Keys: held keys drive the
+//! car (with `repeat` true on the repeats), a lost window focus releases them, and the canvas is
+//! scaled with nearest sampling. The tests take about 30 s together. The two generic tests of
+//! `repeat` and of `set_window_focus` are in `script_input.rs`.
 //!
 //! The only change to the page is a `<script>` before the game's own: `performance.now()` adds 1 ms
 //! to each call, because in virtual time the clock stands still inside a task and the game's
@@ -81,8 +82,9 @@ fn frames(page: &mut Page, count: usize, mut each: impl FnMut(&mut Page)) {
     }
 }
 
+/// What the frames of the demo race did.
 #[derive(Debug, Default)]
-struct Run {
+struct DemoCounts {
     asked: u32,
     full: u32,
     region: u32,
@@ -94,7 +96,7 @@ struct Run {
 
 /// Runs 40 frames of the demo race and counts what each one did. `canvas` is the canvas's box in
 /// device px: the damage rectangles of a region frame must lie inside it.
-fn demo_run(view: Size) -> (Run, String) {
+fn demo_run(view: Size) -> (DemoCounts, String) {
     let (mut page, mut kept) = boot("?demo", view);
     let mut oracle = DamageOracle::default();
     let canvas: Vec<f64> = serde_json::from_str(&value(
@@ -108,7 +110,7 @@ fn demo_run(view: Size) -> (Run, String) {
         page.render_update(&mut kept);
     });
     let before = page.flush_counters();
-    let mut run = Run::default();
+    let mut run = DemoCounts::default();
     frames(&mut page, 40, |page| {
         if page.frame_outdated() {
             run.asked += 1;
@@ -251,35 +253,6 @@ fn losing_the_window_focus_releases_the_games_held_keys() {
     });
 }
 
-/// `blur` and `focus` at the window and `document.hasFocus()` follow `set_window_focus`; a
-/// repeated call fires nothing.
-#[test]
-fn set_window_focus_fires_blur_and_focus_once() {
-    let log = on_page_thread(|| {
-        let html = "<script>window.log = []; for (const t of ['blur', 'focus']) \
-                    addEventListener(t, e => log.push(t + ':' + (e.target === window) + ':' + \
-                    document.hasFocus()));</script><p>x</p>";
-        let mut page = new_page(
-            Arc::new(common::OnePage::new(html)),
-            1,
-            Size::new(400.0, 300.0),
-        );
-        page.set_javascript(true);
-        page.navigate(common::CASE_PAGE.parse().expect("a URL"));
-        assert!(page.wait_until_loaded(Duration::from_secs(10)));
-        assert_eq!(value(&mut page, "document.hasFocus()"), "true");
-        page.set_window_focus(true); // already focused: nothing
-        page.set_window_focus(false);
-        page.set_window_focus(false); // a repeat: nothing
-        assert_eq!(value(&mut page, "document.hasFocus()"), "false");
-        page.set_window_focus(true);
-        page.set_window_focus(true);
-        assert_eq!(value(&mut page, "document.hasFocus()"), "true");
-        value(&mut page, "log.join()")
-    });
-    assert_eq!(log, "\"blur:true:false,focus:true:true\"");
-}
-
 /// The GUI scales the game's canvas (480 x 300 pixels, shown at 1200 x 750) with nearest sampling
 /// (`image-rendering: pixelated`): the box of `#screen` in a rendered frame holds only colors that
 /// the canvas has. A smooth scale blends neighbours and adds colors. (Remove the canvas's
@@ -331,32 +304,5 @@ fn the_canvas_is_scaled_with_nearest_sampling() {
     assert!(
         foreign.is_empty(),
         "colors in the box that the canvas does not have (a smooth scale?): {foreign:x?}"
-    );
-}
-
-/// `repeat` of `keydown` and `keypress` on an ordinary page.
-#[test]
-fn a_repeat_of_a_held_key_has_repeat_true() {
-    let log = on_page_thread(|| {
-        let html = "<script>window.log = []; for (const t of ['keydown', 'keypress', 'keyup']) \
-                    addEventListener(t, e => log.push(t + ':' + e.repeat));</script><p>x</p>";
-        let mut page = new_page(
-            Arc::new(common::OnePage::new(html)),
-            1,
-            Size::new(400.0, 300.0),
-        );
-        page.set_javascript(true);
-        page.navigate(common::CASE_PAGE.parse().expect("a URL"));
-        assert!(page.wait_until_loaded(Duration::from_secs(10)));
-        let none = Modifiers::NONE;
-        let key = Key::Character("a".to_owned());
-        page.key_down(&key, none);
-        page.key_down_repeating(&key, none, true);
-        page.key_up(&key, none);
-        value(&mut page, "log.join()")
-    });
-    assert_eq!(
-        log,
-        "\"keydown:false,keypress:false,keydown:true,keypress:true,keyup:false\""
     );
 }

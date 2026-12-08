@@ -23,14 +23,14 @@ pub(crate) struct Clip {
     /// The coverage inside the bounds; `None`: every pixel of the bounds is
     /// covered fully.
     mask: Option<Coverage>,
-    memory: DocumentCanvasState,
+    budget: DocumentCanvasState,
     /// The bytes taken from the budget for the mask.
     bytes: u64,
 }
 
 impl Drop for Clip {
     fn drop(&mut self) {
-        self.memory.release(self.bytes);
+        self.budget.release_bytes(self.bytes);
     }
 }
 
@@ -46,18 +46,18 @@ impl PartialEq for ClipRef {
 
 impl Clip {
     /// The region that clips everything.
-    pub(crate) fn empty(memory: &DocumentCanvasState) -> Clip {
+    pub(crate) fn empty(budget: &DocumentCanvasState) -> Clip {
         Clip {
             bounds: (0, 0, 0, 0),
             mask: None,
-            memory: memory.clone(),
+            budget: budget.clone(),
             bytes: 0,
         }
     }
 
     /// The region of the pixels `bounds` (`x0, y0, x1, y1`, exclusive ends)
     /// all covered fully; empty if `bounds` is.
-    pub(crate) fn rect(bounds: (u32, u32, u32, u32), memory: &DocumentCanvasState) -> Clip {
+    pub(crate) fn rect(bounds: (u32, u32, u32, u32), budget: &DocumentCanvasState) -> Clip {
         let (x0, y0, x1, y1) = bounds;
         Clip {
             bounds: if x1 > x0 && y1 > y0 {
@@ -66,7 +66,7 @@ impl Clip {
                 (0, 0, 0, 0)
             },
             mask: None,
-            memory: memory.clone(),
+            budget: budget.clone(),
             bytes: 0,
         }
     }
@@ -100,13 +100,13 @@ impl Clip {
     pub(crate) fn intersect(
         old: Option<&Clip>,
         shape: &Coverage,
-        memory: &DocumentCanvasState,
+        budget: &DocumentCanvasState,
     ) -> Option<Clip> {
         let (sx0, sy0, sx1, sy1) = shape.bounds();
         let (ox0, oy0, ox1, oy1) = old.map_or((0, 0, u32::MAX, u32::MAX), Clip::bounds);
         let (x0, y0, x1, y1) = (sx0.max(ox0), sy0.max(oy0), sx1.min(ox1), sy1.min(oy1));
         if x1 <= x0 || y1 <= y0 {
-            return Some(Clip::empty(memory));
+            return Some(Clip::empty(budget));
         }
         let width = (x1 - x0) as usize;
         let mut data = Vec::new();
@@ -125,13 +125,13 @@ impl Clip {
                 }
             }
         }
-        Clip::from_mask(Coverage::new(x0, y0, x1 - x0, y1 - y0, data), memory)
+        Clip::from_mask(Coverage::new(x0, y0, x1 - x0, y1 - y0, data), budget)
     }
 
     /// The region of a coverage mask: its tight bounds, as a rectangle of
     /// whole pixels if every pixel inside is covered fully. `None` if the
     /// mask does not fit the memory budget.
-    fn from_mask(mask: Coverage, memory: &DocumentCanvasState) -> Option<Clip> {
+    fn from_mask(mask: Coverage, budget: &DocumentCanvasState) -> Option<Clip> {
         let (x0, y0, _, y1) = mask.bounds();
         let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
         for y in y0..y1 {
@@ -148,25 +148,25 @@ impl Clip {
             bottom = bottom.max(y + 1);
         }
         if right <= left || bottom <= top {
-            return Some(Clip::empty(memory));
+            return Some(Clip::empty(budget));
         }
         // A shape whose tight bounds are covered fully is a rectangle.
         if is_rectangle(&mask, (left, top, right, bottom)) {
             return Some(Clip {
                 bounds: (left, top, right, bottom),
                 mask: None,
-                memory: memory.clone(),
+                budget: budget.clone(),
                 bytes: 0,
             });
         }
         let bytes = mask.bytes();
-        if !memory.reserve(bytes) {
+        if !budget.reserve_bytes(bytes) {
             return None;
         }
         Some(Clip {
             bounds: mask.bounds(),
             mask: Some(mask),
-            memory: memory.clone(),
+            budget: budget.clone(),
             bytes,
         })
     }

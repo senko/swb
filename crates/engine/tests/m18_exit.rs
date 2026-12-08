@@ -131,7 +131,7 @@ mod item2_menus {
     //! `keydown` and `keyup` of `swb_automation::run_steps`; the other cases send synthetic
     //! events). The state (the screen, the selection, the race's mode and track) is exact in all
     //! of them, the hash of the canvas differs only by the edges of curves (`DEPARTURES`).
-    //! `race_frames.rs` `a_repeat_of_a_held_key_has_repeat_true` and
+    //! `script_input.rs` `a_repeat_of_a_held_key_has_repeat_true` and `race_frames.rs`
     //! `held_keys_drive_the_car_and_repeats_are_marked` check `KeyboardEvent.repeat` (a held menu
     //! key must not repeat its action: the game ignores repeats), and `real_input.rs`
     //! `held_keys_are_released_only_by_keyup` the `keydown` and `keyup` steps.
@@ -151,7 +151,7 @@ mod item2_menus {
             "the_race_game_matches_chromium_but_the_departures",
         ),
         (
-            "crates/engine/tests/race_frames.rs",
+            "crates/engine/tests/script_input.rs",
             "a_repeat_of_a_held_key_has_repeat_true",
         ),
         (
@@ -366,8 +366,8 @@ mod item5_gui {
     //! rule of ADR 0044 section 18. Screenshots of the title, the countdown, the race, steering
     //! and the pause menu showed the canvas scaled 2.5 times with nearest sampling.
     //!
-    //! The tests (`race_frames.rs`, 7 tests, about 30 s, the game's own `requestAnimationFrame`
-    //! loop in virtual time): every frame is asked for and no style or layout runs, and each frame
+    //! The tests (`race_frames.rs`, 5 tests, about 30 s, the game's own `requestAnimationFrame`
+    //! loop in virtual time, and two generic ones in `script_input.rs`): every frame is asked for and no style or layout runs, and each frame
     //! equals a full render (`race_frames_at_1280_by_800_are_asked_for_and_lay_nothing_out`);
     //! at a window where the canvas covers less than half (2400 x 800) every damage rectangle lies
     //! in the canvas's box (`race_frames_at_a_wide_window_damage_the_canvas_only`); the box of
@@ -414,7 +414,7 @@ mod item5_gui {
             "losing_the_window_focus_releases_the_games_held_keys",
         ),
         (
-            "crates/engine/tests/race_frames.rs",
+            "crates/engine/tests/script_input.rs",
             "set_window_focus_fires_blur_and_focus_once",
         ),
         (
@@ -422,7 +422,7 @@ mod item5_gui {
             "the_canvas_is_scaled_with_nearest_sampling",
         ),
         (
-            "crates/engine/tests/race_frames.rs",
+            "crates/engine/tests/script_input.rs",
             "a_repeat_of_a_held_key_has_repeat_true",
         ),
         (
@@ -984,11 +984,8 @@ mod guards {
         item4_driving as i4, item5_gui as i5, item6_pixel_font as i6, item7_javascript_off as i7,
         item8_canvas_2d as i8, item9_hostile as i9,
     };
+    use crate::common::exit_guards::{defines, hostile_functions, probe_cases, read};
     use crate::common::repo_root;
-
-    fn read(path: &str) -> String {
-        std::fs::read_to_string(repo_root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
-    }
 
     /// The tests and files of every map.
     fn all() -> Vec<(&'static str, &'static [Named], &'static [&'static str])> {
@@ -1003,56 +1000,6 @@ mod guards {
             ("item 8", i8::TESTS, i8::FILES),
             ("item 9", i9::TESTS, i9::FILES),
         ]
-    }
-
-    /// Whether `source` defines the function `name` (Rust `fn NAME(` or Python `def NAME(`),
-    /// after its indent and the qualifiers `pub`, `pub(crate)`, `pub(super)`, `async`, `const`
-    /// and `unsafe`; the name in a comment or a string does not count. For a Rust function,
-    /// `ignored` says whether the attributes and comments right above it must have `#[ignore]`
-    /// (the ignored test) or not (a test that runs); both need `#[test]`.
-    fn defines(file: &str, source: &str, name: &str, ignored: bool) -> bool {
-        let python = std::path::Path::new(file)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("py"));
-        let lines: Vec<&str> = source.lines().collect();
-        lines.iter().enumerate().any(|(i, line)| {
-            heads(line, name, python) && (python || runs_as_test(&lines[..i], ignored))
-        })
-    }
-
-    /// Whether the attributes and comments at the end of `above` mark a function as `#[test]`
-    /// with (`ignored`) or without `#[ignore]`.
-    fn runs_as_test(above: &[&str], ignored: bool) -> bool {
-        let marks: Vec<&str> = above
-            .iter()
-            .rev()
-            .map(|l| l.trim())
-            .take_while(|l| l.starts_with("#[") || l.starts_with("//"))
-            .collect();
-        marks.iter().any(|l| l.starts_with("#[test]"))
-            && marks.iter().any(|l| l.starts_with("#[ignore")) == ignored
-    }
-
-    /// Whether `line` starts the definition of `name`.
-    fn heads(line: &str, name: &str, python: bool) -> bool {
-        const QUALIFIERS: [&str; 6] = [
-            "pub(crate) ",
-            "pub(super) ",
-            "pub ",
-            "async ",
-            "const ",
-            "unsafe ",
-        ];
-        let head = if python {
-            format!("def {name}(")
-        } else {
-            format!("fn {name}(")
-        };
-        let mut rest = line.trim_start();
-        while let Some(stripped) = QUALIFIERS.iter().find_map(|q| rest.strip_prefix(q)) {
-            rest = stripped;
-        }
-        rest.starts_with(&head)
     }
 
     /// Each test that a map names is defined in its file as a test that runs, and each file
@@ -1113,17 +1060,6 @@ mod guards {
             i3::SLOW.len(),
             "EXCLUDED changed: update item 3's SLOW"
         );
-    }
-
-    /// The names of the cases of a probe file (`{"cases": [{"name": ...}]}`).
-    fn probe_cases(path: &str) -> Vec<String> {
-        let parsed: Value = serde_json::from_str(&read(path)).unwrap();
-        parsed["cases"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| c["name"].as_str().unwrap().to_owned())
-            .collect()
     }
 
     /// Checks that every case of `probe` has an answer with rows in `answer_file` and is in one
@@ -1223,21 +1159,6 @@ mod guards {
             );
         }
         assert_eq!(i8::CASES.len() + i6::CANVAS_CASES.len(), 108);
-    }
-
-    /// The names of the functions of a Python file of hostile cases that start with `prefix`
-    /// (sorted), with the number of `@case(` decorators.
-    fn hostile_functions(path: &str, prefix: &str) -> (Vec<String>, usize) {
-        let source = read(path);
-        let mut names: Vec<String> = source
-            .lines()
-            .filter_map(|l| l.strip_prefix("def "))
-            .filter_map(|l| l.split('(').next())
-            .filter(|n| n.starts_with(prefix))
-            .map(str::to_owned)
-            .collect();
-        names.sort_unstable();
-        (names, source.matches("\n@case(").count())
     }
 
     /// The 28 hostile canvas cases of item 9 are the cases of `hostile_cases/canvas.py`, no more

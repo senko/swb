@@ -9,6 +9,9 @@
 pub(crate) mod animation_values;
 pub(crate) mod console;
 pub(crate) mod departures;
+// The guard helpers of the exit tests are the engine tests' file.
+#[path = "../../../engine/tests/common/exit_guards.rs"]
+pub(crate) mod exit_guards;
 pub(crate) mod player;
 pub(crate) mod records;
 
@@ -29,6 +32,38 @@ use swb_net::{CookieJar, Fetcher, Headers, NetError, ReplayFetcher, Request, Res
 /// edges within the tolerance); the tolerance covers the rounding of
 /// blends, not the anti-aliasing of text.
 pub(crate) const PIXEL_TOLERANCE: i32 = 12;
+
+/// The milliseconds since the Unix epoch of a UTC time `YYYY-MM-DDTHH:MM:SS(.fff)Z`.
+pub(crate) fn iso_utc_ms(text: &str) -> Option<f64> {
+    let (date, time) = text.strip_suffix('Z')?.split_once('T')?;
+    let mut date_parts = date.split('-').map(|part| part.parse::<i64>().ok());
+    let (year, month, day) = (
+        date_parts.next()??,
+        date_parts.next()??,
+        date_parts.next()??,
+    );
+    let mut time_parts = time.split(':');
+    let hours = time_parts.next()?.parse::<i64>().ok()?;
+    let minutes = time_parts.next()?.parse::<i64>().ok()?;
+    let seconds: f64 = time_parts.next()?.parse().ok()?;
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let month_from_march = (month + 9) % 12;
+    let day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    Some(((days * 86_400 + hours * 3600 + minutes * 60) as f64 + seconds) * 1000.0)
+}
+
+/// The answer to `expression` as JSON: an error is the string `error: MESSAGE`.
+pub(crate) fn answer(page: &mut Page, expression: &str) -> Value {
+    match page.evaluate(expression, JsonForm::Strict) {
+        Some(Evaluation::Value(text)) => serde_json::from_str(&text).unwrap(),
+        Some(Evaluation::Error(text)) => Value::String(format!("error: {text}")),
+        None => Value::String("error: no script runtime".to_owned()),
+    }
+}
 
 /// The response of `status` with `body` for `request`, as `text/html`.
 pub(crate) fn html_response(request: &Request, status: u16, body: Vec<u8>) -> Response {
@@ -154,11 +189,7 @@ pub(crate) fn run_probe_file_with(
             }
             // A query that throws gives `error: MESSAGE`, so that a departure
             // can name it.
-            let got = match page.evaluate(source, JsonForm::Strict) {
-                Some(Evaluation::Error(text)) => Value::String(format!("error: {text}")),
-                Some(Evaluation::Value(text)) => serde_json::from_str(&text).unwrap(),
-                other => panic!("{source}: {other:?}"),
-            };
+            let got = answer(&mut page, source);
             if !same(&want, &got) {
                 failures.push(format!(
                     "{name} #{index}: {source}

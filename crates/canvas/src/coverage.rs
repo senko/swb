@@ -13,8 +13,10 @@
 //! 1`; the other pixels 255. A pixel's coverage is the product of its column's
 //! and its row's, divided by 255 and truncated.
 
-// The names of the standard: x, y, w, h; m for the matrix.
-#![allow(clippy::many_single_char_names)]
+#![allow(
+    clippy::many_single_char_names,
+    reason = "the names of the standard: x, y, w, h; m for the matrix"
+)]
 
 use crate::Matrix;
 

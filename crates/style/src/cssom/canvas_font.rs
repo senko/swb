@@ -139,7 +139,7 @@ fn serialize(font: &CanvasFont) -> String {
 /// alone, any other name as a string.
 fn family_text(family: &FontFamily) -> String {
     match family {
-        FontFamily::Generic(g) => generic_name(*g).to_owned(),
+        FontFamily::Generic(g) => g.css_name().to_owned(),
         FontFamily::Named(name) => {
             if is_plain_identifier(name) && GenericFamily::from_ident(name).is_none() {
                 name.to_string()
@@ -149,19 +149,6 @@ fn family_text(family: &FontFamily) -> String {
                 out
             }
         }
-    }
-}
-
-fn generic_name(g: GenericFamily) -> &'static str {
-    match g {
-        GenericFamily::Serif => "serif",
-        GenericFamily::SansSerif => "sans-serif",
-        GenericFamily::Monospace => "monospace",
-        GenericFamily::Cursive => "cursive",
-        GenericFamily::Fantasy => "fantasy",
-        GenericFamily::SystemUi => "system-ui",
-        GenericFamily::Math => "math",
-        GenericFamily::Emoji => "emoji",
     }
 }
 

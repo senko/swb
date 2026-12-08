@@ -5,6 +5,7 @@
 #![allow(dead_code)] // Each test binary uses a different subset.
 
 pub(crate) mod damage;
+pub(crate) mod exit_guards;
 pub(crate) mod frame_loop;
 pub(crate) mod live_site;
 pub(crate) mod media_probe;
@@ -93,6 +94,70 @@ pub(crate) fn html_response(request: &Request, status: u16, body: Vec<u8>) -> Re
         body,
         redirected: false,
     }
+}
+
+/// A `image/png` response for `url` with the body of [`tiny_png`].
+pub(crate) fn png_response(url: &Url, redirected: bool) -> Response {
+    let headers: Headers = [("content-type", "image/png")].into_iter().collect();
+    Response {
+        url: url.clone(),
+        status: 200,
+        headers,
+        body: tiny_png(),
+        redirected,
+    }
+}
+
+/// The answer of a [`LoggedSite`] for a URL other than its page: `None` is a 404.
+type Serve = Box<dyn Fn(&Request) -> Option<Response> + Send + Sync>;
+
+/// A fetcher for a page at `http://a.test/page.html` that logs the URL of every request.
+/// `serve` answers the other URLs (`None`: a 404); a `data:` URL goes to the real fetcher.
+pub(crate) struct LoggedSite {
+    /// The URLs requested so far, in order.
+    pub(crate) requests: Mutex<Vec<String>>,
+    page: String,
+    serve: Serve,
+}
+
+impl Fetcher for LoggedSite {
+    fn fetch(&self, request: &Request) -> Result<Response, NetError> {
+        let url = request.url.as_str();
+        self.requests
+            .lock()
+            .expect("the log is not poisoned")
+            .push(url.to_owned());
+        if request.url.scheme() == "data" {
+            return NetworkFetcher::new().fetch(request);
+        }
+        if url == "http://a.test/page.html" {
+            return Ok(html_response(request, 200, self.page.as_bytes().to_vec()));
+        }
+        Ok((self.serve)(request)
+            .unwrap_or_else(|| html_response(request, 404, b"not found".to_vec())))
+    }
+}
+
+/// Opens `page_html` at `http://a.test/page.html` with script and a virtual clock, served by
+/// `serve` (see [`LoggedSite`]), and waits for the load.
+pub(crate) fn open_site(
+    page_html: &str,
+    serve: impl Fn(&Request) -> Option<Response> + Send + Sync + 'static,
+) -> (Page, Arc<LoggedSite>) {
+    let site = Arc::new(LoggedSite {
+        requests: Mutex::new(Vec::new()),
+        page: page_html.to_owned(),
+        serve: Box::new(serve),
+    });
+    let mut page = new_page(site.clone(), 2, Size::new(800.0, 600.0));
+    page.set_javascript(true);
+    page.set_clock(swb_engine::PageClock::new(
+        swb_engine::ClockMode::Virtual,
+        None,
+    ));
+    page.navigate(Url::parse("http://a.test/page.html").expect("a valid URL"));
+    assert!(page.wait_until_loaded(Duration::from_secs(30)));
+    (page, site)
 }
 
 /// The URL of the page that [`OnePage`] serves.
@@ -446,6 +511,50 @@ pub(crate) fn tiny_png() -> Vec<u8> {
         .expect("a 2x3 pixmap")
         .encode_png()
         .expect("PNG encoding")
+}
+
+/// The milliseconds since the Unix epoch of a UTC time `YYYY-MM-DDTHH:MM:SS(.fff)Z`.
+pub(crate) fn iso_utc_ms(text: &str) -> Option<f64> {
+    let (date, time) = text.strip_suffix('Z')?.split_once('T')?;
+    let mut date_parts = date.split('-').map(|part| part.parse::<i64>().ok());
+    let (year, month, day) = (
+        date_parts.next()??,
+        date_parts.next()??,
+        date_parts.next()??,
+    );
+    let mut time_parts = time.split(':');
+    let hours = time_parts.next()?.parse::<i64>().ok()?;
+    let minutes = time_parts.next()?.parse::<i64>().ok()?;
+    let seconds: f64 = time_parts.next()?.parse().ok()?;
+    // Days from the civil date (the proleptic Gregorian calendar).
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let month_from_march = (month + 9) % 12;
+    let day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    Some(((days * 86_400 + hours * 3600 + minutes * 60) as f64 + seconds) * 1000.0)
+}
+
+/// The base64 of `data` with padding (for a `data:` URL).
+pub(crate) fn base64(data: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in data.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(ABC[(n >> (18 - 6 * i) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// Image sizes when no image is loaded.

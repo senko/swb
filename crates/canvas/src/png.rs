@@ -34,7 +34,7 @@ impl Canvas {
     pub fn to_png(&self) -> Option<Vec<u8>> {
         let bitmap = self.bitmap.as_ref()?;
         let (width, height) = (self.width, self.height);
-        charge(&self.memory, width, height)?;
+        charge(&self.budget, width, height)?;
         let data = bitmap.data();
         encode(width, height, |y, row| {
             for x in 0..width {
@@ -47,29 +47,29 @@ impl Canvas {
 
     /// The PNG of a transparent image of `width` by `height` pixels: what
     /// `toDataURL()` gives for a canvas that has no context. It builds no
-    /// bitmap, and its work is charged to `memory` like [`Canvas::to_png`].
+    /// bitmap, and its work is charged to `budget` like [`Canvas::to_png`].
     /// `None` for a size that a canvas has no bitmap for, or past the work
     /// budget.
-    pub fn blank_png(width: u32, height: u32, memory: &DocumentCanvasState) -> Option<Vec<u8>> {
+    pub fn blank_png(width: u32, height: u32, budget: &DocumentCanvasState) -> Option<Vec<u8>> {
         let pixels = u64::from(width) * u64::from(height);
         if width == 0 || height == 0 || width > MAX_SIDE || height > MAX_SIDE || pixels > MAX_PIXELS
         {
             return None;
         }
-        charge(memory, width, height)?;
+        charge(budget, width, height)?;
         encode(width, height, |_, _| Some(()))
     }
 }
 
 /// Takes the work of encoding `width` by `height` pixels from the task's
 /// budget; `None` (with the one warning) if it does not fit.
-fn charge(memory: &DocumentCanvasState, width: u32, height: u32) -> Option<()> {
+fn charge(budget: &DocumentCanvasState, width: u32, height: u32) -> Option<()> {
     let cost = (u64::from(width) * u64::from(height)).saturating_mul(PIXEL_WORK);
-    if cost > memory.work_left() {
-        memory.note_skipped("a toDataURL");
+    if cost > budget.work_left() {
+        budget.note_skipped("a toDataURL");
         return None;
     }
-    memory.spend(cost).then_some(())
+    budget.spend_work(cost).then_some(())
 }
 
 /// The PNG file of `height` rows of `width` pixels. `fill(y, row)` appends

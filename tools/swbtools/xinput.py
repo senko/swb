@@ -247,32 +247,46 @@ class XDisplay:
         `space`, `k`). The window that has the keyboard focus gets it: Xvfb has
         no window manager, so call `focus` first (without a focus no key reaches
         the page). Raises XError for an unknown name or when XTEST refuses the
-        event."""
-        self.key_event(name, True)
-        self.key_event(name, False)
+        event. The release is sent even when the press fails partway, so a key
+        never stays down."""
+        code = self._keycode(name)
+        try:
+            self._send_key(code, True)
+        finally:
+            self._send_key(code, False)
 
     def key_event(self, name: str, press: bool) -> None:
         """Presses or releases the key with the X key symbol `name`: one X
         event, sent at once (flushed). A key that stays down is repeated by
         the X server. Same focus rule and errors as `key`."""
-        x11, xtst = self._x11, self._xtst
+        self._send_key(self._keycode(name), press)
+
+    def _keycode(self, name: str) -> int:
+        """The key code of the X key symbol `name`; raises XError if the
+        display has no such key."""
+        x11 = self._x11
         x11.XStringToKeysym.restype = ctypes.c_ulong
         x11.XStringToKeysym.argtypes = [ctypes.c_char_p]
         x11.XKeysymToKeycode.restype = ctypes.c_ubyte
         x11.XKeysymToKeycode.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        symbol = x11.XStringToKeysym(name.encode())
+        code = x11.XKeysymToKeycode(self._handle(), symbol) if symbol else 0
+        if not code:
+            raise XError(f"no key {name!r} on the X display")
+        return int(code)
+
+    def _send_key(self, code: int, press: bool) -> None:
+        """Sends one press or release of the key `code` and flushes."""
+        xtst = self._xtst
         xtst.XTestFakeKeyEvent.argtypes = [
             ctypes.c_void_p,
             ctypes.c_uint,
             ctypes.c_int,
             ctypes.c_ulong,
         ]
-        symbol = x11.XStringToKeysym(name.encode())
-        code = x11.XKeysymToKeycode(self._handle(), symbol) if symbol else 0
-        if not code:
-            raise XError(f"no key {name!r} on the X display")
         if not xtst.XTestFakeKeyEvent(self._handle(), code, 1 if press else 0, 0):
             raise XError("XTEST refused a key event")
-        x11.XFlush(self._handle())
+        self._x11.XFlush(self._handle())
 
     def cover(self, width: int, height: int) -> int:
         """Maps an opaque window of that size at the top left of the screen,

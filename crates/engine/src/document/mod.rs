@@ -1057,7 +1057,7 @@ impl swb_web::EngineHost for DocumentState {
     }
 
     fn begin_task(&mut self) {
-        self.begin_canvas_task();
+        self.canvases.begin_task();
     }
 
     fn with_canvas_fonts(&mut self, f: &mut dyn FnMut(&mut swb_text::FontContext)) -> bool {

@@ -111,23 +111,6 @@ fn reader_mut(rt: &mut Runtime, object: Gc<Object>) -> b::Result<&mut ReaderStat
         .ok_or_else(illegal)
 }
 
-fn base64(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let n = chunk
-            .iter()
-            .enumerate()
-            .fold(0u32, |n, (i, &b)| n | (u32::from(b) << (16 - 8 * i)));
-        let sextet = |shift: u32| char::from(TABLE[((n >> shift) & 63) as usize]);
-        out.push(sextet(18));
-        out.push(sextet(12));
-        out.push(if chunk.len() > 1 { sextet(6) } else { '=' });
-        out.push(if chunk.len() > 2 { sextet(0) } else { '=' });
-    }
-    out
-}
-
 /// Starts a read of `blob` (File API "readOperation").
 fn start(cx: &mut Cx<'_>, this: Platform, blob: Platform, kind: Kind) -> b::Result<()> {
     let bytes = blob_platform(cx.rt, blob)?.bytes.clone();
@@ -316,7 +299,10 @@ fn make_result(rt: &mut Runtime, bytes: &BlobBytes, kind: &Kind) -> b::Result<Ou
             } else {
                 blob_type
             };
-            Output::Text(format!("data:{blob_type};base64,{}", base64(&data)))
+            Output::Text(format!(
+                "data:{blob_type};base64,{}",
+                crate::base64::encode_bytes(&data)
+            ))
         }
     })
 }
@@ -398,18 +384,5 @@ impl g::file_reader::FileReaderImpl for WebState {
         crate::events::misc::fire_progress(cx.rt, this.object, "abort", true, 0, total)?;
         crate::events::misc::fire_progress(cx.rt, this.object, "loadend", true, 0, total)?;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::base64;
-
-    #[test]
-    fn base64_pads() {
-        assert_eq!(base64(b""), "");
-        assert_eq!(base64(b"hi"), "aGk=");
-        assert_eq!(base64(b"a"), "YQ==");
-        assert_eq!(base64(b"abc"), "YWJj");
     }
 }

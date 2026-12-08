@@ -156,6 +156,18 @@ pub enum WebFaceStatus {
     Error,
 }
 
+impl WebFaceStatus {
+    /// The name of the enumeration value.
+    pub fn name(self) -> &'static str {
+        match self {
+            WebFaceStatus::Unloaded => "unloaded",
+            WebFaceStatus::Loading => "loading",
+            WebFaceStatus::Loaded => "loaded",
+            WebFaceStatus::Error => "error",
+        }
+    }
+}
+
 /// The loading state of a web face.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum WebState {

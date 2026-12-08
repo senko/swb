@@ -296,3 +296,11 @@ Measurements of the target pages are in the roadmap (M17, "Survey of
   be playable with the keyboard; slow frames are acceptable.
 - The game runs silent in M18: Web Audio is not in scope (the game tests
   for it).
+
+## Decisions from 2026-12-08: the racing game (M18)
+
+- The owner was away during the night of 2026-12-07: M18 steps 1 to 4 were
+  made as patches without commits and committed one by one on 2026-12-08
+  at the owner's request.
+- The owner played the game in the GUI after M18 step 7 and accepted
+  target 12.

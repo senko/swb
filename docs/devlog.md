@@ -4,6 +4,20 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-08: M18 maintenance; end of M18
+
+- The owner played the racing game in the GUI and accepted target 12.
+- Maintenance: two read-only reviews (Rust source; tests, tools, docs) and
+  one implementer: one base64 encoder, one hex color parser, one font face
+  status type, the canvas budget named as such, shared guard helpers of
+  the exit tests (M16 to M18), shared test helpers, the tool's key always
+  released, outdated docs (the origin-clean rule in architecture.md, the
+  test tables of testing.md, the credits of the gradient dither). No
+  behaviour change (snapshot equal). The split of `canvas_2d.rs` and some
+  test helpers wait in the backlog.
+- Next: the owner picks the next step; the plan of 2026-12-04 has M19,
+  the real-time strategy game.
+
 ## 2026-12-08: M18 step 7, the exit test
 
 - The tools' runs: the other targets keep their M17 scores with JavaScript
@@ -72,7 +86,7 @@ in commit messages, ADRs and other docs.
   linear, radial and conic gradients.
 - Learned: Chromium's circles are polygons whose edge pixels its
   rasterizer covers unevenly (bottom rows less than top), so curves match
-  only within 45 levels of alpha at edge pixels; rectangle paths and clips
+  only within 81 levels of alpha at edge pixels; rectangle paths and clips
   are byte-exact; gradients are dithered (within 4).
 - Ars Technica's WAF script gets past `isPointInPath` and stops at text.
 - Next: step 4, text, `document.fonts` and `toDataURL`.

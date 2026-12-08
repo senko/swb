@@ -151,13 +151,10 @@ fn own_script_requests(urls: &[String]) -> Vec<String> {
 /// The URL that the button "Classic" of the view switcher navigates to.
 const CLASSIC_PREVIEW: &str = "https://arstechnica.com/classic-preview/";
 
-/// The console errors that Chromium does not have and that swb shows: none
-/// (M18 step 4). The AWS WAF challenge script (`challenge.js` of
-/// `token.awswaf.com`) fingerprints the browser with a 2D context: since
-/// M18 step 2a `getContext('2d')` gives one, and the script threw in a promise
-/// at the first call that swb lacked (`ctx.rect`, step 3; then `font`,
-/// `fillText` and `toDataURL`, step 4). Before step 2a `getContext` returned
-/// `null` and the script took its path without a canvas.
+/// The console errors that Chromium does not have and that swb shows: none.
+/// The AWS WAF challenge script (`challenge.js` of `token.awswaf.com`)
+/// fingerprints the browser with a 2D context and runs without an error (the
+/// history is in the devlog, M18 steps 2a to 4).
 const CANVAS_GAP_ERRORS: &[&str] = &[];
 
 /// The record of the page (`window.__s()`).

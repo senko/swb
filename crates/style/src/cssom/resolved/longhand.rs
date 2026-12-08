@@ -1238,7 +1238,7 @@ pub(super) fn font_family(s: &ComputedStyle) -> String {
     }
     join(
         s.font_family.iter().map(|f| match f {
-            FontFamily::Generic(g) => generic_name(*g).to_owned(),
+            FontFamily::Generic(g) => g.css_name().to_owned(),
             FontFamily::Named(name) => {
                 if super::super::longhand::is_plain_identifier(name)
                     && GenericFamily::from_ident(name).is_none()
@@ -1253,19 +1253,6 @@ pub(super) fn font_family(s: &ComputedStyle) -> String {
         }),
         ", ",
     )
-}
-
-fn generic_name(g: GenericFamily) -> &'static str {
-    match g {
-        GenericFamily::Serif => "serif",
-        GenericFamily::SansSerif => "sans-serif",
-        GenericFamily::Monospace => "monospace",
-        GenericFamily::Cursive => "cursive",
-        GenericFamily::Fantasy => "fantasy",
-        GenericFamily::SystemUi => "system-ui",
-        GenericFamily::Math => "math",
-        GenericFamily::Emoji => "emoji",
-    }
 }
 
 fn track_breadth(b: &TrackBreadth) -> String {

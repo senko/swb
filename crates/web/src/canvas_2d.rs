@@ -19,8 +19,10 @@
 //! another document draws there as usual but resolves `currentcolor` with
 //! the current document's styles.
 
-// The names of the standard: a to f of a matrix, x, y, w, h.
-#![allow(clippy::many_single_char_names)]
+#![allow(
+    clippy::many_single_char_names,
+    reason = "the names of the standard: a to f of a matrix, x, y, w, h"
+)]
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -218,25 +220,6 @@ pub(crate) fn size_attribute_changed(
 
 // ----- fillStyle -----
 
-/// `#rgb`, `#rgba`, `#rrggbb` and `#rrggbbaa` (any case, no spaces): the
-/// strings that the setter parses without the CSS parser.
-fn hex_color(bytes: &[u8]) -> Option<[u8; 4]> {
-    let digits = bytes.strip_prefix(b"#")?;
-    let nibble = |i: usize| -> Option<u8> {
-        let c = *digits.get(i)?;
-        (c as char).to_digit(16).and_then(|d| u8::try_from(d).ok())
-    };
-    let short = |i: usize| nibble(i).map(|d| d * 17);
-    let long = |i: usize| Some(nibble(i)? * 16 + nibble(i + 1)?);
-    match digits.len() {
-        3 => Some([short(0)?, short(1)?, short(2)?, 255]),
-        4 => Some([short(0)?, short(1)?, short(2)?, short(3)?]),
-        6 => Some([long(0)?, long(2)?, long(4)?, 255]),
-        8 => Some([long(0)?, long(2)?, long(4)?, long(6)?]),
-        _ => None,
-    }
-}
-
 /// The fill style of a parsed color: `currentcolor` (alone or in a mix) is
 /// the canvas element's `color` now (black if it has no style).
 fn fill_of(rt: &mut Runtime, element: NodeId, color: Color) -> VmResult<FillStyle> {
@@ -315,10 +298,11 @@ fn set_fill_style(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn>
             let color = match style_value(rt, value) {
                 StyleValue::Short(buffer, len) => {
                     let key = &buffer[..len];
-                    match hex_color(key) {
-                        Some(rgba) => Some(Color::Rgba(swb_style::Rgba::new(
-                            rgba[0], rgba[1], rgba[2], rgba[3],
-                        ))),
+                    match std::str::from_utf8(key)
+                        .ok()
+                        .and_then(swb_style::parse_hex_color)
+                    {
+                        Some(rgba) => Some(Color::Rgba(rgba)),
                         None => cached_color(rt, this, key)?,
                     }
                 }
@@ -364,7 +348,7 @@ fn fill_style(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
     )
 }
 
-// ----- gradients (step 3) -----
+// ----- gradients -----
 
 /// The gradient of a `CanvasGradient` object.
 fn gradient_of(rt: &Runtime, object: Gc<Object>) -> Option<Rc<Gradient>> {
@@ -481,7 +465,7 @@ impl g::canvas_gradient::CanvasGradientImpl for WebState {
     }
 }
 
-// ----- drawImage (step 2b) -----
+// ----- drawImage -----
 
 /// The type that Chromium names in the `TypeError` of a `drawImage` source
 /// that is no image source.
@@ -705,7 +689,7 @@ fn draw_resolved(
     })
 }
 
-// ----- text (step 4) -----
+// ----- text -----
 
 /// The canvas font of a parsed `font` value (swb's text crate generic
 /// families and the canvas crate's spec).
@@ -813,9 +797,7 @@ fn set_font(rt: &mut Runtime, this: Platform, value: &str) -> b::Result<()> {
         }
     } else {
         let parsed = parse_font(rt, Some(element), value)?.map(Rc::new);
-        if let Some(spec) = &parsed
-            && !font_is_relative(value)
-        {
+        if let Some(spec) = &parsed {
             let data = b::glue::generic_data_mut::<ContextData>(rt, this)?;
             if data.fonts.len() >= FONT_CACHE_ENTRIES {
                 data.fonts.clear();
@@ -861,6 +843,8 @@ fn fill_text(
     });
     Ok(())
 }
+
+// ----- strokes and toDataURL -----
 
 /// `stroke()` and `strokeText()` draw nothing: M18 has no stroker, and a
 /// script (the AWS WAF fingerprint of Ars Technica) that calls them must not
@@ -1204,7 +1188,7 @@ impl g::canvas_rendering_context2_d::CanvasRenderingContext2DImpl for WebState {
         })
     }
 
-    // ----- text (step 4) -----
+    // ----- text -----
 
     fn font(cx: &mut Cx<'_>, this: Platform) -> b::Result<String> {
         with_canvas(cx.rt, this, |c| c.state().text.font.text.clone())
@@ -1541,7 +1525,7 @@ fn put(
 
 #[cfg(test)]
 mod tests {
-    use super::{font_is_relative, hex_color};
+    use super::font_is_relative;
 
     #[test]
     fn only_fonts_with_relative_units_ask_for_the_elements_style() {
@@ -1562,17 +1546,6 @@ mod tests {
             "9px 'Exo 2'",
         ] {
             assert!(!font_is_relative(absolute), "{absolute}");
-        }
-    }
-
-    #[test]
-    fn hex_colors_parse_without_the_css_parser() {
-        assert_eq!(hex_color(b"#f00"), Some([255, 0, 0, 255]));
-        assert_eq!(hex_color(b"#F008"), Some([255, 0, 0, 136]));
-        assert_eq!(hex_color(b"#12aBcD"), Some([0x12, 0xab, 0xcd, 255]));
-        assert_eq!(hex_color(b"#aabbccdd"), Some([0xaa, 0xbb, 0xcc, 0xdd]));
-        for bad in [&b"#ff"[..], b"#fffff", b"#gggggg", b" #f00", b"red", b"#"] {
-            assert_eq!(hex_color(bad), None);
         }
     }
 }

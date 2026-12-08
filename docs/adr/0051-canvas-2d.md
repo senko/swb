@@ -621,14 +621,14 @@ measured (the cases `path-*`, `gradient-*`, `composite-clip-and-restrict-to-sour
   `canvas-clip-in-a-loop` (1.1 s), `canvas-gradients-many-stops` (1.2 s) and
   `canvas-gradients-bad-numbers` (0.9 s).
 
-### 11. The order of the later steps
-
-- **4 text and `document.fonts`** (done, section 13): `font`, `textAlign`,
-  `textBaseline` in the state, `fillText` with swb's text stack and the
-  document's web fonts, `document.fonts`, `toDataURL`.
-- 5 and later: see the roadmap (M18 "Steps").
-
 ### 12. Tests
+
+(There is no section 11: its list of the later steps is done. The section
+numbers stay as they are because the code and the docs refer to them.)
+
+The end state: 108 probe cases in `canvas_2d.rs`, each with Chromium's answer;
+the departures are keys with a reason (a departure that is equal now fails the
+test).
 
 - `swb-canvas` unit tests: the composite tables, the round trips, the
   coverage rules, the transfers, the state, the limits, and `drawImage`
@@ -637,10 +637,9 @@ measured (the cases `path-*`, `gradient-*`, `composite-clip-and-restrict-to-sour
   angles, the own canvas as source, the unbounded operations, `globalAlpha`,
   the row copy against the sampled draw, the origin-clean flag, the work budget,
   a 1 x 1 source scaled to a huge destination).
-- `crates/engine/tests/canvas_2d.rs`: the cases of the probe file (106 at step
-  4, 108 since step 5) with Chromium's answers, key by key, with the departures by step and reason
-  (a departure that is equal now fails the test). The case `drawimage-taint`
-  (step 2b) checks the origin-clean flag and the broken image against
+- `crates/engine/tests/canvas_2d.rs`: the cases of the probe file with
+  Chromium's answers, key by key, with the departures by reason. The case
+  `drawimage-taint` checks the origin-clean flag and the broken image against
   Chromium.
 - `crates/engine/tests/damage_oracle.rs`, `a_canvas_that_changes`: the
   damage of each frame after a draw is the canvas's box and the region
@@ -653,8 +652,8 @@ measured (the cases `path-*`, `gradient-*`, `composite-clip-and-restrict-to-sour
   rectangle shortcut against the sub-scanlines, the point test) and
   `gradient.rs` (interpolation, stops, degenerate shapes, the radial rule, the
   conic one); the cases of `canvas_2d.rs` with a tolerance per key
-  (`LIST_TOLERANCES`: the measured maxima; curves up to 81; gradients 1 or 2
-  until step 5, exact since the dither).
+  (`LIST_TOLERANCES`: the measured maxima; curves up to 81; gradients exact
+  since the dither of step 5).
 - Step 4: unit tests in `text/tests.rs` (the alignment, `start` and `end` by
   direction, the baselines, the rounding of y and the quarter pixels of x,
   `maxWidth`, bad numbers and empty text, the transform, alpha and clip, the
@@ -783,7 +782,14 @@ cases `font-*` and `text-*` of `tools/probes/canvas-2d.json`).
   work budget like any other (so a loop of calls on a canvas of 8,192 x 8,192
   gets `data:,` after the first in a task).
   Chromium's bytes are not matched (its encoder's); the pixels are. 765 us for
-  480 x 300. `toBlob`, `captureStream` and `transferControlToOffscreen` do not
+  480 x 300. The encoder is hand-written (signature, chunks, CRC, zlib through
+  `flate2`) and not the `image` crate's PNG encoder, for two reasons. It takes
+  the rows from a callback and compresses each one at once, so a canvas without
+  a bitmap (`Canvas::blank_png`, up to 64 Mi pixels) is encoded without a buffer
+  of the whole image, and its work is charged before the first row (the
+  must-fix of step 4: `toDataURL` of a huge canvas without a context); the
+  `image` encoder takes a whole buffer. A switch would also change the output
+  bytes. `toBlob`, `captureStream` and `transferControlToOffscreen` do not
   exist.
 - **`stroke()` and `strokeText()`** exist and draw nothing (one warning): the AWS
   WAF script of Ars Technica (a fingerprint of the 2D context) calls both after
@@ -892,7 +898,7 @@ Verdicts:
 | 6 The pixel font | Met with departures: the pixel font at whole-pixel positions and `document.fonts` equal Chromium's byte for byte; at fractional positions and under a `maxWidth` compression the glyph coverage is one level off in some pixels (127 against 128); the system fonts differ (hinting, `top` baseline), also in the fallback before the load; no `measureText`. |
 | 7 JavaScript off | Met: geometry, size, relative and pixels 1.0000; every pixel of the screenshot within 2 levels (test). |
 | 8 Canvas 2D beyond the game | Met with the listed departures of "Departures (backlog)" (small circles, rotated edges, one `color-dodge` cell, image alpha, system fonts, missing strokes, `measureText`, `createPattern`, `Path2D`). |
-| 9 Hostile pages, other targets, no script error | Met with open points: all 29 canvas cases ok (max 5.07 s, 390 MiB); the other targets equal M17 with JavaScript on and off, except `js-ars-technica` pixels 0.9980 to 0.9990 (its random A/B variant, not M18); `CANVAS_GAP_ERRORS` is empty. Open: the console of the other targets was not compared with Chromium's or M17's. |
+| 9 Hostile pages, other targets, no script error | Met with open points: all 29 canvas cases ok (the 28 cases of `hostile_cases/canvas.py` and `canvas-huge-sizes-js-on` of `inline_svg.py`; max 5.07 s, 390 MiB); the other targets equal M17 with JavaScript on and off, except `js-ars-technica` pixels 0.9980 to 0.9990 (its random A/B variant, not M18); `CANVAS_GAP_ERRORS` is empty. Open: the console of the other targets was not compared with Chromium's or M17's. |
 
 Not part of the checks: a hostile case `color-mix-200000-distinct-colors` went over
 its memory limit by 1 % in step 7a (1,035 of 1,024 MiB). The same code as at the end of

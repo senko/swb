@@ -1,6 +1,7 @@
-"""Canvas 2D, M18 step 2a (ADR 0051 section 7): huge canvases, many canvases, huge
+"""Canvas 2D (M18, ADR 0051 sections 7, 10 and 13): huge canvases, many canvases, huge
 `getImageData`, a million `fillRect` calls, deep `save` stacks, NaN and infinite
-arguments, `width` set in a loop. swb keeps a bitmap only up to 32,767 px per side and
+arguments, `width` set in a loop, and the paths, clips, gradients, text, fonts and
+`toDataURL` calls that a script can make huge. swb keeps a bitmap only up to 32,767 px per side and
 64 Mi pixels, and all canvases of a document up to 512 MiB; a canvas past a limit has no
 bitmap (it draws nothing, reads back transparent black and paints transparent). The save
 stack keeps 262,144 states. The draws of one task do at most 2^28 pixels of work; past it

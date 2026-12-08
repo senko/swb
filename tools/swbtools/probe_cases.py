@@ -20,6 +20,16 @@ class ProbeError(Exception):
     """A bad case file or an unusable request. The message says what to fix."""
 
 
+def query_problem(value: str) -> str | None:
+    """Why `value` is no query of a page's URL (empty, or it starts with `?` and has
+    no `#`), or None if it is one."""
+    if value and not value.startswith("?"):
+        return "a query starts with '?'"
+    if "#" in value:
+        return "a query has no '#'"
+    return None
+
+
 # --- Case files ------------------------------------------------------------
 
 
@@ -292,7 +302,7 @@ def _parse_case(
     if now_frozen and now is None:
         raise ProbeError(f"{where}: now_frozen needs now")
     query = item.get("query", "")
-    if not isinstance(query, str) or (query and not query.startswith("?")) or "#" in query:
+    if not isinstance(query, str) or query_problem(query):
         raise ProbeError(f"{where}: query must be a string that starts with ? (no #)")
     files = _parse_files(item.get("files", {}), where)
     resources = _parse_resources(item.get("resources", {}), where)

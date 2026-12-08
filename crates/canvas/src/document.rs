@@ -68,7 +68,7 @@ impl DocumentCanvasState {
 
     /// Takes `bytes` from the budget; false (and nothing taken) if they do
     /// not fit.
-    pub(crate) fn reserve(&self, bytes: u64) -> bool {
+    pub(crate) fn reserve_bytes(&self, bytes: u64) -> bool {
         let used = self.0.used.get();
         match used.checked_add(bytes) {
             Some(total) if total <= self.0.limit => {
@@ -80,7 +80,7 @@ impl DocumentCanvasState {
     }
 
     /// Gives `bytes` back.
-    pub(crate) fn release(&self, bytes: u64) {
+    pub(crate) fn release_bytes(&self, bytes: u64) {
         self.0.used.set(self.0.used.get().saturating_sub(bytes));
     }
 
@@ -145,7 +145,7 @@ impl DocumentCanvasState {
     /// used up already. The call that crosses the limit still runs, so one
     /// draw (at most one bitmap) can go past it; `drawImage` checks its cost
     /// against [`DocumentCanvasState::work_left`] first.
-    pub(crate) fn spend(&self, pixels: u64) -> bool {
+    pub(crate) fn spend_work(&self, pixels: u64) -> bool {
         if self.exhausted() {
             return false;
         }

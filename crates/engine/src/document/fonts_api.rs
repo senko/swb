@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 use swb_canvas::FontSpec;
 use swb_style::{FontDisplay, FontFace, FontFaceStyle};
-use swb_text::{FontContext, WebFaceId, WebFaceStatus};
+use swb_text::{FontContext, WebFaceId};
 use swb_web::{FontFaceInfo, FontFaceStatus};
 
 use super::DocumentState;
@@ -113,22 +113,10 @@ impl DocumentState {
                 .map(|id| (id.raw(), id))
                 .collect();
             ids.iter()
-                .map(|n| {
-                    let status = fonts.web_face_status(*by_number.get(n)?)?;
-                    Some(status_of(status))
-                })
+                .map(|n| fonts.web_face_status(*by_number.get(n)?))
                 .collect()
         })
         .unwrap_or_else(|| ids.iter().map(|_| None).collect())
-    }
-}
-
-fn status_of(status: WebFaceStatus) -> FontFaceStatus {
-    match status {
-        WebFaceStatus::Unloaded => FontFaceStatus::Unloaded,
-        WebFaceStatus::Loading => FontFaceStatus::Loading,
-        WebFaceStatus::Loaded => FontFaceStatus::Loaded,
-        WebFaceStatus::Error => FontFaceStatus::Error,
     }
 }
 
@@ -194,8 +182,6 @@ fn face_info(id: WebFaceId, rule: &FontFace, fonts: &FontContext) -> FontFaceInf
             FontDisplay::Fallback => "fallback",
             FontDisplay::Optional => "optional",
         },
-        status: fonts
-            .web_face_status(id)
-            .map_or(FontFaceStatus::Error, status_of),
+        status: fonts.web_face_status(id).unwrap_or(FontFaceStatus::Error),
     }
 }

@@ -300,13 +300,13 @@ fn a_huge_text_and_a_huge_size_end_within_the_budget() {
     c.fill_text(&mut fonts, &long, 0.0, 20.0, None, false);
     assert!(started.elapsed() < Duration::from_secs(5));
     // 100,000 characters fit: they are shaped and mostly off the canvas.
-    c.memory.begin_task();
+    c.budget.begin_task();
     let medium = "abcdefghij".repeat(10_000);
     c.fill_text(&mut fonts, &medium, 0.0, 20.0, None, false);
     assert!(started.elapsed() < Duration::from_secs(5));
     assert!(ink(&c).is_some());
     // A font of a million pixels: outlines, clipped by the bitmap.
-    c.memory.begin_task();
+    c.budget.begin_task();
     c.clear_rect(0.0, 0.0, 64.0, 32.0);
     c.state_mut().text.font = Rc::new(spec(1.0e6, Family::Generic(GenericFamily::Monospace)));
     c.fill_text(&mut fonts, "W", -200_000.0, 700_000.0, None, false);
@@ -318,7 +318,7 @@ fn a_huge_text_and_a_huge_size_end_within_the_budget() {
 #[test]
 fn the_work_of_text_is_charged_to_the_task() {
     let (mut c, mut fonts) = canvas(64, 32);
-    let before = c.memory.work_left();
+    let before = c.budget.work_left();
     c.fill_text(&mut fonts, "Hello", 0.0, 20.0, None, false);
-    assert!(c.memory.work_left() < before);
+    assert!(c.budget.work_left() < before);
 }

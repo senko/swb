@@ -293,7 +293,7 @@ impl Canvas {
             self.origin_clean = false;
         }
         let m = self.state.transform;
-        if m.is_singular() || self.bitmap.is_none() || self.memory.exhausted() {
+        if m.is_singular() || self.bitmap.is_none() || self.budget.exhausted() {
             return;
         }
         let Some(inverse) = m.inverse() else {
@@ -325,8 +325,8 @@ impl Canvas {
             .is_some_and(|b| std::ptr::eq(b.data().as_ptr(), image.data.as_ptr()));
         if own
             && !self
-                .memory
-                .spend(u64::from(self.width) * u64::from(self.height))
+                .budget
+                .spend_work(u64::from(self.width) * u64::from(self.height))
         {
             return;
         }
@@ -382,14 +382,14 @@ impl Canvas {
     /// then nearest) whose cost fits in what is left of the task's work
     /// budget; `None` if not even nearest fits.
     fn affordable_filter(&self, shape: &Shape, op: Composite, wanted: Filter) -> Option<Filter> {
-        let left = self.memory.work_left();
+        let left = self.budget.work_left();
         let chosen = [wanted, Filter::Low, Filter::Nearest]
             .into_iter()
             .find(|f| {
                 f.weight() <= wanted.weight() && self.draw_cost(shape, op, f.weight()) <= left
             });
         if chosen != Some(wanted) {
-            self.memory.note_degraded(chosen.is_none());
+            self.budget.note_degraded(chosen.is_none());
         }
         chosen
     }
@@ -431,7 +431,7 @@ impl Canvas {
         } else {
             inside
         };
-        if cost == 0 || !self.memory.spend(cost) {
+        if cost == 0 || !self.budget.spend_work(cost) {
             return true;
         }
         let (width, height) = (self.width, self.height);

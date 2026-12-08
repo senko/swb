@@ -37,7 +37,7 @@ use serde_json::Value;
 use swb_engine::{ClockMode, Page, PageClock, Size, TimeZone, Url};
 use swb_net::{Fetcher, NetError, Request, Response};
 
-use common::{html_response, repo_root};
+use common::{answer, html_response, iso_utc_ms, repo_root};
 
 /// The address of a case's page (the query of the case follows it).
 const CASE_PAGE: &str = "file:///case.html";
@@ -61,42 +61,32 @@ struct Measure {
     blocks: i32,
 }
 
-/// A rule for rows that differ from Chromium.
+/// A rule for the rows of a case that differ from Chromium: the pixels, never the game's state.
+///
+/// The canvas pixels of every case differ from Chromium's by a little: the edges of the
+/// anti-aliased shapes (the car shadows and the wheels are ellipses and arcs: about 440 pixels of
+/// a frame, up to 9 levels; swb's coverage is not Chromium's, ADR 0051 section 10). The game's
+/// state is exact in every case, and so are the gradients (ADR 0051 section 14).
 struct Departure {
-    /// The case.
+    /// The case (the rule covers all its rows).
     case: &'static str,
-    /// The rows (numbers in the case's answer), or all rows if empty.
-    rows: &'static [usize],
-    /// The state may differ.
-    state: bool,
-    /// The hash may differ.
+    /// The hash of the canvas may differ.
     hash: bool,
     /// The largest difference of a channel of the grid that a row has.
     grid: i32,
     /// The largest difference of a channel of the block means that a row has.
     blocks: i32,
-    /// Why swb differs.
-    why: &'static str,
 }
 
-/// Why the canvas pixels of every case differ from Chromium's by a little: the edges of the
-/// anti-aliased shapes (the car shadows and the wheels are ellipses and arcs: about 440 pixels of
-/// a frame, up to 9 levels; swb's coverage is not Chromium's, ADR 0051 section 10). The game's
-/// state is exact in every case, and so are the gradients (ADR 0051 section 14).
-const PIXELS: &str = "anti-aliased edges of curves";
-
-/// A rule for all rows of a case whose state is exact and whose pixels differ a little: the hash
-/// of the canvas differs in some row, and the 540 grid points and the block means differ by at
-/// most `grid` and `blocks` levels (the measured maxima).
+/// A rule for a case whose state is exact and whose pixels differ a little: the hash of the
+/// canvas differs in some row, and the 540 grid points and the block means differ by at most
+/// `grid` and `blocks` levels (the measured maxima).
 const fn pixels(case: &'static str, hash: bool, grid: i32, blocks: i32) -> Departure {
     Departure {
         case,
-        rows: &[],
-        state: false,
         hash,
         grid,
         blocks,
-        why: PIXELS,
     }
 }
 
@@ -191,29 +181,6 @@ impl Fetcher for CaseSite {
     }
 }
 
-/// The milliseconds since the Unix epoch of a UTC time `YYYY-MM-DDTHH:MM:SS(.fff)Z`.
-fn iso_utc_ms(text: &str) -> Option<f64> {
-    let (date, time) = text.strip_suffix('Z')?.split_once('T')?;
-    let mut date_parts = date.split('-').map(|part| part.parse::<i64>().ok());
-    let (year, month, day) = (
-        date_parts.next()??,
-        date_parts.next()??,
-        date_parts.next()??,
-    );
-    let mut time_parts = time.split(':');
-    let hours = time_parts.next()?.parse::<i64>().ok()?;
-    let minutes = time_parts.next()?.parse::<i64>().ok()?;
-    let seconds: f64 = time_parts.next()?.parse().ok()?;
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year - era * 400;
-    let month_from_march = (month + 9) % 12;
-    let day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    let days = era * 146_097 + day_of_era - 719_468;
-    Some(((days * 86_400 + hours * 3600 + minutes * 60) as f64 + seconds) * 1000.0)
-}
-
 /// The page of `case`, loaded in virtual time with the case's clock and zone.
 fn open(case: &Value, results: &Value) -> Page {
     let files = case["files"]
@@ -256,15 +223,6 @@ fn open(case: &Value, results: &Value) -> Page {
     page.navigate(Url::parse(&format!("{CASE_PAGE}{query}")).unwrap());
     assert!(page.wait_until_loaded(Duration::from_secs(30)));
     page
-}
-
-/// The answer to `expression` as JSON: an error is the string `error: MESSAGE`.
-fn answer(page: &mut Page, expression: &str) -> Value {
-    match page.evaluate(expression, swb_engine::JsonForm::Strict) {
-        Some(swb_engine::Evaluation::Value(text)) => serde_json::from_str(&text).unwrap(),
-        Some(swb_engine::Evaluation::Error(text)) => Value::String(format!("error: {text}")),
-        None => Value::String("error: no script runtime".to_owned()),
-    }
 }
 
 /// The differences of the game's `state` objects, by path.
@@ -514,17 +472,14 @@ fn reached_a_limit(rows: &Result<Vec<Row>, String>) -> bool {
     })
 }
 
-/// The rule that covers a row, if listed.
-fn departure(case: &str, row: usize) -> Option<usize> {
-    DEPARTURES
-        .iter()
-        .position(|d| d.case == case && (d.rows.is_empty() || d.rows.contains(&row)))
+/// The rule of a case, if listed.
+fn departure(case: &str) -> Option<usize> {
+    DEPARTURES.iter().position(|d| d.case == case)
 }
 
-/// What a rule has seen in its rows: the maxima and whether the hash and the state differed.
+/// What a rule has seen in its rows: the maxima and whether the hash differed.
 #[derive(Clone, Copy, Default)]
 struct Seen {
-    state: bool,
     hash: bool,
     grid: i32,
     blocks: i32,
@@ -533,11 +488,9 @@ struct Seen {
 
 /// The failure of a row against its rule (or against no rule: it must be exact).
 fn row_failure(rule: Option<&Departure>, m: &Measure) -> Option<String> {
-    let (state, hash, grid, blocks) = rule.map_or((false, false, 0, 0), |d| {
-        (d.state, d.hash, d.grid, d.blocks)
-    });
+    let (hash, grid, blocks) = rule.map_or((false, 0, 0), |d| (d.hash, d.grid, d.blocks));
     let mut over = Vec::new();
-    if m.state && !state {
+    if m.state {
         over.push("the state".to_owned());
     }
     if m.hash && !hash {
@@ -661,10 +614,9 @@ fn check_cases(excluded: bool) {
                 );
             }
             all_exact &= row.measure == Measure::default();
-            let rule = departure(name, row.index);
+            let rule = departure(name);
             if let Some(d) = rule {
                 let s = &mut seen[d];
-                s.state |= row.measure.state;
                 s.hash |= row.measure.hash;
                 s.grid = s.grid.max(row.measure.grid);
                 s.blocks = s.blocks.max(row.measure.blocks);
@@ -693,17 +645,10 @@ fn check_cases(excluded: bool) {
     let mut stale = Vec::new();
     for (d, s) in DEPARTURES.iter().zip(&seen) {
         let ran = outcomes.iter().any(|(_, name, _)| name == d.case);
-        if ran
-            && (s.rows == 0
-                || s.state != d.state
-                || s.hash != d.hash
-                || s.grid != d.grid
-                || s.blocks != d.blocks)
-        {
+        if ran && (s.rows == 0 || s.hash != d.hash || s.grid != d.grid || s.blocks != d.blocks) {
             stale.push(format!(
-                "{} {:?} ({}): listed state {} hash {} grid {} blocks {}; seen state {} hash {} grid {} blocks {} in {} rows",
-                d.case, d.rows, d.why, d.state, d.hash, d.grid, d.blocks, s.state, s.hash, s.grid,
-                s.blocks, s.rows
+                "{}: listed hash {} grid {} blocks {}; seen hash {} grid {} blocks {} in {} rows",
+                d.case, d.hash, d.grid, d.blocks, s.hash, s.grid, s.blocks, s.rows
             ));
         }
     }

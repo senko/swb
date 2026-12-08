@@ -413,6 +413,14 @@ fn a_canvas_that_changes() {
             ctx.fillText('N'+n,10+(n*5)%30,(n*7)%20);off.fillText('x',0,5);n++;}</script>";
         let mut page = open(html, true);
         let mut oracle = DamageOracle::default();
+        // The canvas's box (50, 40, 240 x 150) with the margin of one pixel
+        // that the damage of an item has.
+        let inside_canvas = |damage: &swb_engine::FrameDamage| {
+            damage
+                .rects
+                .iter()
+                .all(|r| r.x >= 49 && r.y >= 39 && r.right() <= 291 && r.bottom() <= 191)
+        };
         oracle.step(&mut page, "canvas: first");
         oracle.step(&mut page, "canvas: again");
         assert!(!page.frame_outdated());
@@ -422,13 +430,10 @@ fn a_canvas_that_changes() {
             oracle.step(&mut page, &format!("canvas: draw {i}"));
             let damage = oracle.last.clone().unwrap();
             assert!(!damage.full, "a draw is no full frame: {damage:?}");
-            // The box with the margin of one pixel that the damage of an
-            // item has.
-            let inside = damage
-                .rects
-                .iter()
-                .all(|r| r.x >= 49 && r.y >= 39 && r.right() <= 291 && r.bottom() <= 191);
-            assert!(inside, "the damage {damage:?} is outside the canvas");
+            assert!(
+                inside_canvas(&damage),
+                "the damage {damage:?} is outside the canvas"
+            );
             assert!(!page.frame_outdated());
         }
         // Text (M18 step 4) changes the canvas in the same way: the damage is
@@ -439,11 +444,10 @@ fn a_canvas_that_changes() {
             oracle.step(&mut page, &format!("canvas: text {i}"));
             let damage = oracle.last.clone().unwrap();
             assert!(!damage.full, "a text draw is no full frame: {damage:?}");
-            let inside = damage
-                .rects
-                .iter()
-                .all(|r| r.x >= 49 && r.y >= 39 && r.right() <= 291 && r.bottom() <= 191);
-            assert!(inside, "the damage {damage:?} is outside the canvas");
+            assert!(
+                inside_canvas(&damage),
+                "the damage {damage:?} is outside the canvas"
+            );
         }
         // A draw on the canvas outside the document makes no frame.
         assert!(common::answer(&mut page, "off.fillRect(0,0,9,9), 1").is_number());

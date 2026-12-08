@@ -21,8 +21,10 @@
 //!
 //! The polygons are inscribed in the curves (the vertices lie on them).
 
-// The names of the standard: x, y, r.
-#![allow(clippy::many_single_char_names)]
+#![allow(
+    clippy::many_single_char_names,
+    reason = "the names of the standard: x, y, r"
+)]
 
 use std::f64::consts::{FRAC_PI_2, PI};
 

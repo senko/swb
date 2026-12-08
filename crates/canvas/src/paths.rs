@@ -79,7 +79,9 @@ impl Canvas {
     /// (see [`CURVE_POINT_WORK`]).
     fn charge_points(&self, before: usize) {
         let added = u64::try_from(self.path.len().saturating_sub(before)).unwrap_or(u64::MAX);
-        let _ = self.memory.spend(added.saturating_mul(CURVE_POINT_WORK));
+        let _ = self
+            .budget
+            .spend_work(added.saturating_mul(CURVE_POINT_WORK));
     }
 
     /// `beginPath()`.
@@ -122,7 +124,7 @@ impl Canvas {
 
     /// `quadraticCurveTo(cpx, cpy, x, y)`.
     pub fn quadratic_curve_to(&mut self, cpx: f64, cpy: f64, x: f64, y: f64) {
-        if self.memory.exhausted() {
+        if self.budget.exhausted() {
             return;
         }
         let before = self.path.len();
@@ -135,7 +137,7 @@ impl Canvas {
 
     /// `bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y)`.
     pub fn bezier_curve_to(&mut self, cp1x: f64, cp1y: f64, cp2x: f64, cp2y: f64, x: f64, y: f64) {
-        if self.memory.exhausted() {
+        if self.budget.exhausted() {
             return;
         }
         let before = self.path.len();
@@ -178,7 +180,7 @@ impl Canvas {
         if rx < 0.0 || ry < 0.0 {
             return Err(NegativeRadius);
         }
-        if self.memory.exhausted() {
+        if self.budget.exhausted() {
             return Ok(());
         }
         let before = self.path.len();
@@ -205,7 +207,7 @@ impl Canvas {
         }
         // Like the other members: a task whose work is used up changes
         // nothing (checked before the path changes).
-        if self.memory.exhausted() {
+        if self.budget.exhausted() {
             return Ok(());
         }
         let (Some(m), Some(p1)) = (self.path_matrix(), self.device(x1, y1)) else {
@@ -290,7 +292,7 @@ impl Canvas {
     ) -> Result<(Option<Coverage>, bool), OverBudget> {
         // Building the edges of a point takes about 8 solid pixels' time.
         let points = u64::try_from(path.len()).unwrap_or(u64::MAX);
-        if !self.memory.spend(points.saturating_mul(POINT_WORK)) {
+        if !self.budget.spend_work(points.saturating_mul(POINT_WORK)) {
             return Err(OverBudget);
         }
         let region = self.path_region();
@@ -302,22 +304,22 @@ impl Canvas {
                 // The edge list is one edge per point at most: it counts in
                 // the document's memory budget while it lives.
                 let bytes = (path.len() as u64).saturating_mul(raster::EDGE_BYTES as u64);
-                if !self.memory.reserve(bytes) {
-                    self.memory
+                if !self.budget.reserve_bytes(bytes) {
+                    self.budget
                         .note_skipped("a path fill or clip: the memory of the canvases is used up");
                     return Err(OverBudget);
                 }
                 let edges = Edges::new(path, region);
                 let cost = edges.cost();
-                let made = if cost > self.memory.work_left() {
-                    self.memory.note_skipped("a path fill or clip");
+                let made = if cost > self.budget.work_left() {
+                    self.budget.note_skipped("a path fill or clip");
                     Err(OverBudget)
-                } else if self.memory.spend(cost) {
+                } else if self.budget.spend_work(cost) {
                     Ok((edges.rasterize(rule), false))
                 } else {
                     Err(OverBudget)
                 };
-                self.memory.release(bytes);
+                self.budget.release_bytes(bytes);
                 return made;
             }
         };
@@ -325,7 +327,7 @@ impl Canvas {
             let (x0, y0, x1, y1) = c.bounds();
             u64::from(x1 - x0) * u64::from(y1 - y0)
         });
-        if self.memory.spend(pixels) {
+        if self.budget.spend_work(pixels) {
             Ok((coverage, true))
         } else {
             Err(OverBudget)
@@ -345,7 +347,7 @@ impl Canvas {
         // A rectangle on whole pixels fills as a rectangle (the fast path of
         // `fillRect`).
         if let Some((lo_x, hi_x, lo_y, hi_y)) = raster::whole_rect(&self.path) {
-            if !self.memory.spend(3) {
+            if !self.budget.spend_work(3) {
                 return;
             }
             let shape = Axis::new(lo_x, hi_x, self.width)
@@ -378,8 +380,8 @@ impl Canvas {
         // intersection of two rectangles: no coverage map.
         let old_whole = self.state.clip.as_ref().is_none_or(|c| c.0.is_whole());
         if old_whole && let Some((lo_x, hi_x, lo_y, hi_y)) = raster::whole_rect(&self.path) {
-            if !self.memory.spend(3) {
-                self.state.clip = Some(ClipRef(Rc::new(Clip::empty(&self.memory))));
+            if !self.budget.spend_work(3) {
+                self.state.clip = Some(ClipRef(Rc::new(Clip::empty(&self.budget))));
                 return;
             }
             let (ox0, oy0, ox1, oy1) = self.clip_bounds();
@@ -391,25 +393,25 @@ impl Canvas {
                 edge(hi_x, width).min(ox1),
                 edge(hi_y, height).min(oy1),
             );
-            self.state.clip = Some(ClipRef(Rc::new(Clip::rect(bounds, &self.memory))));
+            self.state.clip = Some(ClipRef(Rc::new(Clip::rect(bounds, &self.budget))));
             return;
         }
         let made = self.path_coverage(rule).ok().and_then(|(coverage, _)| {
             let old = self.state.clip.as_ref().map(|c| &*c.0);
             match coverage {
                 Some(shape) => {
-                    let clip = Clip::intersect(old, &shape, &self.memory);
+                    let clip = Clip::intersect(old, &shape, &self.budget);
                     if clip.is_none() {
-                        self.memory
+                        self.budget
                             .note_skipped("a clip: the memory of the canvases is used up");
                     }
                     clip
                 }
-                None => Some(Clip::empty(&self.memory)),
+                None => Some(Clip::empty(&self.budget)),
             }
         });
         // A clip that could not be made clips everything.
-        let clip = made.unwrap_or_else(|| Clip::empty(&self.memory));
+        let clip = made.unwrap_or_else(|| Clip::empty(&self.budget));
         self.state.clip = Some(ClipRef(Rc::new(clip)));
     }
 
@@ -423,7 +425,7 @@ impl Canvas {
         }
         let points = u64::try_from(self.path.len()).unwrap_or(u64::MAX);
         // A point takes 2 to 3 ns: one solid pixel.
-        if !self.memory.spend(points.saturating_add(1)) {
+        if !self.budget.spend_work(points.saturating_add(1)) {
             return false;
         }
         raster::contains(&self.path, (x, y), rule)

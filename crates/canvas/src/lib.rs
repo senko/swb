@@ -14,17 +14,24 @@
 //! - `color`: premultiplication with Chromium's rounding.
 //! - `coverage`: the coverage of the pixels by a rectangle.
 //! - `path`, `raster`: the current path and the coverage of a filled path.
+//! - `paths`: the path methods of the context (`fill`, `clip`, `isPointInPath`).
 //! - `clip`: the clipping region.
 //! - `gradient`: `CanvasGradient`.
+//! - `image`: `drawImage`, `getImageData` and `putImageData`.
+//! - `text`: `fillText` with the page's fonts.
+//! - `png`: the PNG encoder of `toDataURL`.
 //! - `matrix`: the transform.
-//! - `document`: the memory and work budgets of a document's canvases.
+//! - `document`: what the canvases of a document share: the memory and work
+//!   budgets and the changed flag.
 //!
 //! Every number from a script is checked here too: non-finite values draw
 //! nothing (also a transform product that overflows), sizes are clipped to
 //! the bitmap, the work of a task is bounded, and nothing panics.
 
-// The names of the standard: x, y, w, h, dx, dy.
-#![allow(clippy::many_single_char_names)]
+#![allow(
+    clippy::many_single_char_names,
+    reason = "the names of the standard: x, y, w, h, dx, dy"
+)]
 
 mod clip;
 mod color;
@@ -182,7 +189,8 @@ pub struct Canvas {
     /// The `save()` calls past [`MAX_SAVE_DEPTH`] that no `restore()` has
     /// matched yet.
     skipped_saves: u64,
-    memory: DocumentCanvasState,
+    /// What the canvases of the document share (memory, work, changed flag).
+    budget: DocumentCanvasState,
     /// The bitmap changed since the last [`Canvas::take_changed`].
     changed: bool,
     /// HTML's origin-clean flag: false once an image of another origin was
@@ -193,14 +201,14 @@ pub struct Canvas {
 
 impl Drop for Canvas {
     fn drop(&mut self) {
-        self.memory.release(self.bytes);
+        self.budget.release_bytes(self.bytes);
     }
 }
 
 impl Canvas {
     /// A canvas of `width` by `height` (the element's attributes) with a
-    /// transparent (or, `opaque`, black) bitmap from `memory`.
-    pub fn new(width: u32, height: u32, opaque: bool, memory: &DocumentCanvasState) -> Canvas {
+    /// transparent (or, `opaque`, black) bitmap from the memory of `budget`.
+    pub fn new(width: u32, height: u32, opaque: bool, budget: &DocumentCanvasState) -> Canvas {
         let mut canvas = Canvas {
             width: 0,
             height: 0,
@@ -211,7 +219,7 @@ impl Canvas {
             path: path::Path::default(),
             stack: Vec::new(),
             skipped_saves: 0,
-            memory: memory.clone(),
+            budget: budget.clone(),
             changed: true,
             origin_clean: true,
         };
@@ -222,7 +230,7 @@ impl Canvas {
     /// Sets the size and resets the bitmap and the state (HTML: setting
     /// `width` or `height`, also to the old value, and `reset()`).
     pub fn set_size(&mut self, width: u32, height: u32) {
-        self.memory.release(self.bytes);
+        self.budget.release_bytes(self.bytes);
         self.bytes = 0;
         self.bitmap = None;
         self.width = width;
@@ -242,7 +250,7 @@ impl Canvas {
             return;
         }
         let bytes = pixels * 4;
-        if !self.memory.reserve(bytes) {
+        if !self.budget.reserve_bytes(bytes) {
             log::warn!(
                 "the canvases of the document hold too much memory: \
                  no bitmap for {width} x {height}"
@@ -250,7 +258,7 @@ impl Canvas {
             return;
         }
         let Some(mut pixmap) = Pixmap::new(width, height) else {
-            self.memory.release(bytes);
+            self.budget.release_bytes(bytes);
             return;
         };
         if self.opaque {
@@ -292,7 +300,8 @@ impl Canvas {
     }
 
     /// True if the canvas has a bitmap (not empty, within the limits).
-    pub fn has_bitmap(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn has_bitmap(&self) -> bool {
         self.bitmap.is_some()
     }
 
@@ -314,7 +323,7 @@ impl Canvas {
 
     fn note_change(&mut self) {
         self.changed = true;
-        self.memory.note_change();
+        self.budget.note_change();
     }
 
     /// The drawing state.
@@ -356,8 +365,9 @@ impl Canvas {
         }
     }
 
-    /// The depth of the save stack (tests).
-    pub fn save_depth(&self) -> usize {
+    /// The depth of the save stack.
+    #[cfg(test)]
+    pub(crate) fn save_depth(&self) -> usize {
         self.stack.len()
     }
 
@@ -403,7 +413,7 @@ impl Canvas {
             return;
         };
         let m = self.state.transform;
-        if m.is_singular() || self.bitmap.is_none() || self.memory.exhausted() {
+        if m.is_singular() || self.bitmap.is_none() || self.budget.exhausted() {
             return;
         }
         let shape = coverage::rect_shape(rect, &m, (self.width, self.height), true);
@@ -471,7 +481,7 @@ impl Canvas {
             return;
         };
         let m = self.state.transform;
-        if m.is_singular() || self.bitmap.is_none() || self.memory.exhausted() {
+        if m.is_singular() || self.bitmap.is_none() || self.budget.exhausted() {
             return;
         }
         let shape = coverage::rect_shape(rect, &m, (self.width, self.height), false);
@@ -488,7 +498,7 @@ impl Canvas {
                 let (cx0, cy0, cx1, cy1) = self.clip_bounds();
                 let (x0, y0, x1, y1) = (sx0.max(cx0), sy0.max(cy0), sx1.min(cx1), sy1.min(cy1));
                 let width = self.width;
-                if !self.memory.spend(area(x0, y0, x1, y1)) {
+                if !self.budget.spend_work(area(x0, y0, x1, y1)) {
                     return;
                 }
                 let Some(data) = self.pixels_mut() else {
@@ -529,7 +539,7 @@ impl Canvas {
     fn fill_whole(&mut self, x: &coverage::Axis, y: &coverage::Axis, px: [u8; 4]) {
         let width = self.width as usize;
         let cost = area(x.first, y.first, x.last + 1, y.last + 1);
-        if !self.memory.spend(cost) {
+        if !self.budget.spend_work(cost) {
             return;
         }
         let Some(data) = self.pixels_mut() else {
@@ -590,7 +600,7 @@ impl Canvas {
             sy1.min(clip_box.3),
         );
         let cost = self.draw_cost(shape, op, weight);
-        if cost == 0 || !self.memory.spend(cost) {
+        if cost == 0 || !self.budget.spend_work(cost) {
             return;
         }
         // The clip's own pixel coverage, if it is not a rectangle of whole
@@ -667,7 +677,10 @@ impl Canvas {
         let Some(span) = Span::clip(sx, sy, w, h, self.width, self.height) else {
             return;
         };
-        if !self.memory.spend(u64::from(span.w) * u64::from(span.h)) {
+        if !self
+            .budget
+            .spend_work(u64::from(span.w) * u64::from(span.h))
+        {
             return;
         }
         for row in 0..span.h {
@@ -732,7 +745,11 @@ impl Canvas {
             return;
         };
         let canvas_width = self.width;
-        if self.bitmap.is_none() || !self.memory.spend(u64::from(span.w) * u64::from(span.h)) {
+        if self.bitmap.is_none()
+            || !self
+                .budget
+                .spend_work(u64::from(span.w) * u64::from(span.h))
+        {
             return;
         }
         let Some(pixels) = self.pixels_mut() else {

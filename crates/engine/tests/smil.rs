@@ -50,7 +50,7 @@ use swb_engine::{ClockMode, Page, PageClock, Pixmap, TimeZone, Url};
 use swb_net::{Fetcher, NetError, Request, Response};
 
 use common::probe_rows::{self, load_cases, viewport_of};
-use common::{CASE_PAGE, answer, html_response, new_page, on_page_threads, repo_root};
+use common::{CASE_PAGE, answer, html_response, iso_utc_ms, new_page, on_page_threads, repo_root};
 
 /// The largest difference of a number of a `js` row: times, dash offsets
 /// and matrix entries (6 significant digits).
@@ -247,30 +247,6 @@ fn open(case: &Value, results: &Value) -> Page {
     page.navigate(Url::parse(CASE_PAGE).unwrap());
     assert!(page.wait_until_loaded(Duration::from_secs(30)));
     page
-}
-
-/// The milliseconds since the Unix epoch of a UTC time `YYYY-MM-DDTHH:MM:SS(.fff)Z`.
-fn iso_utc_ms(text: &str) -> Option<f64> {
-    let (date, time) = text.strip_suffix('Z')?.split_once('T')?;
-    let mut date_parts = date.split('-').map(|part| part.parse::<i64>().ok());
-    let (year, month, day) = (
-        date_parts.next()??,
-        date_parts.next()??,
-        date_parts.next()??,
-    );
-    let mut time_parts = time.split(':');
-    let hours = time_parts.next()?.parse::<i64>().ok()?;
-    let minutes = time_parts.next()?.parse::<i64>().ok()?;
-    let seconds: f64 = time_parts.next()?.parse().ok()?;
-    // Days from the civil date (the proleptic Gregorian calendar).
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year - era * 400;
-    let month_from_march = (month + 9) % 12;
-    let day_of_year = (153 * month_from_march + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    let days = era * 146_097 + day_of_era - 719_468;
-    Some(((days * 86_400 + hours * 3600 + minutes * 60) as f64 + seconds) * 1000.0)
 }
 
 /// The numbers and the other text of `s`: numbers become `#` in the text.

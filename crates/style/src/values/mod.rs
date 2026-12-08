@@ -80,6 +80,20 @@ impl GenericFamily {
         };
         Some(g)
     }
+
+    /// The keyword that serializes the family.
+    pub fn css_name(self) -> &'static str {
+        match self {
+            Self::Serif => "serif",
+            Self::SansSerif => "sans-serif",
+            Self::Monospace => "monospace",
+            Self::Cursive => "cursive",
+            Self::Fantasy => "fantasy",
+            Self::SystemUi => "system-ui",
+            Self::Math => "math",
+            Self::Emoji => "emoji",
+        }
+    }
 }
 
 /// One entry of `font-family`.

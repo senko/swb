@@ -14,8 +14,14 @@
 
 use swb_css::{ComponentValue, Parser, parse_component_values};
 
-use crate::parse::color::parse_color;
+use crate::parse::color::{parse_color, parse_hex};
 use crate::values::{Color, Rgba};
+
+/// The color of `#rgb`, `#rgba`, `#rrggbb` and `#rrggbbaa` (any case, no
+/// spaces): the strings that a caller can read without the CSS parser.
+pub fn parse_hex_color(text: &str) -> Option<Rgba> {
+    parse_hex(text.strip_prefix('#')?)
+}
 
 /// The color of the string `text`, or `None` if it is not a valid color.
 /// `currentcolor` stays [`Color::CurrentColor`]: the caller resolves it with
@@ -66,6 +72,23 @@ pub fn canvas_color_text(c: Rgba) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hex_colors_parse_without_the_css_parser() {
+        assert_eq!(parse_hex_color("#f00"), Some(Rgba::rgb(255, 0, 0)));
+        assert_eq!(parse_hex_color("#F008"), Some(Rgba::new(255, 0, 0, 136)));
+        assert_eq!(
+            parse_hex_color("#12aBcD"),
+            Some(Rgba::rgb(0x12, 0xab, 0xcd))
+        );
+        assert_eq!(
+            parse_hex_color("#aabbccdd"),
+            Some(Rgba::new(0xaa, 0xbb, 0xcc, 0xdd))
+        );
+        for bad in ["#ff", "#fffff", "#gggggg", " #f00", "red", "#"] {
+            assert_eq!(parse_hex_color(bad), None);
+        }
+    }
 
     fn text(s: &str) -> Option<String> {
         let color = parse_canvas_color(s)?;

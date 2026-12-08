@@ -70,7 +70,7 @@ fn color_keyword(name: &str) -> Option<Color> {
 }
 
 /// Parses the digits of a hex color (without `#`).
-fn parse_hex(digits: &str) -> Option<Rgba> {
+pub(crate) fn parse_hex(digits: &str) -> Option<Rgba> {
     let bytes = digits.as_bytes();
     if !bytes.iter().all(u8::is_ascii_hexdigit) {
         return None;

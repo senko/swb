@@ -70,7 +70,9 @@ mod svg_attributes;
 mod transform_list;
 mod values;
 
-pub use canvas_color::{canvas_color_parts, canvas_color_text, parse_canvas_color};
+pub use canvas_color::{
+    canvas_color_parts, canvas_color_text, parse_canvas_color, parse_hex_color,
+};
 pub use cascade::targeted::{
     FullReason, PaintChanges, Restyle, RestyleInputs, StylePair, restyle_animated, restyle_states,
     restyle_targeted,

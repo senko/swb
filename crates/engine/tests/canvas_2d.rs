@@ -196,39 +196,19 @@ const TEXT_COVERAGE: &str = "glyph coverage at a fractional x: one level off in 
 /// are a level off in some cells.
 const ALPHA_IMAGE: &str = "globalAlpha on an image (one level off)";
 
-/// The cases (key `*`) and keys of `R` that differ from Chromium in swb, by
-/// reason. "Step N" names the step of M18 that adds what is missing.
+/// The cases (key `*`) and keys of `R` that differ from Chromium in swb, with
+/// the reason.
 const DEPARTURES: &[(&str, &str, &str)] = &[
     // `globalAlpha` on an image: Chromium's arithmetic differs by operation
     // and is not one formula (`swb_canvas` `image.rs`, `alpha_plan`): the
     // `f32` family and `source-over` are close (a coverage of
     // `round(ga * 255)`), 14 operations are equal at 0.5, and the rest are off
     // by one level in some cells.
-    (
-        "composite-source-over",
-        "image_alpha50",
-        "globalAlpha on an image (one level off)",
-    ),
-    (
-        "composite-source-in",
-        "image_alpha50",
-        "globalAlpha on an image (one level off)",
-    ),
-    (
-        "composite-source-out",
-        "image_alpha50",
-        "globalAlpha on an image (one level off)",
-    ),
-    (
-        "composite-destination-in",
-        "image_alpha50",
-        "globalAlpha on an image (one level off)",
-    ),
-    (
-        "composite-destination-atop",
-        "image_alpha50",
-        "globalAlpha on an image (one level off)",
-    ),
+    ("composite-source-over", "image_alpha50", ALPHA_IMAGE),
+    ("composite-source-in", "image_alpha50", ALPHA_IMAGE),
+    ("composite-source-out", "image_alpha50", ALPHA_IMAGE),
+    ("composite-destination-in", "image_alpha50", ALPHA_IMAGE),
+    ("composite-destination-atop", "image_alpha50", ALPHA_IMAGE),
     (
         "composite-color-dodge",
         "image_alpha50",
@@ -678,13 +658,12 @@ fn canvas_2d_probe_cases_match_chromium_but_the_departures() {
     let mut departing_points = vec![false; PIXEL_DEPARTURES.len()];
     let mut equal = 0;
     for chunk in cases.chunks(24) {
-        let runs = on_page_threads(chunk.iter().map(|&(case, results)| {
-            move || {
-                let name = case["name"].as_str().unwrap().to_owned();
-                (name, run_case(case, results))
-            }
-        }));
-        for (_, outcome) in runs {
+        let runs = on_page_threads(
+            chunk
+                .iter()
+                .map(|&(case, results)| move || run_case(case, results)),
+        );
+        for outcome in runs {
             if outcome.failures.is_empty() && outcome.departing.is_empty() {
                 equal += 1;
             }
