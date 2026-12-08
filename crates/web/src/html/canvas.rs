@@ -62,4 +62,15 @@ impl g::html_canvas_element::HTMLCanvasElementImpl for WebState {
         }
         Ok(None)
     }
+
+    /// `toDataURL(type, quality)`: see [`crate::canvas_2d::to_data_url`].
+    fn to_data_url(
+        cx: &mut Cx<'_>,
+        this: NodeId,
+        type_: String,
+        quality: Value,
+    ) -> b::Result<String> {
+        let _ = (type_, quality);
+        crate::canvas_2d::to_data_url(cx, this)
+    }
 }

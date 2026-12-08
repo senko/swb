@@ -232,6 +232,7 @@ impl Page {
         // The events of images and style sheets fire before the `load`
         // event that this completion may allow.
         self.deliver_element_events();
+        self.deliver_font_events();
         self.deliver_scripts(sheet);
         true
     }

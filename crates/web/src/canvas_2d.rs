@@ -27,7 +27,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use swb_canvas::{Canvas, Composite, FillRule, FillStyle, Gradient, GradientRef, Matrix, Quality};
+use swb_canvas::{
+    Canvas, Composite, Family, FillRule, FillStyle, FontSpec, Gradient, GradientRef, Matrix,
+    Quality, Slant, TextAlign, TextBaseline, TextDirection,
+};
 use swb_dom::{NodeId, QualName, ns};
 use swb_js::{Gc, GenericData, NativeCall, NativeReturn, Object, Runtime, Tracer, Value, VmResult};
 use swb_js_text::Str16;
@@ -36,15 +39,19 @@ use swb_style::Color;
 use crate::bindings::{self as b, Context, Cx, Exception, Platform};
 use crate::generated as g;
 use crate::generated::types::{
-    CanvasColorType, CanvasFillRule, CanvasRenderingContext2DSettings, CanvasToneMapping,
-    CanvasToneMappingMode, DOMMatrix2DInit, ImageDataSettings, ImageSmoothingQuality,
-    PredefinedColorSpace,
+    CanvasColorType, CanvasDirection, CanvasFillRule, CanvasRenderingContext2DSettings,
+    CanvasTextAlign, CanvasTextBaseline, CanvasToneMapping, CanvasToneMappingMode, DOMMatrix2DInit,
+    ImageDataSettings, ImageSmoothingQuality, PredefinedColorSpace,
 };
 use crate::state::{Slot, WebState, dom, engine_mut, set_side_object, side_object};
 
 /// The most entries of the cache of parsed `fillStyle` strings of a
 /// context; a full cache starts over.
 const COLOR_CACHE_ENTRIES: usize = 256;
+
+/// The most entries of the cache of parsed `font` strings of a context; a
+/// full cache starts over.
+const FONT_CACHE_ENTRIES: usize = 256;
 
 /// The longest `fillStyle` string that the setter reads without a copy on
 /// the heap (a color the game sets is 7 code units).
@@ -59,6 +66,14 @@ pub(crate) struct ContextData {
     settings: Settings,
     /// The parsed `fillStyle` strings (Latin-1 bytes; `None`: invalid).
     colors: HashMap<Vec<u8>, Option<Color>>,
+    /// The parsed `font` strings that do not depend on the element's style.
+    fonts: HashMap<String, Rc<FontSpec>>,
+    /// The last `font` string that depends on the element's style (`1em`,
+    /// `larger`, `%`), the computed style that it was parsed against and its
+    /// font. The setter still asks the engine for the element's style (the
+    /// engine caches it; a changed style is a new `Arc`), and parses again
+    /// only when the string or that `Arc` differs.
+    relative_font: Option<(String, Arc<swb_style::ComputedStyle>, Rc<FontSpec>)>,
     /// The `CanvasGradient` objects that `fillStyle` was set to, by gradient
     /// (so that the getter returns the same object). Entries that no saved
     /// state holds any more are dropped when the table has grown
@@ -159,6 +174,8 @@ pub(crate) fn get_context(
             display_p3: settings.color_space == PredefinedColorSpace::DisplayP3,
         },
         colors: HashMap::new(),
+        fonts: HashMap::new(),
+        relative_font: None,
         gradients: HashMap::new(),
         gradients_limit: GRADIENTS_PRUNE,
     };
@@ -688,6 +705,216 @@ fn draw_resolved(
     })
 }
 
+// ----- text (step 4) -----
+
+/// The canvas font of a parsed `font` value (swb's text crate generic
+/// families and the canvas crate's spec).
+pub(crate) fn font_spec(font: &swb_style::CanvasFont) -> FontSpec {
+    use swb_style::{FontFamily, FontStyle, GenericFamily as G};
+    FontSpec {
+        slant: match font.style {
+            FontStyle::Normal => Slant::Normal,
+            FontStyle::Italic => Slant::Italic,
+            FontStyle::Oblique => Slant::Oblique,
+        },
+        small_caps: font.small_caps,
+        weight: font.weight,
+        stretch: font.stretch,
+        size: font.size,
+        families: font
+            .families
+            .iter()
+            .map(|family| match family {
+                FontFamily::Named(name) => Family::Named(Arc::clone(name)),
+                FontFamily::Generic(generic) => Family::Generic(match generic {
+                    G::Serif => swb_text::GenericFamily::Serif,
+                    G::SansSerif => swb_text::GenericFamily::SansSerif,
+                    G::Monospace => swb_text::GenericFamily::Monospace,
+                    G::Cursive => swb_text::GenericFamily::Cursive,
+                    G::Fantasy => swb_text::GenericFamily::Fantasy,
+                    G::SystemUi => swb_text::GenericFamily::SystemUi,
+                    G::Math => swb_text::GenericFamily::Math,
+                    G::Emoji => swb_text::GenericFamily::Emoji,
+                }),
+            })
+            .collect(),
+        text: font.text.clone(),
+    }
+}
+
+/// True if the value of a `font` can depend on the style of the canvas
+/// element: it has a unit or a keyword relative to the parent's font (a
+/// false positive only costs a style lookup).
+fn font_is_relative(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    if [
+        "larger", "smaller", "bolder", "lighter", "calc", "var(", "%",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+    {
+        return true;
+    }
+    // A unit after a number: `1em`, `2.5ex`, `1rem`, `3lh`.
+    let bytes = lower.as_bytes();
+    bytes.iter().enumerate().any(|(i, &c)| {
+        let after_number = i > 0 && (bytes[i - 1].is_ascii_digit() || bytes[i - 1] == b'.');
+        after_number
+            && c.is_ascii_alphabetic()
+            && [
+                "em", "ex", "ch", "lh", "rem", "rex", "rch", "rlh", "cap", "ic",
+            ]
+            .iter()
+            .any(|unit| lower[i..].starts_with(unit))
+    })
+}
+
+/// The font of the string `value` for the element `element` of the page, or
+/// `None` if it is not a valid `font` value.
+pub(crate) fn parse_font(
+    rt: &mut Runtime,
+    element: Option<NodeId>,
+    value: &str,
+) -> VmResult<Option<FontSpec>> {
+    let parent = match element {
+        Some(element) if font_is_relative(value) => engine_mut(rt)?.computed_style(element, None),
+        _ => None,
+    };
+    let parent = parent.unwrap_or_else(swb_style::ComputedStyle::initial);
+    Ok(swb_style::parse_canvas_font(value, &parent).map(|font| font_spec(&font)))
+}
+
+/// The setter of `font`: a valid value replaces the font, any other string
+/// keeps the old one. Parsed values that do not depend on the element are
+/// cached by string; the last one that does (`1em`) is cached with the style
+/// that it was parsed against.
+fn set_font(rt: &mut Runtime, this: Platform, value: &str) -> b::Result<()> {
+    let data = data_of(rt, this)?;
+    let element = data.element;
+    let spec = if let Some(spec) = data.fonts.get(value) {
+        Some(Rc::clone(spec))
+    } else if font_is_relative(value) {
+        let parent = engine_mut(rt)?
+            .computed_style(element, None)
+            .unwrap_or_else(swb_style::ComputedStyle::initial);
+        let data = b::glue::generic_data_mut::<ContextData>(rt, this)?;
+        match &data.relative_font {
+            Some((text, style, spec)) if text == value && Arc::ptr_eq(style, &parent) => {
+                Some(Rc::clone(spec))
+            }
+            _ => {
+                let parsed = swb_style::parse_canvas_font(value, &parent)
+                    .map(|font| Rc::new(font_spec(&font)));
+                if let Some(spec) = &parsed {
+                    data.relative_font = Some((value.to_owned(), parent, Rc::clone(spec)));
+                }
+                parsed
+            }
+        }
+    } else {
+        let parsed = parse_font(rt, Some(element), value)?.map(Rc::new);
+        if let Some(spec) = &parsed
+            && !font_is_relative(value)
+        {
+            let data = b::glue::generic_data_mut::<ContextData>(rt, this)?;
+            if data.fonts.len() >= FONT_CACHE_ENTRIES {
+                data.fonts.clear();
+            }
+            data.fonts.insert(value.to_owned(), Rc::clone(spec));
+        }
+        parsed
+    };
+    if let Some(spec) = spec {
+        with_canvas(rt, this, |c| c.state_mut().text.font = spec)?;
+    }
+    Ok(())
+}
+
+/// `fillText(text, x, y, maxWidth)`: the text drawn with the page's fonts
+/// (ADR 0051 section 13). `direction = 'inherit'` reads the element's
+/// `direction`.
+fn fill_text(
+    rt: &mut Runtime,
+    this: Platform,
+    text: &str,
+    (x, y): (f64, f64),
+    max_width: Option<f64>,
+) -> b::Result<()> {
+    let data = data_of(rt, this)?;
+    let (canvas, element) = (Rc::clone(&data.canvas), data.element);
+    let inherit = canvas
+        .try_borrow()
+        .map_err(|_| Exception::type_error("the canvas is in use"))?
+        .state()
+        .text
+        .direction
+        == TextDirection::Inherit;
+    let rtl = inherit
+        && engine_mut(rt)?
+            .computed_style(element, None)
+            .is_some_and(|style| style.direction == swb_style::Direction::Rtl);
+    let mut canvas = canvas
+        .try_borrow_mut()
+        .map_err(|_| Exception::type_error("the canvas is in use"))?;
+    engine_mut(rt)?.with_canvas_fonts(&mut |fonts| {
+        canvas.fill_text(fonts, text, x, y, max_width, rtl);
+    });
+    Ok(())
+}
+
+/// `stroke()` and `strokeText()` draw nothing: M18 has no stroker, and a
+/// script (the AWS WAF fingerprint of Ars Technica) that calls them must not
+/// fail. One warning per process.
+fn warn_no_strokes(method: &str) {
+    static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        log::warn!("canvas {method}(): swb has no strokes yet; it draws nothing");
+    }
+}
+
+/// `toDataURL()` of the canvas element `node`: `data:,` for a canvas of size
+/// 0 (HTML), a `SecurityError` for a canvas that is not origin-clean, else
+/// the PNG of the bitmap (a canvas without a context is transparent). Every
+/// `type` gives a PNG: the standard says so for a type that is not
+/// supported, and swb has no other encoder. `data:,` also for a bitmap that
+/// swb does not have (past a limit) or that the task's work does not allow
+/// to encode.
+pub(crate) fn to_data_url(cx: &mut Cx<'_>, node: NodeId) -> b::Result<String> {
+    let (w, h) = dom(cx.rt)?
+        .element(node)
+        .map_or((300, 150), swb_dom::canvas_size);
+    if w == 0 || h == 0 {
+        return Ok("data:,".to_owned());
+    }
+    let canvas =
+        side_object(cx.rt, node, Slot::Canvas2d)?.and_then(|c| canvas_of_context(cx.rt, c));
+    let png = if let Some(canvas) = canvas {
+        let canvas = canvas
+            .try_borrow()
+            .map_err(|_| Exception::type_error("the canvas is in use"))?;
+        if !canvas.origin_clean() {
+            return Err(Exception::dom(
+                "SecurityError",
+                "Failed to execute 'toDataURL' on 'HTMLCanvasElement': Tainted canvases may not be exported.",
+            ));
+        }
+        canvas.to_png()
+    } else {
+        // No bitmap: the PNG of a transparent image, charged to the
+        // document's work budget.
+        engine_mut(cx.rt)?.blank_canvas_png((w, h))
+    };
+    Ok(png.map_or_else(
+        || "data:,".to_owned(),
+        |png| {
+            format!(
+                "data:image/png;base64,{}",
+                crate::base64::encode_bytes(&png)
+            )
+        },
+    ))
+}
+
 // ----- ImageData -----
 
 /// The bytes of an image of `w` by `h` pixels, or the `RangeError` of
@@ -977,6 +1204,111 @@ impl g::canvas_rendering_context2_d::CanvasRenderingContext2DImpl for WebState {
         })
     }
 
+    // ----- text (step 4) -----
+
+    fn font(cx: &mut Cx<'_>, this: Platform) -> b::Result<String> {
+        with_canvas(cx.rt, this, |c| c.state().text.font.text.clone())
+    }
+
+    fn set_font(cx: &mut Cx<'_>, this: Platform, value: String) -> b::Result<()> {
+        set_font(cx.rt, this, &value)
+    }
+
+    fn text_align(cx: &mut Cx<'_>, this: Platform) -> b::Result<CanvasTextAlign> {
+        with_canvas(cx.rt, this, |c| match c.state().text.align {
+            TextAlign::Start => CanvasTextAlign::Start,
+            TextAlign::End => CanvasTextAlign::End,
+            TextAlign::Left => CanvasTextAlign::Left,
+            TextAlign::Right => CanvasTextAlign::Right,
+            TextAlign::Center => CanvasTextAlign::Center,
+        })
+    }
+
+    fn set_text_align(cx: &mut Cx<'_>, this: Platform, value: CanvasTextAlign) -> b::Result<()> {
+        let align = match value {
+            CanvasTextAlign::Start => TextAlign::Start,
+            CanvasTextAlign::End => TextAlign::End,
+            CanvasTextAlign::Left => TextAlign::Left,
+            CanvasTextAlign::Right => TextAlign::Right,
+            CanvasTextAlign::Center => TextAlign::Center,
+        };
+        with_canvas(cx.rt, this, |c| c.state_mut().text.align = align)
+    }
+
+    fn text_baseline(cx: &mut Cx<'_>, this: Platform) -> b::Result<CanvasTextBaseline> {
+        with_canvas(cx.rt, this, |c| match c.state().text.baseline {
+            TextBaseline::Top => CanvasTextBaseline::Top,
+            TextBaseline::Hanging => CanvasTextBaseline::Hanging,
+            TextBaseline::Middle => CanvasTextBaseline::Middle,
+            TextBaseline::Alphabetic => CanvasTextBaseline::Alphabetic,
+            TextBaseline::Ideographic => CanvasTextBaseline::Ideographic,
+            TextBaseline::Bottom => CanvasTextBaseline::Bottom,
+        })
+    }
+
+    fn set_text_baseline(
+        cx: &mut Cx<'_>,
+        this: Platform,
+        value: CanvasTextBaseline,
+    ) -> b::Result<()> {
+        let baseline = match value {
+            CanvasTextBaseline::Top => TextBaseline::Top,
+            CanvasTextBaseline::Hanging => TextBaseline::Hanging,
+            CanvasTextBaseline::Middle => TextBaseline::Middle,
+            CanvasTextBaseline::Alphabetic => TextBaseline::Alphabetic,
+            CanvasTextBaseline::Ideographic => TextBaseline::Ideographic,
+            CanvasTextBaseline::Bottom => TextBaseline::Bottom,
+        };
+        with_canvas(cx.rt, this, |c| c.state_mut().text.baseline = baseline)
+    }
+
+    fn direction(cx: &mut Cx<'_>, this: Platform) -> b::Result<CanvasDirection> {
+        with_canvas(cx.rt, this, |c| match c.state().text.direction {
+            TextDirection::Ltr => CanvasDirection::Ltr,
+            TextDirection::Rtl => CanvasDirection::Rtl,
+            TextDirection::Inherit => CanvasDirection::Inherit,
+        })
+    }
+
+    fn set_direction(cx: &mut Cx<'_>, this: Platform, value: CanvasDirection) -> b::Result<()> {
+        let direction = match value {
+            CanvasDirection::Ltr => TextDirection::Ltr,
+            CanvasDirection::Rtl => TextDirection::Rtl,
+            CanvasDirection::Inherit => TextDirection::Inherit,
+        };
+        with_canvas(cx.rt, this, |c| c.state_mut().text.direction = direction)
+    }
+
+    fn fill_text(
+        cx: &mut Cx<'_>,
+        this: Platform,
+        text: String,
+        x: f64,
+        y: f64,
+        max_width: Option<f64>,
+    ) -> b::Result<()> {
+        fill_text(cx.rt, this, &text, (x, y), max_width)
+    }
+
+    fn stroke_text(
+        cx: &mut Cx<'_>,
+        this: Platform,
+        text: String,
+        x: f64,
+        y: f64,
+        max_width: Option<f64>,
+    ) -> b::Result<()> {
+        let _ = (cx, this, text, x, y, max_width);
+        warn_no_strokes("strokeText");
+        Ok(())
+    }
+
+    fn stroke(cx: &mut Cx<'_>, this: Platform) -> b::Result<()> {
+        let _ = (cx, this);
+        warn_no_strokes("stroke");
+        Ok(())
+    }
+
     fn close_path(cx: &mut Cx<'_>, this: Platform) -> b::Result<()> {
         with_canvas(cx.rt, this, Canvas::close_path)
     }
@@ -1209,7 +1541,29 @@ fn put(
 
 #[cfg(test)]
 mod tests {
-    use super::hex_color;
+    use super::{font_is_relative, hex_color};
+
+    #[test]
+    fn only_fonts_with_relative_units_ask_for_the_elements_style() {
+        for relative in [
+            "1em serif",
+            "2.5EX serif",
+            "larger serif",
+            "bold 120% serif",
+            "1rem a",
+        ] {
+            assert!(font_is_relative(relative), "{relative}");
+        }
+        for absolute in [
+            "8px \"Press Start 2P\", monospace",
+            "12pt system-ui",
+            "bold 16px sans-serif",
+            "italic 10px Emoji",
+            "9px 'Exo 2'",
+        ] {
+            assert!(!font_is_relative(absolute), "{absolute}");
+        }
+    }
 
     #[test]
     fn hex_colors_parse_without_the_css_parser() {

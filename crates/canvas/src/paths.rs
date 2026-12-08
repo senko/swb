@@ -23,7 +23,7 @@ use std::rc::Rc;
 use crate::GradientRef;
 use crate::clip::{Clip, ClipRef};
 use crate::coverage::{Axis, Coverage, Shape};
-use crate::path::{self, Pt};
+use crate::path::{self, Path, Pt};
 use crate::raster::{self, Edges, FillRule, RectCoverage, Region};
 use crate::{Canvas, Matrix};
 
@@ -39,7 +39,7 @@ const CURVE_POINT_WORK: u64 = 8;
 
 /// A path fill or clip that the task's work budget does not allow.
 #[derive(Clone, Copy, Debug)]
-struct OverBudget;
+pub(crate) struct OverBudget;
 
 /// The error of `arc`, `ellipse` and `arcTo` with a negative radius (the
 /// bindings throw an `IndexSizeError`).
@@ -278,26 +278,36 @@ impl Canvas {
     /// not fit in what is left (logged once). The flag is true if the path is
     /// one rectangle (its coverage is the exact area).
     fn path_coverage(&self, rule: FillRule) -> Result<(Option<Coverage>, bool), OverBudget> {
+        self.coverage_of(&self.path, rule)
+    }
+
+    /// [`Canvas::path_coverage`] of any path in device space (the glyph
+    /// outlines of text).
+    pub(crate) fn coverage_of(
+        &self,
+        path: &Path,
+        rule: FillRule,
+    ) -> Result<(Option<Coverage>, bool), OverBudget> {
         // Building the edges of a point takes about 8 solid pixels' time.
-        let points = u64::try_from(self.path.len()).unwrap_or(u64::MAX);
+        let points = u64::try_from(path.len()).unwrap_or(u64::MAX);
         if !self.memory.spend(points.saturating_mul(POINT_WORK)) {
             return Err(OverBudget);
         }
         let region = self.path_region();
         // One rectangle: its area, without the sub-scanlines.
-        let coverage = match raster::rect_coverage(&self.path, region) {
+        let coverage = match raster::rect_coverage(path, region) {
             RectCoverage::Nothing => None,
             RectCoverage::Map(coverage) => Some(coverage),
             RectCoverage::NotARect => {
                 // The edge list is one edge per point at most: it counts in
                 // the document's memory budget while it lives.
-                let bytes = (self.path.len() as u64).saturating_mul(raster::EDGE_BYTES as u64);
+                let bytes = (path.len() as u64).saturating_mul(raster::EDGE_BYTES as u64);
                 if !self.memory.reserve(bytes) {
                     self.memory
                         .note_skipped("a path fill or clip: the memory of the canvases is used up");
                     return Err(OverBudget);
                 }
-                let edges = Edges::new(&self.path, region);
+                let edges = Edges::new(path, region);
                 let cost = edges.cost();
                 let made = if cost > self.memory.work_left() {
                     self.memory.note_skipped("a path fill or clip");

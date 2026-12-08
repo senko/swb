@@ -134,6 +134,26 @@ impl WebFaceId {
     pub fn for_tests(raw: u32) -> Self {
         Self(raw)
     }
+
+    /// The number of the id (scripts name faces by it).
+    #[must_use]
+    pub fn raw(self) -> u32 {
+        self.0
+    }
+}
+
+/// The loading state of a web face as `document.fonts` reports it (CSS
+/// Font Loading §3.1.2, `FontFaceLoadStatus`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum WebFaceStatus {
+    /// No text needed the face yet.
+    Unloaded,
+    /// A source is being fetched.
+    Loading,
+    /// The face is ready.
+    Loaded,
+    /// No source loaded.
+    Error,
 }
 
 /// The loading state of a web face.
@@ -464,6 +484,84 @@ impl FontContext {
             .families
             .get(&name.trim().to_ascii_lowercase())
             .cloned()
+    }
+
+    /// The ids of the current web faces, in rule order.
+    pub fn web_face_ids(&self) -> Vec<WebFaceId> {
+        self.web.faces.iter().map(|f| f.id).collect()
+    }
+
+    /// The loading state of a face, `None` if it is no longer part of the
+    /// document.
+    pub fn web_face_status(&self, id: WebFaceId) -> Option<WebFaceStatus> {
+        let index = self.web.index_of(id)?;
+        Some(match self.web.faces[index].state {
+            WebState::Unloaded => WebFaceStatus::Unloaded,
+            WebState::Requested => WebFaceStatus::Loading,
+            WebState::Loaded(_) => WebFaceStatus::Loaded,
+            WebState::Failed => WebFaceStatus::Error,
+        })
+    }
+
+    /// True if a face is being loaded or waits for the page to start its
+    /// load.
+    pub fn web_faces_loading(&self) -> bool {
+        !self.web.requests.is_empty()
+            || self
+                .web
+                .faces
+                .iter()
+                .any(|f| f.state == WebState::Requested)
+    }
+
+    /// The faces that `document.fonts.load()` and `check()` find for
+    /// `query` and `text` (CSS Font Loading §4.1.3, "find the matching font
+    /// faces"): of each named family with web faces, the faces with the
+    /// descriptors that CSS Fonts 4 §5.2 selects for the query (the faces
+    /// that failed too), whose `unicode-range` holds a character of `text`.
+    /// A face is listed once.
+    pub fn web_faces_for(&self, query: &FontQuery<'_>, text: &str) -> Vec<WebFaceId> {
+        let desired = Desired {
+            weight: query.clamped_weight(),
+            stretch: query.clamped_stretch(),
+            style: query.style,
+        };
+        let mut found: Vec<usize> = Vec::new();
+        for &family in query.families {
+            let Some(faces) = self.web_family(family) else {
+                continue;
+            };
+            let candidates: Vec<Candidate> = faces
+                .iter()
+                .map(|&f| candidate(&self.web.faces[f].desc))
+                .collect();
+            let Some(best) = matching::best_match(&candidates, desired) else {
+                continue;
+            };
+            let best = &self.web.faces[faces[best]].desc;
+            for &face in faces.iter() {
+                let web = &self.web.faces[face];
+                if same_descriptors(&web.desc, best)
+                    && text
+                        .chars()
+                        .any(|c| ranges_contain(&web.range, u32::from(c)))
+                    && !found.contains(&face)
+                {
+                    found.push(face);
+                }
+            }
+        }
+        found.into_iter().map(|f| self.web.faces[f].id).collect()
+    }
+
+    /// Asks for the faces among `ids` that no text needed yet: they join
+    /// the requests that [`FontContext::take_web_font_requests`] returns.
+    pub fn request_web_faces(&mut self, ids: &[WebFaceId]) {
+        for &id in ids {
+            if let Some(index) = self.web.index_of(id) {
+                self.request_web_face(index);
+            }
+        }
     }
 
     /// The composite font of a web family for `query`: CSS Fonts 4 §5.2

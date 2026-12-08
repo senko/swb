@@ -13,13 +13,17 @@
 // THIRD_PARTY_NOTICES.md for the license text.
 //
 // swb cut this file to `ImageData` with its settings, and to the members of
-// `CanvasRenderingContext2D` that M18 steps 2a, 2b and 3 implement (ADR 0051):
-// the canvas, the settings, the state, the transform, compositing, image
-// smoothing, `fillStyle` for colors and gradients, `clearRect` and `fillRect`,
-// `drawImage`, the pixel transfers, the path members (`CanvasPath` and
-// `CanvasDrawPath` without the `Path2D` forms and the stroke members) and
-// `CanvasGradient`. The later steps add their members: a member that is not
-// here does not exist for scripts.
+// `CanvasRenderingContext2D` that M18 steps 2a, 2b, 3 and 4 implement (ADR
+// 0051): the canvas, the settings, the state, the transform, compositing,
+// image smoothing, `fillStyle` for colors and gradients, `clearRect` and
+// `fillRect`, `drawImage`, the pixel transfers, the path members
+// (`CanvasPath` and `CanvasDrawPath` without the `Path2D` forms and the
+// stroke members), `CanvasGradient`, and (step 4) `fillText` with `font`,
+// `textAlign`, `textBaseline` and `direction` (no `measureText` or the other
+// text drawing styles), and `stroke()` and `strokeText()`, which draw nothing:
+// the AWS WAF script of Ars Technica calls them (ADR 0051 section 13). The
+// later steps add their members: a member that is not here does not exist for
+// scripts.
 //
 // swb's own lines:
 //
@@ -77,6 +81,27 @@ CanvasRenderingContext2D includes CanvasDrawPath;
 CanvasRenderingContext2D includes CanvasDrawImage;
 CanvasRenderingContext2D includes CanvasImageData;
 CanvasRenderingContext2D includes CanvasPath;
+CanvasRenderingContext2D includes CanvasTextDrawing;
+CanvasRenderingContext2D includes CanvasTextDrawingStyles;
+
+enum CanvasTextAlign { "start", "end", "left", "right", "center" };
+enum CanvasTextBaseline { "top", "hanging", "middle", "alphabetic", "ideographic", "bottom" };
+enum CanvasDirection { "ltr", "rtl", "inherit" };
+
+interface mixin CanvasTextDrawing {
+  // text (see also the CanvasPathDrawingStyles and CanvasTextDrawingStyles interfaces)
+  undefined fillText(DOMString text, unrestricted double x, unrestricted double y, optional unrestricted double maxWidth);
+  // swb: draws nothing (a stroker is not in M18, ADR 0051 section 13).
+  undefined strokeText(DOMString text, unrestricted double x, unrestricted double y, optional unrestricted double maxWidth);
+};
+
+interface mixin CanvasTextDrawingStyles {
+  // text
+  attribute DOMString font; // (default 10px sans-serif)
+  attribute CanvasTextAlign textAlign; // "start", "end", "left", "right", "center" (default: "start")
+  attribute CanvasTextBaseline textBaseline; // "top", "hanging", "middle", "alphabetic", "ideographic", "bottom" (default: "alphabetic")
+  attribute CanvasDirection direction; // "ltr", "rtl", "inherit" (default: "inherit" in the standard; Chromium: "ltr")
+};
 
 interface mixin CanvasSettings {
   // settings
@@ -139,6 +164,8 @@ interface mixin CanvasDrawPath {
   // path API (see also CanvasPath)
   undefined beginPath();
   undefined fill(optional CanvasFillRule fillRule = "nonzero");
+  // swb: draws nothing (a stroker is not in M18, ADR 0051 section 13).
+  undefined stroke();
   undefined clip(optional CanvasFillRule fillRule = "nonzero");
   boolean isPointInPath(unrestricted double x, unrestricted double y, optional CanvasFillRule fillRule = "nonzero");
 };

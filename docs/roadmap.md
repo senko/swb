@@ -9716,6 +9716,35 @@ API is in the step's notes, `out/m18-patches/notes/step1-notes.md`):
   states and the canvas of the loading frames and the first title frame
   equal Chromium's.
 
+#### Step 4 results (2026-12-08; ADR 0051 section 13)
+
+- `fillText` (all alignments and baselines, `maxWidth`, the transform,
+  `globalAlpha`, the composite operations, the clip, gradients) with swb's
+  text stack and the document's web faces (glyph masks under a translation
+  or an even scale, outlines otherwise); `font` as the CSS `font`
+  shorthand; `textAlign`, `textBaseline` and `direction` in the state; a
+  face that canvas text needs starts its load (`document.fonts.status` is
+  `loading` until it completes); `document.fonts` (`load`, `check`,
+  `ready`, `status`, `size`, iteration, `FontFace`); `toDataURL` (PNG;
+  `data:,` for an empty canvas; SecurityError for a tainted one).
+- `stroke()` and `strokeText()` exist and draw nothing, with one warning per
+  document: Ars Technica's AWS WAF fingerprint calls them after the text
+  and `toDataURL`, and a real stroker is M19's work (the strategy game
+  draws strokes). With them, the WAF script runs without a console error,
+  and `CANVAS_GAP_ERRORS` of `ars_technica.rs` is empty again (works item
+  9). A page sees the difference in the pixels.
+- `canvas-2d.json`: 88 of 106 cases equal in full; the pixel font at 8 to
+  32 px and the whole `document.fonts` API byte for byte; the system fonts
+  differ (Chromium hints them, and its `top` baseline of the sans and serif
+  families is 1 or 2 px higher); fractional x within one level.
+- The game's title screen with its text: frame 3 equal, frame 10 within 4
+  levels, frame 30 within 9 (anti-aliasing and gradient dither); 36 of the
+  211 rows of `race-game.json` equal (19 before). After about frame 30 the
+  cases pass the probe's time in swb (the forced sprite builds; step 5).
+- Cost: a text of 7 characters 4.6 µs. 5 hostile cases (1 MB of text, huge
+  fonts, 10,000 fonts, `document.fonts.load` in a loop, a huge `toDataURL`),
+  each within 2.5 s.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -9773,6 +9802,20 @@ API is in the step's notes, `out/m18-patches/notes/step1-notes.md`):
   measured; a path under a singular matrix adds nothing (Chromium's rule for
   curves not measured); the game-like layer case has no byte-exact check
   (dither); `Path2D`, `roundRect`, `createPattern` and strokes do not exist.
+- Canvas 2D text (M18 step 4): `stroke()` and `strokeText()` draw nothing
+  (stubs for Ars Technica's WAF fingerprint; M19 needs real strokes:
+  first in its list); `measureText`, `letterSpacing`, `fontKerning`,
+  `textRendering`, `fontStretch`, `fontVariantCaps` and `lang` are missing
+  (M19 needs `measureText`); the system fonts are not hinted as in
+  Chromium, and Chromium's `top` baseline of the sans and serif families is
+  1 or 2 px higher (measure the baselines per font with a probe and fit a
+  rule); `small-caps` parses and does not draw; `font` with viewport units
+  or `rem` uses a viewport of 800 x 600 and a root of 16 px.
+  `document.fonts` has no events, no `FontFace` constructor, no
+  `FontFace.loaded` and no `has`, but has `length` and `fonts[i]`, which
+  Chromium does not (the binding generator has no `setlike`).
+  `toDataURL` gives PNG for every type (Chromium has JPEG and WebP);
+  `toBlob`, `captureStream` and `transferControlToOffscreen` are missing.
 - Tests (M18 step 2a): `common/probe_rows.rs` `pixels_row` rounds the corner
   of an area half away from zero, the probe tool (Python) half to even;
   `canvas_2d.rs` rounds before the call; the helper should round as the tool.
@@ -12219,7 +12262,8 @@ API is in the step's notes, `out/m18-patches/notes/step1-notes.md`):
   entries); passed 2 of 3 alone; no code of that area changed in the step.
   M18 step 2b: `probe_net` `module_graph_probe_cases_match_chromium`
   (`import-call-base-inserted`: two modules in the other order) failed
-  once in the full check of fix round 2; passed alone 3 of 3.
+  once in the full check of fix round 2; passed alone 3 of 3. Again in
+  the full check of M18 step 4 in main (passed alone 3 of 3).
   M17 step 4a: `large-message-to-a-frame-in-a-loop-js-on` inactive once in
   the whole hostile set (ok alone, 1.6 s, 679 MiB).
 - `:focus-visible`: in Chromium a Shift key alone sets the keyboard

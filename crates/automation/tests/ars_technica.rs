@@ -151,17 +151,14 @@ fn own_script_requests(urls: &[String]) -> Vec<String> {
 /// The URL that the button "Classic" of the view switcher navigates to.
 const CLASSIC_PREVIEW: &str = "https://arstechnica.com/classic-preview/";
 
-/// The console errors that Chromium does not have and that swb shows for a
-/// time, while Canvas 2D is incomplete (M18): the AWS WAF challenge script
-/// (`challenge.js` of `token.awswaf.com`) fingerprints the browser with a 2D
-/// context; since M18 step 2a `getContext('2d')` gives one, and the script's
-/// first call that swb lacks (`ctx.rect`, step 3) throws in a promise. Before
-/// step 2a `getContext` returned `null` and the script took its path without a
-/// canvas. The list must be empty again at the end of M18 (works item 9): the
-/// fingerprint also needs text (step 4) and, as usual for such scripts,
-/// `isPointInPath` and `toDataURL` (roadmap, M18 plan).
-const CANVAS_GAP_ERRORS: &[&str] =
-    &["Uncaught (in promise) TypeError: (intermediate value) is not a function"];
+/// The console errors that Chromium does not have and that swb shows: none
+/// (M18 step 4). The AWS WAF challenge script (`challenge.js` of
+/// `token.awswaf.com`) fingerprints the browser with a 2D context: since
+/// M18 step 2a `getContext('2d')` gives one, and the script threw in a promise
+/// at the first call that swb lacked (`ctx.rect`, step 3; then `font`,
+/// `fillText` and `toDataURL`, step 4). Before step 2a `getContext` returned
+/// `null` and the script took its path without a canvas.
+const CANVAS_GAP_ERRORS: &[&str] = &[];
 
 /// The record of the page (`window.__s()`).
 fn record(page: &mut Page) -> Value {

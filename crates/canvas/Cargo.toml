@@ -12,7 +12,9 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+flate2.workspace = true
 log.workspace = true
+swb-text.workspace = true
 tiny-skia.workspace = true
 
 [dev-dependencies]

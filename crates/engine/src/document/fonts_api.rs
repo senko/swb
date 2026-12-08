@@ -1,0 +1,201 @@
+//! The fonts that scripts reach (ADR 0051 section 13): the text of a
+//! canvas, which shapes with the page's font context and starts the web
+//! faces that it needs, and `document.fonts` (CSS Font Loading): the faces
+//! of the document's `@font-face` rules with their loading state, the faces
+//! that `load()` and `check()` find, and the start of a load.
+//!
+//! The page's font context is lent to a script task
+//! ([`DocumentState::with_lent_fonts`]). A call first brings the face set
+//! of the context up to date with the document's rules (a script can run
+//! before the first layout), and after it starts the loads that it
+//! requested, as a layout does.
+
+use std::collections::HashMap;
+
+use swb_canvas::FontSpec;
+use swb_style::{FontDisplay, FontFace, FontFaceStyle};
+use swb_text::{FontContext, WebFaceId, WebFaceStatus};
+use swb_web::{FontFaceInfo, FontFaceStatus};
+
+use super::DocumentState;
+
+impl DocumentState {
+    /// Brings the face set of the font context up to date with the
+    /// document's `@font-face` rules: the DOM changes are processed and the
+    /// stylist built if a sheet changed. Nothing before the style sheets
+    /// have settled (no faces are known then).
+    fn prepare_web_faces(&mut self, fonts: &mut FontContext) {
+        self.process_changes();
+        if !self.stylesheets_settled() {
+            return;
+        }
+        let env = self.media_environment();
+        self.ensure_stylist(&env);
+        self.update_web_font_faces(fonts);
+    }
+
+    /// Runs `f` with the font context for the text of a canvas (see
+    /// [`swb_web::EngineHost::with_canvas_fonts`]).
+    pub(crate) fn canvas_fonts(&mut self, f: &mut dyn FnMut(&mut FontContext)) -> bool {
+        self.with_lent_fonts(|doc, fonts| {
+            doc.prepare_web_faces(fonts);
+            f(fonts);
+            doc.start_font_loads(fonts);
+        })
+        .is_some()
+    }
+
+    /// The facts of the one face `id` (the number of a [`FontFaceInfo`]),
+    /// without those of the others; `None` for a face that is gone.
+    pub(crate) fn font_face_info(&mut self, id: u32) -> Option<FontFaceInfo> {
+        self.with_lent_fonts(|doc, fonts| {
+            doc.prepare_web_faces(fonts);
+            let env = doc.media_environment();
+            let stylist = doc.stylist.as_ref()?;
+            let ids = fonts.web_face_ids();
+            let index = ids.iter().position(|face| face.raw() == id)?;
+            let rule = stylist.font_faces(&env).into_iter().nth(index)?;
+            Some(face_info(*ids.get(index)?, rule, fonts))
+        })
+        .flatten()
+    }
+
+    /// The number of the faces of `document.fonts`.
+    pub(crate) fn font_face_count(&mut self) -> usize {
+        self.with_lent_fonts(|doc, fonts| {
+            doc.prepare_web_faces(fonts);
+            fonts.web_face_ids().len()
+        })
+        .unwrap_or(0)
+    }
+
+    /// The number of the face at `index` of `document.fonts`.
+    pub(crate) fn font_face_id_at(&mut self, index: usize) -> Option<u32> {
+        self.with_lent_fonts(|doc, fonts| {
+            doc.prepare_web_faces(fonts);
+            fonts.web_face_ids().get(index).map(|id| id.raw())
+        })
+        .flatten()
+    }
+
+    /// The numbers of the faces that `font` and `text` find.
+    pub(crate) fn font_faces_for(&mut self, font: &FontSpec, text: &str) -> Vec<u32> {
+        self.with_lent_fonts(|doc, fonts| {
+            doc.prepare_web_faces(fonts);
+            font.with_query(|query| fonts.web_faces_for(query, text))
+                .into_iter()
+                .map(WebFaceId::raw)
+                .collect()
+        })
+        .unwrap_or_default()
+    }
+
+    /// Starts the faces among `ids` that no text needed yet.
+    pub(crate) fn font_faces_load(&mut self, ids: &[u32]) {
+        self.with_lent_fonts(|doc, fonts| {
+            doc.prepare_web_faces(fonts);
+            let faces: Vec<WebFaceId> = fonts
+                .web_face_ids()
+                .into_iter()
+                .filter(|id| ids.contains(&id.raw()))
+                .collect();
+            fonts.request_web_faces(&faces);
+            doc.start_font_loads(fonts);
+        });
+    }
+
+    /// The state of each face of `ids`.
+    pub(crate) fn font_face_statuses(&mut self, ids: &[u32]) -> Vec<Option<FontFaceStatus>> {
+        self.with_lent_fonts(|_, fonts| {
+            let by_number: HashMap<u32, WebFaceId> = fonts
+                .web_face_ids()
+                .into_iter()
+                .map(|id| (id.raw(), id))
+                .collect();
+            ids.iter()
+                .map(|n| {
+                    let status = fonts.web_face_status(*by_number.get(n)?)?;
+                    Some(status_of(status))
+                })
+                .collect()
+        })
+        .unwrap_or_else(|| ids.iter().map(|_| None).collect())
+    }
+}
+
+fn status_of(status: WebFaceStatus) -> FontFaceStatus {
+    match status {
+        WebFaceStatus::Unloaded => FontFaceStatus::Unloaded,
+        WebFaceStatus::Loading => FontFaceStatus::Loading,
+        WebFaceStatus::Loaded => FontFaceStatus::Loaded,
+        WebFaceStatus::Error => FontFaceStatus::Error,
+    }
+}
+
+/// A face as `FontFace` reports it (Chromium's forms, measured for the
+/// descriptors that the probes cover: `normal` for `auto`).
+fn face_info(id: WebFaceId, rule: &FontFace, fonts: &FontContext) -> FontFaceInfo {
+    let number = |v: f32| {
+        if v.fract() == 0.0 && v.abs() < 1e9 {
+            format!("{}", v as i64)
+        } else {
+            format!("{v}")
+        }
+    };
+    let range = |range: Option<(f32, f32)>, unit: &str| match range {
+        None => "normal".to_owned(),
+        Some((a, b)) if a == b => format!("{}{unit}", number(a)),
+        Some((a, b)) => format!("{}{unit} {}{unit}", number(a), number(b)),
+    };
+    let style = match rule.style {
+        FontFaceStyle::Auto | FontFaceStyle::Normal => "normal".to_owned(),
+        FontFaceStyle::Italic => "italic".to_owned(),
+        FontFaceStyle::Oblique(a, b) if a == b => format!("oblique {}deg", number(a)),
+        FontFaceStyle::Oblique(a, b) => format!("oblique {}deg {}deg", number(a), number(b)),
+    };
+    let unicode_range = rule
+        .unicode_range
+        .iter()
+        .map(|&(a, b)| {
+            if a == b {
+                format!("U+{a:X}")
+            } else {
+                format!("U+{a:X}-{b:X}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let features: Vec<String> = rule
+        .feature_settings
+        .iter()
+        .map(|&(tag, value)| {
+            format!(
+                "\"{}\" {value}",
+                String::from_utf8_lossy(&tag).trim_end_matches('\0')
+            )
+        })
+        .collect();
+    FontFaceInfo {
+        id: id.raw(),
+        family: rule.family.to_string(),
+        style,
+        weight: range(rule.weight, ""),
+        stretch: range(rule.stretch, "%"),
+        unicode_range,
+        feature_settings: if features.is_empty() {
+            "normal".to_owned()
+        } else {
+            features.join(", ")
+        },
+        display: match rule.display {
+            FontDisplay::Auto => "auto",
+            FontDisplay::Block => "block",
+            FontDisplay::Swap => "swap",
+            FontDisplay::Fallback => "fallback",
+            FontDisplay::Optional => "optional",
+        },
+        status: fonts
+            .web_face_status(id)
+            .map_or(FontFaceStatus::Error, status_of),
+    }
+}

@@ -2698,8 +2698,10 @@ dependencies = [
 name = "swb-canvas"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "log",
  "serde_json",
+ "swb-text",
  "tiny-skia 0.12.0",
 ]
 
@@ -2909,6 +2911,7 @@ dependencies = [
  "swb-js-text",
  "swb-net",
  "swb-style",
+ "swb-text",
  "url",
 ]
 

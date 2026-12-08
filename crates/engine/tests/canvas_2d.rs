@@ -15,9 +15,10 @@
 //! - `pixels`: the screenshot under the canvas, each channel within
 //!   [`PIXEL_TOLERANCE`].
 //!
-//! The members of step 4 (text and fonts) are missing: the keys and cases
-//! that use them are in [`DEPARTURES`] with their step. A departure that is
-//! equal to Chromium now fails the test (the list is out of date).
+//! The keys that differ from Chromium are in [`DEPARTURES`] with their
+//! reason (strokes, `measureText` and the other members that M18 does not
+//! have; text in the system fonts, which Chromium hints). A departure that
+//! is equal to Chromium now fails the test (the list is out of date).
 
 // Test helpers outside `#[test]` functions unwrap too.
 #![allow(clippy::unwrap_used)]
@@ -136,6 +137,13 @@ const LIST_TOLERANCES: &[(&str, &str, i32)] = &[
     ("drawimage-transforms", "rot45_smooth", 22),
     ("drawimage-transforms", "rot30_scale", 29),
     ("drawimage-transforms", "skew", 2),
+    // Text (step 4): the coverage of a glyph at a fractional position, under
+    // a compression by `maxWidth` and under a gradient is one level off in
+    // some pixels (swb's glyph rasterizer and Chromium's FreeType round the
+    // half coverage the other way: 127 and 128; the gradient is dithered).
+    ("text-fill-state-and-edge-cases", "gradient", DITHER),
+    ("text-fill-state-and-edge-cases", "maxwidth_narrow", 1),
+    ("text-fill-state-and-edge-cases", "translate_frac", 1),
 ];
 
 /// The points of `pixels` rows where swb departs from Chromium: (case,
@@ -196,6 +204,12 @@ const PIXEL_DEPARTURES: &[(&str, [i64; 2], &str)] = &[
         "a sample on a source pixel edge",
     ),
 ];
+
+/// The reason of the keys of text in the system fonts.
+const SYSTEM_FONT_TEXT: &str = "system fonts: hinted glyphs and the `top` baseline of Chromium";
+
+/// The reason of the hash keys of text at a fractional x.
+const TEXT_COVERAGE: &str = "glyph coverage at a fractional x: one level off in some pixels";
 
 /// The reason of the keys of `drawImage` with a `globalAlpha` below 1 that
 /// are a level off in some cells.
@@ -288,42 +302,79 @@ const DEPARTURES: &[(&str, &str, &str)] = &[
         "pattern_canvas",
         "createPattern (patterns are not in M18)",
     ),
-    // Step 4: text, `font` and `document.fonts`.
-    ("font-loading-states", "*", "fonts (step 4)"),
-    ("font-api-load-check-forms", "*", "fonts (step 4)"),
-    ("font-property-values", "*", "fonts (step 4)"),
-    ("text-pixel-font-sizes", "*", "text (step 4)"),
-    ("text-pixel-font-exact-rows", "*", "text (step 4)"),
-    ("text-align-baseline-positions", "*", "text (step 4)"),
-    ("text-fill-state-and-edge-cases", "*", "text (step 4)"),
-    ("text-fallback-fonts", "*", "text (step 4)"),
-    // `font`, `textAlign` and `textBaseline` are in the state snapshots
-    // (step 4).
+    // Text in the system fonts (`Liberation Sans`, `Serif` and `Mono` in the
+    // tests): Chromium hints the glyphs, swb does not (the total ink differs
+    // by up to 2.5 %, the bottom row by one), and its `top` baseline of the
+    // sans and serif families is 1 or 2 px higher than the em box rule of
+    // swb's (`text.rs`, `TextBaseline::offset`: the rule fits the 8 px pixel
+    // font and the monospace family, whose bounding boxes are equal).
+    // Every key of the case differs now (the probe draws before the web
+    // font arrives, so even the Press Start keys use a system font); the
+    // keys are listed so that a key that a later probe adds is checked.
+    ("text-fallback-fonts", "16px monospace", SYSTEM_FONT_TEXT),
     (
-        "state-save-restore",
-        "initial",
-        "font, textAlign, textBaseline (step 4)",
+        "text-fallback-fonts",
+        "16px \"No Such Font\", monospace",
+        SYSTEM_FONT_TEXT,
     ),
     (
-        "state-save-restore",
-        "restored",
-        "font, textAlign, textBaseline (step 4)",
+        "text-fallback-fonts",
+        "8px \"Press Start 2P\"",
+        SYSTEM_FONT_TEXT,
     ),
     (
-        "state-save-restore",
-        "restore_empty",
-        "font, textAlign, textBaseline (step 4)",
+        "text-fallback-fonts",
+        "8px \"Press Start 2P\", monospace",
+        SYSTEM_FONT_TEXT,
+    ),
+    ("text-fallback-fonts", "16px sans-serif", SYSTEM_FONT_TEXT),
+    ("text-fallback-fonts", "16px serif", SYSTEM_FONT_TEXT),
+    ("text-fallback-fonts", "16px system-ui", SYSTEM_FONT_TEXT),
+    (
+        "text-fallback-fonts",
+        "16px \"No Such Font\"",
+        SYSTEM_FONT_TEXT,
+    ),
+    ("text-fallback-fonts", "16px Arial", SYSTEM_FONT_TEXT),
+    ("text-fallback-fonts", "16px Georgia", SYSTEM_FONT_TEXT),
+    (
+        "text-fallback-fonts",
+        "16px \"Courier New\"",
+        SYSTEM_FONT_TEXT,
     ),
     (
-        "canvas-element-width-height",
-        "after_width_assign_same",
-        "font (step 4)",
+        "text-fallback-fonts",
+        "bold 16px sans-serif",
+        SYSTEM_FONT_TEXT,
     ),
-    // The defaults of the members of later steps and of strokes (not in M18).
+    ("text-fallback-fonts", "italic 16px serif", SYSTEM_FONT_TEXT),
+    ("text-fallback-fonts", "12px cursive", SYSTEM_FONT_TEXT),
+    ("text-fallback-fonts", "12px fantasy", SYSTEM_FONT_TEXT),
+    ("font-loading-states", "drawn_before_load", SYSTEM_FONT_TEXT),
+    // `measureText` is not in M18.
+    (
+        "text-fill-state-and-edge-cases",
+        "measure",
+        "measureText (not in M18)",
+    ),
+    // The hash of a text at a fractional x: the bounding box is equal; the
+    // glyph coverage is one level off in some pixels (the half coverage
+    // rounds 127 against FreeType's 128).
+    ("text-align-baseline-positions", "x 10.25", TEXT_COVERAGE),
+    ("text-align-baseline-positions", "x 10.4", TEXT_COVERAGE),
+    ("text-align-baseline-positions", "x 10.5", TEXT_COVERAGE),
+    ("text-align-baseline-positions", "x 10.6", TEXT_COVERAGE),
+    ("text-align-baseline-positions", "x 10.75", TEXT_COVERAGE),
+    (
+        "text-align-baseline-positions",
+        "center_frac",
+        TEXT_COVERAGE,
+    ),
+    // The defaults of the members of strokes (not in M18).
     (
         "fillstyle-keeps-old-on-invalid-and-default",
         "default",
-        "strokeStyle, font, text and line members (step 4; strokes are not in M18)",
+        "strokeStyle and the line members (strokes are not in M18)",
     ),
     // One cell of 64: Chromium divides with an approximate reciprocal in
     // `color-dodge` (224.49 becomes 225 there); swb divides exactly
@@ -385,12 +436,7 @@ const DEPARTURES: &[(&str, &str, &str)] = &[
     (
         "canvas-getcontext",
         "proto",
-        "the members of steps 3 and 4, strokes, shadows and filters",
-    ),
-    (
-        "canvas-getcontext",
-        "toDataURL_exists",
-        "toDataURL (not in M18)",
+        "strokes, `strokeText`, `measureText`, `createPattern`, `roundRect`, shadows, filters and the text styles besides the four of step 4",
     ),
     ("canvas-getcontext", "toBlob_exists", "toBlob (not in M18)"),
     (

@@ -978,7 +978,7 @@ impl DocumentState {
 
     /// Builds the stylist if it is dirty, from the parsed sheets (a sheet
     /// is parsed once, at its first use).
-    fn ensure_stylist(&mut self, env: &MediaEnvironment) {
+    pub(super) fn ensure_stylist(&mut self, env: &MediaEnvironment) {
         if self.stylist.is_some() && self.adopted.out_of_date(&self.dom) {
             self.stylist = None;
         }

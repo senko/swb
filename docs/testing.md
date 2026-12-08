@@ -2127,6 +2127,22 @@ within `DITHER` without the hash. `createPattern` (`gradient-radial-errors`
 cases `canvas-path-*`, `canvas-clip-*` and `canvas-gradients-*` in
 `tools/swbtools/hostile_cases/canvas.py`.
 
+**Step 4** (text, `document.fonts`, `toDataURL`, ADR 0051 section 13): the 8 cases `font-*` and `text-*`
+and the text keys of `state-save-restore` and `canvas-element-width-height` run now. Equal to Chromium:
+`font-loading-states` (but the fallback text before the load), `font-api-load-check-forms`,
+`font-property-values`, `text-pixel-font-sizes`, `text-pixel-font-exact-rows` (the pixel font byte for
+byte) and the alignment and baseline keys. Departures: `text-fallback-fonts` and the fallback text of
+`font-loading-states` (`SYSTEM_FONT_TEXT`: the system fonts are hinted in Chromium, and its `top` baseline
+of the sans and serif families is 1 or 2 px higher), the hashes of a text at a fractional x
+(`TEXT_COVERAGE`: one level off in some pixels), `measureText`; the text keys with a gradient, a `maxWidth`
+or a fractional translation are compared within 1 or 2 levels (`LIST_TOLERANCES`). A text probe needs
+a `file:` page with the font in `files` (the case page serves them). More tests: `crates/engine/tests/canvas_text.rs`
+(its own `Site` serves a font, a 404 and a picture of another origin), unit tests in
+`crates/canvas/src/text/tests.rs`, `png.rs` and `crates/style/src/cssom/canvas_font.rs`, and the hostile cases
+`canvas-text-*`, `canvas-fonts-load-in-a-loop` and `canvas-to-data-url-huge`. The AWS WAF script of Ars Technica
+runs without a console error (`CANVAS_GAP_ERRORS` in `ars_technica.rs` is empty; it needs `strokeText` and
+`stroke`, which draw nothing).
+
 ### Media: test files, real files and probes (M14)
 
 **Test media** (`fixtures/media/`, committed, about 4.7 MB, 77 files; the two live streams of M16 step 1b,

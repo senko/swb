@@ -46,6 +46,7 @@ impl Page {
             doc.handle_completion(pending, completion.result, completion.kind, fonts);
         });
         self.deliver_element_events_in(id);
+        self.deliver_font_events_in(id);
         self.deliver_scripts_in(id, sheet);
         true
     }

@@ -1,0 +1,53 @@
+// Source: CSS Font Loading Module Level 3, https://drafts.csswg.org/css-font-loading/
+// (read on 2026-12-08, M18 step 4; interface shapes after section 3 `FontFace`
+// and section 4 `FontFaceSet`, which the probes of
+// `tools/probes/canvas-2d.json` (`font-*` cases) measure in Chromium 148).
+//
+// swb's own lines (ADR 0051 section 13):
+//
+// - `FontFace` has no constructor, no setters and no `loaded`: the faces of
+//   `document.fonts` are the `@font-face` rules of the document, and a script
+//   cannot make others.
+// - `FontFaceSet` is no `EventTarget` (no `loading`, `loadingdone` or
+//   `loadingerror` events). It is `setlike<FontFace>` in the standard; swb
+//   has `size`, the value iterator through an indexed getter (so `length`
+//   and `fonts[0]` exist, which Chromium's does not have), `add`, `delete`
+//   and `clear` (which accept only the document's own faces and change
+//   nothing), `load`, `check`, `ready` and `status`.
+
+enum FontFaceLoadStatus { "unloaded", "loading", "loaded", "error" };
+
+enum FontFaceSetLoadStatus { "loading", "loaded" };
+
+[Exposed=Window]
+interface FontFace {
+  readonly attribute DOMString family;
+  readonly attribute DOMString style;
+  readonly attribute DOMString weight;
+  readonly attribute DOMString stretch;
+  readonly attribute DOMString unicodeRange;
+  readonly attribute DOMString variant;
+  readonly attribute DOMString featureSettings;
+  readonly attribute DOMString display;
+  readonly attribute FontFaceLoadStatus status;
+  Promise<any> load();
+};
+
+[Exposed=Window]
+interface FontFaceSet {
+  getter FontFace? item(unsigned long index);
+  readonly attribute unsigned long length;
+  readonly attribute unsigned long size;
+  iterable<FontFace>;
+  FontFaceSet add(any font);
+  boolean delete(any font);
+  undefined clear();
+  Promise<any> load(DOMString font, optional DOMString text = " ");
+  boolean check(DOMString font, optional DOMString text = " ");
+  readonly attribute Promise<any> ready;
+  readonly attribute FontFaceSetLoadStatus status;
+};
+
+partial interface Document {
+  [SameObject] readonly attribute FontFaceSet fonts;
+};

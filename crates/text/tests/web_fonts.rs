@@ -834,3 +834,51 @@ fn local_faces_follow_the_rules_of_url_faces() {
     let full = plain.metrics(reference, 100.0).ascent;
     assert_close(half, full / 2.0);
 }
+
+#[test]
+fn document_fonts_find_and_start_the_faces_of_a_query() {
+    use swb_text::WebFaceStatus;
+    let mut ctx = FontContext::for_tests();
+    ctx.set_web_fonts(vec![
+        weighted("Pixel", DV, (400.0, 400.0)),
+        weighted("Pixel", DVB, (700.0, 700.0)),
+        ranged("Wide", SERIF, &[(0x4e00, 0x9fff)]),
+    ]);
+    let ids = ctx.web_face_ids();
+    assert_eq!(ids.len(), 3);
+    assert!(
+        ids.iter()
+            .all(|&id| ctx.web_face_status(id) == Some(WebFaceStatus::Unloaded))
+    );
+    assert!(!ctx.web_faces_loading());
+    // The faces that `load()` and `check()` find: the descriptors that the
+    // query selects, and the ranges that hold a character of the text.
+    let families = [Named("Pixel"), Generic(GenericFamily::Monospace)];
+    let normal = query(&families, 400.0, FontStyle::Normal);
+    let bold = query(&families, 700.0, FontStyle::Normal);
+    assert_eq!(ctx.web_faces_for(&normal, " "), vec![ids[0]]);
+    assert_eq!(ctx.web_faces_for(&bold, "A"), vec![ids[1]]);
+    let wide = [Named("Wide")];
+    let q = query(&wide, 400.0, FontStyle::Normal);
+    assert_eq!(ctx.web_faces_for(&q, " "), Vec::<WebFaceId>::new());
+    assert_eq!(ctx.web_faces_for(&q, "A\u{4e2d}"), vec![ids[2]]);
+    let system = [Generic(GenericFamily::Serif)];
+    let q = query(&system, 400.0, FontStyle::Normal);
+    assert_eq!(ctx.web_faces_for(&q, "A"), Vec::<WebFaceId>::new());
+    // Asking for a face requests it once; loading and failing change its
+    // state.
+    ctx.request_web_faces(&[ids[0], ids[0]]);
+    assert!(ctx.web_faces_loading());
+    assert_eq!(ctx.web_face_status(ids[0]), Some(WebFaceStatus::Loading));
+    assert_eq!(ctx.take_web_font_requests(), vec![ids[0]]);
+    ctx.request_web_faces(&[ids[0]]);
+    assert_eq!(ctx.take_web_font_requests().len(), 0);
+    assert!(load(&mut ctx, ids[0], DV));
+    assert_eq!(ctx.web_face_status(ids[0]), Some(WebFaceStatus::Loaded));
+    assert!(!ctx.web_faces_loading());
+    ctx.request_web_faces(&[ids[1]]);
+    ctx.web_font_failed(ids[1]);
+    assert_eq!(ctx.web_face_status(ids[1]), Some(WebFaceStatus::Error));
+    // A failed face is still found (its `load()` promise rejects).
+    assert_eq!(ctx.web_faces_for(&bold, "A"), vec![ids[1]]);
+}

@@ -641,6 +641,10 @@ impl g::document::DocumentImpl for WebState {
         super::implementation::implementation(cx, this)
     }
 
+    fn fonts(cx: &mut Cx<'_>, _this: NodeId) -> b::Result<swb_js::Gc<swb_js::Object>> {
+        crate::font_loading::fonts(cx)
+    }
+
     fn get_elements_by_tag_name(
         cx: &mut Cx<'_>,
         this: NodeId,

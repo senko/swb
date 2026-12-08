@@ -420,6 +420,9 @@ impl DocumentState {
     /// Starts loading the faces that the last layout requested.
     pub(super) fn start_font_loads(&mut self, fonts: &mut FontContext) {
         for id in fonts.take_web_font_requests() {
+            // `document.fonts.status` is `loading` until the page has told
+            // the script that the faces are done.
+            self.web_fonts.loading = true;
             self.load_font_source(id, 0, fonts);
         }
     }
@@ -464,6 +467,7 @@ impl DocumentState {
                     // An installed font loads at once.
                     match fonts.web_font_local(id, &name) {
                         Ok(()) => {
+                            self.web_fonts.dirty = true;
                             self.invalidate_layout();
                             return;
                         }
@@ -481,6 +485,7 @@ impl DocumentState {
                     }
                     match fonts.web_font_loaded(id, url.as_str(), &data) {
                         Ok(()) => {
+                            self.web_fonts.dirty = true;
                             self.invalidate_layout();
                             return;
                         }
@@ -502,6 +507,7 @@ impl DocumentState {
             }
         }
         fonts.web_font_failed(id);
+        self.web_fonts.dirty = true;
         self.invalidate_layout();
     }
 
@@ -574,6 +580,7 @@ impl DocumentState {
                 self.load_font_source(id, index + 1, fonts);
             }
         }
+        self.web_fonts.dirty = true;
         self.invalidate_layout();
     }
 
@@ -582,6 +589,7 @@ impl DocumentState {
     pub(crate) fn cancel_font_loads(&mut self, fonts: &mut FontContext) {
         for id in self.web_fonts.forget_loading() {
             fonts.web_font_failed(id);
+            self.web_fonts.dirty = true;
         }
         fonts.fail_web_font_requests();
     }

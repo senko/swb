@@ -116,9 +116,27 @@ pub(crate) struct WebFonts {
     /// goes (a media query that stops matching), so that a face that loads
     /// again is charged once.
     held_by_faces: HashMap<WebFaceId, Arc<Reservation>>,
+    /// `document.fonts.status` is `loading`: a face was requested and the
+    /// script has not been told that all faces are done.
+    pub(crate) loading: bool,
+    /// A face changed state since the page last told the script.
+    pub(crate) dirty: bool,
 }
 
 impl WebFonts {
+    /// True if a font file is being fetched.
+    pub(crate) fn files_loading(&self) -> bool {
+        self.files
+            .values()
+            .any(|file| matches!(file, FontFile::Loading(_)))
+    }
+
+    /// Takes the note that a face changed state since the page last told
+    /// the script (`document.fonts`).
+    pub(crate) fn take_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.dirty)
+    }
+
     /// The state of a new document under `budget`.
     pub(crate) fn with_budget(budget: Option<Arc<ByteBudget>>) -> Self {
         WebFonts {

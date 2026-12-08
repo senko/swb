@@ -316,6 +316,12 @@ Format: source, license (for code), what it influenced.
   `style/src/font_face.rs`, `text/src/web.rs`; WOFF 1.0 and
   WOFF 2.0 (W3C) — the container formats and the limits of
   `text/src/decode.rs` (ADR 0022)
+- CSS Font Loading Module Level 3 (`FontFace`, `FontFaceSet`: `load()`,
+  `check()`, `ready`, `status`; https://drafts.csswg.org/css-font-loading/),
+  WHATWG HTML "the 2D rendering context" (text styles, `fillText`,
+  `toDataURL`), PNG (W3C Recommendation, the chunks and the CRC-32) —
+  `web/idl/css-font-loading.idl`, `web/src/font_loading.rs`,
+  `canvas/src/text.rs`, `canvas/src/png.rs` (ADR 0051 section 13)
 - SVG 2 (coordinate systems; natural dimensions and the `viewBox`
   transform of SVG images) and CSS Images 3 (natural dimensions, the
   default sizing algorithm, the default object size) — `paint/src/svg/`,

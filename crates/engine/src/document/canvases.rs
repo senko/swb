@@ -41,6 +41,12 @@ impl Canvases {
         )
     }
 
+    /// The PNG of a transparent `width` by `height` image, charged to the
+    /// document's work budget (`toDataURL()` of a canvas without context).
+    pub(crate) fn blank_png(&self, width: u32, height: u32) -> Option<Vec<u8>> {
+        Canvas::blank_png(width, height, &self.memory)
+    }
+
     /// True if a script drew since the last frame took the bitmaps: the
     /// frame is outdated. A canvas outside the document does not count
     /// after that frame.

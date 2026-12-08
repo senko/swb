@@ -332,6 +332,56 @@ pub enum ImageDraw {
     Broken,
 }
 
+/// The loading state of a face of `document.fonts` (CSS Font Loading,
+/// `FontFaceLoadStatus`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FontFaceStatus {
+    /// No text needed the face yet.
+    Unloaded,
+    /// A source is being fetched.
+    Loading,
+    /// The face is ready.
+    Loaded,
+    /// No source loaded.
+    Error,
+}
+
+impl FontFaceStatus {
+    /// The name of the enumeration value.
+    pub fn name(self) -> &'static str {
+        match self {
+            FontFaceStatus::Unloaded => "unloaded",
+            FontFaceStatus::Loading => "loading",
+            FontFaceStatus::Loaded => "loaded",
+            FontFaceStatus::Error => "error",
+        }
+    }
+}
+
+/// A face of `document.fonts`: an `@font-face` rule of the document, with
+/// the descriptors as `FontFace` reports them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FontFaceInfo {
+    /// The face's number in the page (stable while the rule stays).
+    pub id: u32,
+    /// `family`.
+    pub family: String,
+    /// `style`.
+    pub style: String,
+    /// `weight`.
+    pub weight: String,
+    /// `stretch`.
+    pub stretch: String,
+    /// `unicodeRange`.
+    pub unicode_range: String,
+    /// `featureSettings`.
+    pub feature_settings: String,
+    /// `display`.
+    pub display: &'static str,
+    /// `status`.
+    pub status: FontFaceStatus,
+}
+
 /// What an `img` element reports of its image (`complete`, `naturalWidth`,
 /// `naturalHeight`, `currentSrc`; feature 10b).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1455,10 +1505,73 @@ pub trait EngineHost: Any {
         None
     }
 
+    /// The PNG of a transparent image of `size`, for `toDataURL()` of a
+    /// canvas without a context; its work is charged to the document's
+    /// canvas budget. `None` past the budget or the size limits (and in the
+    /// default, which has no canvases).
+    fn blank_canvas_png(&mut self, size: (u32, u32)) -> Option<Vec<u8>> {
+        let _ = size;
+        None
+    }
+
     /// A task of the script runtime starts in this document: the work
     /// budget of its canvases is full again (ADR 0051 section 7). The
     /// default does nothing.
     fn begin_task(&mut self) {}
+
+    /// Runs `f` with the page's font context and this document's web faces
+    /// (ADR 0051 section 13): the text of a canvas is shaped with them, and
+    /// the faces that it needs start to load afterwards. False (and `f`
+    /// does not run) if no font context is lent. The default has no fonts.
+    fn with_canvas_fonts(&mut self, f: &mut dyn FnMut(&mut swb_text::FontContext)) -> bool {
+        let _ = f;
+        false
+    }
+
+    /// The facts of the face `id` of `document.fonts` (CSS Font Loading
+    /// §4), `None` if it is gone. The default has none.
+    fn font_face_info(&mut self, id: u32) -> Option<FontFaceInfo> {
+        let _ = id;
+        None
+    }
+
+    /// The number of the faces of `document.fonts`. The default has none.
+    fn font_face_count(&mut self) -> usize {
+        0
+    }
+
+    /// The number ([`FontFaceInfo::id`]) of the face at `index` in rule
+    /// order. The default has none.
+    fn font_face_id_at(&mut self, index: usize) -> Option<u32> {
+        let _ = index;
+        None
+    }
+
+    /// The faces that `document.fonts.load()` or `check()` find for `font`
+    /// and `text` (the numbers of [`FontFaceInfo::id`]).
+    fn font_faces_for(&mut self, font: &swb_canvas::FontSpec, text: &str) -> Vec<u32> {
+        let _ = (font, text);
+        Vec::new()
+    }
+
+    /// Starts the load of the faces among `ids` that are unloaded (CSS Font
+    /// Loading §4.1.3, "load"); their state is `loading` after the call (or
+    /// `loaded` or `error` if the source was local or unusable).
+    fn font_faces_load(&mut self, ids: &[u32]) {
+        let _ = ids;
+    }
+
+    /// The state of each face of `ids` (`None` for a face that is no longer
+    /// in the document).
+    fn font_face_statuses(&mut self, ids: &[u32]) -> Vec<Option<FontFaceStatus>> {
+        ids.iter().map(|_| None).collect()
+    }
+
+    /// True while `document.fonts.status` is `loading`: a face loads, or its
+    /// completion has not been delivered to the script yet.
+    fn font_set_loading(&mut self) -> bool {
+        false
+    }
 
     /// The state of the `video` or `audio` element `node` (M14 feature 6a).
     /// The engine processes the DOM changes first, so an assignment to

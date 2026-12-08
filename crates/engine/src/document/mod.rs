@@ -38,6 +38,7 @@ mod changes;
 mod cssom;
 mod derived;
 mod element_events;
+mod fonts_api;
 mod frame_damage;
 pub(crate) mod frames;
 mod geometry;
@@ -1051,8 +1052,44 @@ impl swb_web::EngineHost for DocumentState {
         Some(self.canvases.create(node, size, opaque))
     }
 
+    fn blank_canvas_png(&mut self, (width, height): (u32, u32)) -> Option<Vec<u8>> {
+        self.canvases.blank_png(width, height)
+    }
+
     fn begin_task(&mut self) {
         self.begin_canvas_task();
+    }
+
+    fn with_canvas_fonts(&mut self, f: &mut dyn FnMut(&mut swb_text::FontContext)) -> bool {
+        self.canvas_fonts(f)
+    }
+
+    fn font_face_info(&mut self, id: u32) -> Option<swb_web::FontFaceInfo> {
+        DocumentState::font_face_info(self, id)
+    }
+
+    fn font_face_count(&mut self) -> usize {
+        DocumentState::font_face_count(self)
+    }
+
+    fn font_face_id_at(&mut self, index: usize) -> Option<u32> {
+        DocumentState::font_face_id_at(self, index)
+    }
+
+    fn font_faces_for(&mut self, font: &swb_canvas::FontSpec, text: &str) -> Vec<u32> {
+        DocumentState::font_faces_for(self, font, text)
+    }
+
+    fn font_faces_load(&mut self, ids: &[u32]) {
+        DocumentState::font_faces_load(self, ids);
+    }
+
+    fn font_face_statuses(&mut self, ids: &[u32]) -> Vec<Option<swb_web::FontFaceStatus>> {
+        DocumentState::font_face_statuses(self, ids)
+    }
+
+    fn font_set_loading(&mut self) -> bool {
+        self.web_fonts.loading
     }
 
     fn media_command(&mut self, node: NodeId, command: swb_web::MediaCommand) {

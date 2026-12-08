@@ -36,7 +36,9 @@ mod image;
 mod matrix;
 mod path;
 mod paths;
+mod png;
 mod raster;
+mod text;
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -48,6 +50,7 @@ pub use image::ImageSource;
 pub use matrix::Matrix;
 pub use paths::NegativeRadius;
 pub use raster::FillRule;
+pub use text::{Family, FontSpec, Slant, TextAlign, TextBaseline, TextDirection, TextState};
 pub use tiny_skia::Pixmap;
 
 use clip::ClipRef;
@@ -143,6 +146,8 @@ pub struct DrawState {
     pub transform: Matrix,
     /// The clipping region (`None`: the whole bitmap).
     clip: Option<ClipRef>,
+    /// `font`, `textAlign`, `textBaseline` and `direction` (step 4).
+    pub text: TextState,
 }
 
 impl Default for DrawState {
@@ -155,6 +160,7 @@ impl Default for DrawState {
             smoothing_quality: Quality::Low,
             transform: Matrix::IDENTITY,
             clip: None,
+            text: TextState::default(),
         }
     }
 }

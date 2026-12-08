@@ -281,6 +281,56 @@ impl Page {
         true
     }
 
+    /// Tells the scripts of the documents whose web faces changed state
+    /// (`document.fonts`, ADR 0051 section 13) after the font completions:
+    /// the `load()` promises settle in one task, and when no face is left to
+    /// load, the next task ends `loading` and resolves `ready` (Chromium,
+    /// measured: a `then` callback of `load()` still sees `loading`).
+    /// Returns true if it ran a task.
+    pub(super) fn deliver_font_events(&mut self) -> bool {
+        if self.lent {
+            return false;
+        }
+        let mut delivered = self.deliver_font_events_in(FrameId::TOP);
+        if self.frames_may_have_realms() {
+            for id in self.frames.tree_order().into_iter().skip(1) {
+                delivered |= self.deliver_font_events_in(id);
+            }
+        }
+        delivered
+    }
+
+    /// [`Page::deliver_font_events`] for the document of `frame`.
+    pub(super) fn deliver_font_events_in(&mut self, frame: FrameId) -> bool {
+        let Some(doc) = self.doc_of_mut(frame) else {
+            return false;
+        };
+        if !doc.web_fonts.take_dirty() {
+            return false;
+        }
+        if self.frame_runtime(frame).is_none() {
+            if let Some(doc) = self.doc_of_mut(frame)
+                && !doc.web_fonts.files_loading()
+            {
+                doc.web_fonts.loading = false;
+            }
+            return false;
+        }
+        let settled = self
+            .run_task_in(frame, ScriptRuntime::fonts_settled)
+            .unwrap_or(true);
+        let idle = self
+            .doc_of_mut(frame)
+            .is_some_and(|doc| !doc.web_fonts.files_loading());
+        if settled && idle {
+            if let Some(doc) = self.doc_of_mut(frame) {
+                doc.web_fonts.loading = false;
+            }
+            self.run_task_in(frame, ScriptRuntime::fonts_done);
+        }
+        true
+    }
+
     /// Fires the `load` event of the document when the runtime is ready
     /// for it ("the end" waits for nothing that delays the load event) and
     /// nothing delays it: no request runs, also after a layout, which can
@@ -870,6 +920,7 @@ impl Page {
         changed |= tasks > 0;
         changed |= self.deliver_element_events();
         changed |= self.deliver_frame_element_events();
+        changed |= self.deliver_font_events();
         changed |= self.pump_media();
         // The media steps may have ended the hold of the completions that
         // waited for a `MediaSource`'s pipeline: they go now, not at the next

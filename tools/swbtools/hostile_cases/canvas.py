@@ -498,3 +498,109 @@ def canvas_gradients_bad_numbers() -> Page:
         "  ctx.fillRect(0, 0, 480, 300); n++; } catch (e) { n += 1000000; } }"
     )
     return Page(script(body, "n"))
+
+
+@case(
+    "Canvas 2D text (M18 step 4): `fillText` of a text of 1,000,000 characters, left aligned, "
+    "centered and under a rotation, on a 480 x 300 canvas (shaping costs 24 pixels of work per "
+    "character; the glyphs off the canvas are skipped; ADR 0051 section 13)",
+    time_limit_s=30,
+    swb_args=JS,
+    expect_log=("canvas done",),
+)
+def canvas_text_megabyte() -> Page:
+    body = (
+        "cv.width = 480; cv.height = 300; ctx.font = '16px monospace';"
+        "const big = 'abcdefghij'.repeat(100000);"
+        "ctx.fillText(big, 0, 20);"
+        "ctx.textAlign = 'center'; ctx.fillText(big, 240, 60);"
+        "ctx.rotate(0.3); ctx.fillText(big, 0, 100);"
+        "for (let i = 0; i < 2000; i++) ctx.fillText('x'.repeat(5000), i, 150);"
+    )
+    return Page(script(body, "ctx.font"))
+
+
+@case(
+    "Canvas 2D text (M18 step 4): fonts of 1e6 px and 1e300 px, text under huge scales and "
+    "translations, in a loop of 5,000 calls (glyphs past 2,048 device pixels are drawn from "
+    "their outlines clipped to the bitmap; ADR 0051 section 13)",
+    time_limit_s=30,
+    swb_args=JS,
+    expect_log=("canvas done",),
+)
+def canvas_text_huge_font() -> Page:
+    body = (
+        "cv.width = 480; cv.height = 300; ctx.fillStyle = '#f00';"
+        "const sizes = ['1000000px monospace', '1e300px serif', '100000px sans-serif', "
+        "'4000px monospace', '0px serif'];"
+        "for (let i = 0; i < 5000; i++) {"
+        " ctx.font = sizes[i % 5]; ctx.setTransform(1 + (i % 3), 0, 0, 1 + (i % 3), i % 480, 0);"
+        " if (i % 7 == 0) ctx.rotate(i); if (i % 11 == 0) ctx.scale(1e6, 1e-6);"
+        " ctx.fillText('Wg', -1e5 + i * 40, i % 300, i % 2 ? 50 : undefined); }"
+    )
+    return Page(script(body, "ctx.font"))
+
+
+@case(
+    "Canvas 2D text (M18 step 4): 10,000 different fonts, each used once with `fillText` "
+    "(a family lookup per font in the system's fonts; sizes, weights, styles and family lists "
+    "vary; ADR 0051 section 13)",
+    time_limit_s=30,
+    swb_args=JS,
+    expect_log=("canvas done",),
+)
+def canvas_text_many_fonts() -> Page:
+    body = (
+        "cv.width = 480; cv.height = 300;"
+        "for (let i = 0; i < 10000; i++) {"
+        " ctx.font = (i % 2 ? 'italic ' : '') + (100 + i % 9 * 100) + ' ' + (8 + i % 40) + "
+        "'px \"No Such Family ' + i + '\", \"Other ' + i + '\", ' + ['serif', 'monospace', "
+        "'sans-serif', 'cursive'][i % 4];"
+        " ctx.fillText('Fonts ' + i, (i * 7) % 400, 10 + (i * 13) % 280); }"
+    )
+    return Page(script(body, "ctx.font"))
+
+
+@case(
+    "Canvas 2D text and `document.fonts` (M18 step 4): 100,000 calls of `document.fonts.load` and "
+    "`check` for an unknown family, for a family whose file is missing and with bad strings, "
+    "in one task (at most 4,096 loads wait; the others reject; ADR 0051 section 13)",
+    time_limit_s=30,
+    swb_args=JS,
+    expect_log=("canvas done",),
+)
+def canvas_fonts_load_in_a_loop() -> Page:
+    html = (
+        "<style>@font-face { font-family: Gone; src: url(gone.woff2); }</style>"
+        "<canvas id=c></canvas><script>"
+        "const ctx = document.getElementById('c').getContext('2d'); let n = 0;"
+        "for (let i = 0; i < 100000; i++) {"
+        " const font = ['12px Nope' + i, '12px Gone', 'bad font', '12px Gone, serif'][i % 4];"
+        " document.fonts.load(font, 'abc' + i).then(() => n++, () => n++);"
+        " try { document.fonts.check(font); } catch (e) {}"
+        " ctx.font = font; ctx.fillText('a', 0, 20); }"
+        f"{DONE.format(what='document.fonts.size')}</script>"
+    )
+    return Page(doc(html))
+
+
+@case(
+    "Canvas 2D (M18 step 4): `toDataURL` of 8,192 x 8,192, 20,000 x 3,000 and 32,767 x 1 canvases "
+    "in a loop of 50 calls, and of canvases without a context (8,192 x 8,192, 32,767 x 2,000) in "
+    "a loop of 100,000 calls (the encoding costs 3 pixels of work per pixel, with or without a "
+    "bitmap: the calls past the task's budget give `data:,`; ADR 0051 section 13)",
+    time_limit_s=40,
+    swb_args=JS,
+    expect_log=("canvas done",),
+)
+def canvas_to_data_url_huge() -> Page:
+    body = (
+        "let total = 0;"
+        "for (const [w, h] of [[8192, 8192], [20000, 3000], [32767, 1]]) {"
+        " cv.width = w; cv.height = h; ctx.fillStyle = '#f80'; ctx.fillRect(0, 0, 100, 100);"
+        " for (let i = 0; i < 50; i++) total += cv.toDataURL().length; }"
+        "for (const [w, h] of [[8192, 8192], [32767, 2000]]) {"
+        " const bare = document.createElement('canvas'); bare.width = w; bare.height = h;"
+        " for (let i = 0; i < 100000; i++) total += bare.toDataURL().length; }"
+    )
+    return Page(script(body, "(total > 0)"))

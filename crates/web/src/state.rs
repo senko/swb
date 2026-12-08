@@ -85,6 +85,11 @@ pub(crate) enum Slot {
     TextTracks,
     /// The 2D context of a `canvas` element (`getContext('2d')`, ADR 0051).
     Canvas2d,
+    /// `document.fonts` (`FontFaceSet`, ADR 0051 section 13).
+    Fonts,
+    /// The `FontFace` object of the face with this number, on the document
+    /// node.
+    FontFace(u32),
 }
 
 /// The parsed tokens of token lists by element and attribute name.
@@ -402,6 +407,9 @@ pub(crate) struct DocState {
     /// engine has not settled: by the engine's number, the promise and its
     /// realm (`fullscreen.rs`).
     pub(crate) fullscreen: HashMap<u64, (Gc<Object>, u32)>,
+    /// The `document.fonts.load()` calls that wait for their faces, and the
+    /// `ready` promise (`font_loading.rs`).
+    pub(crate) fonts: crate::font_loading::FontsState,
     /// The wrappers of the Media Source Extensions objects of the document
     /// (`media_source.rs`).
     pub(crate) mse: crate::media_source::MseObjects,
@@ -559,6 +567,7 @@ impl DocState {
         for (promise, _) in self.fullscreen.values() {
             tracer.object(*promise);
         }
+        self.fonts.trace(tracer);
         self.custom.trace(tracer);
     }
 }

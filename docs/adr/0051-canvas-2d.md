@@ -32,8 +32,9 @@ canvas element in rendering and `image-rendering`. Step 2b adds `drawImage`
 
 A new crate, `crates/canvas` (`swb-canvas`), holds `Canvas`: the bitmap and
 the drawing state of one canvas element with its 2D context, and every
-drawing operation. It depends on `tiny-skia` (the bitmap type) and `log`
-only: no DOM, no script engine, no style. So the arithmetic is tested
+drawing operation. It depends on `tiny-skia` (the bitmap type), `log`, and
+since step 4 on `swb-text` (the glyphs of `fillText`) and `flate2` (the
+PNG of `toDataURL`): no DOM, no script engine, no style. So the arithmetic is tested
 without JavaScript (its unit tests run all 26 composite tables of the probe
 answers through the canvas), and the dependency rules hold:
 
@@ -78,7 +79,10 @@ Step 3: `beginPath`, `closePath`, `moveTo`, `lineTo`, `quadraticCurveTo`,
 `isPointInPath` (no `Path2D`, `roundRect` or `isPointInStroke`),
 `createLinearGradient`, `createRadialGradient`, `createConicGradient` and the
 interface `CanvasGradient` with `addColorStop` (no `createPattern`:
-`CanvasPattern` does not exist in M18).
+`CanvasPattern` does not exist in M18). Step 4: `fillText`, `font`,
+`textAlign`, `textBaseline`, `direction`, `stroke()` and `strokeText()` (the
+last two draw nothing, section 13), `toDataURL` on the canvas element, and
+`document.fonts` (`FontFaceSet` and `FontFace`, section 13).
 
 - `getContext('2d')` makes the context at the first call and keeps it in
   the element's side table (`Slot::Canvas2d`): the same object on every
@@ -185,8 +189,8 @@ source code was not read (ADR 0021).
 
 `DrawState` is what `save()` keeps: the fill style (a color or a gradient),
 `globalAlpha`, the composite operation, smoothing and its quality, the
-transform and the clip (step 3; step 4 adds the text state; the path is not
-part of it). The transform
+transform, the clip (step 3) and the text state (step 4: `font`,
+`textAlign`, `textBaseline`, `direction`); the path is not part of it. The transform
 is an `f64` affine matrix; non-finite arguments are ignored, a singular
 matrix draws nothing, and so does a matrix whose product overflowed to a
 non-finite number (`translate(1e308, 1e308)` twice; Chromium's result is
@@ -619,8 +623,10 @@ measured (the cases `path-*`, `gradient-*`, `composite-clip-and-restrict-to-sour
 
 ### 11. The order of the later steps
 
-- **4 text and `document.fonts`**: `font`, `textAlign`, `textBaseline` in
-  the state, `fillText` with swb's text stack and the document's web fonts.
+- **4 text and `document.fonts`** (done, section 13): `font`, `textAlign`,
+  `textBaseline` in the state, `fillText` with swb's text stack and the
+  document's web fonts, `document.fonts`, `toDataURL`.
+- 5 and later: see the roadmap (M18 "Steps").
 
 ### 12. Tests
 
@@ -649,9 +655,168 @@ measured (the cases `path-*`, `gradient-*`, `composite-clip-and-restrict-to-sour
   conic one); the 106 cases of `canvas_2d.rs` with a tolerance per key
   (`LIST_TOLERANCES`: the measured maxima; curves up to 81, gradients 1 or
   2).
-- The hostile-page set, module `canvas` (section 7).
+- Step 4: unit tests in `text/tests.rs` (the alignment, `start` and `end` by
+  direction, the baselines, the rounding of y and the quarter pixels of x,
+  `maxWidth`, bad numbers and empty text, the transform, alpha and clip, the
+  saved state, a text of 4 MB and a font of a million pixels, the work charged),
+  `png.rs` (the CRC, the PNG decoded to the pixels, no bitmap, the work),
+  `style/src/cssom/canvas_font.rs` (27 font strings with their
+  serialization, relative sizes), `crates/text/tests/web_fonts.rs` (the faces
+  that a query finds and the states); `canvas_2d.rs` runs all 106 cases (the 8 of
+  `font-*` and `text-*` too; the departures are listed there with their
+  reasons); `crates/engine/tests/canvas_text.rs` (a missing font file, the
+  status, `ready`, text that starts a load, the set's methods, `toDataURL`,
+  the taint check, `stroke`, the `font` attribute against the element);
+  `damage_oracle.rs` `a_canvas_that_changes` with text draws.
+- The hostile-page set, module `canvas` (section 7 and, for step 4, section 13).
+
+### 13. Text, `document.fonts` and `toDataURL` (step 4)
+
+The code is `swb_canvas::{text, png}`, `swb_style::parse_canvas_font`
+(`style/src/cssom/canvas_font.rs`), the bindings in `web/src/canvas_2d.rs` and
+`web/src/font_loading.rs` (IDL: `canvas.idl`, `css-font-loading.idl`), and the
+engine's `document/fonts_api.rs`. The rules are Chromium's, measured (the
+cases `font-*` and `text-*` of `tools/probes/canvas-2d.json`).
+
+- **`font`** is parsed as the CSS `font` shorthand with swb's own parser and
+  computed against the canvas element's style (`parse_canvas_font`: a style
+  is computed from the declarations of the shorthand as the cascade does, font
+  family first). The line height is dropped, `inherit`, `var()`, a size
+  without a family, a negative size and an unquoted family with a word that
+  starts with a digit are invalid (the old value stays), a relative size
+  (`1em`, `larger`, `%`) resolves against the element (`10px sans-serif` is
+  the initial value). The getter returns `[italic|oblique] [small-caps] [bold|N]
+  Npx family, ...`: a family name that is one plain identifier unquoted, any
+  other quoted; the `font-stretch` keywords parse and are not part of the string
+  (Chromium's too). A string without a relative unit is cached by text (256
+  entries per context); one with a relative unit asks the engine for the
+  element's computed style. `textAlign`, `textBaseline` and `direction` ignore
+  invalid values (the enumeration setters of Web IDL); all four are in
+  `DrawState` and so in `save`, `restore` and `reset`.
+- **`fillText(text, x, y[, maxWidth])`**: the text is shaped with swb's text
+  stack (`FontContext::itemize` and `shape`: the document's web faces first,
+  then the system families and the fallback of the generic families, as for
+  HTML text). ASCII whitespace becomes U+0020. A position that is not finite,
+  a `maxWidth` that is not a positive finite number, an empty text and a
+  singular matrix draw nothing. `maxWidth` narrower than the text compresses it
+  horizontally. The alignment moves the origin by 0, half or all of the width
+  (`start` and `end` follow `direction`; `direction = 'inherit'` reads the
+  element's). The baseline: the em box of the font (the rounded ascent `A` and
+  descent `D` of the first available font, size `S`) has its top
+  `(A - D + S) / 2` above the baseline; `top` puts the em top at `y`,
+  `middle` the middle, `bottom` and `ideographic` the em bottom, `hanging` is 0.8 of
+  `top`. Measured: this is Chromium's row for the pixel font at 8 px (`A` 8,
+  `D` 0) and for 16 px and 8 px `monospace`; for the sans and serif system
+  families Chromium's `top` baseline is 1 or 2 px higher than this rule (not
+  explained by metrics: the rule was fitted to the families that matter for the
+  game). The baseline is rounded half up in device space, x is not rounded:
+  each glyph's mask is placed on the quarter pixel nearest to its position
+  (as HTML text is, `text-align-baseline-positions`: 10.4, 10.5 and 10.6 give
+  the same pixels, 10.25 and 10.75 others).
+- **Drawing**: under a translation with an even scale (`a = d > 0`, `b = c =
+  0`) the glyphs are the masks of the font at the device size (`FontContext::glyph_mask`,
+  the same masks and cache as HTML text), united into one coverage map over
+  the part of the bitmap inside the clip's bounds (`a + b - a b / 255`), and
+  the map is filled like any shape (`fill_shape`: the fill color or gradient,
+  `globalAlpha`, the composite operation, the clip). Under any other matrix, a
+  `maxWidth` compression or a device size over 2,048 px, the glyphs are
+  their outlines (`glyph_outline`) turned into path points under the matrix and
+  filled non-zero as one path (`coverage_of`); the baseline is a pixel row
+  when the matrix has no rotation or shear. A glyph whose box is off the bitmap
+  is skipped before its mask is made. The pixel font at 8 to 32 px gives
+  Chromium's rows byte for byte (`text-pixel-font-exact-rows`: 9 strings);
+  `text-pixel-font-sizes` equal (bounding boxes, sums, hashes).
+- **Work**: a call costs 24 units per byte of text (about 70 ns, measured: 4.6
+  us for 7 characters at 8 px, 14 us for 4 characters at 32 px, 47 us for 60
+  characters at 16 px, a rotated draw of 7 characters 45 us, a compressed one
+  38 us, release-like build) and its coverage map's pixels (a call that does not fit what is
+  left in the task is skipped, one warning), the outline points 8 each; the map
+  and its edges count in the memory budget while they live. A text of 1 MB
+  takes 0.65 s (hostile case `canvas-text-megabyte`).
+- **Web fonts**: itemization asks for the faces that the text needs; the
+  engine brings the context's face set up to date with the stylist before
+  each call (a script can run before the first layout) and starts the loads
+  that were requested after it (`DocumentState::canvas_fonts`). A face that is
+  not loaded draws the next family (the fallback) and `document.fonts.status`
+  is `loading` from the request (measured). The text is not drawn again when
+  the face arrives: the page does that.
+- **`document.fonts`** (CSS Font Loading Module Level 3): `FontFaceSet` with
+  `size`, `length` and `item` (the value iterator needs an indexed getter in
+  swb's generator; Chromium has no `length`), iteration, `add`, `delete` and `clear`
+  (the faces are the document's `@font-face` rules; the standard's `new FontFace()`
+  is not there, so these only accept a face of the set and change nothing),
+  `load(font, text = " ")`, `check(font, text = " ")`, `ready` and `status`; and
+  `FontFace` with `family`, `style`, `weight`, `stretch`, `unicodeRange`,
+  `variant`, `featureSettings`, `display`, `status` and `load()` (no `loaded`
+  attribute, no setters). A string that is no font is a `SyntaxError` (a
+  rejection for `load`); `load()` without arguments rejects with a
+  `TypeError`. The faces that a call finds (`FontContext::web_faces_for`): of
+  each named family with web faces, the faces with the descriptors that
+  CSS Fonts 4 §5.2 selects for the query's weight, stretch and style (also a
+  face that failed), whose `unicode-range` holds a character of the text; a
+  system family finds none (so `load` gives `[]` and `check` true). `check` is
+  false while a found face is not loaded (also an empty text: no face covers a
+  character, so true); `load` asks the page to load the unloaded faces among them
+  and gives a promise that resolves with the `FontFace` objects (the same
+  objects as the iteration's) when all are loaded, and rejects with a
+  `NetworkError` when one failed (a `QuotaExceededError` rejection when 4,096
+  calls wait). `status` is `loading` from the first request (text or `load`)
+  until the task after the one that settled the promises (measured: a `then`
+  callback of `load()` still sees `loading`), when `ready` resolves (one
+  promise per load cycle: `fonts.ready === fonts.ready`; a new pending one
+  when a load starts). The engine
+  tells the runtime when a font file arrived or failed (`Page::deliver_font_events`
+  after the completions and in `pump`), which polls its waiting calls
+  (`ScriptRuntime::fonts_settled`) and, once nothing waits and no file loads,
+  runs `fonts_done`. Departures: no events (`loading`, `loadingdone`,
+  `loadingerror`: the set is no `EventTarget`), no `FontFace` constructor, no
+  `FontFace.loaded`, no `FontFaceSet.has`.
+- **`toDataURL(type, quality)`** (`HTMLCanvasElement`): the PNG of the bitmap
+  (`png.rs`: the straight pixels of `getImageData`, rows without filter, zlib
+  `Compression::fast`), every `type` and `quality` give a PNG (the standard for
+  a type that is not supported; Chromium has JPEG and WebP); `data:,` for a
+  canvas of width or height 0, for a canvas past a limit (no bitmap), for a call
+  that does not fit the task's work (3 units per pixel) and for a PNG over 64
+  MiB; a `SecurityError` for a canvas that is not origin-clean (the message of
+  Chromium); a canvas without a context gives the PNG of a blank image, encoded
+  row by row without a bitmap (`Canvas::blank_png`) and charged to the document's
+  work budget like any other (so a loop of calls on a canvas of 8,192 x 8,192
+  gets `data:,` after the first in a task).
+  Chromium's bytes are not matched (its encoder's); the pixels are. 765 us for
+  480 x 300. `toBlob`, `captureStream` and `transferControlToOffscreen` do not
+  exist.
+- **`stroke()` and `strokeText()`** exist and draw nothing (one warning): the AWS
+  WAF script of Ars Technica (a fingerprint of the 2D context) calls both after
+  `fillText`, and with the members missing its promise threw a `TypeError`
+  that Chromium does not have. M18 has no stroker; a real one is the work of
+  M19 (the backlog). `measureText` is not in M18 (the game does not use it).
+- **Hostile cases** (module `canvas`): `canvas-text-megabyte` (a text of
+  1,000,000 characters, 3 alignments, a rotation: 0.65 s), `canvas-text-huge-font`
+  (sizes of 1e6 and 1e300 px, huge scales, 5,000 calls: 0.3 s),
+  `canvas-text-many-fonts` (10,000 different fonts: 0.5 s),
+  `canvas-fonts-load-in-a-loop` (100,000 `load` and `check` calls: 2.5 s),
+  `canvas-to-data-url-huge` (8,192 x 8,192, 20,000 x 3,000 and 32,767 x 1
+  canvases, 150 calls, and two canvases without a context in loops of 100,000
+  calls).
 
 ### Departures (backlog)
+
+- Text (step 4): the system fonts' hinted glyphs (Chromium hints them: the ink
+  differs by up to 2.5 %, a row more or less) and the `top` baseline of the sans and
+  serif families (1 or 2 px); the half coverage of a glyph at a fractional x, under
+  a compression by `maxWidth` and under a transform that is not a translation
+  differs by one level in some pixels (127 against FreeType's 128; the sources
+  are scaled by `c + 1`); the tests compare within 1 (`LIST_TOLERANCES`);
+  `small-caps` is parsed and not drawn; no `measureText`, `letterSpacing`,
+  `fontKerning`, `textRendering`, `wordSpacing`, `fontStretch`,
+  `fontVariantCaps`, `lang`; `stroke()` and `strokeText()` draw nothing;
+  `toDataURL` gives PNG for every type; `document.fonts` has no events and no
+  `FontFace` constructor; `document.fonts.length` and `document.fonts[i]` exist
+  (Chromium has neither; the value iterator needs the indexed getter); a
+  `font` string with `rem`, `rlh`, `vw`, `vh` or the like is resolved against a
+  root font size of 16 px and the default viewport, not the page's root element
+  and viewport (the string is parsed against the canvas element's computed
+  style).
 
 - Paths (step 3): curves differ from Chromium's by up to 81 levels at an edge
   pixel (a circle of radius 3.5; 60 at a circle of radius 6; most keys below

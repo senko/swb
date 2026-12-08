@@ -4,6 +4,21 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-08: M18 step 4, text, `document.fonts`, `toDataURL`
+
+- `fillText` with swb's text stack and the document's web fonts; `font`,
+  `textAlign`, `textBaseline`; `document.fonts` (`load`, `check`, `ready`,
+  ...); `toDataURL` (PNG). The game's pixel font draws byte for byte as in
+  Chromium, and the game now draws its title screen with text.
+- Ars Technica's WAF fingerprint also calls `stroke` and `strokeText`; they
+  exist now and draw nothing (a real stroker is M19's), so the script runs
+  without a console error and the temporary allowance of the Ars test is
+  empty again.
+- Learned: Chromium draws the fallback font until `document.fonts.load`
+  resolves, and starts the web font's load when canvas text needs it;
+  system fonts are hinted in Chromium.
+- Next: step 5, the game in swb.
+
 ## 2026-12-08: M18 step 3, paths, `clip`, gradients
 
 - Paths with lines, arcs, ellipses and Bézier curves, `fill` with both
