@@ -650,7 +650,8 @@ mod item8_canvas_2d {
         ),
         (
             "crates/engine/tests/canvas_text.rs",
-            "stroke_calls_exist_and_draw_nothing",
+            // Renamed in M19 step 2: `stroke` draws since then.
+            "stroke_text_draws_nothing_and_stroke_draws",
         ),
         (
             "crates/engine/tests/canvas_text.rs",
@@ -1166,8 +1167,16 @@ mod guards {
     /// and each kind that item 9 names has cases that exist.
     #[test]
     fn the_hostile_canvas_cases_are_in_the_set() {
-        let (cases, decorators) =
+        let (mut cases, decorators) =
             hostile_functions("tools/swbtools/hostile_cases/canvas.py", "canvas_");
+        // M19 step 2 added the stroke cases (`canvas_stroke_*`, ADR 0052) to
+        // the module; they are not item 9's.
+        let strokes = cases
+            .iter()
+            .filter(|c| c.starts_with("canvas_stroke_"))
+            .count();
+        cases.retain(|c| !c.starts_with("canvas_stroke_"));
+        let decorators = decorators - strokes;
         let mut expected = i9::HOSTILE.to_vec();
         expected.sort_unstable();
         assert_eq!(

@@ -331,11 +331,12 @@ const DEPARTURES: &[(&str, &str, &str)] = &[
         "center_frac",
         TEXT_COVERAGE,
     ),
-    // The defaults of the members of strokes (not in M18).
+    // The defaults of the shadow members (not in M18 or M19; the stroke
+    // members exist since M19 step 2).
     (
         "fillstyle-keeps-old-on-invalid-and-default",
         "default",
-        "strokeStyle and the line members (strokes are not in M18)",
+        "shadowBlur, shadowColor and shadowOffsetX (no shadows)",
     ),
     // One cell of 64: Chromium divides with an approximate reciprocal in
     // `color-dodge` (224.49 becomes 225 there); swb divides exactly
@@ -397,7 +398,7 @@ const DEPARTURES: &[(&str, &str, &str)] = &[
     (
         "canvas-getcontext",
         "proto",
-        "strokes, `strokeText`, `measureText`, `createPattern`, `roundRect`, shadows, filters and the text styles besides the four of step 4",
+        "`measureText`, `createPattern`, `roundRect`, shadows, filters and the text styles besides the four of M18 step 4",
     ),
     ("canvas-getcontext", "toBlob_exists", "toBlob (not in M18)"),
     (

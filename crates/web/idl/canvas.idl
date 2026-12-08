@@ -17,19 +17,24 @@
 // 0051): the canvas, the settings, the state, the transform, compositing,
 // image smoothing, `fillStyle` for colors and gradients, `clearRect` and
 // `fillRect`, `drawImage`, the pixel transfers, the path members
-// (`CanvasPath` and `CanvasDrawPath` without the `Path2D` forms and the
-// stroke members), `CanvasGradient`, and (step 4) `fillText` with `font`,
+// (`CanvasPath` and `CanvasDrawPath` without the `Path2D` forms and
+// `isPointInStroke`), `CanvasGradient`, and (step 4) `fillText` with `font`,
 // `textAlign`, `textBaseline` and `direction` (no `measureText` or the other
-// text drawing styles), and `stroke()` and `strokeText()`, which draw nothing:
-// the AWS WAF script of Ars Technica calls them (ADR 0051 section 13). The
-// later steps add their members: a member that is not here does not exist for
-// scripts.
+// text drawing styles), and `strokeText()`, which draws nothing: the AWS WAF
+// script of Ars Technica calls it (ADR 0051 section 13). M19 step 2 (ADR
+// 0052) adds the strokes: `strokeStyle`, `strokeRect`, `stroke()` and
+// `CanvasPathDrawingStyles`. The later steps add their members: a member that
+// is not here does not exist for scripts.
 //
 // swb's own lines:
 //
-// - `fillStyle` has the type `(DOMString or CanvasGradient)` and is
-//   `[SwbCustom]` (the standard's type has `CanvasPattern` too, which M18
-//   does not have; the setter caches the parse of a repeated string).
+// - `fillStyle` and `strokeStyle` have the type `(DOMString or
+//   CanvasGradient)` and are `[SwbCustom]` (the standard's type has
+//   `CanvasPattern` too, which M18 does not have; the setter caches the parse
+//   of a repeated string).
+// - `stroke()` is `[SwbCustom]`: the standard's second overload takes a
+//   `Path2D`, which swb does not have; a call with an argument is the
+//   `TypeError` of that overload (Chromium: `stroke(null)` throws).
 // - `drawImage` is one `[SwbCustom]` operation with the arguments of its
 //   first overload (its three forms, with 3, 5 and 9 or more arguments, are
 //   told apart by hand: the first argument is taken as `any` and checked as
@@ -83,6 +88,23 @@ CanvasRenderingContext2D includes CanvasImageData;
 CanvasRenderingContext2D includes CanvasPath;
 CanvasRenderingContext2D includes CanvasTextDrawing;
 CanvasRenderingContext2D includes CanvasTextDrawingStyles;
+CanvasRenderingContext2D includes CanvasPathDrawingStyles;
+
+enum CanvasLineCap { "butt", "round", "square" };
+enum CanvasLineJoin { "round", "bevel", "miter" };
+
+interface mixin CanvasPathDrawingStyles {
+  // line caps/joins
+  attribute unrestricted double lineWidth; // (default 1)
+  attribute CanvasLineCap lineCap; // (default "butt")
+  attribute CanvasLineJoin lineJoin; // (default "miter")
+  attribute unrestricted double miterLimit; // (default 10)
+
+  // dashed lines
+  undefined setLineDash(sequence<unrestricted double> segments); // default empty
+  sequence<unrestricted double> getLineDash();
+  attribute unrestricted double lineDashOffset;
+};
 
 enum CanvasTextAlign { "start", "end", "left", "right", "center" };
 enum CanvasTextBaseline { "top", "hanging", "middle", "alphabetic", "ideographic", "bottom" };
@@ -91,7 +113,7 @@ enum CanvasDirection { "ltr", "rtl", "inherit" };
 interface mixin CanvasTextDrawing {
   // text (see also the CanvasPathDrawingStyles and CanvasTextDrawingStyles interfaces)
   undefined fillText(DOMString text, unrestricted double x, unrestricted double y, optional unrestricted double maxWidth);
-  // swb: draws nothing (a stroker is not in M18, ADR 0051 section 13).
+  // swb: draws nothing (ADR 0051 section 13; not in M19 either).
   undefined strokeText(DOMString text, unrestricted double x, unrestricted double y, optional unrestricted double maxWidth);
 };
 
@@ -145,6 +167,7 @@ interface mixin CanvasImageSmoothing {
 
 interface mixin CanvasFillStrokeStyles {
   // colors and styles (see also the CanvasPathDrawingStyles and CanvasTextDrawingStyles interfaces)
+  [SwbCustom] attribute (DOMString or CanvasGradient) strokeStyle; // (default black)
   [SwbCustom] attribute (DOMString or CanvasGradient) fillStyle; // (default black)
 
   [NewObject] CanvasGradient createLinearGradient(double x0, double y0, double x1, double y1);
@@ -156,6 +179,7 @@ interface mixin CanvasRect {
   // rects
   undefined clearRect(unrestricted double x, unrestricted double y, unrestricted double w, unrestricted double h);
   undefined fillRect(unrestricted double x, unrestricted double y, unrestricted double w, unrestricted double h);
+  undefined strokeRect(unrestricted double x, unrestricted double y, unrestricted double w, unrestricted double h);
 };
 
 enum CanvasFillRule { "nonzero", "evenodd" };
@@ -164,8 +188,7 @@ interface mixin CanvasDrawPath {
   // path API (see also CanvasPath)
   undefined beginPath();
   undefined fill(optional CanvasFillRule fillRule = "nonzero");
-  // swb: draws nothing (a stroker is not in M18, ADR 0051 section 13).
-  undefined stroke();
+  [SwbCustom] undefined stroke();
   undefined clip(optional CanvasFillRule fillRule = "nonzero");
   boolean isPointInPath(unrestricted double x, unrestricted double y, optional CanvasFillRule fillRule = "nonzero");
 };

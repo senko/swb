@@ -36,6 +36,12 @@ pub trait CanvasRenderingContext2DImpl: b::Host {
     /// The setter of `attribute ImageSmoothingQuality imageSmoothingQuality`.
     fn set_image_smoothing_quality(cx: &mut b::Cx<'_>, this: b::Platform, value: super::types::ImageSmoothingQuality) -> b::Result<()>;
 
+    /// The getter of `strokeStyle`, written by hand (`[SwbCustom]`).
+    fn stroke_style(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn>;
+
+    /// The setter of `strokeStyle`, written by hand (`[SwbCustom]`).
+    fn set_stroke_style(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn>;
+
     /// The getter of `fillStyle`, written by hand (`[SwbCustom]`).
     fn fill_style(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn>;
 
@@ -65,6 +71,36 @@ pub trait CanvasRenderingContext2DImpl: b::Host {
 
     /// The setter of `attribute CanvasDirection direction`.
     fn set_direction(cx: &mut b::Cx<'_>, this: b::Platform, value: super::types::CanvasDirection) -> b::Result<()>;
+
+    /// `attribute unrestricted double lineWidth`.
+    fn line_width(cx: &mut b::Cx<'_>, this: b::Platform) -> b::Result<f64>;
+
+    /// The setter of `attribute unrestricted double lineWidth`.
+    fn set_line_width(cx: &mut b::Cx<'_>, this: b::Platform, value: f64) -> b::Result<()>;
+
+    /// `attribute CanvasLineCap lineCap`.
+    fn line_cap(cx: &mut b::Cx<'_>, this: b::Platform) -> b::Result<super::types::CanvasLineCap>;
+
+    /// The setter of `attribute CanvasLineCap lineCap`.
+    fn set_line_cap(cx: &mut b::Cx<'_>, this: b::Platform, value: super::types::CanvasLineCap) -> b::Result<()>;
+
+    /// `attribute CanvasLineJoin lineJoin`.
+    fn line_join(cx: &mut b::Cx<'_>, this: b::Platform) -> b::Result<super::types::CanvasLineJoin>;
+
+    /// The setter of `attribute CanvasLineJoin lineJoin`.
+    fn set_line_join(cx: &mut b::Cx<'_>, this: b::Platform, value: super::types::CanvasLineJoin) -> b::Result<()>;
+
+    /// `attribute unrestricted double miterLimit`.
+    fn miter_limit(cx: &mut b::Cx<'_>, this: b::Platform) -> b::Result<f64>;
+
+    /// The setter of `attribute unrestricted double miterLimit`.
+    fn set_miter_limit(cx: &mut b::Cx<'_>, this: b::Platform, value: f64) -> b::Result<()>;
+
+    /// `attribute unrestricted double lineDashOffset`.
+    fn line_dash_offset(cx: &mut b::Cx<'_>, this: b::Platform) -> b::Result<f64>;
+
+    /// The setter of `attribute unrestricted double lineDashOffset`.
+    fn set_line_dash_offset(cx: &mut b::Cx<'_>, this: b::Platform, value: f64) -> b::Result<()>;
 
     /// `CanvasRenderingContext2DSettings getContextAttributes()`.
     fn get_context_attributes(cx: &mut b::Cx<'_>, this: b::Platform) -> b::Result<super::types::CanvasRenderingContext2DSettings>;
@@ -120,14 +156,17 @@ pub trait CanvasRenderingContext2DImpl: b::Host {
     /// `undefined fillRect(unrestricted double x, unrestricted double y, unrestricted double w, unrestricted double h)`.
     fn fill_rect(cx: &mut b::Cx<'_>, this: b::Platform, x: f64, y: f64, w: f64, h: f64) -> b::Result<()>;
 
+    /// `undefined strokeRect(unrestricted double x, unrestricted double y, unrestricted double w, unrestricted double h)`.
+    fn stroke_rect(cx: &mut b::Cx<'_>, this: b::Platform, x: f64, y: f64, w: f64, h: f64) -> b::Result<()>;
+
     /// `undefined beginPath()`.
     fn begin_path(cx: &mut b::Cx<'_>, this: b::Platform) -> b::Result<()>;
 
     /// `undefined fill(optional CanvasFillRule fillRule)`.
     fn fill(cx: &mut b::Cx<'_>, this: b::Platform, fill_rule: super::types::CanvasFillRule) -> b::Result<()>;
 
-    /// `undefined stroke()`.
-    fn stroke(cx: &mut b::Cx<'_>, this: b::Platform) -> b::Result<()>;
+    /// `stroke`, written by hand (`[SwbCustom]`).
+    fn stroke(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn>;
 
     /// `undefined clip(optional CanvasFillRule fillRule)`.
     fn clip(cx: &mut b::Cx<'_>, this: b::Platform, fill_rule: super::types::CanvasFillRule) -> b::Result<()>;
@@ -185,6 +224,12 @@ pub trait CanvasRenderingContext2DImpl: b::Host {
 
     /// `undefined strokeText(DOMString text, unrestricted double x, unrestricted double y, optional unrestricted double maxWidth)`.
     fn stroke_text(cx: &mut b::Cx<'_>, this: b::Platform, text: String, x: f64, y: f64, max_width: Option<f64>) -> b::Result<()>;
+
+    /// `undefined setLineDash(sequence<unrestricted double> segments)`.
+    fn set_line_dash(cx: &mut b::Cx<'_>, this: b::Platform, segments: Vec<f64>) -> b::Result<()>;
+
+    /// `sequence<unrestricted double> getLineDash()`.
+    fn get_line_dash(cx: &mut b::Cx<'_>, this: b::Platform) -> b::Result<Vec<f64>>;
 
 }
 
@@ -352,6 +397,104 @@ fn set_direction<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call
             Err(error) => return Err(error.nested()),
         };
         <H as CanvasRenderingContext2DImpl>::set_direction(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, value)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn get_line_width<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Getter("CanvasRenderingContext2D", "lineWidth"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        let result = <H as CanvasRenderingContext2DImpl>::line_width(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this)?;
+        Ok(swb_js::VmResult::Ok(swb_js::Value::number(result))?)
+    })
+}
+
+fn set_line_width<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Setter("CanvasRenderingContext2D", "lineWidth"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        let v = rt.arg(call, 0);
+        let value = b::convert::unrestricted_double(rt, v).map_err(b::Exception::nested)?;
+        <H as CanvasRenderingContext2DImpl>::set_line_width(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, value)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn get_line_cap<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Getter("CanvasRenderingContext2D", "lineCap"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        let result = <H as CanvasRenderingContext2DImpl>::line_cap(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this)?;
+        Ok(b::to_js::string(rt, result.as_str())?)
+    })
+}
+
+fn set_line_cap<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Setter("CanvasRenderingContext2D", "lineCap"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        let v = rt.arg(call, 0);
+        let value = match super::types::CanvasLineCap::from_js(rt, v) {
+            Ok(value) => value,
+            Err(b::Exception::Type(_) | b::Exception::NotOfType(_)) => return Ok(swb_js::Value::Undefined),
+            Err(error) => return Err(error.nested()),
+        };
+        <H as CanvasRenderingContext2DImpl>::set_line_cap(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, value)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn get_line_join<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Getter("CanvasRenderingContext2D", "lineJoin"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        let result = <H as CanvasRenderingContext2DImpl>::line_join(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this)?;
+        Ok(b::to_js::string(rt, result.as_str())?)
+    })
+}
+
+fn set_line_join<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Setter("CanvasRenderingContext2D", "lineJoin"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        let v = rt.arg(call, 0);
+        let value = match super::types::CanvasLineJoin::from_js(rt, v) {
+            Ok(value) => value,
+            Err(b::Exception::Type(_) | b::Exception::NotOfType(_)) => return Ok(swb_js::Value::Undefined),
+            Err(error) => return Err(error.nested()),
+        };
+        <H as CanvasRenderingContext2DImpl>::set_line_join(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, value)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn get_miter_limit<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Getter("CanvasRenderingContext2D", "miterLimit"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        let result = <H as CanvasRenderingContext2DImpl>::miter_limit(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this)?;
+        Ok(swb_js::VmResult::Ok(swb_js::Value::number(result))?)
+    })
+}
+
+fn set_miter_limit<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Setter("CanvasRenderingContext2D", "miterLimit"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        let v = rt.arg(call, 0);
+        let value = b::convert::unrestricted_double(rt, v).map_err(b::Exception::nested)?;
+        <H as CanvasRenderingContext2DImpl>::set_miter_limit(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, value)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn get_line_dash_offset<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Getter("CanvasRenderingContext2D", "lineDashOffset"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        let result = <H as CanvasRenderingContext2DImpl>::line_dash_offset(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this)?;
+        Ok(swb_js::VmResult::Ok(swb_js::Value::number(result))?)
+    })
+}
+
+fn set_line_dash_offset<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Setter("CanvasRenderingContext2D", "lineDashOffset"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        let v = rt.arg(call, 0);
+        let value = b::convert::unrestricted_double(rt, v).map_err(b::Exception::nested)?;
+        <H as CanvasRenderingContext2DImpl>::set_line_dash_offset(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, value)?;
         Ok(swb_js::Value::Undefined)
     })
 }
@@ -594,6 +737,23 @@ fn op_fill_rect<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call:
     })
 }
 
+fn op_stroke_rect<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "strokeRect"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        b::glue::require_arguments(call, 4)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(0))?;
+        let v = rt.arg(call, 1);
+        let a1 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(1))?;
+        let v = rt.arg(call, 2);
+        let a2 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(2))?;
+        let v = rt.arg(call, 3);
+        let a3 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(3))?;
+        <H as CanvasRenderingContext2DImpl>::stroke_rect(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0, a1, a2, a3)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
 fn op_begin_path<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
     b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "beginPath"), super::DOM_EXCEPTION, |rt| {
         let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
@@ -608,14 +768,6 @@ fn op_fill<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb
         let v = rt.arg(call, 0);
         let a0 = if v.is_undefined() { super::types::CanvasFillRule::Nonzero } else { super::types::CanvasFillRule::from_js(rt, v).map_err(|e| e.argument(0))? };
         <H as CanvasRenderingContext2DImpl>::fill(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0)?;
-        Ok(swb_js::Value::Undefined)
-    })
-}
-
-fn op_stroke<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
-    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "stroke"), super::DOM_EXCEPTION, |rt| {
-        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
-        <H as CanvasRenderingContext2DImpl>::stroke(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this)?;
         Ok(swb_js::Value::Undefined)
     })
 }
@@ -925,6 +1077,25 @@ fn op_stroke_text<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, cal
     })
 }
 
+fn op_set_line_dash<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "setLineDash"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        b::glue::require_arguments(call, 1)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::sequence(rt, v, |rt: &mut swb_js::Runtime, item0: swb_js::Value| b::convert::unrestricted_double(rt, item0)).map_err(|e| e.argument(0))?;
+        <H as CanvasRenderingContext2DImpl>::set_line_dash(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_get_line_dash<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "getLineDash"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        let result = <H as CanvasRenderingContext2DImpl>::get_line_dash(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this)?;
+        Ok(b::to_js::sequence(rt, call.realm(), &result, |_rt, item0| swb_js::VmResult::Ok(swb_js::Value::number(*item0)))?)
+    })
+}
+
 /// Creates the interface object and the prototype of `CanvasRenderingContext2D` in `realm`
 /// with their members (the parent's interface must exist).
 pub fn define<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, realm: u32) -> swb_js::VmResult<swb_js::Interface> {
@@ -936,11 +1107,17 @@ pub fn define<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, realm: 
     rt.define_accessor(realm, target, "globalCompositeOperation", (Some(get_global_composite_operation::<H> as swb_js::NativeFn), Some(set_global_composite_operation::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "imageSmoothingEnabled", (Some(get_image_smoothing_enabled::<H> as swb_js::NativeFn), Some(set_image_smoothing_enabled::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "imageSmoothingQuality", (Some(get_image_smoothing_quality::<H> as swb_js::NativeFn), Some(set_image_smoothing_quality::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
+    rt.define_accessor(realm, target, "strokeStyle", (Some(<H as CanvasRenderingContext2DImpl>::stroke_style as swb_js::NativeFn), Some(<H as CanvasRenderingContext2DImpl>::set_stroke_style as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "fillStyle", (Some(<H as CanvasRenderingContext2DImpl>::fill_style as swb_js::NativeFn), Some(<H as CanvasRenderingContext2DImpl>::set_fill_style as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "font", (Some(get_font::<H> as swb_js::NativeFn), Some(set_font::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "textAlign", (Some(get_text_align::<H> as swb_js::NativeFn), Some(set_text_align::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "textBaseline", (Some(get_text_baseline::<H> as swb_js::NativeFn), Some(set_text_baseline::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "direction", (Some(get_direction::<H> as swb_js::NativeFn), Some(set_direction::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
+    rt.define_accessor(realm, target, "lineWidth", (Some(get_line_width::<H> as swb_js::NativeFn), Some(set_line_width::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
+    rt.define_accessor(realm, target, "lineCap", (Some(get_line_cap::<H> as swb_js::NativeFn), Some(set_line_cap::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
+    rt.define_accessor(realm, target, "lineJoin", (Some(get_line_join::<H> as swb_js::NativeFn), Some(set_line_join::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
+    rt.define_accessor(realm, target, "miterLimit", (Some(get_miter_limit::<H> as swb_js::NativeFn), Some(set_miter_limit::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
+    rt.define_accessor(realm, target, "lineDashOffset", (Some(get_line_dash_offset::<H> as swb_js::NativeFn), Some(set_line_dash_offset::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "arc", 5, op_arc::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "arcTo", 5, op_arc_to::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "beginPath", 0, op_begin_path::<H>, swb_js::Attributes::MEMBER)?;
@@ -959,6 +1136,7 @@ pub fn define<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, realm: 
     rt.define_method(realm, target, "fillText", 3, op_fill_text::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "getContextAttributes", 0, op_get_context_attributes::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "getImageData", 4, op_get_image_data::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "getLineDash", 0, op_get_line_dash::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "getTransform", 0, op_get_transform::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "isContextLost", 0, op_is_context_lost::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "isPointInPath", 2, op_is_point_in_path::<H>, swb_js::Attributes::MEMBER)?;
@@ -973,8 +1151,10 @@ pub fn define<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, realm: 
     rt.define_method(realm, target, "rotate", 1, op_rotate::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "save", 0, op_save::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "scale", 2, op_scale::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "setLineDash", 1, op_set_line_dash::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "setTransform", 0, op_set_transform::<H>, swb_js::Attributes::MEMBER)?;
-    rt.define_method(realm, target, "stroke", 0, op_stroke::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "stroke", 0, <H as CanvasRenderingContext2DImpl>::stroke, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "strokeRect", 4, op_stroke_rect::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "strokeText", 3, op_stroke_text::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "transform", 6, op_transform::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "translate", 2, op_translate::<H>, swb_js::Attributes::MEMBER)?;

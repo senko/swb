@@ -1,12 +1,12 @@
-"""Canvas 2D (M18, ADR 0051 sections 7, 10 and 13): huge canvases, many canvases, huge
-`getImageData`, a million `fillRect` calls, deep `save` stacks, NaN and infinite
-arguments, `width` set in a loop, and the paths, clips, gradients, text, fonts and
-`toDataURL` calls that a script can make huge. swb keeps a bitmap only up to 32,767 px per side and
-64 Mi pixels, and all canvases of a document up to 512 MiB; a canvas past a limit has no
-bitmap (it draws nothing, reads back transparent black and paints transparent). The save
-stack keeps 262,144 states. The draws of one task do at most 2^28 pixels of work; past it
-they do nothing. Each page reports with `console.warn` that its script
-reached its end."""
+"""Canvas 2D (M18, ADR 0051 sections 7, 10 and 13; strokes: M19, ADR 0052): huge canvases,
+many canvases, huge `getImageData`, a million `fillRect` calls, deep `save` stacks, NaN and
+infinite arguments, `width` set in a loop, and the paths, clips, gradients, text, fonts,
+`toDataURL` calls and strokes that a script can make huge. swb keeps a bitmap only up to
+32,767 px per side and 64 Mi pixels, and all canvases of a document up to 512 MiB; a canvas
+past a limit has no bitmap (it draws nothing, reads back transparent black and paints
+transparent). The save stack keeps 262,144 states. The draws of one task do at most 2^28
+pixels of work; past it they do nothing. Each page reports with `console.warn` that its
+script reached its end."""
 
 import base64
 
@@ -605,3 +605,173 @@ def canvas_to_data_url_huge() -> Page:
         " for (let i = 0; i < 100000; i++) total += bare.toDataURL().length; }"
     )
     return Page(script(body, "(total > 0)"))
+
+
+@case(
+    "Canvas 2D strokes (M19 step 2, ADR 0052): line widths of 1e3 to 1.7e308, 5e-324 and "
+    "1e-30, round and square caps, miter limits of 1e9 to 1.7e308, on a 4,096 x 4,096 "
+    "canvas, 20,000 strokes (the outline is clipped to the bitmap; a coordinate past 1e36 or a "
+    "miter limit past 1.8e19 draws nothing)",
+    time_limit_s=30,
+    swb_args=JS,
+    expect_log="canvas done",
+)
+def canvas_stroke_huge_widths() -> Page:
+    body = (
+        "cv.width = 4096; cv.height = 4096;"
+        "const ws = [1e3, 1e6, 1e15, 1e30, 1e100, 1.7e308, 5e-324, 1e-30, 0.5, 9];"
+        "const ms = [1e9, 1e19, 1e300, 1.7e308, 1, 10];"
+        "const caps = ['butt', 'round', 'square'], joins = ['miter', 'round', 'bevel'];"
+        "for (let i = 0; i < 20000; i++) {"
+        " ctx.lineWidth = ws[i % ws.length]; ctx.miterLimit = ms[i % ms.length];"
+        " ctx.lineCap = caps[i % 3]; ctx.lineJoin = joins[(i / 3 | 0) % 3];"
+        " ctx.beginPath(); ctx.moveTo(i % 4096, 7); ctx.lineTo(2048, 2048);"
+        " ctx.lineTo((i * 37) % 4096, 4000); ctx.arc(2048, 2048, i % 300, 0, 5); ctx.stroke();"
+        " if (i % 100 == 0) ctx.strokeRect(-1e9, -1e9, 2e9 + i, 2e9); }"
+    )
+    return Page(script(body))
+
+
+@case(
+    "Canvas 2D strokes (M19 step 2, ADR 0052): dash lists of 100,000 and 1,000,001 entries, "
+    "tiny dashes (1e-3 to 1e-300) on long lines and on a path of 100,000 segments, huge and "
+    "non-finite offsets (a pattern shorter than 1e-5 px draws nothing, more than 1,000,000 "
+    "visible dashes draw a solid line; segments outside the view advance the pattern without "
+    "dashes)",
+    time_limit_s=40,
+    swb_args=JS,
+    expect_log="canvas done",
+)
+def canvas_stroke_dashes() -> Page:
+    body = (
+        "cv.width = 1024; cv.height = 1024; ctx.lineWidth = 2;"
+        "const long = new Array(100000).fill(0).map((_, i) => (i % 7) * 0.5);"
+        "ctx.setLineDash(long); ctx.beginPath(); ctx.moveTo(0, 5);"
+        "for (let i = 0; i < 100000; i++) ctx.lineTo((i * 7919) % 1024, (i * 104729) % 1024);"
+        "ctx.stroke();"
+        "ctx.setLineDash(new Array(1000001).fill(1)); ctx.stroke();"
+        "for (const d of [1e-3, 1e-5, 1e-7, 1e-300, 5e-324]) {"
+        " ctx.setLineDash([d, d]); ctx.beginPath(); ctx.moveTo(-1e7, 512); ctx.lineTo(1e7, 512);"
+        " ctx.stroke(); ctx.lineWidth = 0.5; ctx.stroke(); ctx.lineWidth = 2; }"
+        "ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(0, 5);"
+        "for (let i = 0; i < 100000; i++) ctx.lineTo((i * 7919) % 1024, (i * 104729) % 1024);"
+        "ctx.stroke();"
+        "for (const o of [1e300, -1e300, NaN, Infinity, 1e15 + 1, 3.4e38]) {"
+        " ctx.lineDashOffset = o; ctx.strokeRect(10, 10, 1000, 1000); }"
+    )
+    return Page(script(body))
+
+
+@case(
+    "Canvas 2D strokes (M19 step 2, ADR 0052): a path of 1,000,000 segments stroked with "
+    "miter, round and bevel joins, as a hairline and dashed (the outline keeps up to 2 Mi "
+    "points; the work counts in the task's budget)",
+    time_limit_s=40,
+    swb_args=JS,
+    expect_log="canvas done",
+)
+def canvas_stroke_million_segments() -> Page:
+    body = (
+        "cv.width = 480; cv.height = 300; ctx.beginPath(); ctx.moveTo(0, 0);"
+        "for (let i = 0; i < 1000000; i++) ctx.lineTo((i * 7) % 480, (i * 13) % 300);"
+        "for (const j of ['miter', 'round', 'bevel']) { ctx.lineJoin = j; ctx.lineWidth = 3;"
+        " ctx.stroke(); }"
+        "ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([2, 2]); ctx.stroke();"
+        "ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.stroke();"
+    )
+    return Page(script(body))
+
+
+@case(
+    "Canvas 2D strokes (M19 step 2b, ADR 0052): 1,000,000 one-segment subpaths stroked "
+    "with round caps, dashed, and as hairlines, and a closed dashed path of 1,000,000 "
+    "segments of 0.01 px (the outline keeps up to 2 Mi points; the work counts in the task's "
+    "budget)",
+    time_limit_s=40,
+    swb_args=JS,
+    expect_log="canvas done",
+)
+def canvas_stroke_million_subpaths() -> Page:
+    body = (
+        "cv.width = 480; cv.height = 300; ctx.beginPath();"
+        "for (let i = 0; i < 1000000; i++) { const x = (i * 7) % 480, y = (i * 13) % 300;"
+        " ctx.moveTo(x, y); ctx.lineTo(x + 3, y + 1); }"
+        "ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.stroke();"
+        "ctx.setLineDash([1, 1]); ctx.stroke(); ctx.lineWidth = 1; ctx.stroke();"
+        "ctx.beginPath(); ctx.moveTo(100, 100);"
+        "for (let i = 0; i < 1000000; i++) ctx.lineTo(100 + (i % 2) * 0.01, 100 + i * 1e-4);"
+        "ctx.closePath(); ctx.lineWidth = 2; ctx.setLineDash([0.02, 0.01]); ctx.stroke();"
+        "ctx.lineCap = 'butt'; ctx.stroke();"
+    )
+    return Page(script(body))
+
+
+@case(
+    "Canvas 2D strokes (M19 step 2b, ADR 0052): 80 canvases each with a dash list of "
+    "1,000,000 entries, and 10 saved states of one canvas each with its own list (720 MB "
+    "as float64): the lists count in the document's 512 MiB, a list past it is ignored "
+    "(the script's conversion of a list takes about 35 ms, so the case stays under the task "
+    "limit of 5 s)",
+    time_limit_s=20,
+    swb_args=JS,
+    expect_log=("hold too much memory", "canvas done"),
+)
+def canvas_stroke_many_dash_lists() -> Page:
+    body = (
+        "const big = new Float64Array(1000000).fill(2); const keep = [];"
+        "for (let i = 0; i < 80; i++) {"
+        " const x = document.createElement('canvas').getContext('2d');"
+        " x.setLineDash(big); keep.push(x); }"
+        "for (let i = 0; i < 10; i++) { ctx.setLineDash(big); ctx.save(); }"
+        "ctx.beginPath(); ctx.moveTo(0, 5); ctx.lineTo(300, 5); ctx.stroke();"
+        "const last = keep[keep.length - 1].getLineDash().length;"
+    )
+    return Page(script(body, "last"))
+
+
+@case(
+    "Canvas 2D strokes (M19 step 2c, ADR 0052): 16 canvases, each with 2,100,000 calls of "
+    "`quadraticCurveTo` that make one-step curves: the curve spans count against the 2 Mi "
+    "points of a path (6 each), so a path holds about 300,000 of them (32 MiB), not 2 Mi "
+    "(185 MB of spans each); one is stroked, dashed",
+    time_limit_s=40,
+    swb_args=JS,
+    expect_log="canvas done",
+)
+def canvas_stroke_curve_spans() -> Page:
+    body = (
+        "const keep = [];"
+        "for (let k = 0; k < 16; k++) {"
+        " const x = document.createElement('canvas').getContext('2d'); x.canvas.width = 64;"
+        " x.canvas.height = 64; x.beginPath(); x.moveTo(0, 0);"
+        " for (let i = 0; i < 2100000; i++) {"
+        "  const v = i % 60; x.quadraticCurveTo(v + 1, 1, v + 2, 2); }"
+        " keep.push(x); }"
+        "const last = keep[15]; last.lineWidth = 2; last.setLineDash([3, 2]); last.stroke();"
+    )
+    return Page(script(body))
+
+
+@case(
+    "Canvas 2D strokes (M19 step 2, ADR 0052): NaN and infinite arguments to the line "
+    "members, setLineDash, strokeRect, the path calls and the transform before stroke(), a "
+    "singular transform, and stroke(null) (a TypeError)",
+    swb_args=JS,
+    expect_log="canvas done",
+)
+def canvas_stroke_bad_numbers() -> Page:
+    body = (
+        "const bad = [NaN, Infinity, -Infinity, -1, 0, 1e308, -1e308, 5e-324];"
+        "let errors = 0;"
+        "for (let i = 0; i < 20000; i++) {"
+        " const a = bad[i % bad.length], b = bad[(i * 3 + 1) % bad.length];"
+        " ctx.lineWidth = a; ctx.miterLimit = b; ctx.lineDashOffset = a;"
+        " try { ctx.setLineDash([a, b, 1]); } catch (e) { errors++; }"
+        " ctx.setTransform(a, 0, 0, b, a, b);"
+        " ctx.beginPath(); ctx.moveTo(a, 5); ctx.lineTo(50, b); ctx.arc(a, b, 3, a, b);"
+        " ctx.stroke(); ctx.strokeRect(a, b, a, b); ctx.strokeRect(5, 5, a, 50);"
+        " ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.scale(0, a); ctx.stroke();"
+        " ctx.resetTransform();"
+        " try { ctx.stroke(null); } catch (e) { errors++; } }"
+    )
+    return Page(script(body, "errors"))

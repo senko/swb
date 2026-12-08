@@ -4,6 +4,24 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-08: M19 step 2, Canvas 2D strokes
+
+- swb's own stroker (ADR 0052): convex polygons filled once as a
+  non-zero union, Chromium's hairlines for device widths up to 1, dashes,
+  the miter cutoff in float32, and the line members of the API. The
+  game's script now runs through its boot.
+- The first session left the game's curves up to 152 levels off at edge
+  pixels (the works item allows 81). The review sent it back: step 2b
+  keeps the curves in the path next to their polygons and cuts them again
+  for the stroke. Now all the game's curve keys but one are within 81.
+- Learned: Chromium's dash ends on curves follow a polygon of 8 times a
+  power of two sides per turn; `isPointInStroke` in a probe measures such
+  geometry without pixels. A test bound taken from swb's own output must
+  bound the number of differing pixels too, not only the largest
+  difference.
+- Next: step 3, the interface (`radial-gradient()`, `ch`, the shadow of
+  a translucent box).
+
 ## 2026-12-08: M19 plan and step 1, fixtures and Chromium's answers
 
 - The owner started M19 (target 13, the strategy game) and confirmed the

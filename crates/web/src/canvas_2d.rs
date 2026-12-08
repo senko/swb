@@ -30,8 +30,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use swb_canvas::{
-    Canvas, Composite, Family, FillRule, FillStyle, FontSpec, Gradient, GradientRef, Matrix,
-    Quality, Slant, TextAlign, TextBaseline, TextDirection,
+    Canvas, Composite, Family, FillRule, FillStyle, FontSpec, Gradient, GradientRef, LineCap,
+    LineJoin, Matrix, Quality, Slant, TextAlign, TextBaseline, TextDirection,
 };
 use swb_dom::{NodeId, QualName, ns};
 use swb_js::{Gc, GenericData, NativeCall, NativeReturn, Object, Runtime, Tracer, Value, VmResult};
@@ -41,9 +41,10 @@ use swb_style::Color;
 use crate::bindings::{self as b, Context, Cx, Exception, Platform};
 use crate::generated as g;
 use crate::generated::types::{
-    CanvasColorType, CanvasDirection, CanvasFillRule, CanvasRenderingContext2DSettings,
-    CanvasTextAlign, CanvasTextBaseline, CanvasToneMapping, CanvasToneMappingMode, DOMMatrix2DInit,
-    ImageDataSettings, ImageSmoothingQuality, PredefinedColorSpace,
+    CanvasColorType, CanvasDirection, CanvasFillRule, CanvasLineCap, CanvasLineJoin,
+    CanvasRenderingContext2DSettings, CanvasTextAlign, CanvasTextBaseline, CanvasToneMapping,
+    CanvasToneMappingMode, DOMMatrix2DInit, ImageDataSettings, ImageSmoothingQuality,
+    PredefinedColorSpace,
 };
 use crate::state::{Slot, WebState, dom, engine_mut, set_side_object, side_object};
 
@@ -276,15 +277,40 @@ fn style_value(rt: &Runtime, value: Value) -> StyleValue {
     StyleValue::Other(value)
 }
 
-/// The setter of `fillStyle` (HTML: a string that parses as a color sets
-/// it; anything else is ignored). The common case allocates nothing: a hex
-/// color is read from the string's bytes, another short string from the
-/// context's cache.
-fn set_fill_style(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
+/// Which of the two styles of the state: `fillStyle` or `strokeStyle`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Which {
+    Fill,
+    Stroke,
+}
+
+impl Which {
+    /// The member's name.
+    fn name(self) -> &'static str {
+        match self {
+            Which::Fill => "fillStyle",
+            Which::Stroke => "strokeStyle",
+        }
+    }
+
+    /// The style in the drawing state.
+    fn style(self, state: &mut swb_canvas::DrawState) -> &mut FillStyle {
+        match self {
+            Which::Fill => &mut state.fill,
+            Which::Stroke => &mut state.stroke,
+        }
+    }
+}
+
+/// The setter of `fillStyle` and `strokeStyle` (HTML: a string that parses
+/// as a color sets it; anything else is ignored). The common case allocates
+/// nothing: a hex color is read from the string's bytes, another short
+/// string from the context's cache.
+fn set_style(rt: &mut Runtime, call: &NativeCall, which: Which) -> VmResult<NativeReturn> {
     b::glue::run(
         rt,
         call,
-        Context::Setter("CanvasRenderingContext2D", "fillStyle"),
+        Context::Setter("CanvasRenderingContext2D", which.name()),
         g::DOM_EXCEPTION,
         |rt| {
             let this = b::glue::this_platform(rt, call, g::CANVAS_RENDERING_CONTEXT2_D)?;
@@ -292,7 +318,7 @@ fn set_fill_style(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn>
             if let Value::Object(object) = value
                 && rt.implements(value, g::CANVAS_GRADIENT)
             {
-                set_gradient_style(rt, this, object)?;
+                set_gradient_style(rt, this, object, which)?;
                 return Ok(Value::Undefined);
             }
             let color = match style_value(rt, value) {
@@ -316,23 +342,24 @@ fn set_fill_style(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn>
             };
             let element = data_of(rt, this)?.element;
             let fill = fill_of(rt, element, color)?;
-            with_canvas(rt, this, |canvas| canvas.state_mut().fill = fill)?;
+            with_canvas(rt, this, |canvas| *which.style(canvas.state_mut()) = fill)?;
             Ok(Value::Undefined)
         },
     )
 }
 
-/// The getter of `fillStyle`: `#rrggbb` for an opaque color, else
-/// `rgba(...)`, or the CSS form of a wide color.
-fn fill_style(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
+/// The getter of `fillStyle` and `strokeStyle`: `#rrggbb` for an opaque
+/// color, else `rgba(...)`, or the CSS form of a wide color; the object of a
+/// gradient.
+fn style(rt: &mut Runtime, call: &NativeCall, which: Which) -> VmResult<NativeReturn> {
     b::glue::run(
         rt,
         call,
-        Context::Getter("CanvasRenderingContext2D", "fillStyle"),
+        Context::Getter("CanvasRenderingContext2D", which.name()),
         g::DOM_EXCEPTION,
         |rt| {
             let this = b::glue::this_platform(rt, call, g::CANVAS_RENDERING_CONTEXT2_D)?;
-            let fill = with_canvas(rt, this, |canvas| canvas.state().fill.clone())?;
+            let fill = with_canvas(rt, this, |canvas| which.style(canvas.state_mut()).clone())?;
             if let Some(gradient) = &fill.gradient
                 && let Some(object) = data_of(rt, this)?.gradients.get(&gradient.id())
             {
@@ -361,16 +388,21 @@ fn gradient_of(rt: &Runtime, object: Gc<Object>) -> Option<Rc<Gradient>> {
         .map(|data| Rc::clone(&data.gradient))
 }
 
-/// `fillStyle = gradient`: the state holds the gradient, the context
-/// remembers the object for the getter.
-fn set_gradient_style(rt: &mut Runtime, this: Platform, object: Gc<Object>) -> b::Result<()> {
+/// `fillStyle = gradient` (or `strokeStyle`): the state holds the gradient,
+/// the context remembers the object for the getter.
+fn set_gradient_style(
+    rt: &mut Runtime,
+    this: Platform,
+    object: Gc<Object>,
+    which: Which,
+) -> b::Result<()> {
     let Some(gradient) = gradient_of(rt, object) else {
         return Err(b::glue::illegal_invocation());
     };
     let reference = GradientRef(gradient);
     let id = reference.id();
     with_canvas(rt, this, |canvas| {
-        let fill = &mut canvas.state_mut().fill;
+        let fill = which.style(canvas.state_mut());
         fill.gradient = Some(reference);
         fill.text = None;
     })?;
@@ -846,14 +878,37 @@ fn fill_text(
 
 // ----- strokes and toDataURL -----
 
-/// `stroke()` and `strokeText()` draw nothing: M18 has no stroker, and a
-/// script (the AWS WAF fingerprint of Ars Technica) that calls them must not
-/// fail. One warning per process.
-fn warn_no_strokes(method: &str) {
+/// `strokeText()` draws nothing: swb strokes no text (M19 step 2 strokes
+/// paths only), and a script (the AWS WAF fingerprint of Ars Technica) that
+/// calls it must not fail. One warning per process.
+fn warn_no_stroke_text() {
     static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-        log::warn!("canvas {method}(): swb has no strokes yet; it draws nothing");
+        log::warn!("canvas strokeText(): swb strokes no text; it draws nothing");
     }
+}
+
+/// `stroke()`: the current path in the stroke style (ADR 0052). A call with
+/// an argument is the standard's `stroke(Path2D)`, whose argument swb cannot
+/// convert (no `Path2D`): the `TypeError` of that conversion, as Chromium
+/// gives it for `stroke(null)`.
+fn stroke(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
+    b::glue::run(
+        rt,
+        call,
+        Context::Operation("CanvasRenderingContext2D", "stroke"),
+        g::DOM_EXCEPTION,
+        |rt| {
+            let this = b::glue::this_platform(rt, call, g::CANVAS_RENDERING_CONTEXT2_D)?;
+            if call.argc() > 0 {
+                return Err(Exception::type_error(
+                    "parameter 1 is not of type 'Path2D'.",
+                ));
+            }
+            with_canvas(rt, this, Canvas::stroke)?;
+            Ok(Value::Undefined)
+        },
+    )
 }
 
 /// `toDataURL()` of the canvas element `node`: `data:,` for a canvas of size
@@ -998,11 +1053,98 @@ impl g::canvas_rendering_context2_d::CanvasRenderingContext2DImpl for WebState {
     }
 
     fn fill_style(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
-        fill_style(rt, call)
+        style(rt, call, Which::Fill)
     }
 
     fn set_fill_style(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
-        set_fill_style(rt, call)
+        set_style(rt, call, Which::Fill)
+    }
+
+    fn stroke_style(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
+        style(rt, call, Which::Stroke)
+    }
+
+    fn set_stroke_style(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
+        set_style(rt, call, Which::Stroke)
+    }
+
+    // ----- line styles -----
+
+    fn line_width(cx: &mut Cx<'_>, this: Platform) -> b::Result<f64> {
+        with_canvas(cx.rt, this, |c| c.state().line.width())
+    }
+
+    fn set_line_width(cx: &mut Cx<'_>, this: Platform, value: f64) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| c.state_mut().line.set_width(value))
+    }
+
+    fn line_cap(cx: &mut Cx<'_>, this: Platform) -> b::Result<CanvasLineCap> {
+        with_canvas(cx.rt, this, |c| match c.state().line.cap {
+            LineCap::Butt => CanvasLineCap::Butt,
+            LineCap::Round => CanvasLineCap::Round,
+            LineCap::Square => CanvasLineCap::Square,
+        })
+    }
+
+    fn set_line_cap(cx: &mut Cx<'_>, this: Platform, value: CanvasLineCap) -> b::Result<()> {
+        let cap = match value {
+            CanvasLineCap::Butt => LineCap::Butt,
+            CanvasLineCap::Round => LineCap::Round,
+            CanvasLineCap::Square => LineCap::Square,
+        };
+        with_canvas(cx.rt, this, |c| c.state_mut().line.cap = cap)
+    }
+
+    fn line_join(cx: &mut Cx<'_>, this: Platform) -> b::Result<CanvasLineJoin> {
+        with_canvas(cx.rt, this, |c| match c.state().line.join {
+            LineJoin::Miter => CanvasLineJoin::Miter,
+            LineJoin::Round => CanvasLineJoin::Round,
+            LineJoin::Bevel => CanvasLineJoin::Bevel,
+        })
+    }
+
+    fn set_line_join(cx: &mut Cx<'_>, this: Platform, value: CanvasLineJoin) -> b::Result<()> {
+        let join = match value {
+            CanvasLineJoin::Miter => LineJoin::Miter,
+            CanvasLineJoin::Round => LineJoin::Round,
+            CanvasLineJoin::Bevel => LineJoin::Bevel,
+        };
+        with_canvas(cx.rt, this, |c| c.state_mut().line.join = join)
+    }
+
+    fn miter_limit(cx: &mut Cx<'_>, this: Platform) -> b::Result<f64> {
+        with_canvas(cx.rt, this, |c| c.state().line.miter_limit())
+    }
+
+    fn set_miter_limit(cx: &mut Cx<'_>, this: Platform, value: f64) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| c.state_mut().line.set_miter_limit(value))
+    }
+
+    fn line_dash_offset(cx: &mut Cx<'_>, this: Platform) -> b::Result<f64> {
+        with_canvas(cx.rt, this, |c| c.state().line.dash_offset())
+    }
+
+    fn set_line_dash_offset(cx: &mut Cx<'_>, this: Platform, value: f64) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| c.state_mut().line.set_dash_offset(value))
+    }
+
+    fn set_line_dash(cx: &mut Cx<'_>, this: Platform, segments: Vec<f64>) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| c.set_line_dash(&segments))
+    }
+
+    fn get_line_dash(cx: &mut Cx<'_>, this: Platform) -> b::Result<Vec<f64>> {
+        with_canvas(cx.rt, this, |c| c.state().line.dash().to_vec())
+    }
+
+    fn stroke_rect(
+        cx: &mut Cx<'_>,
+        this: Platform,
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+    ) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| c.stroke_rect(x, y, w, h))
     }
 
     fn get_context_attributes(
@@ -1283,14 +1425,12 @@ impl g::canvas_rendering_context2_d::CanvasRenderingContext2DImpl for WebState {
         max_width: Option<f64>,
     ) -> b::Result<()> {
         let _ = (cx, this, text, x, y, max_width);
-        warn_no_strokes("strokeText");
+        warn_no_stroke_text();
         Ok(())
     }
 
-    fn stroke(cx: &mut Cx<'_>, this: Platform) -> b::Result<()> {
-        let _ = (cx, this);
-        warn_no_strokes("stroke");
-        Ok(())
+    fn stroke(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
+        stroke(rt, call)
     }
 
     fn close_path(cx: &mut Cx<'_>, this: Platform) -> b::Result<()> {

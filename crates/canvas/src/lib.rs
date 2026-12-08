@@ -15,6 +15,9 @@
 //! - `coverage`: the coverage of the pixels by a rectangle.
 //! - `path`, `raster`: the current path and the coverage of a filled path.
 //! - `paths`: the path methods of the context (`fill`, `clip`, `isPointInPath`).
+//! - `stroke`, `hairline`, `strokes`: the line styles, the outline of a
+//!   stroke, the strokes of device width up to one pixel, and `stroke()` and
+//!   `strokeRect()` (ADR 0052).
 //! - `clip`: the clipping region.
 //! - `gradient`: `CanvasGradient`.
 //! - `image`: `drawImage`, `getImageData` and `putImageData`.
@@ -39,12 +42,15 @@ mod composite;
 mod coverage;
 mod document;
 mod gradient;
+mod hairline;
 mod image;
 mod matrix;
 mod path;
 mod paths;
 mod png;
 mod raster;
+mod stroke;
+mod strokes;
 mod text;
 
 use std::rc::Rc;
@@ -57,6 +63,7 @@ pub use image::ImageSource;
 pub use matrix::Matrix;
 pub use paths::NegativeRadius;
 pub use raster::FillRule;
+pub use stroke::{LineCap, LineJoin, LineStyle, MAX_DASH_ENTRIES};
 pub use text::{Family, FontSpec, Slant, TextAlign, TextBaseline, TextDirection, TextState};
 pub use tiny_skia::Pixmap;
 
@@ -155,11 +162,18 @@ pub struct DrawState {
     clip: Option<ClipRef>,
     /// `font`, `textAlign`, `textBaseline` and `direction` (step 4).
     pub text: TextState,
+    /// `strokeStyle` (M19 step 2).
+    pub stroke: FillStyle,
+    /// `lineWidth`, `lineCap`, `lineJoin`, `miterLimit`, the dash list and
+    /// `lineDashOffset` (M19 step 2).
+    pub line: LineStyle,
 }
 
 impl Default for DrawState {
     fn default() -> DrawState {
         DrawState {
+            stroke: FillStyle::default(),
+            line: LineStyle::default(),
             fill: FillStyle::default(),
             global_alpha: 1.0,
             composite: Composite::SourceOver,
@@ -423,9 +437,18 @@ impl Canvas {
     /// Composites `shape` in the fill style (a color or a gradient) with the
     /// global alpha and the composite operation of the state.
     fn fill_shape(&mut self, shape: &Shape) {
+        let style = self.state.fill.clone();
+        self.paint_shape(shape, &style, 256);
+    }
+
+    /// Composites `shape` in `style` (the fill or the stroke style) with the
+    /// global alpha and the composite operation of the state. `alpha_scale`
+    /// (out of 256) scales the alpha of a color, after the global alpha
+    /// (the width of a hairline); a gradient's coverage instead.
+    fn paint_shape(&mut self, shape: &Shape, style: &FillStyle, alpha_scale: u32) {
         let op = self.state.composite;
         let ga = self.state.global_alpha;
-        if let Some(gradient) = self.state.fill.gradient.clone() {
+        if let Some(gradient) = style.gradient.clone() {
             let Some(inverse) = self.state.transform.inverse() else {
                 return;
             };
@@ -442,10 +465,15 @@ impl Canvas {
             let (cx0, cy0, cx1, cy1) = self.clip_bounds();
             let pixels = area(sx0.max(cx0), sy0.max(cy0), sx1.min(cx1), sy1.min(cy1));
             let sources = paint.sources(ga, op.uses_float(), pixels);
-            self.draw(shape, op, paint.weight(), 255, |x, y| sources.at(x, y));
+            let mask = u8::try_from((alpha_scale * 255) >> 8).unwrap_or(u8::MAX);
+            self.draw(shape, op, paint.weight(), mask, |x, y| sources.at(x, y));
             return;
         }
-        let src = Source::new(self.state.fill.color, ga);
+        let src = if alpha_scale >= 256 {
+            Source::new(style.color, ga)
+        } else {
+            Source::scaled(style.color, ga, alpha_scale)
+        };
         // The game's form: whole pixels of an opaque color, source-over,
         // without a clip or inside a clip of whole pixels.
         if op == Composite::SourceOver

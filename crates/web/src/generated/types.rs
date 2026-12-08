@@ -4635,6 +4635,76 @@ impl ImageSmoothingQuality {
     }
 }
 
+/// The enumeration `CanvasLineCap`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanvasLineCap {
+    /// `"butt"`.
+    Butt,
+    /// `"round"`.
+    Round,
+    /// `"square"`.
+    Square,
+}
+
+impl CanvasLineCap {
+    /// The values in order.
+    pub const VALUES: [&'static str; 3] = ["butt", "round", "square"];
+
+    /// The value as a string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CanvasLineCap::Butt => "butt",
+            CanvasLineCap::Round => "round",
+            CanvasLineCap::Square => "square",
+        }
+    }
+
+    /// Converts a JavaScript value (Web IDL §3.2.18).
+    pub fn from_js(rt: &mut swb_js::Runtime, value: swb_js::Value) -> b::Result<CanvasLineCap> {
+        let index = b::convert::enumeration(rt, value, &CanvasLineCap::VALUES, "CanvasLineCap")?;
+        Ok(match index {
+            0 => CanvasLineCap::Butt,
+            1 => CanvasLineCap::Round,
+            _ => CanvasLineCap::Square,
+        })
+    }
+}
+
+/// The enumeration `CanvasLineJoin`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanvasLineJoin {
+    /// `"round"`.
+    Round,
+    /// `"bevel"`.
+    Bevel,
+    /// `"miter"`.
+    Miter,
+}
+
+impl CanvasLineJoin {
+    /// The values in order.
+    pub const VALUES: [&'static str; 3] = ["round", "bevel", "miter"];
+
+    /// The value as a string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CanvasLineJoin::Round => "round",
+            CanvasLineJoin::Bevel => "bevel",
+            CanvasLineJoin::Miter => "miter",
+        }
+    }
+
+    /// Converts a JavaScript value (Web IDL §3.2.18).
+    pub fn from_js(rt: &mut swb_js::Runtime, value: swb_js::Value) -> b::Result<CanvasLineJoin> {
+        let index = b::convert::enumeration(rt, value, &CanvasLineJoin::VALUES, "CanvasLineJoin")?;
+        Ok(match index {
+            0 => CanvasLineJoin::Round,
+            1 => CanvasLineJoin::Bevel,
+            _ => CanvasLineJoin::Miter,
+        })
+    }
+}
+
 /// The enumeration `CanvasTextAlign`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CanvasTextAlign {

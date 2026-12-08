@@ -502,7 +502,9 @@ measured (the cases `path-*`, `gradient-*`, `composite-clip-and-restrict-to-sour
   error of linear interpolation, `h^2 / 8 * max |B''|`, numerical analysis);
   a cubic one with `3 M / (4 n^2) <= 0.2`, `M` the larger second difference
   of its control points. At most 4,096 steps. The vertices lie on the
-  curve (the polygon is inscribed). Only two numbers come from Chromium's
+  curve (the polygon is inscribed). Since M19 step 2b the path also keeps
+  each curve next to its polygon; strokes cut it again (ADR 0052 section 2),
+  fills use the polygon. Only two numbers come from Chromium's
   answers: the tolerance 0.2 (the sagitta of 16 sides at radius 10) and the
   minimum of 4 steps per quarter turn (the circles of radius 3.5 to 10 are
   polygons of 16 sides). Fits that were tried and dropped: a larger or
@@ -796,6 +798,8 @@ cases `font-*` and `text-*` of `tools/probes/canvas-2d.json`).
   `fillText`, and with the members missing its promise threw a `TypeError`
   that Chromium does not have. M18 has no stroker; a real one is the work of
   M19 (the backlog). `measureText` is not in M18 (the game does not use it).
+  Since M19 step 2, `stroke()`, `strokeRect`, `strokeStyle` and the line styles
+  draw (ADR 0052); `strokeText()` still draws nothing.
 - **Hostile cases** (module `canvas`): `canvas-text-megabyte` (a text of
   1,000,000 characters, 3 alignments, a rotation: 0.65 s), `canvas-text-huge-font`
   (sizes of 1e6 and 1e300 px, huge scales, 5,000 calls: 0.3 s),
@@ -915,7 +919,8 @@ did not cause it; the case's limit is 1,100 MiB now.
   are scaled by `c + 1`); the tests compare within 1 (`LIST_TOLERANCES`);
   `small-caps` is parsed and not drawn; no `measureText`, `letterSpacing`,
   `fontKerning`, `textRendering`, `wordSpacing`, `fontStretch`,
-  `fontVariantCaps`, `lang`; `stroke()` and `strokeText()` draw nothing;
+  `fontVariantCaps`, `lang`; `strokeText()` draws nothing (`stroke()` draws
+  since M19 step 2, ADR 0052);
   `toDataURL` gives PNG for every type; `document.fonts` has no events and no
   `FontFace` constructor; `document.fonts.length` and `document.fonts[i]` exist
   (Chromium has neither; the value iterator needs the indexed getter); a
@@ -931,8 +936,8 @@ did not cause it; the case's limit is 1,100 MiB now.
   cutting of cubic and quadratic curves is the textbook bound and not
   measured; the minimum of 16 sides and the tolerance are fitted to the
   circles and ellipses of the probe only (radius 0.5 to 10); `Path2D`,
-  `roundRect`, strokes, `isPointInStroke`
-  and `createPattern` do not exist; a path under a singular matrix adds
+  `roundRect`, `isPointInStroke`
+  and `createPattern` do not exist (strokes: ADR 0052, M19 step 2); a path under a singular matrix adds
   nothing (Chromium's rule for `arc` and the curves is not measured); a path
   keeps at most 2 Mi points.
 - Gradients (step 3): a fill of 4,096 pixels or more quantizes the offset to

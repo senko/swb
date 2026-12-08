@@ -1,0 +1,30 @@
+{
+ "viewport": [
+  800,
+  600
+ ],
+ "javascript": true,
+ "time_zone": "Europe/Zagreb",
+ "cases": [
+  {
+   "name": "dash-ends-on-circles",
+   "html": "<!DOCTYPE html><meta charset=utf-8><script>\nconst mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c.getContext('2d')};\nconst rnd=v=>Math.round(v*1e4)/1e4;\nwindow.R=(()=>{\nconst out={};\nconst c=mk(600,600);\nconst end=(r,L,draw,at)=>{c.beginPath();draw(c);c.setLineDash([L,1e6]);let lo=0,hi=1;for(let i=0;i<40;i++){const m=(lo+hi)/2;const [x,y]=at(m);if(c.isPointInStroke(x,y))lo=m;else hi=m}return lo};\nfor(const r of [3,5,8,9,10,12,14,16,18,20,24,30,40,60,100,150]){\n const cx=300,cy=300,per=2*Math.PI*r;c.lineWidth=2;\n const draw=k=>k.arc(cx,cy,r,0,2*Math.PI);\n const at=t=>[cx+r*Math.cos(2*Math.PI*t),cy+r*Math.sin(2*Math.PI*t)];\n const ls=[];for(let L=0.5;L<per-0.5;L+=Math.max(0.5,per/160))ls.push(L);\n out['circle_r'+r]=ls.map(L=>rnd(end(r,L,draw,at)*per-L));\n}\nfor(const rx of [10,16,24,30]){\n const ry=rx*0.48,cx=300,cy=300;c.lineWidth=1.6;\n const draw=k=>k.ellipse(cx,cy,rx,ry,0,0,2*Math.PI);\n const at=t=>[cx+rx*Math.cos(2*Math.PI*t),cy+ry*Math.sin(2*Math.PI*t)];\n const N=4096,len=[0];for(let i=1;i<=N;i++){const a=2*Math.PI*(i-1)/N,b=2*Math.PI*i/N;len.push(len[i-1]+Math.hypot(rx*(Math.cos(b)-Math.cos(a)),ry*(Math.sin(b)-Math.sin(a))))}\n const arcLen=t=>{const f=t*N,i=Math.min(N-1,Math.floor(f));return len[i]+(len[i+1]-len[i])*(f-i)};\n const per=len[N];const ls=[];for(let L=0.5;L<per-0.5;L+=per/160)ls.push(L);\n out['ellipse_rx'+rx]=[rnd(per)].concat(ls.map(L=>rnd(arcLen(end(rx,L,draw,at))-L)));\n}\nreturn out;})();</script>",
+   "measure": [
+    {
+     "js": "R"
+    }
+   ],
+   "javascript": true
+  },
+  {
+   "name": "stroke-edges-of-circles",
+   "html": "<!DOCTYPE html><meta charset=utf-8><script>\nconst mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c.getContext('2d')};\nconst rnd=v=>Math.round(v*1e4)/1e4;\nwindow.R=(()=>{\nconst out={};\nconst c=mk(600,600);\nconst edge=(cx,cy,t,from,to)=>{let lo=from,hi=to;for(let i=0;i<40;i++){const m=(lo+hi)/2;if(c.isPointInStroke(cx+m*Math.cos(t),cy+m*Math.sin(t)))lo=m;else hi=m}return lo};\nfor(const [r,w] of [[3,3],[5,3],[9,1.7],[9,3],[12,1.7],[12,3],[16,1.7],[16,3],[20,1.7],[20,3],[20,9],[30,2],[30,3],[60,3],[100,3]]){\n const cx=300,cy=300;c.lineWidth=w;c.setLineDash([]);c.beginPath();c.arc(cx,cy,r,0,2*Math.PI);\n const ts=[];for(let i=0;i<256;i++)ts.push(2*Math.PI*i/256);\n out['outer_r'+r+'_w'+w]=ts.map(t=>rnd(edge(cx,cy,t,r,r+w)-(r+w/2)));\n if(r>w)out['inner_r'+r+'_w'+w]=ts.map(t=>rnd((r-w/2)-edge(cx,cy,t,r,r-w)));\n}\nreturn out;})();</script>",
+   "measure": [
+    {
+     "js": "R"
+    }
+   ],
+   "javascript": true
+  }
+ ]
+}

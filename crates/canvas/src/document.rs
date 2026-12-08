@@ -32,6 +32,8 @@ struct Inner {
     degraded_warned: Cell<bool>,
     /// True once a path fill or clip that the budget skipped was logged.
     skipped_warned: Cell<bool>,
+    /// True once a `setLineDash` list that was ignored was logged.
+    dash_warned: Cell<bool>,
 }
 
 impl Default for DocumentCanvasState {
@@ -58,7 +60,21 @@ impl DocumentCanvasState {
             warned: Cell::new(false),
             degraded_warned: Cell::new(false),
             skipped_warned: Cell::new(false),
+            dash_warned: Cell::new(false),
         }))
+    }
+
+    /// Logs a warning the first time for the document that a dash list of
+    /// `entries` entries was ignored (later ones are logged at debug level).
+    pub(crate) fn note_dash_ignored(&self, entries: usize) {
+        if self.0.dash_warned.replace(true) {
+            log::debug!("a canvas dash list of {entries} entries is ignored");
+        } else {
+            log::warn!(
+                "a canvas dash list of {entries} entries is ignored: it is too long or the \
+                 canvases of the document hold too much memory"
+            );
+        }
     }
 
     /// The bytes that the bitmaps hold now.

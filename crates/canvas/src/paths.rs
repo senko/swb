@@ -57,7 +57,7 @@ impl Canvas {
     /// The point `(x, y)` in device space, or `None` for a call that does
     /// nothing: a number that is not finite, a singular matrix, a result that
     /// is not finite.
-    fn device(&self, x: f64, y: f64) -> Option<Pt> {
+    pub(crate) fn device(&self, x: f64, y: f64) -> Option<Pt> {
         if !(x.is_finite() && y.is_finite()) {
             return None;
         }
@@ -65,13 +65,14 @@ impl Canvas {
         (p.0.is_finite() && p.1.is_finite()).then_some(p)
     }
 
-    /// The gradients that the drawing state and the saved states hold
-    /// ([`GradientRef::id`]).
+    /// The gradients that the drawing state and the saved states hold as
+    /// fill or stroke style ([`GradientRef::id`]).
     pub fn gradient_ids(&self) -> HashSet<usize> {
         self.stack
             .iter()
             .chain(std::iter::once(&self.state))
-            .filter_map(|s| s.fill.gradient.as_ref().map(GradientRef::id))
+            .flat_map(|s| [&s.fill.gradient, &s.stroke.gradient])
+            .filter_map(|g| g.as_ref().map(GradientRef::id))
             .collect()
     }
 
@@ -269,7 +270,7 @@ impl Canvas {
 
     /// The part of the bitmap that a path draw can change: the bitmap inside
     /// the clip's bounds.
-    fn path_region(&self) -> Region {
+    pub(crate) fn path_region(&self) -> Region {
         let (x0, y0, x1, y1) = self.clip_bounds();
         Region { x0, y0, x1, y1 }
     }

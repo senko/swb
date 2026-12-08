@@ -10183,6 +10183,59 @@ the speed of the chunk loop (the cases cannot grow without it), `focus`
 after a click on a button that the click hides, the F-keys in the `key`
 step.
 
+#### Step 2 results (2026-12-08; ADR 0052)
+
+Two `implementer-hard` sessions (2 and 2b, after the review of 2), two
+reviews, and a fix round (2c: the curve data counts against the path's
+point limit, the dash measure only for dashed strokes, small fixes). Canvas 2D strokes with swb's own stroker, written from the
+standard and the probe data (the ADR gives the reason not to use
+tiny-skia's):
+
+- The outline is a set of convex polygons (segments, joins with
+  Chromium's miter cutoff in float32, caps, dots of zero-length subpaths)
+  filled once as a non-zero union by the rasterizer of `fill()`, in the
+  space of the transform at `stroke()` time. Dashes: the offset, the
+  restart per subpath, the join of the last and first dash of a closed
+  subpath, a zero-length dash is a dot.
+- Strokes of device width up to 1 are hairlines (one-pixel lines sampled
+  per column or row, the alpha scaled by the width; byte for byte on the
+  line keys).
+- Curves: the path keeps each curve next to its polygon (fills use the
+  polygon, as in M18); the stroker cuts the curve again: the outline
+  within 0.05 px of the offset curve; hairlines and the measure of dashes
+  on polygons of 8 times a power of two sides per turn, the rule that
+  Chromium's dash ends show (measured with `isPointInStroke` in
+  `tools/probes/canvas-stroke-geometry.json`). A sharp turn inside a curve
+  is a round join. `closePath` on the subpath that `closePath` or `rect()`
+  started draws no dot (new case `stroke-close-degenerate`).
+- The API: `strokeStyle`, `strokeRect`, `lineWidth`, `lineCap`,
+  `lineJoin`, `miterLimit`, `setLineDash`, `getLineDash`,
+  `lineDashOffset` (float32 storage, the ignored values, the save stack,
+  the reset). Dash lists count in the document's canvas memory.
+- Limits: segments and dashes outside the bitmap are skipped, outlines
+  are clipped, more than 1,000,000 visible dashes are drawn solid, a
+  pattern shorter than 1e-5 px or a coordinate past 1e36 draws nothing.
+  A curve kept in the path counts as 6 points against `MAX_POINTS` (its
+  88 bytes), so a path still holds at most 32 MiB. Seven hostile cases of
+  strokes (the slowest: 2,100,000 curves on each of 16 canvases, 4.6 s,
+  824 MiB).
+
+Probe test (`crates/engine/tests/canvas_strokes.rs`, 30 cases, 1,457
+keys): 687 keys equal; 736 within a bound of levels and of differing
+pixels per key, each with a reason (161 within 4 levels, 575 within 81,
+23 above 81); 34 listed departures. All 81 keys of the game's curve
+shapes are within 81 levels (step 2: up to 152) except
+`circle_ring_r10_w3` (93), and there the excess is in the fill part of
+the case (the M18 fill: 93 levels against 62 for the stroke part). The 23 keys above 81: closed hairlines with
+round or square caps (16), a cubic loop, tiny dashes, hairline corners of
+`strokeRect`, the ring, a hairline dot.
+
+The game boots without a script error and its icons render. In three
+cases of `rts-game.json` every state equals Chromium's except `focus`;
+the sampled canvas pixels differ at 83 of 3,660 points by at most 5
+levels; no canvas hash is equal (edge pixels). Cost (release build): a
+stroked circle of radius 12 37 µs, a frame of 200 strokes 2.7 ms.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -10190,6 +10243,37 @@ step.
   sizing; sticky offsets; two float helpers), Skia data and Servo
   (`collapsed_margin.rs`, MPL-2.0); kept with attribution for now
   (ADR 0021).
+
+## Backlog from M19
+
+Canvas 2D strokes (step 2, ADR 0052 "Departures"):
+
+- Closed hairlines with round or square caps: Chromium moves the closing
+  segment by about the cap length; swb's model of it made the closed arcs
+  worse (16 keys above 81 levels). Data: closed polygons with the first
+  segment at several angles and lengths, closed arcs. The game sets
+  `lineCap` back to `butt`.
+- Bézier strokes: no single cut fits both the S curve and the loop
+  (`bezier_loop_w3` 95). Data: the edges of stroked Béziers with
+  `isPointInStroke`, as `stroke-edges-of-circles`. The hairline Bézier
+  rule (a power-of-two step count) rests on one key.
+- Dash ends on curves: Chromium's are within about 0.1 px of the
+  measuring-polygon rule (40 to 76 levels at dash ends).
+- Chromium's coverage of sloped stroke edges (about 3 % thinner at 45
+  degrees, width 3) and of widths just above 1; its round caps; the
+  hairline corners of `strokeRect` below width 1; tiny dashes: no rule
+  found.
+- Small circles (radius below 10) keep the path's 16-sided polygon in the
+  outline; data between radius 10 and 12 would place the bound better.
+- Cost: `canvas-stroke-huge-widths` takes 3.6 s (0.9 s before the curve
+  cut): the arcs of a very wide ring are cut into 4,096 chords (also an
+  infinite width since 2c, which clamps the offset to `MAX_COORDINATE`).
+  The visible part of such a ring is straight: a cap on the offset used
+  for the cut would bring the time back.
+- The stroke of a solid circle costs about 37 µs (radius 12; step 2: 25
+  µs); the dash measure is not the cause (2c). Not profiled.
+- Not implemented: `isPointInStroke`, `strokeText` (draws nothing),
+  `Path2D`, `roundRect`, shadows.
 
 ## Backlog from M18
 
@@ -12755,6 +12839,8 @@ step.
   (`import-call-base-inserted`: two modules in the other order) failed
   once in the full check of fix round 2; passed alone 3 of 3. Again in
   the full check of M18 step 4 in main (passed alone 3 of 3).
+  M19 step 2: `slow_replay.rs` `an_abort_controller_cancels_a_late_fetch`
+  failed once in the implementer's `just check`; passed alone 1 of 1.
   M17 step 4a: `large-message-to-a-frame-in-a-loop-js-on` inactive once in
   the whole hostile set (ok alone, 1.6 s, 679 MiB).
 - `:focus-visible`: in Chromium a Shift key alone sets the keyboard

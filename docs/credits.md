@@ -424,6 +424,23 @@ Format: source, license (for code), what it influenced.
   version of this code (conics cut into quadratic curves with a bit-length
   rule) had the structure of an existing rasterizer's published method and
   was replaced; the code now has no part of it.
+- Xiaolin Wu, "An Efficient Antialiasing Technique", Computer Graphics
+  25(4), SIGGRAPH 1991 — the sampling of the canvas hairlines in
+  `crates/canvas/src/hairline.rs` (ADR 0052 section 3): one sample per
+  pixel column (or row) at the pixel's center, shared by the two nearest
+  pixels by their distance to the line. The rounding of the shares, the
+  1/64 pixel grid, the ends and the caps were fitted to the bytes of
+  Chromium's answers (black-box measurement), not taken from any source
+  code.
+- The curves of canvas strokes in `crates/canvas/src/path.rs` and
+  `stroke/dash.rs` (ADR 0052 sections 2 and 3): the polygons on which the
+  dashes of an arc are measured and on which a hairline arc is drawn have 8
+  times a power of two sides per turn, the fewest within a sagitta (0.5 and
+  0.35 px). The rule was read from Chromium's answers only: the length per
+  turn at which `isPointInStroke` finds a dash's end is that of a polygon of
+  8, 16, 32 or 64 sides (`tools/probes/canvas-stroke-geometry.json`), and the
+  hairline circles of the probe fit 16 and 32 sides; the sagittas are fitted
+  to the radii where the count changes. No source code was read.
 - The ordered dither of canvas gradients in `crates/canvas/src/gradient.rs`
   (ADR 0051 section 14): an 8 x 8 matrix of 64 distinct thresholds (the table
   `DITHER`) and the offset `(64.5 - k) / 64 - 0.5` of a threshold `k`. Both

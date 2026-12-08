@@ -194,11 +194,27 @@ impl Source {
     /// [`Source::new`] that computes the float form only if `float` is true
     /// (the family of `color-dodge` and the non-separable modes reads it).
     pub(crate) fn with_float(rgba: [u8; 4], global_alpha: f64, float: bool) -> Source {
+        Source::scaled_with_float(rgba, global_alpha, 256, float)
+    }
+
+    /// [`Source::new`] with the alpha then scaled by `scale / 256`,
+    /// truncated (the width of a hairline, measured: alpha 153 at width 0.5,
+    /// scale 128, gives 76).
+    pub(crate) fn scaled(rgba: [u8; 4], global_alpha: f64, scale: u32) -> Source {
+        Source::scaled_with_float(rgba, global_alpha, scale, true)
+    }
+
+    fn scaled_with_float(rgba: [u8; 4], global_alpha: f64, scale: u32, float: bool) -> Source {
         let [r, g, b, a] = rgba;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let alpha = ((global_alpha as f32) * f32::from(a) + 0.5)
             .floor()
             .clamp(0.0, 255.0) as u8;
+        let alpha = if scale >= 256 {
+            alpha
+        } else {
+            u8::try_from((u32::from(alpha) * scale) >> 8).unwrap_or(u8::MAX)
+        };
         let premul = [
             crate::color::premultiply(r, alpha),
             crate::color::premultiply(g, alpha),
