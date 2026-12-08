@@ -9491,12 +9491,91 @@ Steps:
    (`FontFaceSet` with `load`, `check` and `ready`) as far as the game and
    the probes need it.
 5. The game in swb (`implementer`): items 1 to 4 and 6 against Chromium's
-   states; the cost of the loading and of a race frame (the bindings of
-   `fillRect` and `fillStyle`, the raster), without interpreter tuning.
+   states; cases with real keys through swb's own input path (the step 1
+   cases send synthetic key events, except `menu-real-keys-to-race`); the
+   cost of the loading and of a race frame (the bindings of `fillRect` and
+   `fillStyle`, the raster), without interpreter tuning.
 6. The GUI (`implementer`): the game loop in the window, the keyboard, the
    scaled canvas per frame; frame rate and CPU against Chromium (measured,
    no goal).
 7. The exit test of the works items, hostile cases, the other targets.
+
+#### Step 1 results (2026-12-07; Chromium 148; method and cases in docs/testing.md, "Probe Canvas 2D and the racing game")
+
+Fixtures: `fixtures/pages/super-on-and-off-road` (JavaScript off: all four
+scores 1.0000, the black canvas; row in `fixtures/scores.json`) and
+`fixtures/js/super-on-and-off-road` (JavaScript on, 22 responses, 500 KB;
+committed with `ATTRIBUTION.md` and the font's `OFL.txt`, named in
+`.gitignore`, entry in `THIRD_PARTY_NOTICES.md`). The capture needed step
+groups (the game asks for `api/records.php` and `api/status.php` after the
+9 s load) and a new tool option, `capture --no-writes`, so that no record
+reaches the game's server. In the high-score table of the fixture the
+players' nicknames are replaced by `PLAYER 01` to `PLAYER 19`.
+
+Probe files (three equal Chromium runs each; answers in
+`crates/engine/tests/data`): `tools/probes/canvas-2d.json` (105 cases, 133
+queries) and `tools/probes/race-game.json` (49 cases, 211 queries), with
+`tools/probes/race-init.js`, the same file in both browsers: frames run only
+on request at exact multiples of 1/60 s, `performance.now` is virtual,
+`Math.random` seeded, `fetch` rejects, no audio or IndexedDB; swb already
+equals Chromium on its `init-script-contract` case. New probe case key
+`query` (`?demo&t=N`). Findings that steps 2 to 7 follow (the full list per
+API is in the step's notes, `out/m18-patches/notes/step1-notes.md`):
+
+- `fillRect` is anti-aliased by coverage (`(0.5,0.5,1,1)` gives four pixels
+  of alpha 64); `clearRect` is not: it rounds its edges to whole pixels (half
+  up) and ignores `globalAlpha` and the composite operation. NaN and infinite
+  arguments of drawing calls draw nothing and throw nothing; wrong argument
+  counts throw TypeError (`drawImage` takes 3, 5, 9 and more than 9); a
+  negative size of `fillRect` or `drawImage` is normalized (no mirror).
+- `fillStyle` getter: `#rrggbb` when opaque, else `rgba(r, g, b, a)` with
+  the alpha rounded to 8 bits and shown with 2 or 3 decimals; invalid
+  strings keep the old value; `currentcolor` is the canvas element's
+  `color`; `color()`, `lab()` and `oklch()` keep their CSS serialization.
+  `globalAlpha` ignores values outside 0..1, NaN and infinity.
+- Storage is premultiplied 8 bit: `rgba(10,20,30,0.002)` reads back as
+  `00000001`; the round trip of `putImageData` and `getImageData` for every
+  alpha is in `imagedata-premultiplied-roundtrip-by-alpha`.
+- 26 composite operations plus `clear` (not `plus-lighter`), with an 8 x 8
+  table of exact bytes per operation; `fillRect` and `drawImage` agree except
+  in 7 non-separable and dodge, burn and soft-light modes. The operations
+  that are not bounded by the source (`source-in`, `copy`, ...) also clear
+  the destination outside the source, within the clip.
+- `drawImage` with smoothing off is nearest neighbour and rounds a
+  fractional destination half up; with smoothing on it is bilinear at the
+  fractional offset; `imageSmoothingQuality` `low`, `medium` and `high` differ
+  when scaling up. A source that is the destination is copied first.
+- `getImageData`, `putImageData`, `createImageData`: the errors
+  (IndexSizeError for a zero size, TypeError for NaN, RangeError for huge
+  sizes without a hang), flipped negative sizes, truncated fractions;
+  `putImageData` ignores alpha, operation, transform and clip.
+- Paths: `clip` is anti-aliased and nests; `arc` and `ellipse` throw
+  IndexSizeError for a negative radius; `fill('bogus')` throws TypeError;
+  `save`/`restore` keep everything but the path; non-finite transform
+  arguments are ignored; a singular matrix draws nothing. Setting `width` or
+  `height`, also to the same value, clears the bitmap and resets all state.
+- Gradients are dithered in Chromium (about ±2 per channel along a row): no
+  exact equality (tests: about 4 per channel); interpolation is not
+  premultiplied; the coordinates are in the transform at fill time.
+- Text: an unloaded web font draws the fallback until `document.fonts.load`
+  resolves (`check` false before, true after); Press Start 2P at 8, 16, 24
+  and 32 px with `textBaseline = 'top'` gives crisp 1-bit glyphs; x is not
+  rounded, y is rounded half up; `maxWidth` compresses.
+- `image-rendering: pixelated; image-rendering: crisp-edges`: both parse,
+  the computed value is the last, both are nearest neighbour (the sample at
+  the centre of each device pixel); `auto` is bilinear. The game's `fit()`
+  gives scale 2.5 at 1280 x 800 and 1280 x 900 (canvas 1200 x 750).
+- The game: loading takes 2 frames of the virtual clock; the title menu
+  starts on TRACK; Enter starts a race on Dust Bowl; the countdown is 180
+  frames; the demo race ends at about 86 s of race time.
+- Limits of the method: keys are synthetic events (one case uses swb's own
+  key path); the game runs without its server answers in the probes
+  (`compare --js` uses them); no fixed key sequence drives a full lap.
+- Baseline (swb d50b6a1): JS off geometry 1.0000, pixels 1.0000; JS on
+  (`compare --js`) geometry 0.6667, pixels 0.4589, two uncaught TypeErrors
+  (`imageSmoothingEnabled` of `null`), `document.fonts` undefined; under
+  `probe --with-swb` 126 of 133 Canvas 2D queries and 206 of 211 game
+  queries differ (the 5 equal ones are `init-script-contract`).
 
 ## Pending decisions
 
@@ -9591,7 +9670,7 @@ Steps:
   clock's ink is 1.0 % to 1.3 % above. When this is fixed, lower
   `INK_TOLERANCE` of `crates/engine/tests/smil.rs` (1.5 %) to about 1 %:
   now it leaves almost no margin above the bias.
-- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone (again in the full check of step 3a in main; passed alone). `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone.
+- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone (again in the full check of step 3a in main, and of M18 step 1 in main; passed alone 3 of 3). `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone.
 - `layout` (M17 step 2, ADR 0050): SVG text departures, in the order of
   the likely need: the text API of `SVGTextContentElement`
   (`getComputedTextLength`, `getNumberOfChars`, `getStartPositionOfChar`,

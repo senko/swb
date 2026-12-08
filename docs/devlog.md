@@ -4,6 +4,27 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-07: M18 step 1, the racing game's fixtures and Chromium probes
+
+- Fixtures of the game with JavaScript off and on, both committed with the
+  author's attribution (owner's permission for this repository) and the
+  font's license. The capture needed step groups for the server answers that
+  the game asks for after its load, and a tool option that blocks every
+  request other than GET, so that no record reached the game's server. The
+  players' nicknames in the recorded high-score table are replaced by
+  placeholders.
+- 105 Canvas 2D probe cases and 49 cases of the game's states, with
+  Chromium's answers (three byte-identical runs). An init script, the same
+  in both browsers, makes the game's canvas a function of the frame count
+  (frames on request at exact multiples of 1/60 s, a virtual
+  `performance.now`, a seeded `Math.random`).
+- Learned from Chromium: `fillRect` is anti-aliased but `clearRect` is not;
+  the bitmap is premultiplied 8 bit (the round trip of every alpha is
+  recorded); gradients are dithered (no exact equality); an unloaded web
+  font draws the fallback until `document.fonts.load` resolves; setting the
+  canvas `width` clears and resets everything.
+- Next: M18 step 2, the Canvas 2D core (ADR 0051).
+
 ## 2026-12-07: M18 plan (the racing game)
 
 - The game draws everything in one 480 x 300 canvas with Canvas 2D, which

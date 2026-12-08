@@ -1,0 +1,4 @@
+[
+  {"name": "title screen", "steps": [{"wait": 12000}]},
+  {"name": "start a race", "steps": [{"key": "Enter"}, {"wait": 6000}]}
+]

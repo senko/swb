@@ -264,10 +264,11 @@ async def in_chromium[T](
             return await run(page, Path(directory))
 
 
-async def load_html(page: Page, path: Path, html: str) -> None:
-    """Writes `html` to `path` and loads that file in `page`."""
+async def load_html(page: Page, path: Path, html: str, query: str = "") -> None:
+    """Writes `html` to `path` and loads that file in `page`, with `query`
+    (`?a=1`, or empty) after the file's URL."""
     path.write_text(html, encoding="utf-8")
-    await page.goto(path.as_uri(), wait_until="load")
+    await page.goto(path.as_uri() + query, wait_until="load")
 
 
 async def scroll_through(page: Page, pause_ms: int = 250, max_steps: int | None = None) -> None:

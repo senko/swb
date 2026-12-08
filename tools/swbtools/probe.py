@@ -656,12 +656,13 @@ async def probe_case(
         if server is None:
             raise ProbeError(f"case {case.name!r}: resources need the case server")
         path, url = _serve_case(case, number, directory, server)
+        url += case.query
         await page.goto(url, wait_until="load")
     else:
         path = directory / f"case-{number}.html"
         _write_case_files(case, directory)
-        await browser.load_html(page, path, case.html)
-        url = path.as_uri()
+        await browser.load_html(page, path, case.html, case.query)
+        url = path.as_uri() + case.query
     await browser.wait_for_fonts(page)
     if not case.animations:
         await browser.stop_animations(page)

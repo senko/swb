@@ -402,6 +402,29 @@ def test_probe_reads_pixels_in_chromium():
     assert result.rows[0].data["area"] == (10.0, 20.0, 10.0, 10.0)
 
 
+def test_query_key_is_a_query_string():
+    assert parse_cases(case_json())[0].query == ""
+    assert parse_cases(case_json(query="?demo&t=5"))[0].query == "?demo&t=5"
+    for bad in ("demo", "?a#b", 5):
+        with pytest.raises(ProbeError, match="query"):
+            parse_cases(case_json(query=bad))
+
+
+@pytest.mark.usefixtures("chromium")
+def test_the_query_key_reaches_the_page_in_chromium():
+    case = Case(
+        "q",
+        "<p>x",
+        (100, 100),
+        (Query("js", "location.search"),),
+        query="?demo&t=5",
+    )
+    (result,) = asyncio.run(
+        in_chromium(lambda page, directory: _probe_all([case], None, 1.0, page, directory))
+    )
+    assert result.rows[0].data["value"] == "?demo&t=5"
+
+
 def test_probe_command_with_a_screenshot():
     command = swb.probe_command(Path("swb"), "file:///p.html", (800, 600), Path("b.json"))
     assert "--screenshot" not in command

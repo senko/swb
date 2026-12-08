@@ -142,8 +142,11 @@ async def chromium_pass(
     pause_ms: int = DEFAULT_PAUSE_MS,
     max_responses: int | None = None,
     hls_all: bool = False,
+    block_writes: bool = False,
 ) -> tuple[str, str]:
-    """Loads `url` in Chromium and records what it fetches. Returns the
+    """Loads `url` in Chromium and records what it fetches. With
+    `block_writes`, a request that is not `GET`, `HEAD` or `OPTIONS` fails
+    and is logged, and the live server never sees it. Returns the
     URL of the first request (with the fragment of `url`) and the Chromium
     version. With `javascript`, scripts run, the scroll has a step limit,
     and the log names the requests that were still pending after the capped
@@ -164,6 +167,7 @@ async def chromium_pass(
             replay_known=replay_known,
             max_responses=max_responses,
             reuse_get=bool(groups),
+            block_writes=block_writes,
         )
         await recorder.attach(context, page)
         tracker = browser.PendingRequests(page)
@@ -204,6 +208,8 @@ async def chromium_pass(
             log.log(level, "status %d: %s %s", status, method, recorded_url)
     if recorder.failed:
         log.warning("%d requests failed: %s", len(recorder.failed), ", ".join(recorder.failed))
+    if recorder.blocked:
+        log.warning("%d writes blocked: %s", len(recorder.blocked), ", ".join(recorder.blocked))
     if recorder.refused:
         log.warning("%d requests refused (limit): %s", len(recorder.refused), recorder.refused[:5])
     if recorder.reused:
@@ -237,8 +243,11 @@ def capture(
     max_responses: int | None = None,
     pause_ms: int = DEFAULT_PAUSE_MS,
     hls_all: bool = False,
+    block_writes: bool = False,
 ) -> int:
-    """Runs the capture. `with_swb=None` means: use swb if it exists, but not
+    """Runs the capture. `block_writes` (`--no-writes`) fails every request
+    that is not `GET`, `HEAD` or `OPTIONS` in the first Chromium pass.
+    `with_swb=None` means: use swb if it exists, but not
     for a JavaScript capture (swb runs no scripts yet). `steps` (a steps
     file, JavaScript captures only) makes the page run the step groups after
     the load, and the fixture gets their responses too; then
@@ -279,7 +288,16 @@ def capture(
     fixture = Fixture(directory)
     first_url, version = asyncio.run(
         chromium_pass(
-            fixture, url, False, system_fonts, javascript, groups, pause_ms, max_responses, hls_all
+            fixture,
+            url,
+            False,
+            system_fonts,
+            javascript,
+            groups,
+            pause_ms,
+            max_responses,
+            hls_all=hls_all,
+            block_writes=block_writes,
         )
     )
     captured = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")

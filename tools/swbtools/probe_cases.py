@@ -108,6 +108,9 @@ class Case:
     now_frozen: bool = False
     """True keeps `Date.now()` at `now` (swb: `--virtual-time`, so the clock
     moves only when a timer is due)."""
+    query: str = ""
+    """The query of the page's URL (`?demo&t=5`), in Chromium and in swb (M18
+    step 1: a game that reads `location.search`); empty or starting with `?`."""
 
 
 @dataclass(frozen=True)
@@ -288,6 +291,9 @@ def _parse_case(
     )
     if now_frozen and now is None:
         raise ProbeError(f"{where}: now_frozen needs now")
+    query = item.get("query", "")
+    if not isinstance(query, str) or (query and not query.startswith("?")) or "#" in query:
+        raise ProbeError(f"{where}: query must be a string that starts with ? (no #)")
     files = _parse_files(item.get("files", {}), where)
     resources = _parse_resources(item.get("resources", {}), where)
     steps = parse_steps(item.get("steps", []), where)
@@ -328,6 +334,7 @@ def _parse_case(
         js_timeout,
         now,
         now_frozen,
+        query,
     )
 
 

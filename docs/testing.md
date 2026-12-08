@@ -562,9 +562,12 @@ above, with these differences:
   sites' scripts, which are commercial code, and the repository is public.
   Exceptions (ground rules, 2026-12-04): the fixtures of the targets whose
   scripts may be committed, each named in `.gitignore` with a `!` line
-  (`senko-clock`; later the racing game, with its attribution, and the
-  strategy game). `substitute` does not apply to it. `reference`, `compare` and the other
-  commands do not see it (they list `fixtures/pages/`).
+  (`senko-clock` and `super-on-and-off-road`, the racing game, with its
+  attribution; later the strategy game). `substitute` does not apply to it.
+  `reference`, `compare` and the other commands do not see it (they list
+  `fixtures/pages/`).
+- `--no-writes` (M18) fails every request that is not `GET`, `HEAD` or
+  `OPTIONS` and logs it: for a page that sends scores to a live server.
 - swb recording is off unless `--with-swb` is given (swb runs no scripts).
 - Scripts can keep the network busy for ever (ads, analytics), and a page can
   grow while the tool scrolls. The scroll stops after 60 steps, the wait for
@@ -1306,6 +1309,10 @@ temporary directory, loaded by navigation.
   `setTimeout` wait (the two browsers would give different values; swb runs
   the cases that are not frozen in virtual time too, as frozen ones). A case
   with its own `now` runs in a context of its own.
+- `query` (case, optional; M18 step 1): `"query": "?demo&t=10"` is added to
+  the page's URL in Chromium and in swb (a page that reads `location.search`;
+  a string that starts with `?` and has no `#`). It works with `html` and
+  `files` cases (a `file:` URL) and with `resources` and `http` cases.
 - `--compact` (a flag of `probe --json`, not a key of the file) writes the
   answers on one line without spaces (the data files of M17 are compact:
   about a quarter of the size).
@@ -1972,6 +1979,109 @@ in `crates/engine/tests/m17_exit.rs`, item 1.
 
 The details that step 3 reproduced are in the roadmap (M17, "Step 1
 results").
+
+### Probe Canvas 2D and the racing game (M18 step 1)
+
+Target 12, the racing game (iso3200.net/super-on-and-off-road/), draws its one
+480 x 300 canvas with Canvas 2D from 17 scripts. This step recorded what
+Chromium 148 does, for steps 2 to 7 of M18. swb had no Canvas 2D then
+(`getContext('2d')` is `null`): every `js` row of the files below differs
+under `--with-swb` until step 2. The JSON files are the source of the cases
+(scratch scripts wrote them once and are not kept); edit them by hand.
+
+Fixtures (the game's author allowed their commit with attribution, ground
+rules 2026-12-07; `ATTRIBUTION.md` in both directories, an entry in
+`THIRD_PARTY_NOTICES.md`):
+
+- `fixtures/pages/super-on-and-off-road` (JavaScript off; the page, the
+  style sheet and the font; reference and a row in `fixtures/scores.json`: all
+  four scores 1.0000, a black canvas as in Chromium).
+- `fixtures/js/super-on-and-off-road` (JavaScript on, named in `.gitignore`):
+  22 responses: the page, the style sheet, the 17 scripts, the font, and the
+  GET answers `api/status.php` and `api/records.php` (the game asks for both on
+  the title screen, after the boot, so a plain capture misses them). Captured with
+  `just capture --js --force --no-writes --steps tools/probes/race-capture-steps.json
+  https://iso3200.net/super-on-and-off-road/ super-on-and-off-road`: the steps wait 12 s on the title
+  screen and press Enter (a race on Dust Bowl starts). `--no-writes` (new,
+  `Recorder(block_writes=True)`) fails every request that is not `GET`, `HEAD`
+  or `OPTIONS` and logs it, so that no record or ghost lap reaches the game's
+  server (the game sends `api/records.php` `POST`s when a race ends or is
+  left after 1 s; none was blocked in the capture). Neither browser asks for the
+  icons in headless mode, so the fixture has none. `_clear` of a recapture
+  keeps `ATTRIBUTION.md` and `OFL.txt`.
+
+| File (cases) | What it measures |
+|---|---|
+| `tools/probes/canvas-2d.json` (105) | The Canvas 2D that the game uses, with its argument forms and the neighbours. The `js` value `R` of a case is an object of named results; a canvas is read with `getImageData` (`P` one pixel, `D` a rectangle as run-length coded `rrggbbaa` words: `ff0000ff*3`, `H` a hash). `fillRect` and `clearRect` (whole, fractional, negative, degenerate, outside); `fillStyle` (89 strings: hex of 3, 4, 6 and 8 digits, `rgb()`, `rgba()`, `hsl()`, `hwb()`, `color()`, `lab()`, `oklch()`, `color-mix()`, names, system colors, 30 invalid ones, and non-strings) with the pixel and the serialization; `globalAlpha`; `globalCompositeOperation` (29 cases: the 26 operations of the spec, one case each, over 8 destinations x 8 sources by a fill, by a `drawImage`, by a `drawImage` at alpha 0.5 and onto a `putImageData` destination; the names and invalid names; the game's layers; the area outside the source shape); `drawImage` (3, 5, 9 arguments; smoothing off and on at scales 0.25 to 4; the quality; fractional destinations; the alpha and the operations; the destination canvas as source; an `<img>` source from a data URL; errors; transforms and clips); `getImageData`, `putImageData` (3 and 7 arguments), `createImageData`, `new ImageData` (the premultiplied round trip for every alpha 0 to 255; forms and errors); paths (`rect`, `moveTo`, `lineTo`, `closePath`, `arc`, `ellipse`, fill rules, `clip`, `save` and `restore`); transforms (`translate`, `rotate`, `scale`, `setTransform`, `transform`, `resetTransform`, `getTransform`) on fills, `drawImage`, text and clips; linear and radial gradients (the game's forms, stops, errors, degenerate cases, transforms, `globalAlpha`); text (`document.fonts` `load`, `check`, `ready`, `status`; `font` strings; the Press Start 2P pixel rows at 8, 16, 24 and 32 px; `textAlign`, `textBaseline`, fractional positions; the fallback fonts); the canvas element (`width` and `height`, `getContext`, the CSS scaling with `image-rendering: pixelated; image-rendering: crisp-edges` at the `fit()` steps of the game for nine window sizes, with `boxes` and `pixels` rows of the element). |
+| `tools/probes/race-game.json` (49) | The case `init-script-contract` (the init script alone: swb already gives Chromium's values for its five queries) and 48 cases of the game itself, from the fixture's files (`files`: the 17 scripts, the font and `tools/probes/race-init.js`, in a flat directory, over `file:`), driven by the method below: the loading screen at 3 frame lengths, the title at 3 to 1,140 frames, 10 menu cases (arrow keys, WASD, the kinds of race, the tracks, the driver name, the high scores, the presentation view, `M`, `N`, `L`), a race from the menu (countdown, GO, 400 frames, pause, restart, quit), `?demo` at frames 1 to 1,418 and `?demo&t=N` for N = 1 to 75 (the finish and the results), the other tracks, `?records`, `?fps`, and 11 driving cases (arrow keys and WASD, steering both ways, braking, reversing, coasting, a false start, a lap of 1,000 frames). Each query records the game's state, the FNV-1a hash of the 480 x 300 canvas and (first, last and every third query) 540 sample points. |
+| `tools/probes/race-init.js` | The init script of the method. |
+| `tools/probes/race-capture-steps.json` | The step groups of the capture. |
+
+Answers: `crates/engine/tests/data/canvas-2d.json` and `race-game.json`
+(compact). Regenerate with
+
+```
+uv run --project tools swbtools probe --json --compact tools/probes/NAME.json > crates/engine/tests/data/NAME.json
+```
+
+Run-to-run variation: none was seen. Three runs of each file, started at the same
+time, gave byte-identical output (the `pixels` rows too).
+
+**The game's states** (`race-game.json`, `race-init.js`). The game advances by
+`requestAnimationFrame` (a step of 1/60 s per accumulated interval), builds
+cars while `performance.now()` is within 3 ms of a frame's start, and boots
+after `document.fonts.load` or 2.5 s. `race-init.js` (a `<script>` before the
+game's, the same file in Chromium and in swb, in the case's `files`) makes the canvas
+a function of the frame count:
+
+- `requestAnimationFrame` only queues; `await __go(n)` runs n frames at the
+  times 1,000 + k * (1000 / 60) ms (`now` of each callback), then lets the
+  microtasks run (12 times `await 0`, so the boot's `await` and the
+  promises of the game run between frames). The real frame loop never runs.
+- `performance.now()` is virtual: the frame's time plus 0.25 ms for each call
+  (`window.__PERF_STEP`, set before the file, changes it: the loading cases use
+  1 and 5 ms), so the game's slices of 3 ms and 20 ms are 12 and 80 calls on
+  any machine.
+- `Math.random` is a seeded generator (the AI drivers, particles and sparks
+  use it), `crypto.randomUUID` gives a fixed value (the driver name of the title
+  comes from it: K. LOPRAIZ), `localStorage` is cleared, `indexedDB` and
+  the Web Audio constructors are `undefined` (no sprite cache and no sound, as in
+  swb; with audio the `Math.random` sequence would differ), and `fetch`
+  rejects at once (the game's calls fail; the page is a `file:` page, so
+  `Status.check` returns at once anyway).
+- `await __run([[frames, ['ArrowUp', 'ArrowLeft']], ...])` presses keys
+  (synthetic `keydown` and `keyup` on the window, which the game listens to)
+  and runs the frames; `__tap(code)` presses for 2 frames and waits 3;
+  `__state()` reads the screen's class name, `sel`, the fade, the track, the
+  race's time and every car's `[human, name, x, y, heading, speed, lap,
+  progress, finished]`, and the number of particles; `__hash()` and `__grid()`
+  read the canvas; `__look()` and `__lookg()` give the state and hash (and the
+  grid).
+- The case has `now` and `now_frozen` (2026-12-07T12:00:00Z; the game reads
+  the date for the winter dress and the sun), the zone Europe/Zagreb, and the new
+  key `query` (`"query": "?demo&t=10"`, the query string of the page in both
+  browsers).
+- A step `{"eval": "__go(60)"}` and a `js` query that returns the promise
+  work in swb too, because everything that waits is a microtask. One case
+  (`menu-real-keys-to-race`) uses real key events (`{"key": "Enter"}`) between
+  `__go` steps, to compare the browsers' own input path.
+- Limit: the case measures what the game draws and does, not the page's network
+  (the fixture's `api/*.php` answers are not used by the probe; the `compare --js`
+  of the fixture uses them). The synthetic key events do not go through
+  swb's input code. A race cannot be driven round a lap by a fixed key
+  sequence that is also meaningful: the drive cases are 100 to 1,000 frames
+  of straight driving, steering and braking, and they end at walls; the state
+  after them is exact (the same in three runs).
+
+**Which Chromium rules the cases show** are in the roadmap (M18, "Step 1
+results"). Where a case shows noise that an implementation can not copy
+exactly: Chromium dithers gradients (the sample row `game_fx_stops` of
+`gradient-linear-rows` has +-2 noise in each channel), and the edge pixels of
+paths and rotated draws come from its rasterizer (a tolerance of a few
+levels).
+
+**Capture options** (M18): `capture --no-writes` as above. The probe key
+`query`, with a test in `tools/tests/test_probe.py`.
 
 ### Media: test files, real files and probes (M14)
 

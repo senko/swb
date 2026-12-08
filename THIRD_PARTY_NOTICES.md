@@ -705,8 +705,25 @@ style sheets and texts of videojs.org. Its main style sheet contains Tailwind
 CSS (MIT, notice in its first line). The thumbnail of the player is replaced
 with a placeholder image; the fixture has no video.
 
+The racing game "Super On-and-Off Road" (`fixtures/pages/super-on-and-off-road`,
+JavaScript off, and `fixtures/js/super-on-and-off-road`, JavaScript on, with
+its 17 scripts and the answers of its server) is the work of its author,
+https://github.com/elkarrde (source: https://iso3200.net/super-on-and-off-road/,
+captured on 2026-12-07). The author gave the owner of swb permission to
+include it in this repository with attribution. The permission covers this
+repository only: the MIT License of swb does not apply to the game's files,
+and they are not in swb binaries. The files `ATTRIBUTION.md` in both
+directories say the same. The font "Press Start 2P" (Copyright 2012 The Press
+Start 2P Project Authors, design by Cody "CodeMan38" Boisclair) is an
+unchanged copy of the WOFF2 file that the site serves, under the SIL Open Font
+License 1.1; the license text is in
+`fixtures/js/super-on-and-off-road/OFL.txt`. In the table of high scores that
+the fixture holds (`api/records.php`) the players' nicknames are replaced by
+placeholders.
+
 Fonts in the fixtures:
 
+- `super-on-and-off-road`: Press Start 2P, see above.
 - `videojs`: IBM Plex Mono (Copyright 2017 IBM Corp.) and Instrument Sans
   (Copyright 2022 The Instrument Sans Project Authors), unchanged copies of the
   WOFF2 files that the site serves, under the SIL Open Font License 1.1, text

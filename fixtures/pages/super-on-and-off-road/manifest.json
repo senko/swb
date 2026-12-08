@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "method": "GET",
+      "url": "https://iso3200.net/super-on-and-off-road/",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/html"
+        ]
+      ],
+      "body": "files/adef230730d6f31c.html"
+    },
+    {
+      "method": "GET",
+      "url": "https://iso3200.net/super-on-and-off-road/css/style.css?v=7702e47d",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/css"
+        ]
+      ],
+      "body": "files/43fb3eba48b81070.css"
+    },
+    {
+      "method": "GET",
+      "url": "https://iso3200.net/super-on-and-off-road/fonts/press-start-2p.woff2?v=92844846",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "font/woff2"
+        ]
+      ],
+      "body": "files/5bd44fee71c38c48.woff2"
+    }
+  ]
+}

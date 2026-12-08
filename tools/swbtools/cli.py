@@ -76,6 +76,7 @@ def cmd_capture(args: argparse.Namespace) -> int:
         args.max_responses,
         args.pause_ms,
         args.hls_all,
+        args.no_writes,
     )
 
 
@@ -495,6 +496,12 @@ def _add_capture(commands: Commands) -> None:
         help="with --js: after the load and the steps, also fetch every URI that the "
         "recorded HLS playlists list (renditions, audio, segments, init segments, keys), "
         "in the same browser context and visit: the URIs of a CDN are signed per visit",
+    )
+    p.add_argument(
+        "--no-writes",
+        action="store_true",
+        help="fail every request that is not GET, HEAD or OPTIONS (a POST of scores or "
+        "records never reaches the live server) and log it; such requests are not recorded",
     )
     p.set_defaults(func=cmd_capture)
 

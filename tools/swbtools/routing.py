@@ -380,6 +380,10 @@ class Recorder(Interceptor):
 
     Chromium gets the same headers as in replay (`served_headers`), so the
     capture and the replay see the same responses.
+
+    With `block_writes`, a request with a method other than `GET`, `HEAD`
+    and `OPTIONS` fails without a fetch: for a page that sends scores or
+    records to a live server (`capture --no-writes`).
     """
 
     def __init__(
@@ -389,12 +393,16 @@ class Recorder(Interceptor):
         replay_known: bool,
         max_responses: int | None = None,
         reuse_get: bool = False,
+        block_writes: bool = False,
     ) -> None:
         super().__init__(fixture)
         self.context = context
         self.replay_known = replay_known
         self.max_responses = max_responses
         self.reuse_get = reuse_get
+        self.block_writes = block_writes
+        self.blocked: list[str] = []
+        """`METHOD URL` of the requests that `block_writes` failed."""
         self.reused = 0
         self._reusable: dict[str, Entry] = {}
         self.recorded: list[str] = []
@@ -415,6 +423,12 @@ class Recorder(Interceptor):
             if entry is not None:
                 await self.fulfill(event, entry, self.fixture.read_body(entry))
                 return
+        if self.block_writes and method not in ("GET", "HEAD", "OPTIONS"):
+            # Never reaches the live server: no record, no entry in the fixture.
+            log.warning("blocked %s %s", method, url)
+            self.blocked.append(f"{method} {url}")
+            await self.fail(event)
+            return
         reusable = self._reusable.get(url) if self.reuse_get and method == "GET" else None
         if reusable is not None:
             self.reused += 1

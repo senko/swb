@@ -201,6 +201,34 @@ def test_the_response_limit_fails_new_requests(tmp_path, site):
 
 
 @pytest.mark.usefixtures("chromium")
+def test_blocked_writes_never_reach_the_server(tmp_path, site, caplog):
+    base, seen = site
+    click = StepGroup("static", ({"click": "#b3"}, {"wait": 100}))
+    fixture = Fixture(tmp_path)
+    asyncio.run(
+        chromium_pass(
+            fixture,
+            f"{base}/",
+            False,
+            True,
+            javascript=True,
+            groups=[*GROUPS, click],
+            pause_ms=50,
+            block_writes=True,
+        )
+    )
+    # The two `POST` clicks failed in the page; the `GET`s went on.
+    assert [m for m, _, _ in seen] == ["GET", "GET"]
+    assert all(key[1] != "POST" for key in fixture.entries)
+    assert "2 writes blocked: POST" in caplog.text
+
+
+def test_no_writes_is_a_capture_option():
+    args = cli.build_parser().parse_args(["capture", "https://a.test/", "a", "--no-writes"])
+    assert args.no_writes is True
+
+
+@pytest.mark.usefixtures("chromium")
 def test_a_failing_group_does_not_stop_the_capture(tmp_path, site, caplog):
     base, seen = site
     groups = [StepGroup("broken", ({"eval": "throw new Error('no such control')"},)), GROUPS[0]]
