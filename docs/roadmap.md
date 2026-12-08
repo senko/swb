@@ -9632,6 +9632,49 @@ API is in the step's notes, `out/m18-patches/notes/step1-notes.md`):
   plus as much of copies that frames hold, plus `getImageData` buffers in
   the script heap); 3 more hostile cases (11 in all, ok).
 
+#### Step 2b results (2026-12-08; ADR 0051 sections 8 and 9)
+
+- `drawImage` of canvases and `<img>` elements in the forms of 3, 5 and 9
+  arguments (`crates/canvas/src/image.rs`): the rectangles (normalized,
+  clipped to the source with the destination scaled to match; non-finite
+  draws nothing); the covered pixels (device edges rounded half up,
+  anti-aliased below a pixel and under a rotation); nearest and bilinear
+  sampling with Chromium's sixteenths (`low` byte-exact at all measured
+  scales); `medium` and `high` (a Mitchell-Netravali filter, B = C = 1/3,
+  exact at scales 2 and 4) for scaling up; `globalAlpha` and the 26
+  composite operations (the `image` tables equal but the one cell of
+  `color-dodge`); a canvas as its own source; the origin-clean flag (an
+  image from `file:` or another origin taints the canvas, and
+  `getImageData` throws SecurityError; a broken image throws
+  InvalidStateError: a new probe case `drawimage-taint` with Chromium's
+  answers); a row copy for the game's sprites. Each draw spends from the
+  work budget (weights per pixel: row copy 1, nearest 2, `low` 3, `medium`
+  4, `high` 12).
+- Cost (release build, 480 x 300): the draws of a race frame's pattern 5.4
+  ms; the 42 sprites 0.07 ms; a full-screen layer with `lighter`,
+  `multiply`, `screen` or `destination-out` 0.9 to 1.0 ms.
+- `canvas-2d.json` (106 cases): every `drawimage-*` key equal but the
+  departures (clips and gradients: step 3; `globalAlpha` on images one level
+  off in some cells; `medium` 5 of 370 pixels; rotated edges). 5 hostile
+  cases, ok. With the game's script the loading screen's tyre draws; the
+  script stops at `fillText` (step 4).
+- Review: one must-fix (security): the origin-clean flag of an image came
+  from its request URL, so a same-origin URL that redirects to another
+  origin left the canvas readable. Fix round: each loaded image records
+  whether its response (after redirects) is cross-origin, once per load
+  (`crates/engine/tests/canvas_taint.rs`); a `drawImage` that would cost more
+  than the work budget has left takes a cheaper filter or is skipped (one
+  call costs at most about 1.1 s; the hostile case starts with a `high`
+  draw: 1.6 s, 3.4 s before); no URL parse per draw of an image. Its delta
+  review found a second must-fix, older than the step: the flag compared the
+  image with the document's URL, not its origin, so a sandboxed frame (an
+  opaque origin) could read its images. Fix round 2: the flag compares the
+  response with the document's origin, and the fetch's opaque tainting (a
+  `no-cors` request that went to another origin at any hop) taints too, so a
+  redirect chain that leaves the origin and returns taints as in the Fetch
+  standard; tests with sandboxed frames, redirect chains, `src` changes,
+  `data:`, `srcset` and `<picture>`.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -9665,6 +9708,17 @@ API is in the step's notes, `out/m18-patches/notes/step1-notes.md`):
   (a new bitmap, black for `{alpha: false}`) is not counted in the budget.
   A transform whose product overflows draws nothing in swb; Chromium's
   result and its `getTransform()` then are not measured (add a probe case).
+- Canvas 2D `drawImage` (M18 step 2b): `globalAlpha` on images is one level
+  off in some cells of `source-over` and four other operations (the data is
+  in the probe case `image_alpha50`; no formula found); the change from
+  nearest to anti-aliased below one pixel is measured at 0.5 and 1.2 only;
+  the choice of `medium` or `high` for a scale up on one axis and down on the
+  other is not measured; rotated image edges (as rotated fills); SVG `<img>`,
+  `<video>`, `ImageBitmap` and `OffscreenCanvas` sources draw nothing or do
+  not exist; images are fetched without CORS, so a cross-origin image with
+  `crossorigin` taints the canvas (Chromium does not when the server
+  allows it); a canvas drawn into itself copies the whole bitmap (the source
+  rectangle and 2 px would do).
 - Tests (M18 step 2a): `common/probe_rows.rs` `pixels_row` rounds the corner
   of an area half away from zero, the probe tool (Python) half to even;
   `canvas_2d.rs` rounds before the call; the helper should round as the tool.
@@ -12109,6 +12163,9 @@ API is in the step's notes, `out/m18-patches/notes/step1-notes.md`):
   `at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in
   `just check` and once in three runs alone (the log of requests had four
   entries); passed 2 of 3 alone; no code of that area changed in the step.
+  M18 step 2b: `probe_net` `module_graph_probe_cases_match_chromium`
+  (`import-call-base-inserted`: two modules in the other order) failed
+  once in the full check of fix round 2; passed alone 3 of 3.
   M17 step 4a: `large-message-to-a-frame-in-a-loop-js-on` inactive once in
   the whole hostile set (ok alone, 1.6 s, 679 MiB).
 - `:focus-visible`: in Chromium a Shift key alone sets the keyboard

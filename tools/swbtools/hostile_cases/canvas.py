@@ -7,6 +7,8 @@ stack keeps 262,144 states. The draws of one task do at most 2^28 pixels of work
 they do nothing. Each page reports with `console.warn` that its script
 reached its end."""
 
+import base64
+
 from swbtools.hostile_cases.core import JS, Page, case, doc
 
 DONE = "console.warn('canvas done ' + {what});"
@@ -226,4 +228,117 @@ def canvas_big_redrawn() -> Page:
             "const cv = document.getElementById('c'), ctx = cv.getContext('2d');"
             f"{body}</script>"
         )
+    )
+
+
+@case(
+    "Canvas 2D drawImage (M18 step 2b): a 1 x 1 canvas scaled to an 8,192 x 8,192 canvas (the "
+    "largest bitmap of 64 Mi pixels) and to a destination of 2e9 x 2e9 px, 60 times in one task "
+    "with the three filter qualities (a draw touches the bitmap at most; the work budget of 2^28 "
+    "units per task counts a pixel of a filtered draw as 3 to 12, and a draw that costs more than "
+    "what is left takes a cheaper filter or is skipped: the first draw is a `high` one of 805 M "
+    "units, 3.4 s before the fallback; the later draws are skipped, so the budget is not used up "
+    "and the page logs no `did more than`; ADR 0051 sections 7 to 9)",
+    time_limit_s=30,
+    swb_args=JS,
+    expect_log="canvas done",
+)
+def canvas_draw_image_one_pixel_scaled() -> Page:
+    body = (
+        "cv.width = 8192; cv.height = 8192;"
+        "const one = document.createElement('canvas'); one.width = 1; one.height = 1;"
+        "const o = one.getContext('2d'); o.fillStyle = '#f80'; o.fillRect(0, 0, 1, 1);"
+        "ctx.imageSmoothingQuality = 'high'; ctx.drawImage(one, 0, 0, 8192, 8192);"
+        "for (let i = 0; i < 60; i++) {"
+        " ctx.imageSmoothingQuality = ['low', 'medium', 'high'][i % 3];"
+        " ctx.imageSmoothingEnabled = i % 7 !== 0;"
+        " ctx.drawImage(one, -1e9, -1e9, 2e9, 2e9); ctx.drawImage(one, 0, 0, 8192, 8192); }"
+    )
+    return Page(script(body))
+
+
+@case(
+    "Canvas 2D drawImage (M18 step 2b): a canvas drawn into itself 100,000 times with a shift, a "
+    "scale and a composite operation (each draw copies the source first and counts the copy in "
+    "the work budget; ADR 0051 section 9)",
+    time_limit_s=30,
+    swb_args=JS,
+    expect_log="canvas done",
+)
+def canvas_draw_image_into_itself() -> Page:
+    body = (
+        "ctx.fillStyle = '#f80'; ctx.fillRect(0, 0, 100, 50);"
+        "const ops = ['source-over', 'lighter', 'copy', 'multiply', 'xor'];"
+        "for (let i = 0; i < 100000; i++) {"
+        " ctx.globalCompositeOperation = ops[i % 5];"
+        " ctx.drawImage(cv, i % 3, i % 2);"
+        " if (i % 50 === 0) ctx.drawImage(cv, 0, 0, 300, 150, 1, 1, 298, 148); }"
+    )
+    return Page(script(body))
+
+
+@case(
+    "Canvas 2D drawImage (M18 step 2b): a 4,096 x 4,096 canvas drawn into itself 100,000 times "
+    "(a copy of 64 MiB each time before the work budget; ADR 0051 section 9)",
+    time_limit_s=30,
+    swb_args=JS,
+    expect_log=("did more than", "canvas done"),
+)
+def canvas_draw_image_big_into_itself() -> Page:
+    body = (
+        "cv.width = 4096; cv.height = 4096; ctx.fillStyle = '#f80'; ctx.fillRect(0, 0, 100, 50);"
+        "for (let i = 0; i < 100000; i++) ctx.drawImage(cv, i % 3, 0);"
+    )
+    return Page(script(body))
+
+
+@case(
+    "Canvas 2D drawImage (M18 step 2b): huge, tiny and non-finite source and destination "
+    "rectangles in a loop of 200,000 calls (NaN, infinity, 1e308, 1e-320: nothing drawn or "
+    "clipped to the image; no exception but the standard's; ADR 0051 section 9)",
+    time_limit_s=20,
+    swb_args=JS,
+    expect_log="canvas done",
+)
+def canvas_draw_image_bad_rectangles() -> Page:
+    body = (
+        "ctx.fillStyle = '#f80'; ctx.fillRect(0, 0, 50, 50);"
+        "const bad = [NaN, Infinity, -Infinity, 1e308, -1e308, 1e-320, 2 ** 53, 0, -0,"
+        " 1e9, -1e9, 3];"
+        "let n = 0;"
+        "for (let i = 0; i < 200000; i++) {"
+        " const a = bad[i % bad.length], b = bad[(i * 7 + 3) % bad.length],"
+        " c = bad[(i * 5 + 1) % bad.length];"
+        " try { ctx.drawImage(cv, a, b); ctx.drawImage(cv, a, b, c, a);"
+        "  ctx.drawImage(cv, a, b, c, a, b, c, a, b);"
+        "  ctx.drawImage(cv, 0, 0, 300, 150, a, b, c, c); n++; } catch (e) { n += 1000; } }"
+    )
+    return Page(script(body, "n"))
+
+
+@case(
+    "Canvas 2D drawImage (M18 step 2b): an image from another origin (a file next to a `file:` "
+    "page: an opaque origin) drawn into 1,000 canvases that are then read with getImageData "
+    "(the canvas is tainted: SecurityError; a new size makes it readable; ADR 0051 section 9)",
+    time_limit_s=20,
+    swb_args=JS,
+    expect_log="canvas done",
+)
+def canvas_draw_image_tainting_image() -> Page:
+    gif = base64.b64decode("R0lGODlhAQABAIAAAP8AAAAAACH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==")
+    body = (
+        "const img = new Image(); img.onload = () => { let tainted = 0, readable = 0;"
+        " for (let i = 0; i < 1000; i++) {"
+        "  const c = document.createElement('canvas'); c.width = c.height = 8;"
+        "  const x = c.getContext('2d'); x.drawImage(img, 0, 0, 8, 8);"
+        "  try { x.getImageData(0, 0, 1, 1); readable++; }"
+        "  catch (e) { if (e.name === 'SecurityError') tainted++; }"
+        "  c.width = 8; try { x.getImageData(0, 0, 1, 1); readable++; }"
+        "  catch (e) { tainted += 1000; } }"
+        " console.warn('canvas done ' + tainted + ' ' + readable); };"
+        "img.onerror = () => console.warn('canvas done error'); img.src = 'p.gif';"
+    )
+    return Page(
+        doc("<canvas id=c></canvas><script>" + body + "</script>"),
+        files={"p.gif": gif},
     )

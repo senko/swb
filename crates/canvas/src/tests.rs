@@ -4,7 +4,7 @@
 
 use super::*;
 
-fn red() -> FillStyle {
+pub(crate) fn red() -> FillStyle {
     FillStyle {
         color: [255, 0, 0, 255],
         text: None,
@@ -12,7 +12,7 @@ fn red() -> FillStyle {
 }
 
 /// The probe's `D(ctx, x, y, w, h)`.
-fn d(canvas: &Canvas, x: i64, y: i64, w: u32, h: u32) -> String {
+pub(crate) fn d(canvas: &Canvas, x: i64, y: i64, w: u32, h: u32) -> String {
     let mut out = vec![0u8; (w * h * 4) as usize];
     canvas.read_pixels(x, y, w, h, &mut out);
     let mut parts: Vec<String> = Vec::new();

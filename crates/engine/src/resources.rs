@@ -12,7 +12,7 @@ use std::sync::Arc;
 use swb_css::MediaQueryList;
 use swb_dom::NodeId;
 use swb_layout::NaturalSize;
-use swb_net::{ByteBudget, NetError, RequestId, Reservation, Response, Url};
+use swb_net::{ByteBudget, NetError, Origin, RequestId, Reservation, Response, ResponseKind, Url};
 use swb_paint::{
     CountBudget, DecodedImage, ImageRef, ImageSizes, ImageSource, RasterCache, VectorCache,
 };
@@ -421,6 +421,24 @@ impl Sheets {
     }
 }
 
+/// True if a response from `response` (the final URL after redirects) to
+/// a request of the document with the origin `document` leaves a canvas
+/// origin-clean (HTML "origin-clean"): a `data:` URL, or the same origin.
+/// `document` is the document's origin (`DocumentState::origin`: opaque for
+/// a sandboxed frame without `allow-same-origin`, the creator's for
+/// `about:blank` and `srcdoc`), not its URL. An opaque origin is never the
+/// same, so a `file:` URL in a `file:` page taints. The caller also taints
+/// when the fetch marked the response opaque (a redirect chain that left the
+/// origin and returned). Departure: the images are fetched without CORS, so
+/// `crossorigin` does not clear the flag.
+pub(crate) fn response_origin_clean(document: &Origin, response: &Url) -> bool {
+    if response.scheme() == "data" {
+        return true;
+    }
+    let origin = response.origin();
+    origin.is_tuple() && origin == *document
+}
+
 /// The state of an image URL.
 #[derive(Debug)]
 pub(crate) enum ImageState {
@@ -538,6 +556,10 @@ const SVG_MEMORY_FACTOR: usize = 8;
 pub(crate) struct Images {
     /// The state of each image URL that the page uses.
     pub(crate) by_url: HashMap<Url, ImageState>,
+    /// The request URLs in `by_url` whose responses (after the redirects)
+    /// are cross-origin to the document; they taint a canvas that they are
+    /// drawn into (see [`Images::note_origin`]).
+    cross_origin: HashSet<Url>,
     /// The image of each `<img>` element (its URL and pixel density) and
     /// the poster of each `<video>` element (density 1).
     pub(crate) by_node: HashMap<NodeId, SelectedImage>,
@@ -761,6 +783,7 @@ impl Images {
         self.by_url
             .retain(|url, state| !matches!(state, ImageState::Loading) || in_flight.contains(url));
         let by_url = &self.by_url;
+        self.cross_origin.retain(|url| by_url.contains_key(url));
         self.waiting.retain(|url, _| by_url.contains_key(url));
         self.pending
             .retain(|_, image| by_url.contains_key(&image.url));
@@ -781,6 +804,69 @@ impl Images {
                 self.by_node.insert(node, image);
             }
         }
+    }
+
+    /// The decoded raster pixels that the `<img>` element `node` shows now,
+    /// shared (`None`: no image loaded for it, or an SVG image). An element
+    /// that is not in the document shows nothing yet (the paint does not know
+    /// it), so the image of its current request `url` is the answer then.
+    ///
+    /// The flag is true if the image leaves a canvas origin-clean: its
+    /// response is not cross-origin to the document ([`Images::note_origin`]).
+    /// It is a lookup in a set, decided when the load completed.
+    pub(crate) fn draw_raster(
+        &self,
+        node: NodeId,
+        url: &str,
+    ) -> Option<(Arc<swb_paint::Pixmap>, bool)> {
+        if let Some(image) = self.get(&ImageRef::Node(node)) {
+            let pixels = image.shared_raster()?;
+            // Fail closed: a node without a selection (a canvas or a video
+            // frame, not an `<img>`) is not clean.
+            let clean = self
+                .by_node
+                .get(&node)
+                .is_some_and(|selected| !self.cross_origin.contains(&selected.url));
+            return Some((pixels, clean));
+        }
+        let url = Url::parse(url).ok()?;
+        match self.by_url.get(&url)? {
+            ImageState::Loaded(image) => {
+                let clean = !self.cross_origin.contains(&url);
+                Some((image.shared_raster()?, clean))
+            }
+            _ => None,
+        }
+    }
+
+    /// Records whether the image requested at `url` came from another origin
+    /// than the document with the origin `document`: by the URL of the
+    /// response after the redirects, or by `kind` (the fetch's response
+    /// tainting: opaque after a hop to another origin, also when the chain
+    /// returns). HTML "origin-clean": a request for `url` that redirects to
+    /// another origin taints a canvas. Call it when the load completes.
+    pub(crate) fn note_origin(
+        &mut self,
+        url: &Url,
+        document: &Origin,
+        result: &Result<Response, NetError>,
+        kind: ResponseKind,
+    ) {
+        self.cross_origin.remove(url);
+        if let Ok(response) = result
+            && (kind == ResponseKind::Opaque || !response_origin_clean(document, &response.url))
+        {
+            self.cross_origin.insert(url.clone());
+        }
+    }
+
+    /// True if an image (raster or SVG) is loaded for the `<img>` element
+    /// `node` or, for an element that is not in the document, for the request
+    /// `url`.
+    pub(crate) fn is_loaded(&self, node: NodeId, url: &str) -> bool {
+        self.get(&ImageRef::Node(node)).is_some()
+            || Url::parse(url)
+                .is_ok_and(|url| matches!(self.by_url.get(&url), Some(ImageState::Loaded(_))))
     }
 
     fn get(&self, image: &ImageRef) -> Option<&Arc<DecodedImage>> {
@@ -1099,6 +1185,56 @@ impl ScriptFetches {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_response_is_origin_clean_by_its_final_url() {
+        let doc = Url::parse("https://a.test/p").unwrap().origin();
+        let clean = |u: &str| response_origin_clean(&doc, &Url::parse(u).unwrap());
+        assert!(clean("https://a.test/x.png"));
+        assert!(clean("data:image/png;base64,AAAA"));
+        assert!(!clean("https://b.test/x.png"));
+        assert!(!clean("http://a.test/x.png"));
+        assert!(!clean("https://a.test:8443/x.png"));
+        // An opaque origin is never the same, also for a `file:` page.
+        let file = Url::parse("file:///d/p.html").unwrap().origin();
+        assert!(!response_origin_clean(
+            &file,
+            &Url::parse("file:///d/x.png").unwrap()
+        ));
+    }
+
+    #[test]
+    fn an_opaque_document_origin_taints_every_image_but_data() {
+        // A sandboxed frame without `allow-same-origin`, whatever its URL.
+        let opaque = Origin::new_opaque();
+        let clean = |u: &str| response_origin_clean(&opaque, &Url::parse(u).unwrap());
+        assert!(clean("data:image/png;base64,AAAA"));
+        assert!(!clean("https://a.test/x.png"));
+        // `about:blank` and `srcdoc` documents have the creator's origin.
+        let creator = Url::parse("https://a.test/p").unwrap().origin();
+        let inherited = |u: &str| response_origin_clean(&creator, &Url::parse(u).unwrap());
+        assert!(inherited("https://a.test/x.png"));
+        assert!(!inherited("https://b.test/x.png"));
+    }
+
+    #[test]
+    fn a_fetch_that_made_the_response_opaque_taints_it() {
+        let doc = Url::parse("https://a.test/p").unwrap().origin();
+        let url = Url::parse("https://a.test/x.png").unwrap();
+        let result = Ok(Response {
+            url: url.clone(),
+            status: 200,
+            headers: swb_net::Headers::new(),
+            body: Vec::new(),
+            redirected: true,
+        });
+        let mut images = Images::default();
+        // The chain a.test -> b.test -> a.test ends at the document's origin.
+        images.note_origin(&url, &doc, &result, ResponseKind::Opaque);
+        assert!(images.cross_origin.contains(&url));
+        images.note_origin(&url, &doc, &result, ResponseKind::Basic);
+        assert!(!images.cross_origin.contains(&url));
+    }
 
     #[test]
     fn auto_sizes_select_when_the_width_or_environment_changes() {

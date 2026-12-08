@@ -84,6 +84,15 @@ impl DecodedImage {
         }
     }
 
+    /// The pixels of a raster image, shared (`drawImage` of Canvas 2D reads
+    /// them without a copy); `None` for a vector image.
+    pub fn shared_raster(&self) -> Option<Arc<Pixmap>> {
+        match &self.kind {
+            ImageKind::Raster(pixmap) => Some(Arc::clone(pixmap)),
+            ImageKind::Vector(_) => None,
+        }
+    }
+
     /// An image that shares `pixmap` (premultiplied RGBA, one pixel per CSS
     /// px): a frame of a video, which the media pipeline's pool takes back
     /// when no image holds it any more (ADR 0047 section 9). Each call makes

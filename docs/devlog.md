@@ -4,6 +4,21 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-08: M18 step 2b, `drawImage`
+
+- `drawImage` of canvases and images in its three forms, with Chromium's
+  sampling: nearest, and bilinear in sixteenths (byte-exact for `low`);
+  `high` is a Mitchell-Netravali filter. The composite operations of an
+  image source, `globalAlpha`, a canvas drawn into itself, and the
+  origin-clean flag (a tainted canvas refuses `getImageData`).
+- Learned: Chromium throws InvalidStateError for a broken image but draws
+  nothing for an image without `src`; a new `width` clears the taint, and
+  `reset()` does not. `globalAlpha` on images rounds differently from fills
+  in some cells (no formula found).
+- The draws of a race frame take 5.4 ms in a release build; each draw
+  spends from the work budget of the task.
+- Next: step 3, paths, `clip`, gradients and `isPointInPath`.
+
 ## 2026-12-08: M18 step 2a, the core of Canvas 2D
 
 - A new crate `swb-canvas` holds a canvas's bitmap (premultiplied 8 bit,

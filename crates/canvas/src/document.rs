@@ -28,6 +28,8 @@ struct Inner {
     work: Cell<u64>,
     work_limit: u64,
     warned: Cell<bool>,
+    /// True once a `drawImage` that the budget degraded was logged.
+    degraded_warned: Cell<bool>,
 }
 
 impl Default for DocumentCanvasState {
@@ -52,6 +54,7 @@ impl DocumentCanvasState {
             work: Cell::new(0),
             work_limit,
             warned: Cell::new(false),
+            degraded_warned: Cell::new(false),
         }))
     }
 
@@ -100,9 +103,33 @@ impl DocumentCanvasState {
         true
     }
 
+    /// Logs a warning the first time for the document that a `drawImage`
+    /// took a cheaper filter (`skipped` false) or did nothing (`skipped`
+    /// true) because its cost did not fit in the rest of the task's budget.
+    pub(crate) fn note_degraded(&self, skipped: bool) {
+        if !self.0.degraded_warned.replace(true) {
+            log::warn!(
+                "a drawImage of the document costs more than the {} units of work that are left \
+                 in this task: it {}",
+                self.work_left(),
+                if skipped {
+                    "does nothing"
+                } else {
+                    "takes a cheaper filter"
+                }
+            );
+        }
+    }
+
+    /// The work that this task can still do before the limit.
+    pub(crate) fn work_left(&self) -> u64 {
+        self.0.work_limit.saturating_sub(self.0.work.get())
+    }
+
     /// Counts `pixels` of work; false (and nothing counted) if the budget is
     /// used up already. The call that crosses the limit still runs, so one
-    /// draw (at most one bitmap) can go past it.
+    /// draw (at most one bitmap) can go past it; `drawImage` checks its cost
+    /// against [`DocumentCanvasState::work_left`] first.
     pub(crate) fn spend(&self, pixels: u64) -> bool {
         if self.exhausted() {
             return false;

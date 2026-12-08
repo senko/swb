@@ -2012,7 +2012,7 @@ rules 2026-12-07; `ATTRIBUTION.md` in both directories, an entry in
 
 | File (cases) | What it measures |
 |---|---|
-| `tools/probes/canvas-2d.json` (105) | The Canvas 2D that the game uses, with its argument forms and the neighbours. The `js` value `R` of a case is an object of named results; a canvas is read with `getImageData` (`P` one pixel, `D` a rectangle as run-length coded `rrggbbaa` words: `ff0000ff*3`, `H` a hash). `fillRect` and `clearRect` (whole, fractional, negative, degenerate, outside); `fillStyle` (89 strings: hex of 3, 4, 6 and 8 digits, `rgb()`, `rgba()`, `hsl()`, `hwb()`, `color()`, `lab()`, `oklch()`, `color-mix()`, names, system colors, 30 invalid ones, and non-strings) with the pixel and the serialization; `globalAlpha`; `globalCompositeOperation` (29 cases: the 26 operations of the spec, one case each, over 8 destinations x 8 sources by a fill, by a `drawImage`, by a `drawImage` at alpha 0.5 and onto a `putImageData` destination; the names and invalid names; the game's layers; the area outside the source shape); `drawImage` (3, 5, 9 arguments; smoothing off and on at scales 0.25 to 4; the quality; fractional destinations; the alpha and the operations; the destination canvas as source; an `<img>` source from a data URL; errors; transforms and clips); `getImageData`, `putImageData` (3 and 7 arguments), `createImageData`, `new ImageData` (the premultiplied round trip for every alpha 0 to 255; forms and errors); paths (`rect`, `moveTo`, `lineTo`, `closePath`, `arc`, `ellipse`, fill rules, `clip`, `save` and `restore`); transforms (`translate`, `rotate`, `scale`, `setTransform`, `transform`, `resetTransform`, `getTransform`) on fills, `drawImage`, text and clips; linear and radial gradients (the game's forms, stops, errors, degenerate cases, transforms, `globalAlpha`); text (`document.fonts` `load`, `check`, `ready`, `status`; `font` strings; the Press Start 2P pixel rows at 8, 16, 24 and 32 px; `textAlign`, `textBaseline`, fractional positions; the fallback fonts); the canvas element (`width` and `height`, `getContext`, the CSS scaling with `image-rendering: pixelated; image-rendering: crisp-edges` at the `fit()` steps of the game for nine window sizes, with `boxes` and `pixels` rows of the element). |
+| `tools/probes/canvas-2d.json` (106) | The Canvas 2D that the game uses, with its argument forms and the neighbours. The `js` value `R` of a case is an object of named results; a canvas is read with `getImageData` (`P` one pixel, `D` a rectangle as run-length coded `rrggbbaa` words: `ff0000ff*3`, `H` a hash). `fillRect` and `clearRect` (whole, fractional, negative, degenerate, outside); `fillStyle` (89 strings: hex of 3, 4, 6 and 8 digits, `rgb()`, `rgba()`, `hsl()`, `hwb()`, `color()`, `lab()`, `oklch()`, `color-mix()`, names, system colors, 30 invalid ones, and non-strings) with the pixel and the serialization; `globalAlpha`; `globalCompositeOperation` (29 cases: the 26 operations of the spec, one case each, over 8 destinations x 8 sources by a fill, by a `drawImage`, by a `drawImage` at alpha 0.5 and onto a `putImageData` destination; the names and invalid names; the game's layers; the area outside the source shape); `drawImage` (3, 5, 9 arguments; smoothing off and on at scales 0.25 to 4; the quality; fractional destinations; the alpha and the operations; the destination canvas as source; an `<img>` source from a data URL; errors; transforms and clips; the origin-clean flag: a `file:` image taints the canvas, a new size and `reset()`, a broken image; M18 step 2b added the case `drawimage-taint`); `getImageData`, `putImageData` (3 and 7 arguments), `createImageData`, `new ImageData` (the premultiplied round trip for every alpha 0 to 255; forms and errors); paths (`rect`, `moveTo`, `lineTo`, `closePath`, `arc`, `ellipse`, fill rules, `clip`, `save` and `restore`); transforms (`translate`, `rotate`, `scale`, `setTransform`, `transform`, `resetTransform`, `getTransform`) on fills, `drawImage`, text and clips; linear and radial gradients (the game's forms, stops, errors, degenerate cases, transforms, `globalAlpha`); text (`document.fonts` `load`, `check`, `ready`, `status`; `font` strings; the Press Start 2P pixel rows at 8, 16, 24 and 32 px; `textAlign`, `textBaseline`, fractional positions; the fallback fonts); the canvas element (`width` and `height`, `getContext`, the CSS scaling with `image-rendering: pixelated; image-rendering: crisp-edges` at the `fit()` steps of the game for nine window sizes, with `boxes` and `pixels` rows of the element). |
 | `tools/probes/race-game.json` (49) | The case `init-script-contract` (the init script alone: swb already gives Chromium's values for its five queries) and 48 cases of the game itself, from the fixture's files (`files`: the 17 scripts, the font and `tools/probes/race-init.js`, in a flat directory, over `file:`), driven by the method below: the loading screen at 3 frame lengths, the title at 3 to 1,140 frames, 10 menu cases (arrow keys, WASD, the kinds of race, the tracks, the driver name, the high scores, the presentation view, `M`, `N`, `L`), a race from the menu (countdown, GO, 400 frames, pause, restart, quit), `?demo` at frames 1 to 1,418 and `?demo&t=N` for N = 1 to 75 (the finish and the results), the other tracks, `?records`, `?fps`, and 11 driving cases (arrow keys and WASD, steering both ways, braking, reversing, coasting, a false start, a lap of 1,000 frames). Each query records the game's state, the FNV-1a hash of the 480 x 300 canvas and (first, last and every third query) 540 sample points. |
 | `tools/probes/race-init.js` | The init script of the method. |
 | `tools/probes/race-capture-steps.json` | The step groups of the capture. |
@@ -2084,7 +2084,7 @@ levels).
 `query`, with a test in `tools/tests/test_probe.py`.
 
 **The test of the Canvas 2D cases** (M18 step 2a, ADR 0051):
-`crates/engine/tests/canvas_2d.rs` runs the 105 cases of `canvas-2d.json` in swb
+`crates/engine/tests/canvas_2d.rs` runs the 106 cases of `canvas-2d.json` in swb
 and compares the result object `R` of each case key by key with Chromium's
 answers (numbers within 1e-6; the pixel lists of `D()` exactly, or, for the
 keys of fills under a rotation, per premultiplied channel within 40), the
@@ -2097,6 +2097,16 @@ taken out of in-scope cases before they run (`STRIPPED`), and points of
 to Chromium now fails the test: remove it when a step implements its
 member. The composite tables also run without JavaScript in the unit tests
 of `swb-canvas` (`composite/tests.rs`, reading the same answers file).
+
+**Step 2b** (`drawImage`, ADR 0051 section 9): the case page serves `data:` URLs (the
+`<img>` of `drawimage-image-element`) and its `files` over `file:` (the tainting image of
+the new case `drawimage-taint`: a `file:` image is another origin from the `file:` page). The
+keys of `drawimage-*` and the `image` and `image_alpha50` tables of the composite cases
+are equal except the departures in `DEPARTURES`: the paths and clips of
+`drawimage-transforms` (step 3), the gradient layers of the game (step 3), `globalAlpha` on an image
+(`ALPHA_IMAGE`, one level off in some cells), `medium` (5 pixels of 370 one level off) and the
+rotated edges (tolerance 40 per channel, as for fills). The unit tests of `drawImage` are in
+`crates/canvas/src/image/tests.rs`.
 
 ### Media: test files, real files and probes (M14)
 
@@ -3951,6 +3961,17 @@ of 1,024 x 1,024 px against the document's 512 MiB; expects `hold too much memor
 1e308 in every call), `canvas-width-in-a-loop` (100,000 size resets with fills; 1.1 s) and `canvas-big-redrawn` (a
 4,096 x 4,096 canvas scaled pixelated to the window, 20 rotated fills with composite operations in animation
 frames, `--frame-loop-ms 5000`; 5.1 s, 240 MiB).
+
+**The cases of M18 step 2b** (ADR 0051 sections 7 and 9; the same module and rules; release build).
+`canvas-draw-image-one-pixel-scaled` (a 1 x 1 canvas drawn to an 8,192 x 8,192 canvas and to a 2e9 x 2e9 px
+destination, 60 times with the three qualities, the first a `high` draw of 805 M units that now falls back to
+`low`; the later draws do not fit and are skipped, so no `did more than`; 1.6 s, 340 MiB),
+`canvas-draw-image-into-itself` (100,000 draws of a canvas into itself with five operations; 0.8 s),
+`canvas-draw-image-big-into-itself` (the same on a 4,096 x 4,096 canvas: a copy of 64 MiB each time, counted in
+the work budget; expects `did more than`; 0.25 s, 197 MiB), `canvas-draw-image-bad-rectangles` (200,000 calls
+with NaN, infinities, 1e308 and 1e-320 in all forms; 0.25 s) and `canvas-draw-image-tainting-image` (a `file:`
+image drawn into 1,000 canvases, each read with `getImageData`: tainted, then readable after a new size; the
+page reports `canvas done 1000 1000`; 0.05 s).
 
 The limits depend on the machine, so the set is not part of `just check`.
 Implementers run `just hostile` after a change to layout, style, paint or

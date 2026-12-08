@@ -25,6 +25,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use swb_canvas::{Canvas, Composite, FillStyle, Matrix, Quality};
 use swb_dom::{NodeId, QualName, ns};
@@ -301,8 +302,148 @@ fn fill_style(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
 
 // ----- drawImage (step 2b) -----
 
-/// `drawImage()`: the argument counts of the three forms are checked
-/// (Chromium: 3, 5 and 9 or more); the image is drawn in step 2b.
+/// The type that Chromium names in the `TypeError` of a `drawImage` source
+/// that is no image source.
+const IMAGE_SOURCE_TYPE: &str = "(CSSImageValue or HTMLImageElement or SVGImageElement or HTMLVideoElement or HTMLCanvasElement or ImageBitmap or OffscreenCanvas or VideoFrame)";
+
+/// What the first argument of `drawImage` is.
+enum DrawSource {
+    /// An `HTMLCanvasElement`.
+    Canvas(NodeId),
+    /// An `HTMLImageElement`.
+    Image(NodeId),
+    /// A source that draws nothing without an error (an `HTMLVideoElement`:
+    /// video frames are not drawn yet).
+    Nothing,
+}
+
+/// The kind of source of the value, or the `TypeError` for any other value.
+fn draw_source(rt: &Runtime, value: Value) -> b::Result<DrawSource> {
+    if rt.implements(value, g::HTML_CANVAS_ELEMENT) {
+        let node = b::convert::node(rt, value, g::HTML_CANVAS_ELEMENT, "HTMLCanvasElement")?;
+        return Ok(DrawSource::Canvas(node));
+    }
+    if rt.implements(value, g::HTML_IMAGE_ELEMENT) {
+        let node = b::convert::node(rt, value, g::HTML_IMAGE_ELEMENT, "HTMLImageElement")?;
+        return Ok(DrawSource::Image(node));
+    }
+    if rt.implements(value, g::HTML_VIDEO_ELEMENT) {
+        return Ok(DrawSource::Nothing);
+    }
+    Err(Exception::NotOfType(IMAGE_SOURCE_TYPE.into()))
+}
+
+/// The canvas of a context object.
+fn canvas_of_context(rt: &Runtime, context: Gc<Object>) -> Option<Rc<RefCell<Canvas>>> {
+    let (_, swb_js::HostData::Generic(handle)) = rt.host_object(context.into())? else {
+        return None;
+    };
+    rt.heap()
+        .generic::<ContextData>(handle)
+        .ok()
+        .map(|data| Rc::clone(&data.canvas))
+}
+
+/// The pixels and size of the source, copied out of the document state so
+/// that the draw does not hold borrows of it.
+struct Resolved {
+    /// The size that the 3 and 5 argument forms draw at, in CSS pixels.
+    natural: (f64, f64),
+    /// Source pixels per CSS pixel along x and y (the density of an image).
+    scale: (f64, f64),
+    /// Which pixels.
+    pixels: ResolvedPixels,
+}
+
+enum ResolvedPixels {
+    /// The pixels are the destination canvas's own.
+    Own,
+    /// The pixels of a bitmap with the canvas's origin-clean flag.
+    Shared(Arc<swb_canvas::Pixmap>, bool),
+    /// Nothing to draw (no bitmap, no image).
+    Nothing,
+}
+
+/// Finds the pixels of the source. A canvas of width or height 0 is an
+/// `InvalidStateError`.
+fn resolve_source(rt: &mut Runtime, this: Platform, source: &DrawSource) -> b::Result<Resolved> {
+    let nothing = |natural: (f64, f64)| Resolved {
+        natural,
+        scale: (1.0, 1.0),
+        pixels: ResolvedPixels::Nothing,
+    };
+    match source {
+        DrawSource::Nothing => Ok(nothing((0.0, 0.0))),
+        DrawSource::Canvas(node) => {
+            let (w, h) = dom(rt)?
+                .element(*node)
+                .map_or((300, 150), swb_dom::canvas_size);
+            if w == 0 || h == 0 {
+                return Err(Exception::dom(
+                    "InvalidStateError",
+                    "The image argument is a canvas element with a width or height of 0.",
+                ));
+            }
+            let natural = (f64::from(w), f64::from(h));
+            let Some(context) = side_object(rt, *node, Slot::Canvas2d)? else {
+                // A canvas that never made a context is transparent.
+                return Ok(nothing(natural));
+            };
+            let Some(canvas) = canvas_of_context(rt, context) else {
+                return Ok(nothing(natural));
+            };
+            if Rc::ptr_eq(&canvas, &data_of(rt, this)?.canvas) {
+                return Ok(Resolved {
+                    natural,
+                    scale: (1.0, 1.0),
+                    pixels: ResolvedPixels::Own,
+                });
+            }
+            let canvas = canvas
+                .try_borrow()
+                .map_err(|_| Exception::type_error("the canvas is in use"))?;
+            let pixels = canvas.snapshot().map_or(ResolvedPixels::Nothing, |bitmap| {
+                ResolvedPixels::Shared(bitmap, canvas.origin_clean())
+            });
+            Ok(Resolved {
+                natural,
+                scale: (1.0, 1.0),
+                pixels,
+            })
+        }
+        DrawSource::Image(node) => {
+            let image = match engine_mut(rt)?.image_pixels(*node) {
+                crate::ImageDraw::Pixels(image) => image,
+                crate::ImageDraw::Nothing => return Ok(nothing((0.0, 0.0))),
+                // HTML: an image in the "broken" state is an
+                // `InvalidStateError` (Chromium, measured).
+                crate::ImageDraw::Broken => {
+                    return Err(Exception::dom(
+                        "InvalidStateError",
+                        "The HTMLImageElement provided is in the 'broken' state.",
+                    ));
+                }
+            };
+            let clean = image.origin_clean;
+            let natural = (f64::from(image.width), f64::from(image.height));
+            let scale = (
+                f64::from(image.pixels.width()) / natural.0.max(1.0),
+                f64::from(image.pixels.height()) / natural.1.max(1.0),
+            );
+            Ok(Resolved {
+                natural,
+                scale,
+                pixels: ResolvedPixels::Shared(image.pixels, clean),
+            })
+        }
+    }
+}
+
+/// `drawImage()` (HTML "drawImage"; the rules are Chromium's, measured: the
+/// argument counts 3, 5 and 9 or more, `TypeError` for a source that is no
+/// image source, `InvalidStateError` for a canvas of width or height 0,
+/// nothing drawn and no error for an image that is not complete or that
+/// failed, and for any number that is not finite).
 fn draw_image(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
     b::glue::run(
         rt,
@@ -310,7 +451,7 @@ fn draw_image(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
         Context::Operation("CanvasRenderingContext2D", "drawImage"),
         g::DOM_EXCEPTION,
         |rt| {
-            let _this = b::glue::this_platform(rt, call, g::CANVAS_RENDERING_CONTEXT2_D)?;
+            let this = b::glue::this_platform(rt, call, g::CANVAS_RENDERING_CONTEXT2_D)?;
             let count = call.argc();
             if count < 3 {
                 return Err(Exception::type_error(format!(
@@ -322,10 +463,65 @@ fn draw_image(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
                     "Valid arities are: [3, 5, 9], but {count} arguments provided."
                 )));
             }
-            log::debug!("drawImage: images are drawn from M18 step 2b");
+            let first = rt.arg(call, 0);
+            let source = draw_source(rt, first)?;
+            // The numbers: the extra arguments of a call with more than 9
+            // are ignored (Chromium).
+            let mut n = [0.0f64; 8];
+            for (i, slot) in n.iter_mut().enumerate().take(count.min(9) - 1) {
+                let value = rt.arg(call, i + 1);
+                *slot = b::convert::unrestricted_double(rt, value)?;
+            }
+            let resolved = resolve_source(rt, this, &source)?;
+            draw_resolved(rt, this, &resolved, count, n)?;
             Ok(Value::Undefined)
         },
     )
+}
+
+/// Draws the resolved source with the rectangles of the call's form.
+fn draw_resolved(
+    rt: &Runtime,
+    this: Platform,
+    resolved: &Resolved,
+    count: usize,
+    n: [f64; 8],
+) -> b::Result<()> {
+    let (nw, nh) = resolved.natural;
+    let (kx, ky) = resolved.scale;
+    // The source rectangle is in CSS pixels of the image; its pixels are
+    // `kx` and `ky` times as many.
+    let (src, dst) = match count {
+        3 => ([0.0, 0.0, nw * kx, nh * ky], [n[0], n[1], nw, nh]),
+        5 => ([0.0, 0.0, nw * kx, nh * ky], [n[0], n[1], n[2], n[3]]),
+        _ => (
+            [n[0] * kx, n[1] * ky, n[2] * kx, n[3] * ky],
+            [n[4], n[5], n[6], n[7]],
+        ),
+    };
+    with_canvas(rt, this, |canvas| match &resolved.pixels {
+        ResolvedPixels::Nothing => {}
+        ResolvedPixels::Shared(bitmap, origin_clean) => {
+            let image = swb_canvas::ImageSource {
+                width: bitmap.width(),
+                height: bitmap.height(),
+                data: bitmap.data(),
+                origin_clean: *origin_clean,
+            };
+            canvas.draw_image(&image, src, dst);
+        }
+        ResolvedPixels::Own => {
+            if let Some(bitmap) = canvas.snapshot() {
+                let image = swb_canvas::ImageSource {
+                    width: bitmap.width(),
+                    height: bitmap.height(),
+                    data: bitmap.data(),
+                    origin_clean: canvas.origin_clean(),
+                };
+                canvas.draw_image(&image, src, dst);
+            }
+        }
+    })
 }
 
 // ----- ImageData -----
@@ -590,6 +786,14 @@ impl g::canvas_rendering_context2_d::CanvasRenderingContext2DImpl for WebState {
         sh: i32,
         settings: ImageDataSettings,
     ) -> b::Result<Gc<Object>> {
+        // The origin-clean flag comes first (Chromium, measured: a tainted
+        // canvas answers `getImageData(0, 0, 0, 1)` with a `SecurityError`,
+        // not an `IndexSizeError`).
+        if !with_canvas(cx.rt, this, |c| c.origin_clean())? {
+            return Err(Exception::security(
+                "The canvas has been tainted by cross-origin data.",
+            ));
+        }
         let (w, h) = (side(sw, "width")?, side(sh, "height")?);
         let x = if sw < 0 {
             i64::from(sx) + i64::from(sw)

@@ -27,8 +27,9 @@ Format: source, license (for code), what it influenced.
   `swb-web` and `swb-engine`. The IDL of `CanvasRenderingContext2D` and
   `ImageData` in `crates/web/idl/canvas.idl` (BSD-3-Clause, as above), and
   the 2D context's algorithms (the state, the transform, `fillRect`,
-  `clearRect`, the pixel transfers) of `swb-canvas` and `swb-web` (ADR
-  0051).
+  `clearRect`, `drawImage` with its source and destination rectangles and
+  the origin-clean flag, the pixel transfers) of `swb-canvas` and `swb-web`
+  (ADR 0051).
 - WHATWG Web IDL Standard — https://webidl.spec.whatwg.org/ — the
   conversions of `swb-web` (§3.2), overload resolution (§3.6), the
   interface objects and members (§3.7), exceptions and `DOMException`
@@ -394,6 +395,12 @@ Format: source, license (for code), what it influenced.
 - "Web Browser Engineering", Pavel Panchekha and Chris Harrelson —
   https://browser.engineering/ — overall structure of a minimal browser
   (layout tree, display list, the order of pipeline stages).
+- Don P. Mitchell and Arun N. Netravali, "Reconstruction Filters in Computer
+  Graphics", Computer Graphics 22(4), SIGGRAPH 1988 — the cubic filter with
+  B = C = 1/3 of `imageSmoothingQuality = "high"` in
+  `crates/canvas/src/image.rs` (ADR 0051 section 9). The choice of B and C
+  and of the premultiplied clamp was fitted to the bytes of Chromium's
+  answers, not taken from any source code.
 - Donald E. Knuth, The Art of Computer Programming, vol. 3, §6.4
   (multiplicative hashing with the golden ratio) — the name cache of
   `js-syntax/src/interner.rs`.

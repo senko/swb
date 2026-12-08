@@ -1038,6 +1038,10 @@ impl swb_web::EngineHost for DocumentState {
         self.media_info(node)
     }
 
+    fn image_pixels(&mut self, node: NodeId) -> swb_web::ImageDraw {
+        DocumentState::image_pixels(self, node)
+    }
+
     fn new_canvas(
         &mut self,
         node: NodeId,

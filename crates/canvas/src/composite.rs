@@ -135,6 +135,21 @@ impl Composite {
             .map_or("source-over", |(n, _)| n)
     }
 
+    /// True for the operations of the `f32` family (see the module comment):
+    /// they read [`Source::float`].
+    pub(crate) fn uses_float(self) -> bool {
+        matches!(
+            self,
+            Composite::ColorDodge
+                | Composite::ColorBurn
+                | Composite::SoftLight
+                | Composite::Hue
+                | Composite::Saturation
+                | Composite::Color
+                | Composite::Luminosity
+        )
+    }
+
     /// True for the operations that change the destination outside the
     /// source shape (HTML: the shape is composited "with the rest of the
     /// canvas treated as transparent black"): there the source is
@@ -187,6 +202,26 @@ impl Source {
             f32::from(b) * INV255 * af,
             af,
         ];
+        Source { premul, float }
+    }
+
+    /// The source of one pixel of an image: premultiplied 8-bit RGBA, as the
+    /// image holds it, with each channel scaled by `scale` (1 for none) and
+    /// rounded half up. The float form (the family of `color-dodge` and the
+    /// non-separable modes) is the 8-bit value over 255, the "u8 source" that
+    /// fits Chromium's `image` tables (ADR 0051 section 4); it is computed
+    /// only when `float` is true (`Composite::uses_float`).
+    pub(crate) fn from_premul(premul: [u8; 4], scale: f32, float: bool) -> Source {
+        let premul = if scale < 1.0 {
+            premul.map(|c| (f32::from(c) * scale + 0.5).floor().clamp(0.0, 255.0) as u8)
+        } else {
+            premul
+        };
+        let float = if float {
+            premul.map(|c| f32::from(c) * INV255)
+        } else {
+            [0.0; 4]
+        };
         Source { premul, float }
     }
 

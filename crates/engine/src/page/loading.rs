@@ -225,7 +225,7 @@ impl Page {
             return false;
         };
         let sheet = matches!(pending, Pending::Stylesheet { .. });
-        doc.handle_completion(pending, completion.result, fonts);
+        doc.handle_completion(pending, completion.result, completion.kind, fonts);
         if !doc.is_loading() && self.state == LoadState::Complete {
             log::info!("loaded {}", self.url.as_ref().map_or("", Url::as_str));
         }

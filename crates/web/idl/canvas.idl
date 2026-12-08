@@ -13,22 +13,23 @@
 // THIRD_PARTY_NOTICES.md for the license text.
 //
 // swb cut this file to `ImageData` with its settings, and to the members of
-// `CanvasRenderingContext2D` that M18 step 2a implements (ADR 0051): the
+// `CanvasRenderingContext2D` that M18 steps 2a and 2b implement (ADR 0051): the
 // canvas, the settings, the state, the transform, compositing, image
-// smoothing, `fillStyle` for colors, `clearRect` and `fillRect`, and the
-// pixel transfers. The later steps add their members: a member that is not
-// here does not exist for scripts. One member of the next step is here
-// already: `drawImage` (step 2b) checks its argument count and draws
-// nothing yet, so that a script that draws images runs on.
+// smoothing, `fillStyle` for colors, `clearRect` and `fillRect`, `drawImage`
+// and the pixel transfers. The later steps add their members: a member that
+// is not here does not exist for scripts.
 //
 // swb's own lines: `fillStyle` has the type DOMString and is `[SwbCustom]`
 // (the standard's type is `(DOMString or CanvasGradient or CanvasPattern)`;
 // gradients and patterns come in step 3; the setter caches the parse of a
 // repeated string), `drawImage` is one `[SwbCustom]` operation with the
-// arguments of its first overload (its three forms are told apart by hand in
-// step 2b), and `CanvasToneMapping` with the member `toneMapping` of the
-// settings are Chromium's (its `getContextAttributes()` returns them; from
-// the HDR canvas proposal, not the standard).
+// arguments of its first overload (its three forms, with 3, 5 and 9 or more
+// arguments, are told apart by hand: the first argument is taken as `any` and
+// checked as a canvas or image element; the extra arguments of a call with
+// more than 9 are ignored, as in Chromium), and `CanvasToneMapping` with the
+// member `toneMapping` of the settings are Chromium's (its
+// `getContextAttributes()` returns them; from the HDR canvas proposal, not the
+// standard).
 //
 // The IDL of the standard says `PredefinedColorSpace` is part of the Canvas
 // 2D section; Chromium 148 has `pixelFormat` on `ImageData` and

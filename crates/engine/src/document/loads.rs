@@ -26,7 +26,7 @@ use std::sync::Arc;
 use encoding_rs::Encoding;
 use swb_dom::NodeId;
 use swb_layout::{FragmentRef, FragmentTree};
-use swb_net::{Destination, NetError, Request, Reservation, Response, Url};
+use swb_net::{Destination, NetError, Request, Reservation, Response, ResponseKind, Url};
 use swb_text::{FontContext, WebFaceId};
 
 use super::DocumentState;
@@ -41,6 +41,7 @@ impl DocumentState {
         &mut self,
         pending: Pending,
         result: Result<Response, NetError>,
+        kind: ResponseKind,
         fonts: &mut FontContext,
     ) {
         match pending {
@@ -48,6 +49,7 @@ impl DocumentState {
             Pending::Font { url } => self.font_file_arrived(&url, result, fonts),
             Pending::Script { target, mode } => self.script_arrived(target, mode, result),
             Pending::Image { url } => {
+                self.images.note_origin(&url, &self.origin(), &result, kind);
                 let too_big = matches!(&result, Ok(r) if self.images.exceeds_budget(&r.body));
                 let source_bytes = result.as_ref().map_or(0, |r| r.body.len());
                 let state = if too_big {

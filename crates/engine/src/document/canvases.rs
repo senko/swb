@@ -88,6 +88,44 @@ impl DocumentState {
         self.canvases.detached_changed = detached_changed;
     }
 
+    /// What the `img` element `node` gives `drawImage` of Canvas 2D: its
+    /// raster pixels if it is complete and decoded; nothing if it is not
+    /// complete, has no `src` or shows an SVG image; the "broken" state if
+    /// it is complete with a `src` and no image (a failed load).
+    pub(crate) fn image_pixels(&mut self, node: NodeId) -> swb_web::ImageDraw {
+        use swb_web::ImageDraw;
+        let info = self.image_info(node);
+        if !info.complete {
+            return ImageDraw::Nothing;
+        }
+        let Some((pixels, origin_clean)) = self.images.draw_raster(node, &info.current_src) else {
+            let loaded = self.images.is_loaded(node, &info.current_src);
+            return if loaded || info.current_src.is_empty() {
+                ImageDraw::Nothing
+            } else {
+                ImageDraw::Broken
+            };
+        };
+        // A density-corrected size of 0 (a huge density) falls back to the
+        // raster's own size.
+        let width = if info.natural_width == 0 {
+            pixels.width()
+        } else {
+            info.natural_width
+        };
+        let height = if info.natural_height == 0 {
+            pixels.height()
+        } else {
+            info.natural_height
+        };
+        ImageDraw::Pixels(swb_web::ImagePixels {
+            pixels,
+            width,
+            height,
+            origin_clean,
+        })
+    }
+
     /// A task starts in this document (see [`Canvases::begin_task`]).
     pub(crate) fn begin_canvas_task(&self) {
         self.canvases.begin_task();

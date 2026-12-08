@@ -43,7 +43,7 @@ impl Page {
         };
         let sheet = matches!(pending, Pending::Stylesheet { .. });
         doc.with_own_fonts(&mut self.fonts, |doc, fonts| {
-            doc.handle_completion(pending, completion.result, fonts);
+            doc.handle_completion(pending, completion.result, completion.kind, fonts);
         });
         self.deliver_element_events_in(id);
         self.deliver_scripts_in(id, sheet);

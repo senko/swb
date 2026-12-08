@@ -88,6 +88,25 @@ impl Matrix {
         det == 0.0 || !det.is_finite()
     }
 
+    /// The inverse, or `None` for a singular matrix (see
+    /// [`Matrix::is_singular`]) or one whose inverse is not finite.
+    #[must_use]
+    pub fn inverse(&self) -> Option<Matrix> {
+        if self.is_singular() {
+            return None;
+        }
+        let det = self.a * self.d - self.b * self.c;
+        let inverse = Matrix {
+            a: self.d / det,
+            b: -self.b / det,
+            c: -self.c / det,
+            d: self.a / det,
+            e: (self.c * self.f - self.d * self.e) / det,
+            f: (self.b * self.e - self.a * self.f) / det,
+        };
+        inverse.is_finite().then_some(inverse)
+    }
+
     /// True if axis-aligned rectangles stay axis-aligned (no rotation other
     /// than by multiples of 90 degrees, no shear).
     pub fn keeps_axes(&self) -> bool {

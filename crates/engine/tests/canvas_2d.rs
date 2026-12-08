@@ -1,5 +1,5 @@
 //! Canvas 2D (M18, ADR 0051): the cases of the Chromium probe
-//! `tools/probes/canvas-2d.json` (105 cases) with the answers of Chromium 148
+//! `tools/probes/canvas-2d.json` (106 cases) with the answers of Chromium 148
 //! (`tests/data/canvas-2d.json`; three runs agree byte for byte).
 //!
 //! Each case page runs in swb with scripts on in its viewport; the rows run
@@ -14,7 +14,7 @@
 //! - `pixels`: the screenshot under the canvas, each channel within
 //!   [`PIXEL_TOLERANCE`].
 //!
-//! The members of later steps (step 2b `drawImage`, step 3 paths, `clip` and
+//! The members of later steps (step 3 paths, `clip` and
 //! gradients, step 4 text and fonts) are missing or draw nothing: the keys
 //! and cases that use them are in [`DEPARTURES`] with their step, and a few
 //! statements of in-scope cases that call them are taken out of the page
@@ -61,6 +61,12 @@ const LIST_TOLERANCES: &[(&str, &str, i32)] = &[
     ("transform-fill-rect", "order_translate_rotate", 40),
     ("transform-fill-rect", "clearRect_rotated", 255),
     ("clearrect-state", "rotated", 255),
+    // Images under a rotation or shear: the edge coverage is the exact area
+    // (`swb_canvas` `image.rs`); the interior is sampled the same way.
+    ("drawimage-transforms", "rot45_nosmooth", 40),
+    ("drawimage-transforms", "rot45_smooth", 40),
+    ("drawimage-transforms", "rot30_scale", 40),
+    ("drawimage-transforms", "skew", 40),
 ];
 
 /// The points of `pixels` rows where swb departs from Chromium: (case,
@@ -156,37 +162,103 @@ const STRIPPED: &[(&str, &str)] = &[
     ),
 ];
 
+/// The reason of the keys of `drawImage` with a `globalAlpha` below 1 that
+/// are a level off in some cells.
+const ALPHA_IMAGE: &str = "globalAlpha on an image (one level off)";
+
 /// The cases (key `*`) and keys of `R` that differ from Chromium in swb, by
 /// reason. "Step N" names the step of M18 that adds what is missing.
 const DEPARTURES: &[(&str, &str, &str)] = &[
-    // Step 2b: `drawImage` draws nothing yet.
-    ("drawimage-canvas-3-5-9-args", "*", "drawImage (step 2b)"),
-    ("drawimage-smoothing-scales", "*", "drawImage (step 2b)"),
-    (
-        "drawimage-smoothing-opaque-source",
-        "*",
-        "drawImage (step 2b)",
-    ),
-    (
-        "drawimage-fractional-destination",
-        "*",
-        "drawImage (step 2b)",
-    ),
-    ("drawimage-smoothing-quality", "*", "drawImage (step 2b)"),
-    ("drawimage-alpha-and-composite", "*", "drawImage (step 2b)"),
+    // Step 3 members in cases of `drawImage`.
     (
         "drawimage-large-layers-like-the-game",
         "*",
-        "drawImage (step 2b)",
+        "gradients (step 3)",
     ),
-    ("drawimage-image-element", "*", "drawImage (step 2b)"),
-    ("drawimage-self-and-overlap", "*", "drawImage (step 2b)"),
-    ("drawimage-errors", "*", "drawImage (step 2b)"),
-    ("drawimage-transforms", "*", "drawImage (step 2b)"),
+    ("drawimage-transforms", "clip", "clip (step 3)"),
+    ("drawimage-transforms", "clip_frac", "clip (step 3)"),
     (
-        "drawimage-negative-and-edge-scales-nosmooth",
-        "*",
-        "drawImage (step 2b)",
+        "drawimage-transforms",
+        "clip_arc",
+        "paths and clip (step 3)",
+    ),
+    // `globalAlpha` on an image: Chromium's arithmetic differs by operation
+    // and is not one formula (`swb_canvas` `image.rs`, `alpha_plan`): the
+    // `f32` family and `source-over` are close (a coverage of
+    // `round(ga * 255)`), 14 operations are equal at 0.5, and the rest are off
+    // by one level in some cells.
+    (
+        "composite-source-over",
+        "image_alpha50",
+        "globalAlpha on an image (one level off)",
+    ),
+    (
+        "composite-source-in",
+        "image_alpha50",
+        "globalAlpha on an image (one level off)",
+    ),
+    (
+        "composite-source-out",
+        "image_alpha50",
+        "globalAlpha on an image (one level off)",
+    ),
+    (
+        "composite-destination-in",
+        "image_alpha50",
+        "globalAlpha on an image (one level off)",
+    ),
+    (
+        "composite-destination-atop",
+        "image_alpha50",
+        "globalAlpha on an image (one level off)",
+    ),
+    (
+        "composite-color-dodge",
+        "image_alpha50",
+        "one cell: Chromium's approximate reciprocal",
+    ),
+    (
+        "drawimage-alpha-and-composite",
+        "0.1 destination-out",
+        ALPHA_IMAGE,
+    ),
+    ("drawimage-alpha-and-composite", "0.1 lighter", ALPHA_IMAGE),
+    ("drawimage-alpha-and-composite", "0.1 multiply", ALPHA_IMAGE),
+    ("drawimage-alpha-and-composite", "0.1 screen", ALPHA_IMAGE),
+    (
+        "drawimage-alpha-and-composite",
+        "0.1 source-over",
+        ALPHA_IMAGE,
+    ),
+    ("drawimage-alpha-and-composite", "0.25 lighter", ALPHA_IMAGE),
+    (
+        "drawimage-alpha-and-composite",
+        "0.25 multiply",
+        ALPHA_IMAGE,
+    ),
+    ("drawimage-alpha-and-composite", "0.25 screen", ALPHA_IMAGE),
+    (
+        "drawimage-alpha-and-composite",
+        "0.25 source-over",
+        ALPHA_IMAGE,
+    ),
+    (
+        "drawimage-alpha-and-composite",
+        "0.5 source-over",
+        ALPHA_IMAGE,
+    ),
+    ("drawimage-self-and-overlap", "self_alpha", ALPHA_IMAGE),
+    // `medium`: 5 pixels of 370 one level off (the `f32` arithmetic of the
+    // filter is not exactly Chromium's).
+    (
+        "drawimage-smoothing-quality",
+        "medium scale=2",
+        "medium filter: one pixel one level off",
+    ),
+    (
+        "drawimage-smoothing-quality",
+        "medium scale=4",
+        "medium filter: four pixels one level off",
     ),
     // Step 3: paths, `clip` and gradients.
     ("path-rect-fill", "*", "paths (step 3)"),
@@ -281,123 +353,6 @@ const DEPARTURES: &[(&str, &str, &str)] = &[
         "default",
         "strokeStyle, font, text and line members (step 4; strokes are not in M18)",
     ),
-    // `drawImage` (step 2b) in the composite tables.
-    ("composite-source-over", "image", "drawImage (step 2b)"),
-    (
-        "composite-source-over",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-source-in", "image", "drawImage (step 2b)"),
-    (
-        "composite-source-in",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-source-out", "image", "drawImage (step 2b)"),
-    (
-        "composite-source-out",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-source-atop", "image", "drawImage (step 2b)"),
-    (
-        "composite-source-atop",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-destination-over", "image", "drawImage (step 2b)"),
-    (
-        "composite-destination-over",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-destination-in", "image", "drawImage (step 2b)"),
-    (
-        "composite-destination-in",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-destination-out", "image", "drawImage (step 2b)"),
-    (
-        "composite-destination-out",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-destination-atop", "image", "drawImage (step 2b)"),
-    (
-        "composite-destination-atop",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-lighter", "image", "drawImage (step 2b)"),
-    ("composite-lighter", "image_alpha50", "drawImage (step 2b)"),
-    ("composite-copy", "image", "drawImage (step 2b)"),
-    ("composite-copy", "image_alpha50", "drawImage (step 2b)"),
-    ("composite-xor", "image", "drawImage (step 2b)"),
-    ("composite-xor", "image_alpha50", "drawImage (step 2b)"),
-    ("composite-multiply", "image", "drawImage (step 2b)"),
-    ("composite-multiply", "image_alpha50", "drawImage (step 2b)"),
-    ("composite-screen", "image", "drawImage (step 2b)"),
-    ("composite-screen", "image_alpha50", "drawImage (step 2b)"),
-    ("composite-overlay", "image", "drawImage (step 2b)"),
-    ("composite-overlay", "image_alpha50", "drawImage (step 2b)"),
-    ("composite-darken", "image", "drawImage (step 2b)"),
-    ("composite-darken", "image_alpha50", "drawImage (step 2b)"),
-    ("composite-lighten", "image", "drawImage (step 2b)"),
-    ("composite-lighten", "image_alpha50", "drawImage (step 2b)"),
-    ("composite-color-dodge", "image", "drawImage (step 2b)"),
-    (
-        "composite-color-dodge",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-color-burn", "image", "drawImage (step 2b)"),
-    (
-        "composite-color-burn",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-hard-light", "image", "drawImage (step 2b)"),
-    (
-        "composite-hard-light",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-soft-light", "image", "drawImage (step 2b)"),
-    (
-        "composite-soft-light",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-difference", "image", "drawImage (step 2b)"),
-    (
-        "composite-difference",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-exclusion", "image", "drawImage (step 2b)"),
-    (
-        "composite-exclusion",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-hue", "image", "drawImage (step 2b)"),
-    ("composite-hue", "image_alpha50", "drawImage (step 2b)"),
-    ("composite-saturation", "image", "drawImage (step 2b)"),
-    (
-        "composite-saturation",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
-    ("composite-color", "image", "drawImage (step 2b)"),
-    ("composite-color", "image_alpha50", "drawImage (step 2b)"),
-    ("composite-luminosity", "image", "drawImage (step 2b)"),
-    (
-        "composite-luminosity",
-        "image_alpha50",
-        "drawImage (step 2b)",
-    ),
     // One cell of 64: Chromium divides with an approximate reciprocal in
     // `color-dodge` (224.49 becomes 225 there); swb divides exactly
     // (`swb_canvas::composite`, unit test `fills_composite_as_in_chromium`).
@@ -487,6 +442,10 @@ struct CaseSite {
 impl Fetcher for CaseSite {
     fn fetch(&self, request: &Request) -> Result<Response, NetError> {
         let url = request.url.as_str();
+        // The image of `drawimage-image-element` is a `data:` URL.
+        if request.url.scheme() == "data" {
+            return swb_net::NetworkFetcher::new().fetch(request);
+        }
         if url == CASE_PAGE {
             return Ok(html_response(request, 200, self.html.as_bytes().to_vec()));
         }

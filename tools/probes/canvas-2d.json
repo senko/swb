@@ -3653,6 +3653,19 @@
     }
    ],
    "javascript": true
+  },
+  {
+   "name": "drawimage-taint",
+   "html": "<!DOCTYPE html><meta charset=utf-8><style>body{margin:0;background:#fff}</style><canvas id=c width=16 height=16></canvas><script>\nconst E=id=>document.getElementById(id);\nconst cv=E('c'),ctx=cv.getContext('2d');\nconst hx=v=>(v<16?'0':'')+v.toString(16);\nconst P=(c,x,y)=>{const d=c.getImageData(x,y,1,1).data;return hx(d[0])+hx(d[1])+hx(d[2])+hx(d[3])};\nconst mk=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c.getContext('2d')};\nconst T=f=>{try{return f()}catch(e){return 'ERR '+e.name}};\nwindow.R=(()=>{\nconst out={};\nconst load=(src)=>new Promise(res=>{const i=new Image();i.onload=()=>res(i);i.onerror=()=>res(i);i.src=src});\nconst DATA='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAPUlEQVR42mP4z8DwHwwZ/oMBkGJoABINQJYDAwhwicj9T8mr+H/i0p3/v1KMToDE/jc0NADVMPwXVDL+DwChECHjZj9ABAAAAABJRU5ErkJggg==';\nreturn Promise.all([load(DATA),load('px.gif'),load('missing.png')]).then(([clean,file,missing])=>{\n  out.loaded=[clean.naturalWidth,file.naturalWidth,missing.naturalWidth,missing.complete];\n  const c1=mk(16,16);c1.drawImage(clean,0,0);out.data_url=T(()=>P(c1,1,1));\n  const c2=mk(16,16);c2.drawImage(file,0,0);out.file_image_read=T(()=>P(c2,1,1));\n  out.file_image_get_zero=T(()=>c2.getImageData(0,0,0,1));\n  out.file_image_put_ok=T(()=>{c2.putImageData(c2.createImageData(1,1),0,0);return 'ok'});\n  out.file_after_put=T(()=>P(c2,1,1));\n  c2.canvas.width=16;out.file_after_resize=T(()=>P(c2,1,1));\n  const c3=mk(16,16);c3.drawImage(file,0,0);c3.reset();out.file_after_reset=T(()=>P(c3,1,1));\n  const c4=mk(16,16);c4.drawImage(file,0,0);const c5=mk(16,16);c5.drawImage(c4.canvas,0,0);out.tainted_canvas_source=T(()=>P(c5,1,1));\n  const c6=mk(16,16);c6.drawImage(file,0,0,0,0,0,0,4,4);out.file_empty_rect=T(()=>P(c6,1,1));\n  const c7=mk(16,16);c7.drawImage(file,100,100,2,2,0,0,4,4);out.file_src_outside=T(()=>P(c7,1,1));\n  out.broken=T(()=>{const c8=mk(16,16);c8.drawImage(missing,0,0);return P(c8,1,1)});\n  return out;\n});\n})();</script>",
+   "measure": [
+    {
+     "js": "R"
+    }
+   ],
+   "files": {
+    "px.gif": "fixtures/pages/hacker-news/files/2dfe28cbdb83f01c.gif"
+   },
+   "javascript": true
   }
  ]
 }

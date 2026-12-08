@@ -15,14 +15,15 @@ string; a race frame makes about 1,200 `fillRect`, 700 `globalAlpha` sets,
 `destination-out`), 16 `fillText`, paths, clips and gradients (M18 plan,
 "Step 1 results").
 
-Step 1 measured Chromium 148's rules: 105 probe cases in
-`tools/probes/canvas-2d.json` with byte-exact answers in
+Step 1 measured Chromium 148's rules: 105 probe cases (106 with the case
+of step 2b) in `tools/probes/canvas-2d.json` with byte-exact answers in
 `crates/engine/tests/data/canvas-2d.json` (step 1 notes, section 3). This
 ADR records the structure of Canvas 2D in swb, the arithmetic that gives
 Chromium's bytes, the rendering of a canvas, the limits, and the order of
 the later steps. Step 2a (this ADR's first implementation) has the state,
 `fillRect`, `clearRect`, the composite operations, the pixel transfers, the
-canvas element in rendering and `image-rendering`.
+canvas element in rendering and `image-rendering`. Step 2b adds `drawImage`
+(section 9).
 
 ## Decisions
 
@@ -68,9 +69,9 @@ methods (`setTransform` with six numbers or a `DOMMatrix2DInit`,
 `globalCompositeOperation`, `imageSmoothingEnabled`,
 `imageSmoothingQuality`, `fillStyle`, `clearRect`, `fillRect`,
 `createImageData` (both forms), `getImageData`, `putImageData` (3 and 7
-arguments). One member of step 2b is there already: `drawImage` checks its
-argument count (3, 5 or 9 and more, else `TypeError`) and draws nothing, so
-that a script that draws images (the composite probes, the game) runs on.
+arguments). Step 2b: `drawImage` (section 9), declared as one `[SwbCustom]`
+operation (the bindings tell the 3, 5 and "9 or more" argument forms apart
+by hand; 0, 1, 2, 4, 6, 7 and 8 arguments are a `TypeError`, as in Chromium).
 
 - `getContext('2d')` makes the context at the first call and keeps it in
   the element's side table (`Slot::Canvas2d`): the same object on every
@@ -238,10 +239,16 @@ axis-aligned (`rotate(1e-9)` fills whole pixels in Chromium).
   which also allocates a coverage map of that size), the whole bitmap for an
   unbounded operation (also when its shape is empty: the operation still
   clears the bitmap), the part of the bitmap that `putImageData` writes or
-  `getImageData` reads. Past the budget the draws of the task do nothing
+  `getImageData` reads, and for `drawImage` (step 2b) the destination
+  pixels that it touches times a weight for the sampling (a row copy 1, nearest
+  2, `low` 3, `medium` 4, `high` 12; the weights follow the measured cost,
+  section 8) plus the whole bitmap when the source is the canvas itself (the
+  copy that the next write makes). Past the budget the draws of the task do nothing
   (`getImageData` reads transparent black), and swb logs a warning once for
   the document; the call that crosses the limit still runs, so one draw (at
-  most one bitmap) goes past it. A new task resets the count
+  most one bitmap) goes past it. A `drawImage` that costs more than what is
+  left does not run in full: it takes a cheaper filter or is skipped (section
+  8). A new task resets the count
   (`Runtime::task` calls `EngineHost::begin_task`), and so does each frame
   (`sync_canvas_images`), so a document that a script draws into from
   another document's task does not stay without work. The numbers: the game
@@ -280,13 +287,156 @@ So the bindings and the canvas add about 0.1 µs per pair to the
 interpreter's loop; the game's 3.4 million pairs cost about 0.75 s of
 script time in swb.
 
-### 9. The order of the later steps
+`drawImage` (M18 step 2b, release build, 480 x 300 destination, timed in the
+page with `performance.now()`; `tmp/draw-perf.html` of the step, the pattern of
+a race frame: 42 draws of 32 x 24 sprite canvases at whole positions and four
+draws of 480 x 300 canvases with `lighter`, `multiply`, `screen` and
+`destination-out` at `globalAlpha` 0.3):
 
-- **2b `drawImage`**: canvas and image sources, the three forms,
-  `imageSmoothingEnabled` (nearest, rounded half up) and the bilinear and
-  `high` filters, the source copied when it is the destination; the
-  composite operations of an image source (the `image` tables of the
-  answers: the `u8` source of the float family).
+| Draw | Time |
+|---|---|
+| the pattern of a race frame (the background fill, 42 sprites, 4 layers) | 5.4 ms |
+| 42 sprite draws of 32 x 24 at whole positions | 0.07 ms (1.7 µs a call) |
+| a 480 x 300 layer at (0, 0): `source-over` | 0.42 ms (2.9 ns a pixel) |
+| the same with `lighter`, `multiply`, `screen`, `destination-out` | 0.90, 0.98, 1.03, 0.90 ms (6 to 7 ns a pixel) |
+| the same, `source-over`, `globalAlpha` 0.5 | 0.74 ms |
+| scaled by 2 (a 240 x 150 part to 480 x 300): nearest, `low`, `high` | 1.85, 3.47, 7.94 ms (13, 24, 55 ns a pixel) |
+| at a fractional offset (0.5, 0.5), `low` | 3.46 ms |
+| rotated by 0.3 rad around the center, `low` | 3.52 ms |
+
+So the race frame's draws take a third of a 16 ms frame; the unscaled draw
+at a whole offset copies rows (the sprites and layers of the game); the
+weights of the work budget (section 7) follow these costs, so a task that
+spends its budget in draws of one kind runs for about 2 s at most (`high`:
+2^28 / 12 pixels at 55 ns).
+
+A single call is bounded too. Before a `drawImage` samples, its cost (the
+pixels times the weight of the filter, plus the whole bitmap for an unbounded
+operation) is compared with what is left of the task's budget. A call that
+does not fit takes the next cheaper filter (`high` or `medium`, then `low`,
+then nearest) and is skipped if not even nearest fits. Without this check, a
+`high` draw of a 1 x 1 canvas to an 8,192 x 8,192 canvas as the first draw of
+a task (805 M units against 2^28) took 3.4 s; now it takes `low` (201 M units).
+The worst single call is a draw of at most 2^28 units, the limit itself. The
+time per unit depends on the filter: the `nearest` draws that were measured
+took about 4 ns a unit, so 2^28 units of them take about 1.1 s; a weight is
+the cost of the filter in units of a `nearest` pixel (`high` is 12), so a
+`high` draw that fits takes at most 2^28 / 12 pixels. The hostile case
+`canvas-draw-image-one-pixel-scaled` starts with that draw. A fill (not
+`drawImage`) that crosses the limit still runs in full; its cost is the
+bitmap at most.
+
+### 9. `drawImage` (step 2b)
+
+The code is `swb_canvas::image` (`crates/canvas/src/image.rs`) and the
+bindings in `crates/web/src/canvas_2d.rs`. The rules are Chromium's, measured
+(the cases `drawimage-*` and `drawimage-taint` and the `image` and
+`image_alpha50` tables of `composite-*`).
+
+- **Sources.** An `HTMLCanvasElement` (also the destination itself), an
+  `HTMLImageElement`; an `HTMLVideoElement` draws nothing without an error
+  (video frames are not drawn yet); any other value, `null` and the other
+  elements are a `TypeError` naming the union type of the standard. A canvas
+  of width or height 0 is an `InvalidStateError`. A canvas that never got a
+  context is transparent (nothing drawn); a canvas without a bitmap (past a
+  limit) draws nothing. An `<img>` that is not complete, has no `src` or shows an SVG image
+  (not drawn in M18) draws nothing without an error; a complete image with a
+  `src` and no decoded image (a failed load) is an `InvalidStateError`
+  ("broken"). `EngineHost::image_pixels` gives the raster of an `<img>`, also
+  one that is not in the document (`new Image()`), shared with the engine's
+  image (no copy); the 3 and 5 argument forms draw at the density-corrected
+  natural size, and the source rectangle of the 9 argument form is in those CSS
+  pixels.
+- **The origin-clean flag** (HTML "origin-clean"). An image whose response URL
+  (the final URL after the redirects, not the request URL) is not a
+  `data:` URL and whose origin is not the origin of the document
+  (`DocumentState::origin()`: opaque for a sandboxed frame without
+  `allow-same-origin`, so every image but a `data:` one taints there; the
+  creator's origin for `about:blank` and `srcdoc` frames), or whose fetch
+  made the response opaque (a `no-cors` request that went to another origin
+  at any hop, also when the chain returns), makes the canvas not
+  origin-clean. A `file:` URL is an opaque origin, so a `file:` image in a
+  `file:` page taints too. A canvas that is not origin-clean taints every
+  canvas that it is drawn into. `getImageData` of such a canvas is a
+  `SecurityError`, checked before the size (a tainted canvas answers
+  `getImageData(0, 0, 0, 1)` with it). `putImageData` and `createImageData`
+  work. The flag is set only by a draw that has a rectangle to draw (an empty
+  or outside source rectangle does not taint), a new `width` or `height`
+  clears it, `reset()` does not; a draw under a singular matrix has a
+  rectangle and still taints (not measured; the standard taints at the draw).
+  The flag of an `<img>` is decided once, when its load completes
+  (`Images::note_origin`: a set of the request URLs whose response is
+  cross-origin), so a same-origin URL that redirects to another origin taints,
+  and a draw does no URL parsing. swb fetches images without CORS: a
+  cross-origin image taints the canvas also with `crossorigin` set
+  (Chromium allows it when the server permits it); a departure on the safe
+  side. A node without a selected image counts as not clean (fail closed).
+- **The rectangles.** The 3, 5 and 9 (or more) argument forms; non-finite
+  numbers, an empty source or destination rectangle and a source rectangle
+  outside the image draw nothing and throw nothing. Negative sizes are
+  normalized (the image is not mirrored). A source rectangle that leaves the
+  image is clipped and the destination shrinks in proportion. Overflowing
+  products draw nothing.
+- **The pixels that a draw covers.** Under a transform that keeps rectangles
+  axis-aligned (the right angles and flips included), the device edges of the
+  destination are rounded half up to whole pixels and every pixel between them
+  is covered fully, with no anti-aliasing: `drawImage(img, 0.5, 0.5)` draws at
+  1, 1, `drawImage(img, 1, 1, 2.5, 2.5)` covers 3 x 3 pixels. A destination
+  smaller than a pixel along an axis is anti-aliased there as `fillRect` is
+  (measured: a 0.5 x 0.5 rectangle at 1, 1 covers the pixel by 63; the rule
+  for the boundary between the two is a guess, only 0.5 and 1.2 were
+  measured). Under a rotation or shear the coverage is the exact area of each
+  pixel inside the transformed rectangle (up to about 40 levels from
+  Chromium's edges).
+- **The sample.** Each covered pixel samples the source at its center, mapped
+  back by the inverse transform. Nearest (`imageSmoothingEnabled` false) takes
+  the pixel under the point, moved 1/1024 source pixel to the upper left (a
+  point on an edge takes the earlier pixel: scale 0.5 takes columns 0 and 2).
+  The probes measure the direction, not the size: any size from about 1e-9 to
+  1/512 gives the same cells. 1/1024 is chosen: a power of two (exact in
+  floating point), small enough not to move a point that is not on an edge, and
+  the constant of `image-rendering: pixelated` in `swb-paint`.
+  `low` (the default) is bilinear on the premultiplied bytes of the four
+  neighbours: the fraction of each axis truncated to sixteenths
+  (`floor(f * 16)`), the four products over 256 summed and shifted by 8 (this
+  fits all scales of the probe byte for byte). Neighbours beyond the image edge
+  are the edge pixels, also the pixels beyond the source rectangle that lie
+  inside the image (a part of an image scaled up shows its neighbours at the
+  edge). An unscaled draw whose offset is within 1/512 pixel of a whole number
+  is an exact copy (the probes measured that 0.001 snaps, not the limit;
+  1/512 is chosen, the next power of two above it). `medium` and `high` apply
+  when the image is scaled up along both axes and equal `low` when it is
+  scaled down: `medium` is the bilinear filter in `f32` on the values over
+  255, rounded to even (all but 5 of 370 pixels of the probe, each one level
+  off); `high` is the bicubic filter of Mitchell and Netravali (B = C = 1/3)
+  over 4 x 4 taps on premultiplied values, the colors clamped to the alpha,
+  rounded half up (equal to Chromium's bytes at scales 2 and 4; the game uses it
+  once, for a 4x scale of the cloud layer).
+- **The composite.** The sample is the source of the composite operation:
+  the premultiplied 8-bit pixel, and for the `f32` family that value over 255
+  (the "u8 source"). The 26 `image` tables equal Chromium's but one cell of
+  `color-dodge`. `globalAlpha` below 1: the operations of the `f32` family
+  and `source-over` take it as a coverage of `round(ga * 255)` (the same code
+  as a partial coverage of `fillRect`: the `f32` family is equal to Chromium's
+  `image_alpha50` tables but one cell, `source-over` is one level off in 23 of
+  64 cells); the other operations scale each premultiplied channel by it,
+  rounded half up (equal in 14 of the 19 `image_alpha50` tables; the other
+  five are a level off in some cells). Chromium's arithmetic here is not one
+  formula (the source alpha of a pixel of alpha 1 at 0.5 is 0 for
+  `destination-in` and 1 for `lighter`); fitting it further was not worth the
+  cost, the differences are one level of 255. The unbounded operations clear
+  the destination outside the drawn rectangle as for `fillRect` (section 4).
+- **A canvas as its own source** is read from a snapshot taken before the draw
+  (`Arc` of the bitmap: the next write copies the pixels) and counts the bitmap
+  as work (section 7).
+- **The sprite path.** An unscaled draw at a whole offset (nearest at any
+  fractional offset, which rounds to a whole one, and bilinear after the
+  snap) with a source rectangle on whole pixels copies rows through the
+  per-pixel blend, with `source-over` of an opaque pixel a plain copy and a
+  transparent one skipped (section 8).
+
+### 10. The order of the later steps
+
 - **3 paths, `clip` and gradients**: a path coverage replaces the
   rectangle's in `swb_canvas` (the exact-area coverage of section 4 is the
   start; Chromium's supersampling differs at edges), the clip joins the
@@ -295,13 +445,20 @@ script time in swb.
 - **4 text and `document.fonts`**: `font`, `textAlign`, `textBaseline` in
   the state, `fillText` with swb's text stack and the document's web fonts.
 
-### 10. Tests
+### 11. Tests
 
 - `swb-canvas` unit tests: the composite tables, the round trips, the
-  coverage rules, the transfers, the state, the limits.
-- `crates/engine/tests/canvas_2d.rs`: the 105 cases of the probe file with
+  coverage rules, the transfers, the state, the limits, and `drawImage`
+  (`image/tests.rs`: the scales, the weights, the quality filters, the
+  fractional offsets, the rectangles and the non-finite numbers, the right
+  angles, the own canvas as source, the unbounded operations, `globalAlpha`,
+  the row copy against the sampled draw, the origin-clean flag, the work budget,
+  a 1 x 1 source scaled to a huge destination).
+- `crates/engine/tests/canvas_2d.rs`: the 106 cases of the probe file with
   Chromium's answers, key by key, with the departures by step and reason
-  (a departure that is equal now fails the test).
+  (a departure that is equal now fails the test). The case `drawimage-taint`
+  (step 2b) checks the origin-clean flag and the broken image against
+  Chromium.
 - `crates/engine/tests/damage_oracle.rs`, `a_canvas_that_changes`: the
   damage of each frame after a draw is the canvas's box and the region
   raster equals a full render.
@@ -323,6 +480,19 @@ script time in swb.
 - `getImageData` with `{colorSpace: 'display-p3'}` labels the sRGB pixels
   `display-p3` (no conversion).
 - No WebGL: a canvas that asked for WebGL still gets a 2D context.
+- `drawImage` (step 2b): `globalAlpha` below 1 on an image is a level off in
+  some cells (`source-over` 23 of 64 at 0.5, `source-in`, `source-out`,
+  `destination-in`, `destination-atop` 5 to 22, and a few cells at 0.1 and
+  0.25); `medium` 5 pixels of 370 one level off; rotated and skewed images
+  have the exact-area edges (up to about 40 levels from Chromium's); the
+  bicubic `high` and `medium` filters apply when the image is scaled up along
+  both axes (Chromium's switch for a scale up in one axis and down in the other
+  is not measured); a destination smaller than a pixel is anti-aliased, the
+  boundary between that and the rounded pixels is a guess; an image of another
+  origin taints the canvas also with `crossorigin` (no CORS for images); SVG
+  images and video elements as sources draw nothing; a node of another
+  document as the source is a `TypeError`; `ImageBitmap`, `OffscreenCanvas` and
+  `createImageBitmap` do not exist.
 
 ## Consequences
 

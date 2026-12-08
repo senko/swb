@@ -27,6 +27,7 @@ mod color;
 mod composite;
 mod coverage;
 mod document;
+mod image;
 mod matrix;
 
 use std::rc::Rc;
@@ -34,6 +35,7 @@ use std::sync::Arc;
 
 pub use composite::Composite;
 pub use document::{DOCUMENT_BYTES, DocumentCanvasState, TASK_PIXELS};
+pub use image::ImageSource;
 pub use matrix::Matrix;
 pub use tiny_skia::Pixmap;
 
@@ -154,6 +156,10 @@ pub struct Canvas {
     memory: DocumentCanvasState,
     /// The bitmap changed since the last [`Canvas::take_changed`].
     changed: bool,
+    /// HTML's origin-clean flag: false once an image of another origin was
+    /// drawn (`getImageData` then throws). A new size sets it again
+    /// (Chromium, measured), `reset()` does not.
+    origin_clean: bool,
 }
 
 impl Drop for Canvas {
@@ -177,6 +183,7 @@ impl Canvas {
             skipped_saves: 0,
             memory: memory.clone(),
             changed: true,
+            origin_clean: true,
         };
         canvas.set_size(width, height);
         canvas
@@ -193,6 +200,7 @@ impl Canvas {
         self.state = DrawState::default();
         self.stack = Vec::new();
         self.skipped_saves = 0;
+        self.origin_clean = true;
         self.note_change();
         let pixels = u64::from(width) * u64::from(height);
         if width == 0 || height == 0 {
@@ -221,9 +229,13 @@ impl Canvas {
         self.bitmap = Some(Arc::new(pixmap));
     }
 
-    /// `reset()`: the bitmap cleared and the state reset, the size kept.
+    /// `reset()`: the bitmap cleared and the state reset, the size kept. The
+    /// origin-clean flag stays (Chromium, measured: `reset()` of a tainted
+    /// canvas does not make it readable, a new size does).
     pub fn reset(&mut self) {
+        let origin_clean = self.origin_clean;
         self.set_size(self.width, self.height);
+        self.origin_clean = origin_clean;
     }
 
     /// The width of the bitmap (the element's `width`).
@@ -239,6 +251,13 @@ impl Canvas {
     /// True for a context made with `{alpha: false}`.
     pub fn opaque(&self) -> bool {
         self.opaque
+    }
+
+    /// HTML's origin-clean flag: false after a draw of an image from another
+    /// origin ([`ImageSource::origin_clean`]) or of a canvas that is not
+    /// origin-clean; the pixels may not be read then.
+    pub fn origin_clean(&self) -> bool {
+        self.origin_clean
     }
 
     /// True if the canvas has a bitmap (not empty, within the limits).
@@ -369,7 +388,7 @@ impl Canvas {
             self.fill_whole(x, y, src.premul);
             return;
         }
-        self.draw(&shape, &src, op);
+        self.draw(&shape, op, 1, 255, |_, _| src);
     }
 
     /// `clearRect()`: the pixels of the rectangle with its edges rounded to
@@ -433,22 +452,40 @@ impl Canvas {
         self.note_change();
     }
 
-    /// Composites `src` with `op` over the pixels that `shape` covers (and,
-    /// for an unbounded operation, over all others with a transparent
-    /// source).
-    fn draw(&mut self, shape: &Shape, src: &Source, op: Composite) {
+    /// The work of [`Canvas::draw`] of `shape` with `op` and `weight`. An
+    /// unbounded operation clears the pixels outside the shape: the work is
+    /// the whole bitmap (a plain fill there), the per-pixel blend only the
+    /// shape's bounds.
+    fn draw_cost(&self, shape: &Shape, op: Composite, weight: u64) -> u64 {
+        let (x0, y0, x1, y1) = shape.bounds();
+        let inside = area(x0, y0, x1, y1);
+        if op.unbounded() {
+            u64::from(self.width) * u64::from(self.height)
+        } else {
+            inside
+        }
+        .saturating_add(inside.saturating_mul(weight.saturating_sub(1)))
+    }
+
+    /// Composites the source of each pixel (`source_at(x, y)`) with `op` over
+    /// the pixels that `shape` covers (and, for an unbounded operation, over
+    /// all others with a transparent source). `weight` (at least 1) is the
+    /// work of one pixel's source in units of a solid fill's pixel: the draw
+    /// costs the shape's bounds times `weight` of the task's budget. `mask`
+    /// scales the coverage of every pixel (255: not at all; the global alpha
+    /// of an image).
+    fn draw(
+        &mut self,
+        shape: &Shape,
+        op: Composite,
+        weight: u64,
+        mask: u8,
+        mut source_at: impl FnMut(u32, u32) -> Source,
+    ) {
         let (width, height) = (self.width, self.height);
         let unbounded = op.unbounded();
         let (x0, y0, x1, y1) = shape.bounds();
-        let inside = area(x0, y0, x1, y1);
-        // An unbounded operation clears the pixels outside the shape: the
-        // work is the whole bitmap (a plain fill there), the per-pixel
-        // blend only the shape's bounds.
-        let cost = if unbounded {
-            u64::from(width) * u64::from(height)
-        } else {
-            inside
-        };
+        let cost = self.draw_cost(shape, op, weight);
         if cost == 0 || !self.memory.spend(cost) {
             return;
         }
@@ -460,7 +497,7 @@ impl Canvas {
         }
         for y in y0..y1 {
             for x in x0..x1 {
-                let c = shape.at(x, y);
+                let c = scaled(shape.at(x, y), mask);
                 if c == 0 && !unbounded {
                     continue;
                 }
@@ -472,11 +509,11 @@ impl Canvas {
                     if c == 0 {
                         outside
                     } else {
-                        let inside = composite::blend(op, src, d, 255);
+                        let inside = composite::blend(op, &source_at(x, y), d, 255);
                         mix(outside, inside, c)
                     }
                 } else {
-                    composite::blend(op, src, d, c)
+                    composite::blend(op, &source_at(x, y), d, c)
                 };
                 put(data, width, x, y, out);
             }
@@ -694,6 +731,17 @@ fn put(data: &mut [u8], width: u32, x: u32, y: u32, px: [u8; 4]) {
     let i = (y as usize * width as usize + x as usize) * 4;
     if let Some(p) = data.get_mut(i..i + 4) {
         p.copy_from_slice(&px);
+    }
+}
+
+/// The coverage `c` times `mask`, over 255 (truncated): `mask` for a full
+/// coverage.
+#[inline]
+fn scaled(c: u8, mask: u8) -> u8 {
+    if mask == 255 {
+        c
+    } else {
+        u8::try_from(u32::from(c) * u32::from(mask) / 255).unwrap_or(u8::MAX)
     }
 }
 

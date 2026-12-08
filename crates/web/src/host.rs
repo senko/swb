@@ -302,6 +302,36 @@ pub enum FormDataValue {
     },
 }
 
+/// The decoded raster of the image that an `img` element shows, for
+/// `drawImage` of Canvas 2D (ADR 0051 section 9).
+#[derive(Clone, Debug)]
+pub struct ImagePixels {
+    /// The pixels, premultiplied RGBA, shared with the engine's image.
+    pub pixels: Arc<swb_canvas::Pixmap>,
+    /// The natural size in CSS pixels (the raster's size divided by the
+    /// pixel density of the chosen `srcset` candidate).
+    pub width: u32,
+    /// See [`ImagePixels::width`].
+    pub height: u32,
+    /// True if drawing the image leaves a canvas origin-clean: decided when
+    /// the load completed, from the URL of the response after the
+    /// redirects.
+    pub origin_clean: bool,
+}
+
+/// What `drawImage` finds in an `img` element.
+#[derive(Clone, Debug)]
+pub enum ImageDraw {
+    /// A decoded raster image.
+    Pixels(ImagePixels),
+    /// Nothing to draw and no error: the image is not complete, has no
+    /// `src`, or is an SVG image (not drawn yet).
+    Nothing,
+    /// The image is complete but failed to load or decode (HTML: the
+    /// "broken" state): `drawImage` throws an `InvalidStateError`.
+    Broken,
+}
+
 /// What an `img` element reports of its image (`complete`, `naturalWidth`,
 /// `naturalHeight`, `currentSrc`; feature 10b).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1401,6 +1431,13 @@ pub trait EngineHost: Any {
             complete: !has("src") && !has("srcset"),
             ..ImageInfo::default()
         }
+    }
+
+    /// What the `img` element `node` gives `drawImage` (ADR 0051 section
+    /// 9). The default has no images.
+    fn image_pixels(&mut self, node: NodeId) -> ImageDraw {
+        let _ = node;
+        ImageDraw::Nothing
     }
 
     /// The canvas of the `<canvas>` element `node` for its 2D context, made
