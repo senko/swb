@@ -85,6 +85,9 @@ pub(super) struct InputState {
     pub(super) window_blurred: bool,
     /// The element on which Space went down; it is clicked on release.
     pub(super) space_down: Option<NodeId>,
+    /// True while [`Page::key_down_repeating`] handles a repeat of a held
+    /// key: the `repeat` of its `keydown` and `keypress` events.
+    pub(super) key_repeat: bool,
     /// The page time of the next frame that has work other than animation
     /// frame callbacks (`scroll` and `resize` events, media queries).
     pub(super) frame_due: Option<f64>,
@@ -795,6 +798,20 @@ impl Page {
     /// and `input`; Space on a button, a checkbox, a radio button or a
     /// summary clicks it when the key goes up ([`Page::key_up`]).
     pub fn key_down(&mut self, key: &Key, modifiers: Modifiers) -> bool {
+        self.key_down_repeating(key, modifiers, false)
+    }
+
+    /// [`Page::key_down`] for a key press that the window reports as a
+    /// repeat of a held key (`repeat` true): its `keydown` and `keypress`
+    /// events have `repeat` true, as in Chromium (UI Events: "repeat").
+    pub fn key_down_repeating(&mut self, key: &Key, modifiers: Modifiers, repeat: bool) -> bool {
+        self.input.key_repeat = repeat;
+        let handled = self.key_down_events_and_default(key, modifiers);
+        self.input.key_repeat = false;
+        handled
+    }
+
+    fn key_down_events_and_default(&mut self, key: &Key, modifiers: Modifiers) -> bool {
         self.input.modifiers = modifiers;
         // Escape is no user activation (measured, HTML "activation triggering
         // input event").

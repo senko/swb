@@ -39,7 +39,7 @@ from swbtools import automation, frame_log, paths, swb
 from swbtools.compare import parse_captured
 from swbtools.pages import read_meta
 from swbtools.procfs import process_cpu_s
-from swbtools.traces import KINDS, Trace
+from swbtools.traces import KEY_KINDS, POINTER_KINDS, Trace
 from swbtools.xinput import XDisplay, XError
 
 log = logging.getLogger(__name__)
@@ -89,6 +89,9 @@ class Options:
     label: str = ""
     log_file: Path | None = None
     urls: bool = False
+    query: str = ""
+    """Added to the fixture's URL (for example `?demo`; the fixture's
+    `replay_patterns` must serve it)."""
 
 
 # ----- Processes -----
@@ -163,7 +166,7 @@ def gui_command(binary: Path, options: Options) -> list[str]:
     if options.fixture is not None:
         meta = read_meta(options.fixture)
         command += ["--replay", str(options.fixture), "--test-fonts"]
-        url = meta.url
+        url = meta.url + options.query
         if options.javascript:
             command += [
                 "--js",
@@ -286,7 +289,9 @@ def restyle_paths(restyles: list[tuple[float, str, int]], start: float, end: flo
 class Injected:
     """What `play` sent."""
 
-    times: dict[str, list[float]] = field(default_factory=lambda: {k: [] for k in KINDS})
+    times: dict[str, list[float]] = field(
+        default_factory=lambda: {k: [] for k in (*POINTER_KINDS, "key")}
+    )
     skipped_moves: int = 0
     clamped_moves: int = 0
     start: float = 0.0
@@ -344,6 +349,9 @@ def play(
             pointer = target
             injected.times["move"].append(monotonic())
             display.motion(*target)
+        elif event.kind in KEY_KINDS:
+            injected.times["key"].append(monotonic())
+            display.key_event(event.key, event.kind == "keydown")
         elif event.kind == "wheel":
             injected.times["wheel"].append(monotonic())
             button = 5 if event.notches > 0 else 4
@@ -456,6 +464,9 @@ def run(options: Options) -> dict:
             # The pointer goes to the corner of the window (its events are
             # not part of the trace), then the page settles.
             display.motion(0, 0)
+            if any(e.kind in KEY_KINDS for e in options.trace.events):
+                # Xvfb has no window manager: give the window the keyboard focus.
+                display.focus(window)
             time.sleep(options.settle_s)
             if not collector.frames:
                 log.warning("the GUI drew no frame before the trace starts")
@@ -531,7 +542,7 @@ def build_report(
         kind: frame_log.event_latencies(
             injected.times[kind], batches, frames, kind, EVENTS_PER_INPUT.get(kind, 1)
         )
-        for kind in KINDS
+        for kind in POINTER_KINDS
         if injected.times[kind]
     }
     mismatched = {
@@ -540,6 +551,9 @@ def build_report(
         if e["injected"] * EVENTS_PER_INPUT.get(kind, 1) != e["logged"]
     }
     after_end = injected.end + cpu["drain_s"] + cpu["idle_s"]
+    # The X server repeats a key that is held: the GUI sees more key events
+    # than the trace has (no count mismatch, no latency per key).
+    key_events = sum(b.keys for b in batches)
     return {
         "label": options.label,
         "trace": options.trace.name,
@@ -559,6 +573,14 @@ def build_report(
             "render_ms": _ms(frame_log.summary([f.render * 1000 for f in in_trace])),
             "compose_ms": _ms(frame_log.summary([f.compose * 1000 for f in in_trace])),
             "present_ms": _ms(frame_log.summary([f.present * 1000 for f in in_trace])),
+            "interval_ms": _ms(frame_log.summary(frame_log.intervals(in_trace))),
+            "full_rasters": sum(1 for f in in_trace if f.full),
+            "damage_rects": _ms(frame_log.summary([float(f.rects) for f in in_trace])),
+            "damage_pixels": _ms(frame_log.summary([float(f.pixels) for f in in_trace])),
+        },
+        "keys": {
+            "injected": len(injected.times["key"]),
+            "logged": key_events,
         },
         "batches": {
             "n": len(batches),
@@ -635,6 +657,21 @@ def markdown(report: dict) -> str:
         lines.append(
             f"\nTargeted and full restyles in the trace (DOM: after DOM changes): {paths} "
             f"({restyles['restyled_elements']} elements restyled)."
+        )
+    if report["keys"]["injected"]:
+        lines.append(
+            f"\nKeys: {report['keys']['injected']} injected, {report['keys']['logged']} key "
+            "events in the GUI (the X server repeats a held key)."
+        )
+    if frames["in_trace"]:
+        interval, damage = frames["interval_ms"], frames["damage_pixels"]
+        lines.append(
+            f"\nFrames in the trace: {frames['in_trace']}; interval median / p90 / max "
+            f"{_cell(interval['median'])} / {_cell(interval['p90'])} / "
+            f"{_cell(interval['max'])} ms; "
+            f"render median / max {_cell(frames['render_ms']['median'])} / "
+            f"{_cell(frames['render_ms']['max'])} ms; full rasters {frames['full_rasters']}; "
+            f"damage pixels median / max {_cell(damage['median'])} / {_cell(damage['max'])}."
         )
     for kind, counts in report["count_mismatch"].items():
         lines.append(

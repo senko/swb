@@ -1,0 +1,27 @@
+{
+  "description": "synthetic: the racing game (target 12): Enter on the title screen, then the arrow keys and WASD held for 16 s (accelerate, steer, brake), then the pause key twice; run with --settle 10 so that the boot has finished",
+  "window": [1280, 840],
+  "duration": 26.0,
+  "events": [
+    {"t": 0.5, "kind": "keydown", "key": "Return"},
+    {"t": 0.58, "kind": "keyup", "key": "Return"},
+    {"t": 5.0, "kind": "keydown", "key": "Up"},
+    {"t": 7.0, "kind": "keydown", "key": "Left"},
+    {"t": 8.0, "kind": "keyup", "key": "Left"},
+    {"t": 9.5, "kind": "keydown", "key": "Right"},
+    {"t": 10.5, "kind": "keyup", "key": "Right"},
+    {"t": 12.0, "kind": "keydown", "key": "a"},
+    {"t": 12.8, "kind": "keyup", "key": "a"},
+    {"t": 14.0, "kind": "keydown", "key": "d"},
+    {"t": 14.8, "kind": "keyup", "key": "d"},
+    {"t": 16.0, "kind": "keydown", "key": "Down"},
+    {"t": 17.0, "kind": "keyup", "key": "Down"},
+    {"t": 18.0, "kind": "keydown", "key": "Left"},
+    {"t": 19.0, "kind": "keyup", "key": "Left"},
+    {"t": 21.0, "kind": "keyup", "key": "Up"},
+    {"t": 22.0, "kind": "keydown", "key": "Escape"},
+    {"t": 22.08, "kind": "keyup", "key": "Escape"},
+    {"t": 24.0, "kind": "keydown", "key": "Escape"},
+    {"t": 24.08, "kind": "keyup", "key": "Escape"}
+  ]
+}

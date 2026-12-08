@@ -1,8 +1,10 @@
 """The frame log parser, the mapping of events to batches and the report."""
 
+import argparse
+
 import pytest
 
-from swbtools import frame_log, gui_latency
+from swbtools import cli, frame_log, gui_latency
 from swbtools.frame_log import Batch, Frame
 from swbtools.traces import Trace
 
@@ -29,6 +31,15 @@ def test_the_lines_of_the_gui_parse():
     assert frame_log.parse_line("[x DEBUG swb_engine::document::pipeline] style: 5ms") is None
     assert frame_log.parse_line("batch start=1 end=2") is None
     assert frame_log.parse_line("[x DEBUG swb::gui] batch start=1 end=2 moves=x") is None
+
+
+def test_a_frame_line_with_damage_parses():
+    frame = frame_log.parse_line(FRAME_LINE + " full=1 rects=0 pixels=1024000")
+    assert (frame.full, frame.rects, frame.pixels) == (True, 0, 1024000)
+    plain = frame_log.parse_line(FRAME_LINE)
+    assert (plain.full, plain.rects, plain.pixels) == (False, 0, 0)
+    frames = [Frame(1.0, 0, 0, 0), Frame(1.03, 0, 0, 0), Frame(1.05, 0, 0, 0)]
+    assert [round(v) for v in frame_log.intervals(frames)] == [30, 20]
 
 
 def test_the_pipeline_lines_parse():
@@ -198,3 +209,16 @@ def test_the_report_and_its_tables():
     assert "| move | 2 |" in text
     assert "no frame needed" in text
     assert "Count mismatch (wheel)" in text
+
+
+def test_a_query_starts_with_a_question_mark_and_has_no_fragment():
+    assert cli.query_argument("") == ""
+    assert cli.query_argument("?demo") == "?demo"
+    for bad in ("demo", "#x", "/../", "?a#b"):
+        with pytest.raises(argparse.ArgumentTypeError):
+            cli.query_argument(bad)
+    parser = cli.build_parser()
+    args = parser.parse_args(["animation-cpu", "x", "--query", "?demo"])
+    assert args.query == "?demo"
+    with pytest.raises(SystemExit):
+        parser.parse_args(["gui-latency", "x", "--query", "#x"])

@@ -140,6 +140,25 @@ def test_wayland_extraction():
     ]
 
 
+def test_key_events_parse_and_the_race_drive_trace_is_valid():
+    data = valid()
+    data["events"].append({"t": 1.5, "kind": "keydown", "key": "Up"})
+    data["events"].append({"t": 1.6, "kind": "keyup", "key": "Up"})
+    trace = parse_trace(data, "t")
+    assert trace.events[-2] == Event(1.5, "keydown", key="Up")
+    again = parse_trace(json.loads(traces.trace_json("x", None, 2.0, trace.events)), "t")
+    assert again.events == trace.events
+    data["events"][-1] = {"t": 1.6, "kind": "keyup"}
+    with pytest.raises(TraceError):
+        parse_trace(data, "t")
+    race = traces.load_trace("race-drive")
+    assert race.window == traces.RACE_DRIVE_WINDOW
+    downs = [e for e in race.events if e.kind == "keydown"]
+    ups = [e for e in race.events if e.kind == "keyup"]
+    assert len(downs) == len(ups) == len(traces.RACE_DRIVE_KEYS)
+    assert {e.key for e in downs} >= {"Return", "Up", "Left", "Right", "a", "d", "Down", "Escape"}
+
+
 def test_a_recording_without_the_main_surface_is_rejected():
     with pytest.raises(TraceError):
         traces.wayland_events(["1.0 [1.0] wl_pointer#22.motion(1000, 1.0, 2.0)"])

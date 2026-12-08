@@ -21,6 +21,9 @@ A trace is a JSON file:
   mouse button, `button` 1 to 3, default 1; at the pointer) or `wheel` (one
   notch at the pointer: `notches` is 1 for down and -1 for up). Each event
   is one X event, so that the tool can count them in the frame log.
+- `keydown` and `keyup` (a key, `key`: the X key symbol name, such as `Return`,
+  `Left`, `space`, `w`) go to the window that has the keyboard focus; a key
+  that stays down is repeated by the X server (as a keyboard does).
 - `x`, `y` are window pixels: (0, 0) is the top left corner of the window,
   the toolbar included. The tool clamps them into the window it uses.
 - `duration` is the length of the trace in seconds, at least the time of
@@ -42,7 +45,16 @@ from pathlib import Path
 
 from swbtools import paths
 
-KINDS = ("move", "press", "release", "wheel")
+POINTER_KINDS = ("move", "press", "release", "wheel")
+"""The kinds of pointer events: the latency report maps each to its batch."""
+
+KEY_KINDS = ("keydown", "keyup")
+"""The kinds of key events (M18 step 6): `key` is an X key symbol name (`Return`,
+`Left`, `space`, `w`). The X server repeats a key that is held, so the GUI sees
+more key events than the trace has; the report counts them and gives no
+latency per key."""
+
+KINDS = (*POINTER_KINDS, *KEY_KINDS)
 """The kinds of events."""
 
 
@@ -60,6 +72,7 @@ class Event:
     y: int = 0
     button: int = 1
     notches: int = 0
+    key: str = ""
 
 
 @dataclass(frozen=True)
@@ -125,6 +138,11 @@ def _parse_event(raw: object, name: str, index: int) -> Event:
         if not (_is_int(x) and _is_int(y)):
             raise TraceError(f"{where}: a move needs integer `x` and `y`")
         return Event(float(t), kind, x=x, y=y)
+    if kind in KEY_KINDS:
+        key = raw.get("key")
+        if not isinstance(key, str) or not key.isalnum():
+            raise TraceError(f"{where}: a key event needs a `key` (an X key symbol name)")
+        return Event(float(t), kind, key=key)
     if kind == "wheel":
         if raw.get("notches") not in (1, -1):
             raise TraceError(f"{where}: `notches` of a wheel event is 1 or -1")
@@ -167,6 +185,8 @@ def trace_json(
             fields.update(x=event.x, y=event.y)
         elif event.kind == "wheel":
             fields["notches"] = event.notches
+        elif event.kind in KEY_KINDS:
+            fields["key"] = event.key
         else:
             fields["button"] = event.button
         lines.append("    " + json.dumps(fields))
@@ -380,6 +400,41 @@ def videojs_page_trace() -> tuple[list[Event], float]:
     return events, round(t, 3)
 
 
+RACE_DRIVE_WINDOW = (1280, 840)
+"""The window of the `race-drive` trace: swb's toolbar (40 px) and a viewport of
+1280 x 800, the size at which the racing game scales its canvas 2.5 times."""
+
+RACE_DRIVE_KEYS = (
+    # (key, down at, up at) in seconds of the trace.
+    ("Return", 0.5, 0.58),  # the title screen: start a race on the first track
+    ("Up", 5.0, 21.0),  # the accelerator, held for 16 s (after the countdown)
+    ("Left", 7.0, 8.0),
+    ("Right", 9.5, 10.5),
+    ("a", 12.0, 12.8),  # WASD
+    ("d", 14.0, 14.8),
+    ("Down", 16.0, 17.0),  # the brake, while Up is held
+    ("Left", 18.0, 19.0),
+    ("Escape", 22.0, 22.08),  # the pause menu and back
+    ("Escape", 24.0, 24.08),
+)
+"""The keys of `race-drive`: the title screen's Enter starts a race on Dust
+Bowl; after the countdown the game is driven with held keys."""
+
+
+def race_drive_trace() -> tuple[list[Event], float]:
+    """The events and the duration of the `race-drive` trace (M18 step 6): the
+    keys of `RACE_DRIVE_KEYS`, which the racing game takes from the title screen
+    into a race and drives. The trace starts when the page has loaded and
+    settled: run it with `--settle 10` (the game's boot takes 3 s of the
+    interpreter, then the title screen waits for Enter)."""
+    events = []
+    for key, down, up in RACE_DRIVE_KEYS:
+        events.append(Event(down, "keydown", key=key))
+        events.append(Event(up, "keyup", key=key))
+    events.sort(key=lambda e: e.t)
+    return events, 26.0
+
+
 def synthetic_traces() -> dict[str, tuple[str, tuple[int, int] | None, float, list[Event]]]:
     """The synthetic traces by name: (description, window, duration,
     events). The ones without a window of their own are for a window of
@@ -398,7 +453,16 @@ def synthetic_traces() -> dict[str, tuple[str, tuple[int, int] | None, float, li
     burst += [Event(round(1.5 + i * 0.03, 3), "wheel", notches=-1) for i in range(10)]
     osm_events, osm_duration = osm_map_trace()
     vjs_events, vjs_duration = videojs_page_trace()
+    race_events, race_duration = race_drive_trace()
     return {
+        "race-drive": (
+            "synthetic: the racing game (target 12): Enter on the title screen, then the "
+            "arrow keys and WASD held for 16 s (accelerate, steer, brake), then the pause key "
+            "twice; run with --settle 10 so that the boot has finished",
+            RACE_DRIVE_WINDOW,
+            race_duration,
+            race_events,
+        ),
         "osm-map": (
             "synthetic: drags of the map of openstreetmap.org (five drags of 200 to 400 px, "
             "60 Hz moves, a rest before the release), then wheel zooms (three in, three out, "

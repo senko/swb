@@ -15,6 +15,18 @@
     },
     {
       "method": "GET",
+      "url": "https://iso3200.net/super-on-and-off-road/?demo",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/html"
+        ]
+      ],
+      "body": "files/adef230730d6f31c.html"
+    },
+    {
+      "method": "GET",
       "url": "https://iso3200.net/super-on-and-off-road/api/records.php",
       "status": 200,
       "headers": [

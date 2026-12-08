@@ -14,6 +14,10 @@ asked for in the capture.
   them out of this repository without the author's permission.
 - The scripts of the game are used for tests of swb's Canvas 2D (milestone
   M18). swb does not ship them.
+- `manifest.json` has one entry that the capture did not make: the URL
+  `https://iso3200.net/super-on-and-off-road/?demo` serves the same page
+  body as the main URL (the game's demo race starts on `?demo`). It adds no
+  file.
 - `records.php` is the high-score table of the game at the time of the
   capture, with the players' nicknames replaced by `PLAYER 01` to
   `PLAYER 19` (the times, cars and dates are as captured).

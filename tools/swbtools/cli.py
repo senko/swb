@@ -156,6 +156,7 @@ def cmd_gui_latency(args: argparse.Namespace) -> int:
         label=args.url or f"{directory.parent.name}/{args.name}",  # type: ignore[union-attr]
         log_file=args.log,
         urls=args.urls,
+        query=args.query,
     )
     return gui_latency(options, args.json)
 
@@ -258,7 +259,9 @@ def cmd_animation_survey(args: argparse.Namespace) -> int:
 
 
 def cmd_animation_cpu(args: argparse.Namespace) -> int:
-    return animation_cpu(args.targets, args.js, args.scroll, args.seconds, Path(args.out))
+    return animation_cpu(
+        args.targets, args.js, args.scroll, args.seconds, Path(args.out), args.query
+    )
 
 
 def cmd_media_cpu(args: argparse.Namespace) -> int:
@@ -640,6 +643,15 @@ def _add_perf(commands: Commands) -> None:
     p.set_defaults(func=cmd_perf)
 
 
+def query_argument(value: str) -> str:
+    """The `--query` of a fixture's URL: empty, or a query that starts with `?` and has no `#`."""
+    if value and not value.startswith("?"):
+        raise argparse.ArgumentTypeError(f"a query starts with '?': {value!r}")
+    if "#" in value:
+        raise argparse.ArgumentTypeError(f"a query has no '#': {value!r}")
+    return value
+
+
 def _add_gui_latency(commands: Commands) -> None:
     p = commands.add_parser(
         "gui-latency",
@@ -665,6 +677,13 @@ def _add_gui_latency(commands: Commands) -> None:
     p.add_argument("--idle", type=float, default=3.0, help="idle seconds measured after the trace")
     p.add_argument("--swb", type=Path, help="path of the swb binary")
     p.add_argument("--json", action="store_true", help="print the report as JSON")
+    p.add_argument(
+        "--query",
+        type=query_argument,
+        default="",
+        help="added to the fixture's URL, for example '?demo' (the fixture's manifest must "
+        "have an entry for that URL)",
+    )
     p.add_argument(
         "--log",
         type=Path,
@@ -897,6 +916,12 @@ def _add_animation_cpu(commands: Commands) -> None:
     p.add_argument("--scroll", type=int, default=0, help="scroll position in px (default 0)")
     p.add_argument("--seconds", type=float, default=10.0, help="measured time (default 10)")
     p.add_argument("--out", default="out/animations", help="output directory")
+    p.add_argument(
+        "--query",
+        type=query_argument,
+        default="",
+        help="added to a fixture's URL, for example '?demo' (the racing game)",
+    )
     p.set_defaults(func=cmd_animation_cpu)
 
 

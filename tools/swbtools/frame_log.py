@@ -25,6 +25,7 @@ import bisect
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import pairwise
 
 NO_FRAME_S = 2.0
 """In a log without the `frame` field of batches, an event that no frame
@@ -63,6 +64,12 @@ class Frame:
     render: float
     compose: float
     present: float
+    full: bool = False
+    """The page raster was a full raster (the line's `full=1`)."""
+    rects: int = 0
+    """The damage rectangles of the page raster (0 if the page was not drawn)."""
+    pixels: int = 0
+    """The device pixels that the page raster drew."""
 
 
 _LINE = re.compile(r"swb::gui[^\]]*\]\s+(batch|frame)((?:\s+\w+=[0-9.]+)+)\s*$")
@@ -92,6 +99,9 @@ def parse_line(text: str) -> Batch | Frame | None:
             render=float(fields["render"]),
             compose=float(fields["compose"]),
             present=float(fields["present"]),
+            full=int(fields.get("full", 0)) != 0,
+            rects=int(fields.get("rects", 0)),
+            pixels=int(fields.get("pixels", 0)),
         )
     except (KeyError, ValueError):
         return None
@@ -127,6 +137,11 @@ def map_events(
         for k in range(count)
     ]
     return mapped, len(counted)
+
+
+def intervals(frames: list[Frame]) -> list[float]:
+    """The times between consecutive frames, in milliseconds."""
+    return [(b.at - a.at) * 1000 for a, b in pairwise(frames)]
 
 
 def next_frame(frames: list[Frame], since: float) -> Frame | None:

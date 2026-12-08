@@ -231,7 +231,12 @@ async def _cpu_seconds(cdp: Any) -> dict[str, float]:
 
 
 async def measure_cpu(
-    target: str, javascript: bool, scroll_y: int, seconds: float, viewport: tuple[int, int]
+    target: str,
+    javascript: bool,
+    scroll_y: int,
+    seconds: float,
+    viewport: tuple[int, int],
+    query: str = "",
 ) -> dict[str, Any]:
     """Loads the target (a name of `SYNTHETIC_PAGES`, or a fixture of
     `fixtures/js`, or of `fixtures/pages` without `javascript`; the page
@@ -251,7 +256,7 @@ async def measure_cpu(
             directory = paths.fixture_directory(target, javascript)
             meta = read_meta(directory)
             await Replayer(Fixture(directory)).attach(context, page)
-            await page.goto(meta.url, wait_until="load", timeout=60_000)
+            await page.goto(meta.url + query, wait_until="load", timeout=60_000)
             await browser.wait_for_network_idle(page, JS_IDLE_TIMEOUT_MS)
             await page.wait_for_timeout(JS_SETTLE_MS)
         await browser.wait_for_fonts(page)
@@ -276,7 +281,12 @@ async def measure_cpu(
 
 
 def animation_cpu(
-    targets: list[str], javascript: bool, scroll_y: int, seconds: float, out: Path
+    targets: list[str],
+    javascript: bool,
+    scroll_y: int,
+    seconds: float,
+    out: Path,
+    query: str = "",
 ) -> int:
     """Measures the CPU use of Chromium for each target (see `measure_cpu`),
     prints a table and writes `OUT/cpu.json`."""
@@ -284,7 +294,9 @@ def animation_cpu(
     print("target scroll_y running cpu_total% by_process")
     for target in targets:
         try:
-            result = asyncio.run(measure_cpu(target, javascript, scroll_y, seconds, (1280, 800)))
+            result = asyncio.run(
+                measure_cpu(target, javascript, scroll_y, seconds, (1280, 800), query)
+            )
         except FileNotFoundError:
             log.error("%s: not a synthetic page and no fixture.json of a fixture", target)
             return 1

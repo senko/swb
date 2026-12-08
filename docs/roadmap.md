@@ -9800,6 +9800,48 @@ continued from its patch.
   retries only on error answers, the `repeat` of a second `keyDown`
   documented, long comment lines.
 
+#### Step 6 results (2026-12-08; ADR 0051 section 15; test `crates/engine/tests/race_frames.rs`)
+
+- The game runs in the GUI and can be played with the keyboard (private
+  Xvfb, release build, window 1280 x 840): Enter, the arrows, WASD, Escape
+  and held keys reach the game; the canvas is scaled 2.5 times with nearest
+  sampling (screenshots of the title, the countdown, the race, steering and
+  the pause menu).
+- Measured (`gui-latency super-on-and-off-road --js --trace race-drive
+  --settle 10`): 39.9 frames per second in a race, frame interval median 22
+  ms, p90 35 ms, max 96 ms; page render 4 ms median (11 ms max); no style
+  and no layout run in a frame; 96 % of one core. The `?demo` race alone:
+  39.4 frames per second, 98 %. Chromium (`animation-cpu --query '?demo'`):
+  60 frames per second, 30.5 % (renderer 23 %, GPU 7 %). The main thread is
+  saturated: of its busy time 77 % is the game's script (the interpreter,
+  not tuned for the game: owner) and 21 % the redraw. Every frame is a full
+  raster: the canvas covers 88 % of the page, above the 50 % rule of ADR
+  0044 section 18, at every window size that the game fits.
+- Fixed: `KeyboardEvent.repeat` was always false (the game ignores
+  repeated presses with `!e.repeat`; a held menu key repeated its action);
+  the GUI passes winit's repeat flag. The page now gets `blur` and `focus`
+  at the window when the browser window or its address bar takes the
+  keyboard focus (the game clears its held keys on `blur`; on Wayland a key
+  held while the user switches windows stayed held); winit's synthetic key
+  presses after a focus change are dropped (Chromium sends no `keydown` for
+  a key that is already down).
+- Tools: trace kinds `keydown` and `keyup`, the trace `race-drive` (26 s:
+  start a race, drive with held keys), `gui-latency --query` and
+  `animation-cpu --query` (validated: `?...` without `#`), the gui-latency
+  report gives frame intervals, full rasters and damage per frame. The
+  fixture serves `?demo` (one manifest entry, documented in its
+  `ATTRIBUTION.md`).
+- Tests (`race_frames.rs`, 7 tests, about 30 s, the game's own
+  `requestAnimationFrame` loop in virtual time): every frame asked for, no
+  style or layout run, equal to a full render; region frames with all damage
+  in the canvas's box when the canvas covers less than half of the page
+  (2400 x 800); the box of `#screen` holds only the canvas's own colors
+  (nearest sampling; fails with `image-rendering: auto`); held ArrowUp with
+  repeats drives the car; the window's `blur` releases the game's held
+  keys; `set_window_focus` fires `blur` and `focus` once.
+- Review: no must-fix; the focus, synthetic presses and the crisp scaling
+  test came from it, with five nits.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -9899,6 +9941,12 @@ continued from its patch.
   release test.
 - Automation (M18 step 5): `input.keyDown` of a key that is already held
   sends `keydown` without `repeat` (Playwright sets it).
+- The racing game in the GUI (M18 step 6): 40 frames per second and one
+  busy core (Chromium: 60 and 30 %); 77 % of the main thread's busy time is
+  the game's script. A later milestone that speeds up the interpreter can
+  use the trace `race-drive` as a measure (the owner chose no tuning for
+  the game in M18). The GUI drops winit's synthetic key presses after a
+  focus change; no test covers it (it needs a winit event).
 
 ## Backlog from M17
 
@@ -9985,7 +10033,7 @@ continued from its patch.
   clock's ink is 1.0 % to 1.3 % above. When this is fixed, lower
   `INK_TOLERANCE` of `crates/engine/tests/smil.rs` (1.5 %) to about 1 %:
   now it leaves almost no margin above the bias.
-- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone (again in the full check of step 3a in main, and of M18 step 1 in main; passed alone 3 of 3). `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone; again in the full check of M18 step 3 in main (passed alone 3 of 3).
+- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone (again in the full check of step 3a in main, and of M18 step 1 in main; passed alone 3 of 3). `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone; again in the full check of M18 step 3 in main (passed alone 3 of 3). Its sister test `osm_zagreb_matches_chromium_without_webgl` failed the same way (the two markers in the other order, and one sample pixel on a marker) in the full check of M18 step 6 in main and passed alone 3 of 3.
 - `layout` (M17 step 2, ADR 0050): SVG text departures, in the order of
   the likely need: the text API of `SVGTextContentElement`
   (`getComputedTextLength`, `getNumberOfChars`, `getStartPositionOfChar`,

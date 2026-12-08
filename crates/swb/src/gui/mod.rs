@@ -198,6 +198,11 @@ struct App {
     /// The press of Escape that left fullscreen went to the browser: its
     /// repeats and its release do too.
     swallow_escape_release: bool,
+    /// The window has the keyboard focus (winit `Focused`).
+    window_focused: bool,
+    /// What the page was last told about the window's focus
+    /// ([`App::sync_page_focus`]).
+    page_focus_sent: bool,
     /// Until when the window shows the notice "Press Esc to exit full
     /// screen" (after each entry into fullscreen, [`FULLSCREEN_NOTICE`]).
     notice_until: Option<Instant>,
@@ -298,6 +303,8 @@ impl App {
             fullscreen_shown: false,
             window_was_fullscreen: false,
             swallow_escape_release: false,
+            window_focused: true,
+            page_focus_sent: true,
             notice_until: None,
         }
     }
@@ -672,6 +679,18 @@ impl App {
         executed
     }
 
+    /// Tells the page when it loses or gets the keyboard focus: the window
+    /// loses it, or the address bar takes it. The page then gets `blur` and
+    /// `focus` and `document.hasFocus()` follows. Only a change is sent, so a
+    /// page that gave the focus up itself (Tab) keeps it that way.
+    fn sync_page_focus(&mut self) {
+        let focused = self.window_focused && !self.toolbar.focused;
+        if focused != self.page_focus_sent {
+            self.page_focus_sent = focused;
+            self.page.set_window_focus(focused);
+        }
+    }
+
     fn handle_key(&mut self, event_loop: &ActiveEventLoop, event: &KeyEvent) {
         if event.state != ElementState::Pressed {
             if matches!(event.logical_key, Key::Named(NamedKey::Escape))
@@ -835,8 +854,11 @@ impl App {
                     if single && self.page.has_script_runtime() {
                         // One character is a key press for the page's
                         // key events; a composed string is only text.
-                        self.page
-                            .key_down(&swb_engine::Key::Character(text.to_string()), modifiers);
+                        self.page.key_down_repeating(
+                            &swb_engine::Key::Character(text.to_string()),
+                            modifiers,
+                            event.repeat,
+                        );
                     } else {
                         self.page.insert_text(text);
                     }
@@ -851,14 +873,17 @@ impl App {
             // page did not handle it. (Before M15 step 7a the window kept the
             // key for the stop, so the player's menus did not close.)
             Key::Named(NamedKey::Escape) => {
-                if !self.page.key_down(&swb_engine::Key::Escape, modifiers) {
+                if !self
+                    .page
+                    .key_down_repeating(&swb_engine::Key::Escape, modifiers, event.repeat)
+                {
                     self.page.stop();
                 }
                 self.sync_address();
             }
             key => {
                 if let Some(key) = engine_key(key) {
-                    self.page.key_down(&key, modifiers);
+                    self.page.key_down_repeating(&key, modifiers, event.repeat);
                     self.sync_address();
                 }
             }
@@ -1253,6 +1278,7 @@ impl ApplicationHandler<UserEvent> for App {
                 if !focused {
                     self.swallow_escape_release = false;
                 }
+                self.window_focused = focused;
                 self.read_minimized();
             }
             WindowEvent::RedrawRequested => {
@@ -1268,7 +1294,18 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers = m.state(),
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
+                // winit makes up presses for the keys that are down when the
+                // window gets the focus: the page gets no `keydown` for
+                // them (Chromium sends none). Synthetic releases stay: they
+                // end a key that the window lost.
+                if is_synthetic && event.state == ElementState::Pressed {
+                    return;
+                }
                 self.frame_log.counts_mut().keys += 1;
                 self.before_input(Input::Key);
                 self.handle_key(event_loop, &event);
@@ -1306,6 +1343,7 @@ impl ApplicationHandler<UserEvent> for App {
             }
             _ => {}
         }
+        self.sync_page_focus();
     }
 }
 

@@ -863,6 +863,7 @@ impl Page {
                 info.key_code
             },
             char_code: if keypress { info.char_code } else { 0 },
+            repeat: self.input.key_repeat && kind != "keyup",
             ..UserEvent::default()
         };
         self.fire(kind, target, event)

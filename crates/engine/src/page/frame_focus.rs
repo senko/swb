@@ -272,6 +272,18 @@ impl Page {
         }
     }
 
+    /// The browser window (or its address bar) takes the keyboard focus from
+    /// the page, or gives it back: scripts get `blur` or `focus` at the
+    /// window, and `document.hasFocus()` follows. A repeated call fires
+    /// nothing.
+    pub fn set_window_focus(&mut self, focused: bool) {
+        if focused {
+            self.regain_window_focus();
+        } else {
+            self.blur_window();
+        }
+    }
+
     /// The window loses the focus (scripts: `blur` at the window): the
     /// focus is in a frame, or left the page.
     pub(super) fn blur_window(&mut self) {
@@ -317,16 +329,20 @@ impl Page {
         key: &Key,
         modifiers: Modifiers,
     ) -> bool {
+        let repeat = self.input.key_repeat;
         let outcome = self.in_frame(frame, |p| {
             p.input.modifiers = modifiers;
             p.set_keyboard_modality(true);
             if p.focused_element().is_some() {
                 p.update_states(|s| s.focus_visible = true);
             }
-            match p.key_down_events(key, modifiers) {
+            p.input.key_repeat = repeat;
+            let outcome = match p.key_down_events(key, modifiers) {
                 Some(handled) => KeyOutcome::Handled(handled),
                 None => p.key_in_document(key, modifiers),
-            }
+            };
+            p.input.key_repeat = false;
+            outcome
         });
         match outcome {
             Some(outcome) => self.finish_key(frame, &outcome, key, modifiers),

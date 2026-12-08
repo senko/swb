@@ -4,6 +4,19 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-08: M18 step 6, the racing game in the GUI
+
+- The game runs in the window and can be played with the keyboard: 40
+  frames per second in a race, no layout in a frame, one busy core
+  (Chromium: 60 frames per second, 30 %). The interpreter is the limit.
+- Fixed: `KeyboardEvent.repeat` (always false before); the page gets `blur`
+  and `focus` when the window or the address bar takes the keyboard focus,
+  so a key held while switching windows no longer sticks in the game.
+- New: a GUI trace that starts a race and drives, `--query` for
+  `gui-latency` and `animation-cpu`, a test of the game's frames in virtual
+  time (paint only, crisp scaling, held keys, the window's blur).
+- Next: step 7, the exit test.
+
 ## 2026-12-08: M18 step 5, the racing game in swb
 
 - The owner came back and had steps 1 to 4 committed from the night's

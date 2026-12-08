@@ -825,6 +825,52 @@ of `canvas_2d.rs` are gone), except for rotated edges. In the game's frames
 the differences fell from up to 7 levels in 10,000 pixels (half of the frame
 differed) to the edges of curves: 436 pixels, up to 9 levels.
 
+### 15. The game in the GUI (step 6)
+
+The window loop of ADR 0040 runs the game as it runs the clock: the game's
+`requestAnimationFrame` loop asks for a frame after each task that drew, the
+canvas snapshot bumps the content generation of its image, and the frame is a
+paint-only refresh (no style, no layout, no display list work; the
+`race_frames` test counts 0 style and 0 layout runs in 40 frames). The canvas
+is scaled by the game's `fit()` to 1200 x 750 CSS px at a 1280 x 800 viewport
+(2.5 times, `image-rendering: pixelated`), 88 % of the page: the frame is a
+full raster by the 50 % rule of ADR 0044 section 18 (4.4 ms median). At a page
+where the canvas covers less than half (2400 x 800) the damage is the canvas's
+box (the test asserts at least 35 of the 40 frames are region frames, none a
+full raster, and every damage rectangle lies in the box) and each frame equals
+a full render. The test `race_frames` (7 tests, about 30 s) also checks that
+the box of `#screen` in a rendered frame holds only colors that the canvas has
+(nearest sampling; a smooth scale adds blends).
+
+One defect kept the game from behaving as in Chromium: `KeyboardEvent.repeat`
+was always false, so a held key in a menu moved the selection at the repeat
+rate (the game ignores repeats: `if (!e.repeat) hits.add(code)`).
+`Page::key_down_repeating` sets `repeat` on `keydown` and `keypress`; the GUI
+passes winit's `KeyEvent::repeat` (X11 detectable autorepeat: a press with
+`repeat` true after 650 ms, then about 24 per second, no release between).
+The GUI skips the presses that winit makes up when the window gets the focus
+(`is_synthetic`; Chromium sends no `keydown` for a key that is already down)
+and keeps the synthetic releases. When the window loses the focus, or the
+address bar takes it, the page gets `blur` at the window and
+`document.hasFocus()` turns false (`Page::set_window_focus`); it gets `focus`
+when the focus comes back. The game clears its held keys on `blur`.
+
+Measured on a private Xvfb with the release build (`gui-latency
+super-on-and-off-road --js --trace race-drive --settle 10`, 1280 x 840 window;
+Chromium 148 headless, muted, `animation-cpu super-on-and-off-road --js
+--query ?demo`, 10 s):
+
+| | swb | Chromium |
+|---|---|---|
+| frames per second in a race | 39.9 | 60 |
+| frame interval median / p90 / max | 22 / 35 / 96 ms | 16.7 ms |
+| page render per frame (median / max) | 4 / 11 ms | n/a |
+| CPU of the process | 96 % of one core | 30.5 % (renderer 23, GPU 7) |
+
+The main thread is saturated: of 0.52 s of busy time, 0.40 s is the pump (the
+game's script, the interpreter) and 0.11 s the redraws. The game's fixed step
+(1/60 s) runs at the frame rate that this allows. No tuning was done (owner decision).
+
 ### Departures (backlog)
 
 - Text (step 4): the system fonts' hinted glyphs (Chromium hints them: the ink

@@ -248,6 +248,13 @@ class XDisplay:
         no window manager, so call `focus` first (without a focus no key reaches
         the page). Raises XError for an unknown name or when XTEST refuses the
         event."""
+        self.key_event(name, True)
+        self.key_event(name, False)
+
+    def key_event(self, name: str, press: bool) -> None:
+        """Presses or releases the key with the X key symbol `name`: one X
+        event, sent at once (flushed). A key that stays down is repeated by
+        the X server. Same focus rule and errors as `key`."""
         x11, xtst = self._x11, self._xtst
         x11.XStringToKeysym.restype = ctypes.c_ulong
         x11.XStringToKeysym.argtypes = [ctypes.c_char_p]
@@ -263,9 +270,8 @@ class XDisplay:
         code = x11.XKeysymToKeycode(self._handle(), symbol) if symbol else 0
         if not code:
             raise XError(f"no key {name!r} on the X display")
-        for press in (1, 0):
-            if not xtst.XTestFakeKeyEvent(self._handle(), code, press, 0):
-                raise XError("XTEST refused a key event")
+        if not xtst.XTestFakeKeyEvent(self._handle(), code, 1 if press else 0, 0):
+            raise XError("XTEST refused a key event")
         x11.XFlush(self._handle())
 
     def cover(self, width: int, height: int) -> int:
