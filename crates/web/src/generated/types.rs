@@ -4635,6 +4635,37 @@ impl ImageSmoothingQuality {
     }
 }
 
+/// The enumeration `CanvasFillRule`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanvasFillRule {
+    /// `"nonzero"`.
+    Nonzero,
+    /// `"evenodd"`.
+    Evenodd,
+}
+
+impl CanvasFillRule {
+    /// The values in order.
+    pub const VALUES: [&'static str; 2] = ["nonzero", "evenodd"];
+
+    /// The value as a string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CanvasFillRule::Nonzero => "nonzero",
+            CanvasFillRule::Evenodd => "evenodd",
+        }
+    }
+
+    /// Converts a JavaScript value (Web IDL §3.2.18).
+    pub fn from_js(rt: &mut swb_js::Runtime, value: swb_js::Value) -> b::Result<CanvasFillRule> {
+        let index = b::convert::enumeration(rt, value, &CanvasFillRule::VALUES, "CanvasFillRule")?;
+        Ok(match index {
+            0 => CanvasFillRule::Nonzero,
+            _ => CanvasFillRule::Evenodd,
+        })
+    }
+}
+
 /// The enumeration `ImageDataPixelFormat`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageDataPixelFormat {
@@ -6278,6 +6309,33 @@ impl BooleanOrUnrestrictedDoubleOrDomString {
             BooleanOrUnrestrictedDoubleOrDomString::Boolean(x) => swb_js::VmResult::Ok(swb_js::Value::Bool(*x)),
             BooleanOrUnrestrictedDoubleOrDomString::UnrestrictedDouble(x) => swb_js::VmResult::Ok(swb_js::Value::number(*x)),
             BooleanOrUnrestrictedDoubleOrDomString::DomString(x) => b::to_js::string(rt, &x.clone()),
+        }
+    }
+}
+
+/// The union type `(CanvasGradient or DOMString)`.
+#[derive(Clone, Debug)]
+pub enum DomStringOrCanvasGradient {
+    /// `DOMString`.
+    DomString(String),
+    /// `CanvasGradient`.
+    CanvasGradient(b::Platform),
+}
+
+impl DomStringOrCanvasGradient {
+    /// Converts a JavaScript value (Web IDL §3.2.25).
+    pub fn from_js(rt: &mut swb_js::Runtime, _realm: u32, value: swb_js::Value) -> b::Result<DomStringOrCanvasGradient> {
+        if b::convert::is_platform_object(rt, value) {
+            if rt.implements(value, super::CANVAS_GRADIENT) { return Ok(DomStringOrCanvasGradient::CanvasGradient(b::convert::platform(rt, value, super::CANVAS_GRADIENT, "CanvasGradient")?)); }
+        }
+        Ok(DomStringOrCanvasGradient::DomString(b::convert::dom_string(rt, value)?))
+    }
+
+    /// Converts to a JavaScript value.
+    pub fn to_js<H: b::Host>(&self, rt: &mut swb_js::Runtime, _realm: u32) -> swb_js::VmResult<swb_js::Value> {
+        match self {
+            DomStringOrCanvasGradient::DomString(x) => b::to_js::string(rt, &x.clone()),
+            DomStringOrCanvasGradient::CanvasGradient(x) => swb_js::VmResult::Ok(swb_js::Value::Object((*x).object)),
         }
     }
 }

@@ -2087,12 +2087,12 @@ levels).
 `crates/engine/tests/canvas_2d.rs` runs the 106 cases of `canvas-2d.json` in swb
 and compares the result object `R` of each case key by key with Chromium's
 answers (numbers within 1e-6; the pixel lists of `D()` exactly, or, for the
-keys of fills under a rotation, per premultiplied channel within 40), the
+keys of fills under a rotation, per premultiplied channel within the
+tolerance of `LIST_TOLERANCES`), the
 `boxes` rows within 0.5 px and the `pixels` rows within 2 levels. The probe
 tool rounds the corner of a `pixels` area half to even (Python's `round`),
 and so does the test. The members of later steps are departures by key or by
-case with their step (`DEPARTURES`); a few statements that call them are
-taken out of in-scope cases before they run (`STRIPPED`), and points of
+case with their step (`DEPARTURES`), and points of
 `pixels` rows can depart too (`PIXEL_DEPARTURES`). A departure that is equal
 to Chromium now fails the test: remove it when a step implements its
 member. The composite tables also run without JavaScript in the unit tests
@@ -2102,11 +2102,30 @@ of `swb-canvas` (`composite/tests.rs`, reading the same answers file).
 `<img>` of `drawimage-image-element`) and its `files` over `file:` (the tainting image of
 the new case `drawimage-taint`: a `file:` image is another origin from the `file:` page). The
 keys of `drawimage-*` and the `image` and `image_alpha50` tables of the composite cases
-are equal except the departures in `DEPARTURES`: the paths and clips of
-`drawimage-transforms` (step 3), the gradient layers of the game (step 3), `globalAlpha` on an image
+are equal except the departures in `DEPARTURES`: `globalAlpha` on an image
 (`ALPHA_IMAGE`, one level off in some cells), `medium` (5 pixels of 370 one level off) and the
-rotated edges (tolerance 40 per channel, as for fills). The unit tests of `drawImage` are in
+rotated edges (the tolerances of `LIST_TOLERANCES`). The unit tests of `drawImage` are in
 `crates/canvas/src/image/tests.rs`.
+
+**Step 3** (paths, `clip`, gradients, `isPointInPath`, ADR 0051 section 10): the
+statements that step 2 took out of in-scope cases (`STRIPPED`) run now, and the list is gone. The
+cases `path-*`, `gradient-*`, `composite-clip-and-restrict-to-source-area`,
+`composite-fillrect-translucent-on-gradient-bg` and the path and clip keys of
+`clearrect-state`, `state-save-restore`, `canvas-element-width-height` and
+`drawimage-transforms` are compared in the same way, with tolerances per case and key
+(`LIST_TOLERANCES`: one value per key, the measured maximum per premultiplied channel; a key that is not
+listed is exact; key `*` for a whole case): curves per key up to 81 (a circle of radius 3.5; most
+below 55), the stars of `path-lines-and-close` 15 and 8, `triangle_frac` 6 (the other keys of that case are
+exact), gradients 1 or 2 (`DITHER`), a gradient on a circle of radius 6 60 (the circle's
+polygon, not the gradient), a gradient on a rotated rectangle 21. `SWB_TOL0=1 cargo test -p swb-engine
+--test canvas_2d` sets every tolerance to 0, so that the failures list every key that differs (the
+measurement of the table). The case `drawimage-large-layers-like-the-game` holds the
+hash of a bitmap with dithered gradients: `layers_same` compares its row and pixels
+within `DITHER` without the hash. `createPattern` (`gradient-radial-errors`
+`pattern_canvas`) is a departure. The unit tests of paths, clips and gradients are in
+`crates/canvas/src/paths/tests.rs`, `path.rs`, `raster.rs` and `gradient.rs`. Hostile
+cases `canvas-path-*`, `canvas-clip-*` and `canvas-gradients-*` in
+`tools/swbtools/hostile_cases/canvas.py`.
 
 ### Media: test files, real files and probes (M14)
 

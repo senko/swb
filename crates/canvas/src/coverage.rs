@@ -109,6 +109,18 @@ impl Axis {
         }
     }
 
+    /// The part of the span inside the pixels `lo..hi`, or `None` if there is
+    /// none. The coverage of a pixel does not change, so a span of whole
+    /// pixels stays whole.
+    pub(crate) fn clamped(&self, lo: u32, hi: u32) -> Option<Axis> {
+        let (first, last) = (self.first.max(lo), self.last.min(hi.checked_sub(1)?));
+        (first <= last).then_some(Axis {
+            first,
+            last,
+            ..*self
+        })
+    }
+
     /// True if every pixel of the span is fully covered.
     pub(crate) fn whole(&self) -> bool {
         self.first_coverage == 255 && self.last_coverage == 255
@@ -116,12 +128,89 @@ impl Axis {
 }
 
 /// The coverage of the pixels of a part of the bitmap, one byte per pixel.
+#[derive(Debug)]
 pub(crate) struct Coverage {
     left: u32,
     top: u32,
     width: u32,
     height: u32,
     data: Vec<u8>,
+}
+
+impl Coverage {
+    /// The coverage `data` (`width * height` bytes, rows from the top) of
+    /// the part of the bitmap whose top left pixel is `(left, top)`.
+    pub(crate) fn new(left: u32, top: u32, width: u32, height: u32, data: Vec<u8>) -> Coverage {
+        debug_assert_eq!(data.len() as u64, u64::from(width) * u64::from(height));
+        Coverage {
+            left,
+            top,
+            width,
+            height,
+            data,
+        }
+    }
+
+    /// Lowers each partial coverage (1 to 254) by 1, as Chromium's fills of
+    /// rectangles show it: a fill of a rectangle at x = 1.5 gives alpha 127
+    /// at the half-covered edge (a clip gives 128), 0.25 gives 63, and
+    /// `source-over` of a partial coverage `c` scales the source by `c + 1`.
+    /// Only the rectangle shortcut uses it: sloped edges are exact.
+    pub(crate) fn for_fill(&mut self) {
+        for c in &mut self.data {
+            if *c > 0 && *c < 255 {
+                *c -= 1;
+            }
+        }
+    }
+
+    /// The coverage of the pixel `(x, y)` (0 outside the part).
+    #[inline]
+    pub(crate) fn at(&self, x: u32, y: u32) -> u8 {
+        let (Some(mx), Some(my)) = (x.checked_sub(self.left), y.checked_sub(self.top)) else {
+            return 0;
+        };
+        if mx >= self.width || my >= self.height {
+            return 0;
+        }
+        let i = my as usize * self.width as usize + mx as usize;
+        self.data.get(i).copied().unwrap_or(0)
+    }
+
+    /// The part's pixels: `(x0, y0, x1, y1)`, exclusive ends.
+    pub(crate) fn bounds(&self) -> (u32, u32, u32, u32) {
+        (
+            self.left,
+            self.top,
+            self.left.saturating_add(self.width),
+            self.top.saturating_add(self.height),
+        )
+    }
+
+    /// The bytes that the coverage holds.
+    pub(crate) fn bytes(&self) -> u64 {
+        self.data.len() as u64
+    }
+
+    /// The bytes of the row `y` (in the part) from column `x0` to `x1`
+    /// (exclusive), in the part's own coordinates; empty if outside.
+    pub(crate) fn row(&self, y: u32) -> &[u8] {
+        let Some(my) = y.checked_sub(self.top) else {
+            return &[];
+        };
+        if my >= self.height {
+            return &[];
+        }
+        let start = my as usize * self.width as usize;
+        self.data
+            .get(start..start + self.width as usize)
+            .unwrap_or(&[])
+    }
+
+    /// The left edge of the part.
+    pub(crate) fn left(&self) -> u32 {
+        self.left
+    }
 }
 
 /// The coverage of the pixels of a shape: an axis-aligned rectangle or a
@@ -148,16 +237,7 @@ impl Shape {
                 let c = u32::from(ax.at(x)) * u32::from(ay.at(y)) / 255;
                 u8::try_from(c).unwrap_or(u8::MAX)
             }
-            Shape::Map(map) => {
-                let (Some(mx), Some(my)) = (x.checked_sub(map.left), y.checked_sub(map.top)) else {
-                    return 0;
-                };
-                if mx >= map.width || my >= map.height {
-                    return 0;
-                }
-                let i = my as usize * map.width as usize + mx as usize;
-                map.data.get(i).copied().unwrap_or(0)
-            }
+            Shape::Map(map) => map.at(x, y),
         }
     }
 
@@ -167,12 +247,7 @@ impl Shape {
         match self {
             Shape::Empty => (0, 0, 0, 0),
             Shape::Rect { x, y } => (x.first, y.first, x.last + 1, y.last + 1),
-            Shape::Map(map) => (
-                map.left,
-                map.top,
-                map.left.saturating_add(map.width),
-                map.top.saturating_add(map.height),
-            ),
+            Shape::Map(map) => map.bounds(),
         }
     }
 }

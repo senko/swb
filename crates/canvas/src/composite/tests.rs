@@ -55,6 +55,7 @@ fn fill(canvas: &mut Canvas, rgba: [u8; 4]) {
     canvas.state_mut().fill = FillStyle {
         color: rgba,
         text: None,
+        gradient: None,
     };
     canvas.fill_rect(0.0, 0.0, 1.0, 1.0);
 }

@@ -13,6 +13,9 @@
 //! - `composite`: the composite operations and the blend of a pixel.
 //! - `color`: premultiplication with Chromium's rounding.
 //! - `coverage`: the coverage of the pixels by a rectangle.
+//! - `path`, `raster`: the current path and the coverage of a filled path.
+//! - `clip`: the clipping region.
+//! - `gradient`: `CanvasGradient`.
 //! - `matrix`: the transform.
 //! - `document`: the memory and work budgets of a document's canvases.
 //!
@@ -23,22 +26,31 @@
 // The names of the standard: x, y, w, h, dx, dy.
 #![allow(clippy::many_single_char_names)]
 
+mod clip;
 mod color;
 mod composite;
 mod coverage;
 mod document;
+mod gradient;
 mod image;
 mod matrix;
+mod path;
+mod paths;
+mod raster;
 
 use std::rc::Rc;
 use std::sync::Arc;
 
 pub use composite::Composite;
 pub use document::{DOCUMENT_BYTES, DocumentCanvasState, TASK_PIXELS};
+pub use gradient::{Gradient, GradientRef, MAX_STOPS};
 pub use image::ImageSource;
 pub use matrix::Matrix;
+pub use paths::NegativeRadius;
+pub use raster::FillRule;
 pub use tiny_skia::Pixmap;
 
+use clip::ClipRef;
 use composite::Source;
 use coverage::Shape;
 
@@ -87,22 +99,28 @@ impl Quality {
     }
 }
 
-/// The fill style: a color (gradients and patterns come in a later step).
+/// The fill style: a color or a gradient (patterns are not in M18).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FillStyle {
-    /// Straight 8-bit sRGB RGBA.
+    /// Straight 8-bit sRGB RGBA; the color that a gradient replaced stays
+    /// here and is not used.
     pub color: [u8; 4],
     /// The serialization of a color that keeps its own form (`color()`,
     /// `lab()`, `oklch()`, mixes); `None` for colors that serialize from
     /// [`FillStyle::color`].
     pub text: Option<Rc<str>>,
+    /// The gradient, if `fillStyle` holds one.
+    pub gradient: Option<GradientRef>,
 }
+
+impl Eq for GradientRef {}
 
 impl Default for FillStyle {
     fn default() -> FillStyle {
         FillStyle {
             color: [0, 0, 0, 255],
             text: None,
+            gradient: None,
         }
     }
 }
@@ -123,6 +141,8 @@ pub struct DrawState {
     pub smoothing_quality: Quality,
     /// The current transformation matrix.
     pub transform: Matrix,
+    /// The clipping region (`None`: the whole bitmap).
+    clip: Option<ClipRef>,
 }
 
 impl Default for DrawState {
@@ -134,6 +154,7 @@ impl Default for DrawState {
             smoothing: true,
             smoothing_quality: Quality::Low,
             transform: Matrix::IDENTITY,
+            clip: None,
         }
     }
 }
@@ -149,6 +170,8 @@ pub struct Canvas {
     /// The bytes taken from the budget for the bitmap.
     bytes: u64,
     state: DrawState,
+    /// The current path (not part of the saved state).
+    path: path::Path,
     stack: Vec<DrawState>,
     /// The `save()` calls past [`MAX_SAVE_DEPTH`] that no `restore()` has
     /// matched yet.
@@ -179,6 +202,7 @@ impl Canvas {
             bitmap: None,
             bytes: 0,
             state: DrawState::default(),
+            path: path::Path::default(),
             stack: Vec::new(),
             skipped_saves: 0,
             memory: memory.clone(),
@@ -198,6 +222,7 @@ impl Canvas {
         self.width = width;
         self.height = height;
         self.state = DrawState::default();
+        self.path.clear();
         self.stack = Vec::new();
         self.skipped_saves = 0;
         self.origin_clean = true;
@@ -375,20 +400,60 @@ impl Canvas {
         if m.is_singular() || self.bitmap.is_none() || self.memory.exhausted() {
             return;
         }
-        let src = Source::new(self.state.fill.color, self.state.global_alpha);
-        let op = self.state.composite;
         let shape = coverage::rect_shape(rect, &m, (self.width, self.height), true);
-        // The game's form: whole pixels of an opaque color, source-over.
+        self.fill_shape(&shape);
+    }
+
+    /// Composites `shape` in the fill style (a color or a gradient) with the
+    /// global alpha and the composite operation of the state.
+    fn fill_shape(&mut self, shape: &Shape) {
+        let op = self.state.composite;
+        let ga = self.state.global_alpha;
+        if let Some(gradient) = self.state.fill.gradient.clone() {
+            let Some(inverse) = self.state.transform.inverse() else {
+                return;
+            };
+            let paint = gradient.0.paint(inverse);
+            if paint.is_empty() {
+                // Nothing is painted: only an unbounded operation changes
+                // the bitmap (it clears what the shape does not cover).
+                if op.unbounded() {
+                    self.draw(shape, op, 1, 255, |_, _| Source::TRANSPARENT);
+                }
+                return;
+            }
+            let (sx0, sy0, sx1, sy1) = shape.bounds();
+            let (cx0, cy0, cx1, cy1) = self.clip_bounds();
+            let pixels = area(sx0.max(cx0), sy0.max(cy0), sx1.min(cx1), sy1.min(cy1));
+            let sources = paint.sources(ga, op.uses_float(), pixels);
+            self.draw(shape, op, paint.weight(), 255, |x, y| sources.at(x, y));
+            return;
+        }
+        let src = Source::new(self.state.fill.color, ga);
+        // The game's form: whole pixels of an opaque color, source-over,
+        // without a clip or inside a clip of whole pixels.
         if op == Composite::SourceOver
             && src.opaque()
-            && let Shape::Rect { x, y } = &shape
+            && let Shape::Rect { x, y } = shape
             && x.whole()
             && y.whole()
         {
-            self.fill_whole(x, y, src.premul);
-            return;
+            match self.state.clip.as_ref().map(|c| &*c.0) {
+                None => {
+                    self.fill_whole(x, y, src.premul);
+                    return;
+                }
+                Some(clip) if clip.is_whole() => {
+                    let (cx0, cy0, cx1, cy1) = clip.bounds();
+                    if let Some((x, y)) = x.clamped(cx0, cx1).zip(y.clamped(cy0, cy1)) {
+                        self.fill_whole(&x, &y, src.premul);
+                    }
+                    return;
+                }
+                Some(_) => {}
+            }
         }
-        self.draw(&shape, op, 1, 255, |_, _| src);
+        self.draw(shape, op, 1, 255, |_, _| src);
     }
 
     /// `clearRect()`: the pixels of the rectangle with its edges rounded to
@@ -405,11 +470,17 @@ impl Canvas {
         }
         let shape = coverage::rect_shape(rect, &m, (self.width, self.height), false);
         let clear = if self.opaque { [0, 0, 0, 255] } else { [0; 4] };
+        let clip = self.state.clip.clone();
         match &shape {
             Shape::Empty => {}
-            Shape::Rect { x, y } => self.fill_whole(x, y, clear),
-            Shape::Map(_) => {
-                let (x0, y0, x1, y1) = shape.bounds();
+            Shape::Rect { x, y } if clip.is_none() => self.fill_whole(x, y, clear),
+            _ => {
+                // Under a clip, or a rotated rectangle: the pixels the shape
+                // covers and the clip admits; a clip's partial coverage
+                // mixes the cleared color in.
+                let (sx0, sy0, sx1, sy1) = shape.bounds();
+                let (cx0, cy0, cx1, cy1) = self.clip_bounds();
+                let (x0, y0, x1, y1) = (sx0.max(cx0), sy0.max(cy0), sx1.min(cx1), sy1.min(cy1));
                 let width = self.width;
                 if !self.memory.spend(area(x0, y0, x1, y1)) {
                     return;
@@ -419,14 +490,33 @@ impl Canvas {
                 };
                 for y in y0..y1 {
                     for x in x0..x1 {
-                        if shape.at(x, y) != 0 {
-                            put(data, width, x, y, clear);
+                        if shape.at(x, y) == 0 {
+                            continue;
+                        }
+                        let k = clip.as_ref().map_or(255, |c| c.0.at(x, y));
+                        match k {
+                            0 => {}
+                            255 => put(data, width, x, y, clear),
+                            k => {
+                                if let Some(d) = get(data, width, x, y) {
+                                    put(data, width, x, y, mix(d, clear, k));
+                                }
+                            }
                         }
                     }
                 }
                 self.note_change();
             }
         }
+    }
+
+    /// The pixels that the clip admits: `(x0, y0, x1, y1)`, exclusive ends
+    /// (the whole bitmap without a clip).
+    fn clip_bounds(&self) -> (u32, u32, u32, u32) {
+        self.state
+            .clip
+            .as_ref()
+            .map_or((0, 0, self.width, self.height), |c| c.0.bounds())
     }
 
     /// Sets the pixels of the spans `x` by `y` to the premultiplied `px`.
@@ -457,10 +547,11 @@ impl Canvas {
     /// the whole bitmap (a plain fill there), the per-pixel blend only the
     /// shape's bounds.
     fn draw_cost(&self, shape: &Shape, op: Composite, weight: u64) -> u64 {
-        let (x0, y0, x1, y1) = shape.bounds();
-        let inside = area(x0, y0, x1, y1);
+        let (sx0, sy0, sx1, sy1) = shape.bounds();
+        let (cx0, cy0, cx1, cy1) = self.clip_bounds();
+        let inside = area(sx0.max(cx0), sy0.max(cy0), sx1.min(cx1), sy1.min(cy1));
         if op.unbounded() {
-            u64::from(self.width) * u64::from(self.height)
+            area(cx0, cy0, cx1, cy1)
         } else {
             inside
         }
@@ -484,27 +575,52 @@ impl Canvas {
     ) {
         let (width, height) = (self.width, self.height);
         let unbounded = op.unbounded();
-        let (x0, y0, x1, y1) = shape.bounds();
+        let (sx0, sy0, sx1, sy1) = shape.bounds();
+        let clip_box = self.clip_bounds();
+        let (x0, y0, x1, y1) = (
+            sx0.max(clip_box.0),
+            sy0.max(clip_box.1),
+            sx1.min(clip_box.2),
+            sy1.min(clip_box.3),
+        );
         let cost = self.draw_cost(shape, op, weight);
         if cost == 0 || !self.memory.spend(cost) {
             return;
         }
+        // The clip's own pixel coverage, if it is not a rectangle of whole
+        // pixels (the bounds above are all such a clip needs).
+        let clip = self.state.clip.clone();
+        let mask_clip = clip.as_ref().map(|c| &*c.0).filter(|c| !c.is_whole());
         let Some(data) = self.pixels_mut() else {
             return;
         };
         if unbounded {
-            clear_outside(data, (width, height), (x0, y0, x1, y1));
+            if mask_clip.is_none() && clip_box == (0, 0, width, height) {
+                clear_outside(data, (width, height), (x0, y0, x1, y1));
+            } else {
+                clear_in_clip(data, width, clip_box, (x0, y0, x1, y1), mask_clip);
+            }
         }
         for y in y0..y1 {
             for x in x0..x1 {
-                let c = scaled(shape.at(x, y), mask);
+                let k = mask_clip.map_or(255, |c| c.at(x, y));
+                if k == 0 {
+                    continue;
+                }
+                let mut c = scaled(shape.at(x, y), mask);
                 if c == 0 && !unbounded {
                     continue;
                 }
                 let Some(d) = get(data, width, x, y) else {
                     continue;
                 };
-                let out = if unbounded && c < 255 {
+                if !unbounded {
+                    c = scaled(c, k);
+                    if c == 0 {
+                        continue;
+                    }
+                }
+                let mut out = if unbounded && c < 255 {
                     let outside = composite::blend(op, &Source::TRANSPARENT, d, 255);
                     if c == 0 {
                         outside
@@ -515,6 +631,9 @@ impl Canvas {
                 } else {
                     composite::blend(op, &source_at(x, y), d, c)
                 };
+                if unbounded && k < 255 {
+                    out = mix(d, out, k);
+                }
                 put(data, width, x, y, out);
             }
         }
@@ -712,6 +831,57 @@ fn clear_outside(
             }
             if let Some(part) = row.get_mut(right..) {
                 part.fill(0);
+            }
+        }
+    }
+}
+
+/// Clears the pixel `(x, y)` by the clip coverage `k`: a partial coverage
+/// mixes the cleared pixel in, 0 keeps the pixel.
+fn clip_clear_pixel(data: &mut [u8], width: u32, (x, y): (u32, u32), k: u8) {
+    match k {
+        0 => {}
+        255 => put(data, width, x, y, [0; 4]),
+        k => {
+            if let Some(d) = get(data, width, x, y) {
+                put(data, width, x, y, mix(d, [0; 4], k));
+            }
+        }
+    }
+}
+
+/// Clears the pixels of the clip's bounds `clip_box` that are outside the
+/// rectangle `inner` (both `x0, y0, x1, y1` with exclusive ends, `inner`
+/// inside `clip_box` or empty): what an unbounded operation does there,
+/// under a clip (`mask`: its pixel coverage if it has one).
+fn clear_in_clip(
+    data: &mut [u8],
+    width: u32,
+    (cx0, cy0, cx1, cy1): (u32, u32, u32, u32),
+    (x0, y0, x1, y1): (u32, u32, u32, u32),
+    mask: Option<&clip::Clip>,
+) {
+    for y in cy0..cy1 {
+        let inner = y >= y0 && y < y1 && x1 > x0;
+        let spans = if inner {
+            [(cx0, x0.max(cx0)), (x1.min(cx1), cx1)]
+        } else {
+            [(cx0, cx1), (0, 0)]
+        };
+        for (a, b) in spans {
+            match mask {
+                None => {
+                    let start = (y as usize * width as usize + a as usize) * 4;
+                    let end = (y as usize * width as usize + b as usize) * 4;
+                    if let Some(span) = data.get_mut(start..end) {
+                        span.fill(0);
+                    }
+                }
+                Some(mask) => {
+                    for x in a..b {
+                        clip_clear_pixel(data, width, (x, y), mask.at(x, y));
+                    }
+                }
             }
         }
     }

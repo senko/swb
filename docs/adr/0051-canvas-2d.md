@@ -23,7 +23,8 @@ Chromium's bytes, the rendering of a canvas, the limits, and the order of
 the later steps. Step 2a (this ADR's first implementation) has the state,
 `fillRect`, `clearRect`, the composite operations, the pixel transfers, the
 canvas element in rendering and `image-rendering`. Step 2b adds `drawImage`
-(section 9).
+(section 9). Step 3 adds paths, `clip`, gradients and `isPointInPath`
+(section 10).
 
 ## Decisions
 
@@ -72,6 +73,12 @@ methods (`setTransform` with six numbers or a `DOMMatrix2DInit`,
 arguments). Step 2b: `drawImage` (section 9), declared as one `[SwbCustom]`
 operation (the bindings tell the 3, 5 and "9 or more" argument forms apart
 by hand; 0, 1, 2, 4, 6, 7 and 8 arguments are a `TypeError`, as in Chromium).
+Step 3: `beginPath`, `closePath`, `moveTo`, `lineTo`, `quadraticCurveTo`,
+`bezierCurveTo`, `arcTo`, `rect`, `arc`, `ellipse`, `fill`, `clip`,
+`isPointInPath` (no `Path2D`, `roundRect` or `isPointInStroke`),
+`createLinearGradient`, `createRadialGradient`, `createConicGradient` and the
+interface `CanvasGradient` with `addColorStop` (no `createPattern`:
+`CanvasPattern` does not exist in M18).
 
 - `getContext('2d')` makes the context at the first call and keeps it in
   the element's side table (`Slot::Canvas2d`): the same object on every
@@ -92,8 +99,16 @@ by hand; 0, 1, 2, 4, 6, 7 and 8 arguments are a `TypeError`, as in Chromium).
   invalid string keeps the old value; a Symbol throws; another value is
   converted with `ToString`. `currentcolor` is the canvas element's `color`
   at the time of the set (black without a style).
-- The type of `fillStyle` is `DOMString` until step 3 adds gradients and
-  patterns (the standard's union).
+- The type of `fillStyle` is `(DOMString or CanvasGradient)` (step 3; the
+  standard's union has `CanvasPattern` too). A `CanvasGradient` object is
+  assigned by reference and `ctx.fillStyle === g` holds: the state keeps the
+  gradient (`Rc<Gradient>`), the context object keeps the script's object of
+  each gradient that was assigned in a table (traced by the garbage
+  collector); when the table has 64 or twice the size it had after the last
+  pruning, the objects of gradients that no saved state holds are dropped, so
+  a loop that makes a gradient per frame holds no more than a few. The
+  gradient's stops are shared: `addColorStop` after the assignment changes
+  later fills, as in the standard.
 
 ### 3. Pixel format and library
 
@@ -140,7 +155,8 @@ source code was not read (ADR 0021).
     approximate reciprocal, whose result depends on the CPU).
   - The operations that are not bounded by the source (`source-in`,
     `source-out`, `destination-in`, `destination-atop`, `copy`) clear the
-    destination outside the shape (the clip of step 3 will bound this).
+    destination outside the shape, inside the clip (step 3, section 10: they
+    act on the clip's bounds, not on the whole bitmap).
     Each of them gives transparent black for a transparent source over any
     destination pixel (a unit test checks it), so the pixels outside the
     shape's bounds are cleared with a plain fill of zeros, and only the
@@ -167,9 +183,10 @@ source code was not read (ADR 0021).
 
 ### 5. The state and the transform
 
-`DrawState` is what `save()` keeps: the fill style, `globalAlpha`, the
-composite operation, smoothing and its quality, the transform (step 3 adds
-the clip, step 4 the text state; the path is not part of it). The transform
+`DrawState` is what `save()` keeps: the fill style (a color or a gradient),
+`globalAlpha`, the composite operation, smoothing and its quality, the
+transform and the clip (step 3; step 4 adds the text state; the path is not
+part of it). The transform
 is an `f64` affine matrix; non-finite arguments are ignored, a singular
 matrix draws nothing, and so does a matrix whose product overflowed to a
 non-finite number (`translate(1e308, 1e308)` twice; Chromium's result is
@@ -231,8 +248,15 @@ axis-aligned (`rotate(1e-9)` fills whole pixels in Chromium).
   of 512 MiB with every canvas copied once (another 512 MiB) plus the heap
   limit's worth of image buffers. A held snapshot is not counted because the
   canvas cannot tell when the frame drops it.
+- Step 3 adds to the work (section 10): the points of a path that a fill
+  or a clip reads (8 pixels each), the crossings of its edges with the
+  sub-scanlines (4 pixels each), the points that an arc or a curve adds (8
+  pixels each), the points that `isPointInPath` reads (1 each), and the
+  gradient weights; a clip mask is charged to the memory budget; a path
+  keeps at most 2 Mi points and a gradient 262,144 stops.
 - The work of one call is bounded by the bitmap (a fill touches at most its
-  pixels; an unbounded composite operation the whole bitmap), and the work
+  pixels; an unbounded composite operation the whole bitmap, or the clip's
+  bounds), and the work
   of one task by a budget: `TASK_PIXELS` = 2^28 pixels (about 3 s of the
   slowest draw at 10 ns per pixel). Each draw counts the pixels it touches:
   the rectangle of `fillRect` and `clearRect` (its bounds under a rotation,
@@ -435,17 +459,170 @@ bindings in `crates/web/src/canvas_2d.rs`. The rules are Chromium's, measured
   per-pixel blend, with `source-over` of an opaque pixel a plain copy and a
   transparent one skipped (section 8).
 
-### 10. The order of the later steps
+### 10. Paths, `clip`, gradients and `isPointInPath` (step 3)
 
-- **3 paths, `clip` and gradients**: a path coverage replaces the
-  rectangle's in `swb_canvas` (the exact-area coverage of section 4 is the
-  start; Chromium's supersampling differs at edges), the clip joins the
-  drawing state as a coverage mask that every draw multiplies in (and that
-  bounds the unbounded operations), and `fillStyle` gets the union type.
+The code is `swb_canvas::{path, raster, clip, gradient, paths}` and the
+bindings in `crates/web/src/canvas_2d.rs`. The rules are Chromium's,
+measured (the cases `path-*`, `gradient-*`, `composite-clip-and-restrict-to-source-area`,
+`composite-fillrect-translucent-on-gradient-bg`, and the path and clip keys of
+`drawimage-transforms`, `clearrect-state`, `state-save-restore`,
+`canvas-element-width-height`).
+
+- **The path** is a list of subpaths of points in device space: each point is
+  mapped by the matrix of its call (HTML: "transformed by the current
+  transformation matrix"). A non-finite argument, a point that maps to a
+  non-finite one, and a singular matrix make a call do nothing (measured for
+  the arguments; the singular matrix as Chromium's `fillRect`). `closePath`
+  marks the subpath closed and starts the next at its first point; `rect` adds
+  a closed subpath and a new one at its corner; `lineTo` without a subpath
+  starts one; `moveTo` after a `moveTo` replaces the lone point; a negative
+  radius of `arc`, `ellipse` and `arcTo` is an `IndexSizeError` (after the
+  non-finite check). A sweep of 2 pi or more is the whole circle, and so is
+  a counter-clockwise `arc(x, y, r, 0, 2 * Math.PI, true)` and a clockwise
+  `arc(x, y, r, 2 * Math.PI, 0)` (measured: `two_circles_opposite`); the
+  same angle twice is no sweep. `isPointInPath(x, y)` takes canvas
+  coordinates (HTML; the path is in them already), a point on the path's edge
+  is inside, a non-finite number is outside. No `Path2D` (the game does not
+  use it).
+- **Curves** are cut into line segments as they are added, by textbook
+  geometry (`path.rs`). The first version of this rule (conics cut into
+  quadratic curves, a bit-length rule for the segments) had a structure that
+  three probe circles do not suggest, and its provenance could not be
+  shown; the step 3 fix round replaced it, and nothing of its structure is
+  left. An arc of radius `r` (the larger semi-axis in
+  device pixels) and sweep `t` is cut into `n` equal steps, the smallest
+  `n` with `r (1 - cos(t / 2n)) <= 0.2` (the sagitta of a chord of the
+  circle; elementary trigonometry), and with at least 4 steps per quarter
+  turn. A quadratic Bezier curve is cut into `n` equal steps in the
+  parameter, the smallest `n` with `|p0 - 2 c + p| / (4 n^2) <= 0.2` (the
+  error of linear interpolation, `h^2 / 8 * max |B''|`, numerical analysis);
+  a cubic one with `3 M / (4 n^2) <= 0.2`, `M` the larger second difference
+  of its control points. At most 4,096 steps. The vertices lie on the
+  curve (the polygon is inscribed). Only two numbers come from Chromium's
+  answers: the tolerance 0.2 (the sagitta of 16 sides at radius 10) and the
+  minimum of 4 steps per quarter turn (the circles of radius 3.5 to 10 are
+  polygons of 16 sides). Fits that were tried and dropped: a larger or
+  smaller tolerance (it matters only above radius 10, where no probe
+  measures), a scaled radius of the vertices (it trades one radius for
+  another), 3, 5 and 6 steps per quarter (worse on average). The edge
+  pixels differ from Chromium's by up to 81 levels of alpha (`circle_r3_5`
+  of `path-arc`: Chromium's small circles are squarer than a regular
+  polygon, which no sagitta rule gives; 57 at `circle_frac_center`, 54 on
+  `e_game_shadow`, 51 on two circles drawn together, 36 on `quarter`, most
+  other keys below 30); a circle of radius 6 under a gradient (`on_path`)
+  by 60. Chromium's rasterizer also samples the top of a circle and its
+  bottom unevenly, which swb does not copy. Against the first version of the
+  rule (conics cut into quadratic curves; largest difference 44 on arcs and
+  ellipses, 27 on `circle_r3_5`, 10 on `circle_frac_center`, 4 on
+  `two_circles_nonzero`, 3 on `e_circle`, mean of the keys about 20) the
+  differences are wider on the small circles (largest 81, mean about 30)
+  and narrower on `quarter` (44 to 36), `half` (26 to 22), `three_quarters`,
+  `e_rot_neg`; the rule is simpler and not derived from Chromium's shape.
+  `LIST_TOLERANCES` has one value per key (the measured maximum); the keys
+  of `path-arc` and `path-ellipse` that are not listed are exact.
+- **The coverage of a filled path** (`raster.rs`): 16 sub-scanlines per
+  pixel row, at their centers; each gives the exact spans of its winding
+  rule (`nonzero` or `evenodd`, any other string a `TypeError`) and the exact
+  fraction of each pixel in a span; the mean over the 16 lines is the
+  coverage, `round(mean * 255)`. A path that is one axis-aligned rectangle
+  has its area computed directly (equal where the edges are on sixteenths),
+  and one on whole pixels is the rectangle of `fillRect` (the fast path
+  runs: a `rect` fill of 100 x 100 takes 1.3 us). Measured against Chromium:
+  a rectangle at 1.5 gives the clip alpha 0x80 at an edge and 0x40 at a corner
+  (`round(area * 255)`), the fill of the same path 0x7f and 0x3f
+  (`for_fill`, applied to the rectangle shortcut only: a partial coverage of
+  a rectangle fill is 1 lower, then `source-over` scales the source by `c +
+  1`; the sloped edges of the general rasterizer are exact in Chromium: a
+  triangle's diagonal is 0x80, and every key of `path-lines-and-close`
+  but the stars and `triangle_frac` is byte-exact); the star's non-zero and
+  even-odd fills are within 8 and 15 levels and `triangle_frac` within 6
+  (the edges at fractional slopes: Chromium's sampling differs). The edge
+  list of a general fill (at most one 48-byte edge per point, 96 MiB for the
+  largest path) is charged to the document's memory budget while it lives;
+  a fill that does not fit is skipped (one warning). An edge whose slope
+  overflows (1e308 px over 1e-13 px) is skipped.
+- **`clip()`** (`clip.rs`) makes the clipping region the intersection of the
+  old one and the path's coverage (an empty path clips everything; the path
+  stays). The region is a rectangle of whole pixels (no memory, no
+  per-pixel work) or a coverage mask over a rectangle, the product of the
+  coverages `(a * b + 127) / 255` (measured: `rect_frac_quarter` 0xbf 0x8f
+  0x30 0x10; two fractional rectangles 0x40 at the corner); a mask whose
+  covered pixels are all 255 is a rectangle again. It is in the drawing
+  state, so `save` and `restore` keep it. Every draw of steps 2a and 2b
+  (`fillRect`, `clearRect`, `drawImage`, `fill`) multiplies the coverage by
+  the clip's (one multiply per pixel, none for a rectangle of whole pixels,
+  which only bounds the loops); `putImageData` is not clipped; the unbounded
+  operations act on the clip's bounds, and the pixels of the clip's mask mix
+  the clearing in by its coverage (measured: `clip copy`, `clip source-in`).
+  A mask is charged to the document's memory budget (`reserve`) and given
+  back when the last state that holds it goes; a clip that does not fit, or
+  that the work budget does not allow, clips everything (fail closed, one
+  warning). `rect(...)` on whole pixels clips with no map. The sprite row copy
+  of `drawImage` is off under a clip (the general sampler handles it).
+- **Gradients** (`gradient.rs`; `createLinearGradient`, `createRadialGradient`,
+  `createConicGradient`, `CanvasGradient.addColorStop`). `fillStyle` holds
+  the object by reference (section 2). The coordinates are in the transform at
+  the fill (the device pixel center is mapped back by the inverse matrix);
+  the color at an offset is interpolated in non-premultiplied sRGB, 8 bit per
+  channel, and then premultiplied with `globalAlpha` as a color is. No stop:
+  nothing; one stop: its color everywhere; the ends continue; equal offsets
+  keep the order of the calls (a hard edge: at the offset itself the later
+  stop wins). A degenerate linear gradient (a point) and the same two circles
+  of a radial one paint nothing; a radial gradient follows HTML's
+  two-circle rule (the largest offset whose circle holds the point and has a
+  radius of 0 or more; the circles extend beyond 0 and 1; a pixel without one
+  is transparent). Errors (Chromium's order and classes): an offset outside 0
+  to 1 an `IndexSizeError`, a color that does not parse a `SyntaxError` (so
+  does a `null` or number), a non-finite coordinate a `TypeError`, a
+  negative radius an `IndexSizeError`; `currentcolor` and `transparent` are
+  accepted. Stops are added in constant time and sorted (stable) when a draw
+  reads them; a gradient keeps at most 262,144 stops (24 bytes each, 6.3 MB),
+  which count in the script heap with the object of the gradient (the
+  heap limit ends the script of a page that holds many large gradients:
+  hostile case `canvas-gradients-many-large`). Gap: the stops count only
+  while the gradient's wrapper object lives; a gradient that only the
+  context's state or its save stack holds (`fillStyle = g`, then the script
+  drops `g`) is outside every budget (a review could not show growth: the
+  heap limit ended the test script first). A fill of 4,096 pixels
+  or more reads its colors from a table of 1,024 entries (about 1/4 level of
+  error), a smaller one computes them. Chromium dithers its gradients (up to
+  2 per channel along a row, up to 6 with alpha); swb does not. The tests
+  compare gradients within 2 per premultiplied channel (1 for most cases,
+  measured).
+- **The work budget** counts, in pixels of a solid fill (3 ns): the points that
+  a fill or a clip reads (8 each: the edge list), the crossings of the edges
+  with the 16 sub-scanlines of each row (4 each: 10 to 15 ns with the sort of
+  the active edges; 1,000 edges across 300 rows take 75 ms), the bounds'
+  pixels, the points that an arc or a curve adds (8 each), and a gradient's
+  pixels times a weight (linear 4, radial 9, conic 12: 12, 27 and 36 ns a
+  pixel with the table of colors); `isPointInPath` counts the points that it
+  reads (1 each). A fill or a clip whose edges cost more than what is left in
+  the task is not made (one warning; a clip then clips everything), so the
+  call that crosses the limit runs at most the budget; arcs and curves stop
+  adding points when the task's work is used up; the path stops at 2 Mi
+  points (one warning).
+- **Numbers** (release build, 480 x 300 canvas, `tmp/path-perf.html`: 100,000
+  or fewer calls per test, one task per test): `fillRect` 100 x 100: 1.1 us;
+  the same as a `rect` path on whole pixels: 1.3 us; a fractional 100 x 100
+  rectangle path: 75 us (a coverage map); a circle of radius 30: 46 us; a
+  triangle of 100 x 100: 84 us; save, rect clip on whole pixels, fill 480 x
+  300, restore: 1.4 us; a circle clip of radius 30: 49 us; a circle clip of radius
+  200 (a mask of the canvas): 1.06 ms; a 480 x 300 fill with a linear gradient
+  1.7 ms, radial 3.8 ms, conic 5.2 ms; `isPointInPath` of a circle: 0.2 us; a
+  radial gradient with 3 stops made, assigned and used for a 20 x 20 fill:
+  12 us; a game-like frame (5 clipped fills, 2 full gradient layers, 8
+  ellipses, 20 rectangles): 3.6 ms. The hostile cases
+  `canvas-path-million-segments` (0.6 s), `canvas-path-huge-arcs` (0.5 s),
+  `canvas-clip-nested-deep` (10,000 nested mask clips, 1.0 s, 260 MiB),
+  `canvas-clip-in-a-loop` (1.1 s), `canvas-gradients-many-stops` (1.2 s) and
+  `canvas-gradients-bad-numbers` (0.9 s).
+
+### 11. The order of the later steps
+
 - **4 text and `document.fonts`**: `font`, `textAlign`, `textBaseline` in
   the state, `fillText` with swb's text stack and the document's web fonts.
 
-### 11. Tests
+### 12. Tests
 
 - `swb-canvas` unit tests: the composite tables, the round trips, the
   coverage rules, the transfers, the state, the limits, and `drawImage`
@@ -462,9 +639,36 @@ bindings in `crates/web/src/canvas_2d.rs`. The rules are Chromium's, measured
 - `crates/engine/tests/damage_oracle.rs`, `a_canvas_that_changes`: the
   damage of each frame after a draw is the canvas's box and the region
   raster equals a full render.
+- Step 3: unit tests in `paths/tests.rs` (the fills and fill rules, the winding
+  of subpaths, the transform of each call, circles and `arcTo`, curves, clips:
+  bounds, nesting, `save` and `restore`, anti-aliased edges, the unbounded
+  operations, the memory and work budgets, 10,000 nested clips), `path.rs`
+  (the sweep, the cutting of circles), `raster.rs` (coverage values, the
+  rectangle shortcut against the sub-scanlines, the point test) and
+  `gradient.rs` (interpolation, stops, degenerate shapes, the radial rule, the
+  conic one); the 106 cases of `canvas_2d.rs` with a tolerance per key
+  (`LIST_TOLERANCES`: the measured maxima; curves up to 81, gradients 1 or
+  2).
 - The hostile-page set, module `canvas` (section 7).
 
 ### Departures (backlog)
+
+- Paths (step 3): curves differ from Chromium's by up to 81 levels at an edge
+  pixel (a circle of radius 3.5; 60 at a circle of radius 6; most keys below
+  55; Chromium's small circles are squarer and its rasterizer is uneven
+  between the top and the bottom of a circle), sloped edges by up to 15; the
+  cutting of cubic and quadratic curves is the textbook bound and not
+  measured; the minimum of 16 sides and the tolerance are fitted to the
+  circles and ellipses of the probe only (radius 0.5 to 10); `Path2D`,
+  `roundRect`, strokes, `isPointInStroke`
+  and `createPattern` do not exist; a path under a singular matrix adds
+  nothing (Chromium's rule for `arc` and the curves is not measured); a path
+  keeps at most 2 Mi points.
+- Gradients (step 3): no dither (Chromium's differs by up to 2 per
+  premultiplied channel); a fill of 4,096 pixels or more quantizes the offset to 1/1,023.
+- Clip (step 3): a clip mask that the memory budget does not allow, or that
+  the work budget does not allow, clips everything (Chromium has no such
+  limit).
 
 - Rotated fills: exact area coverage, not Chromium's supersampling (up to
   38 levels at an edge pixel).

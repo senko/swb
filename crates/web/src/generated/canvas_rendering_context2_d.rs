@@ -81,11 +81,32 @@ pub trait CanvasRenderingContext2DImpl: b::Host {
     /// `undefined resetTransform()`.
     fn reset_transform(cx: &mut b::Cx<'_>, this: b::Platform) -> b::Result<()>;
 
+    /// `CanvasGradient createLinearGradient(double x0, double y0, double x1, double y1)`.
+    fn create_linear_gradient(cx: &mut b::Cx<'_>, this: b::Platform, x0: f64, y0: f64, x1: f64, y1: f64) -> b::Result<swb_js::Gc<swb_js::Object>>;
+
+    /// `CanvasGradient createRadialGradient(double x0, double y0, double r0, double x1, double y1, double r1)`.
+    fn create_radial_gradient(cx: &mut b::Cx<'_>, this: b::Platform, x0: f64, y0: f64, r0: f64, x1: f64, y1: f64, r1: f64) -> b::Result<swb_js::Gc<swb_js::Object>>;
+
+    /// `CanvasGradient createConicGradient(double startAngle, double x, double y)`.
+    fn create_conic_gradient(cx: &mut b::Cx<'_>, this: b::Platform, start_angle: f64, x: f64, y: f64) -> b::Result<swb_js::Gc<swb_js::Object>>;
+
     /// `undefined clearRect(unrestricted double x, unrestricted double y, unrestricted double w, unrestricted double h)`.
     fn clear_rect(cx: &mut b::Cx<'_>, this: b::Platform, x: f64, y: f64, w: f64, h: f64) -> b::Result<()>;
 
     /// `undefined fillRect(unrestricted double x, unrestricted double y, unrestricted double w, unrestricted double h)`.
     fn fill_rect(cx: &mut b::Cx<'_>, this: b::Platform, x: f64, y: f64, w: f64, h: f64) -> b::Result<()>;
+
+    /// `undefined beginPath()`.
+    fn begin_path(cx: &mut b::Cx<'_>, this: b::Platform) -> b::Result<()>;
+
+    /// `undefined fill(optional CanvasFillRule fillRule)`.
+    fn fill(cx: &mut b::Cx<'_>, this: b::Platform, fill_rule: super::types::CanvasFillRule) -> b::Result<()>;
+
+    /// `undefined clip(optional CanvasFillRule fillRule)`.
+    fn clip(cx: &mut b::Cx<'_>, this: b::Platform, fill_rule: super::types::CanvasFillRule) -> b::Result<()>;
+
+    /// `boolean isPointInPath(unrestricted double x, unrestricted double y, optional CanvasFillRule fillRule)`.
+    fn is_point_in_path(cx: &mut b::Cx<'_>, this: b::Platform, x: f64, y: f64, fill_rule: super::types::CanvasFillRule) -> b::Result<bool>;
 
     /// `drawImage`, written by hand (`[SwbCustom]`).
     fn draw_image(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn>;
@@ -104,6 +125,33 @@ pub trait CanvasRenderingContext2DImpl: b::Host {
 
     /// `undefined putImageData(ImageData imageData, long dx, long dy, long dirtyX, long dirtyY, long dirtyWidth, long dirtyHeight)`.
     fn put_image_data_2(cx: &mut b::Cx<'_>, this: b::Platform, image_data: b::Platform, dx: i32, dy: i32, dirty_x: i32, dirty_y: i32, dirty_width: i32, dirty_height: i32) -> b::Result<()>;
+
+    /// `undefined closePath()`.
+    fn close_path(cx: &mut b::Cx<'_>, this: b::Platform) -> b::Result<()>;
+
+    /// `undefined moveTo(unrestricted double x, unrestricted double y)`.
+    fn move_to(cx: &mut b::Cx<'_>, this: b::Platform, x: f64, y: f64) -> b::Result<()>;
+
+    /// `undefined lineTo(unrestricted double x, unrestricted double y)`.
+    fn line_to(cx: &mut b::Cx<'_>, this: b::Platform, x: f64, y: f64) -> b::Result<()>;
+
+    /// `undefined quadraticCurveTo(unrestricted double cpx, unrestricted double cpy, unrestricted double x, unrestricted double y)`.
+    fn quadratic_curve_to(cx: &mut b::Cx<'_>, this: b::Platform, cpx: f64, cpy: f64, x: f64, y: f64) -> b::Result<()>;
+
+    /// `undefined bezierCurveTo(unrestricted double cp1x, unrestricted double cp1y, unrestricted double cp2x, unrestricted double cp2y, unrestricted double x, unrestricted double y)`.
+    fn bezier_curve_to(cx: &mut b::Cx<'_>, this: b::Platform, cp1x: f64, cp1y: f64, cp2x: f64, cp2y: f64, x: f64, y: f64) -> b::Result<()>;
+
+    /// `undefined arcTo(unrestricted double x1, unrestricted double y1, unrestricted double x2, unrestricted double y2, unrestricted double radius)`.
+    fn arc_to(cx: &mut b::Cx<'_>, this: b::Platform, x1: f64, y1: f64, x2: f64, y2: f64, radius: f64) -> b::Result<()>;
+
+    /// `undefined rect(unrestricted double x, unrestricted double y, unrestricted double w, unrestricted double h)`.
+    fn rect(cx: &mut b::Cx<'_>, this: b::Platform, x: f64, y: f64, w: f64, h: f64) -> b::Result<()>;
+
+    /// `undefined arc(unrestricted double x, unrestricted double y, unrestricted double radius, unrestricted double startAngle, unrestricted double endAngle, optional boolean counterclockwise)`.
+    fn arc(cx: &mut b::Cx<'_>, this: b::Platform, x: f64, y: f64, radius: f64, start_angle: f64, end_angle: f64, counterclockwise: bool) -> b::Result<()>;
+
+    /// `undefined ellipse(unrestricted double x, unrestricted double y, unrestricted double radiusX, unrestricted double radiusY, unrestricted double rotation, unrestricted double startAngle, unrestricted double endAngle, optional boolean counterclockwise)`.
+    fn ellipse(cx: &mut b::Cx<'_>, this: b::Platform, x: f64, y: f64, radius_x: f64, radius_y: f64, rotation: f64, start_angle: f64, end_angle: f64, counterclockwise: bool) -> b::Result<()>;
 
 }
 
@@ -342,6 +390,59 @@ fn op_reset_transform<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime,
     })
 }
 
+fn op_create_linear_gradient<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "createLinearGradient"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        b::glue::require_arguments(call, 4)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::double(rt, v).map_err(|e| e.argument(0))?;
+        let v = rt.arg(call, 1);
+        let a1 = b::convert::double(rt, v).map_err(|e| e.argument(1))?;
+        let v = rt.arg(call, 2);
+        let a2 = b::convert::double(rt, v).map_err(|e| e.argument(2))?;
+        let v = rt.arg(call, 3);
+        let a3 = b::convert::double(rt, v).map_err(|e| e.argument(3))?;
+        let result = <H as CanvasRenderingContext2DImpl>::create_linear_gradient(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0, a1, a2, a3)?;
+        Ok(swb_js::VmResult::Ok(swb_js::Value::Object(result))?)
+    })
+}
+
+fn op_create_radial_gradient<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "createRadialGradient"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        b::glue::require_arguments(call, 6)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::double(rt, v).map_err(|e| e.argument(0))?;
+        let v = rt.arg(call, 1);
+        let a1 = b::convert::double(rt, v).map_err(|e| e.argument(1))?;
+        let v = rt.arg(call, 2);
+        let a2 = b::convert::double(rt, v).map_err(|e| e.argument(2))?;
+        let v = rt.arg(call, 3);
+        let a3 = b::convert::double(rt, v).map_err(|e| e.argument(3))?;
+        let v = rt.arg(call, 4);
+        let a4 = b::convert::double(rt, v).map_err(|e| e.argument(4))?;
+        let v = rt.arg(call, 5);
+        let a5 = b::convert::double(rt, v).map_err(|e| e.argument(5))?;
+        let result = <H as CanvasRenderingContext2DImpl>::create_radial_gradient(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0, a1, a2, a3, a4, a5)?;
+        Ok(swb_js::VmResult::Ok(swb_js::Value::Object(result))?)
+    })
+}
+
+fn op_create_conic_gradient<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "createConicGradient"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        b::glue::require_arguments(call, 3)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::double(rt, v).map_err(|e| e.argument(0))?;
+        let v = rt.arg(call, 1);
+        let a1 = b::convert::double(rt, v).map_err(|e| e.argument(1))?;
+        let v = rt.arg(call, 2);
+        let a2 = b::convert::double(rt, v).map_err(|e| e.argument(2))?;
+        let result = <H as CanvasRenderingContext2DImpl>::create_conic_gradient(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0, a1, a2)?;
+        Ok(swb_js::VmResult::Ok(swb_js::Value::Object(result))?)
+    })
+}
+
 fn op_clear_rect<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
     b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "clearRect"), super::DOM_EXCEPTION, |rt| {
         let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
@@ -373,6 +474,49 @@ fn op_fill_rect<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call:
         let a3 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(3))?;
         <H as CanvasRenderingContext2DImpl>::fill_rect(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0, a1, a2, a3)?;
         Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_begin_path<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "beginPath"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        <H as CanvasRenderingContext2DImpl>::begin_path(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_fill<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "fill"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        let v = rt.arg(call, 0);
+        let a0 = if v.is_undefined() { super::types::CanvasFillRule::Nonzero } else { super::types::CanvasFillRule::from_js(rt, v).map_err(|e| e.argument(0))? };
+        <H as CanvasRenderingContext2DImpl>::fill(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_clip<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "clip"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        let v = rt.arg(call, 0);
+        let a0 = if v.is_undefined() { super::types::CanvasFillRule::Nonzero } else { super::types::CanvasFillRule::from_js(rt, v).map_err(|e| e.argument(0))? };
+        <H as CanvasRenderingContext2DImpl>::clip(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_is_point_in_path<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "isPointInPath"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        b::glue::require_arguments(call, 2)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(0))?;
+        let v = rt.arg(call, 1);
+        let a1 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(1))?;
+        let v = rt.arg(call, 2);
+        let a2 = if v.is_undefined() { super::types::CanvasFillRule::Nonzero } else { super::types::CanvasFillRule::from_js(rt, v).map_err(|e| e.argument(2))? };
+        let result = <H as CanvasRenderingContext2DImpl>::is_point_in_path(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0, a1, a2)?;
+        Ok(swb_js::VmResult::Ok(swb_js::Value::Bool(result))?)
     })
 }
 
@@ -468,6 +612,160 @@ fn op_put_image_data<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, 
     })
 }
 
+fn op_close_path<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "closePath"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        <H as CanvasRenderingContext2DImpl>::close_path(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_move_to<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "moveTo"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        b::glue::require_arguments(call, 2)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(0))?;
+        let v = rt.arg(call, 1);
+        let a1 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(1))?;
+        <H as CanvasRenderingContext2DImpl>::move_to(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0, a1)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_line_to<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "lineTo"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        b::glue::require_arguments(call, 2)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(0))?;
+        let v = rt.arg(call, 1);
+        let a1 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(1))?;
+        <H as CanvasRenderingContext2DImpl>::line_to(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0, a1)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_quadratic_curve_to<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "quadraticCurveTo"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        b::glue::require_arguments(call, 4)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(0))?;
+        let v = rt.arg(call, 1);
+        let a1 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(1))?;
+        let v = rt.arg(call, 2);
+        let a2 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(2))?;
+        let v = rt.arg(call, 3);
+        let a3 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(3))?;
+        <H as CanvasRenderingContext2DImpl>::quadratic_curve_to(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0, a1, a2, a3)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_bezier_curve_to<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "bezierCurveTo"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        b::glue::require_arguments(call, 6)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(0))?;
+        let v = rt.arg(call, 1);
+        let a1 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(1))?;
+        let v = rt.arg(call, 2);
+        let a2 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(2))?;
+        let v = rt.arg(call, 3);
+        let a3 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(3))?;
+        let v = rt.arg(call, 4);
+        let a4 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(4))?;
+        let v = rt.arg(call, 5);
+        let a5 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(5))?;
+        <H as CanvasRenderingContext2DImpl>::bezier_curve_to(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0, a1, a2, a3, a4, a5)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_arc_to<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "arcTo"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        b::glue::require_arguments(call, 5)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(0))?;
+        let v = rt.arg(call, 1);
+        let a1 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(1))?;
+        let v = rt.arg(call, 2);
+        let a2 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(2))?;
+        let v = rt.arg(call, 3);
+        let a3 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(3))?;
+        let v = rt.arg(call, 4);
+        let a4 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(4))?;
+        <H as CanvasRenderingContext2DImpl>::arc_to(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0, a1, a2, a3, a4)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_rect<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "rect"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        b::glue::require_arguments(call, 4)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(0))?;
+        let v = rt.arg(call, 1);
+        let a1 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(1))?;
+        let v = rt.arg(call, 2);
+        let a2 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(2))?;
+        let v = rt.arg(call, 3);
+        let a3 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(3))?;
+        <H as CanvasRenderingContext2DImpl>::rect(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0, a1, a2, a3)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_arc<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "arc"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        b::glue::require_arguments(call, 5)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(0))?;
+        let v = rt.arg(call, 1);
+        let a1 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(1))?;
+        let v = rt.arg(call, 2);
+        let a2 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(2))?;
+        let v = rt.arg(call, 3);
+        let a3 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(3))?;
+        let v = rt.arg(call, 4);
+        let a4 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(4))?;
+        let v = rt.arg(call, 5);
+        let a5 = if v.is_undefined() { false } else { b::convert::boolean(rt, v).map_err(|e| e.argument(5))? };
+        <H as CanvasRenderingContext2DImpl>::arc(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0, a1, a2, a3, a4, a5)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
+fn op_ellipse<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("CanvasRenderingContext2D", "ellipse"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_platform(rt, call, super::CANVAS_RENDERING_CONTEXT2_D)?;
+        b::glue::require_arguments(call, 7)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(0))?;
+        let v = rt.arg(call, 1);
+        let a1 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(1))?;
+        let v = rt.arg(call, 2);
+        let a2 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(2))?;
+        let v = rt.arg(call, 3);
+        let a3 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(3))?;
+        let v = rt.arg(call, 4);
+        let a4 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(4))?;
+        let v = rt.arg(call, 5);
+        let a5 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(5))?;
+        let v = rt.arg(call, 6);
+        let a6 = b::convert::unrestricted_double(rt, v).map_err(|e| e.argument(6))?;
+        let v = rt.arg(call, 7);
+        let a7 = if v.is_undefined() { false } else { b::convert::boolean(rt, v).map_err(|e| e.argument(7))? };
+        <H as CanvasRenderingContext2DImpl>::ellipse(&mut b::Cx::new(rt, call, super::CANVAS_RENDERING_CONTEXT2_D), this, a0, a1, a2, a3, a4, a5, a6, a7)?;
+        Ok(swb_js::Value::Undefined)
+    })
+}
+
 /// Creates the interface object and the prototype of `CanvasRenderingContext2D` in `realm`
 /// with their members (the parent's interface must exist).
 pub fn define<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, realm: u32) -> swb_js::VmResult<swb_js::Interface> {
@@ -480,15 +778,31 @@ pub fn define<H: CanvasRenderingContext2DImpl>(rt: &mut swb_js::Runtime, realm: 
     rt.define_accessor(realm, target, "imageSmoothingEnabled", (Some(get_image_smoothing_enabled::<H> as swb_js::NativeFn), Some(set_image_smoothing_enabled::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "imageSmoothingQuality", (Some(get_image_smoothing_quality::<H> as swb_js::NativeFn), Some(set_image_smoothing_quality::<H> as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
     rt.define_accessor(realm, target, "fillStyle", (Some(<H as CanvasRenderingContext2DImpl>::fill_style as swb_js::NativeFn), Some(<H as CanvasRenderingContext2DImpl>::set_fill_style as swb_js::NativeFn)), swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "arc", 5, op_arc::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "arcTo", 5, op_arc_to::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "beginPath", 0, op_begin_path::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "bezierCurveTo", 6, op_bezier_curve_to::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "clearRect", 4, op_clear_rect::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "clip", 0, op_clip::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "closePath", 0, op_close_path::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "createConicGradient", 3, op_create_conic_gradient::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "createImageData", 1, op_create_image_data::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "createLinearGradient", 4, op_create_linear_gradient::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "createRadialGradient", 6, op_create_radial_gradient::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "drawImage", 3, <H as CanvasRenderingContext2DImpl>::draw_image, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "ellipse", 7, op_ellipse::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "fill", 0, op_fill::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "fillRect", 4, op_fill_rect::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "getContextAttributes", 0, op_get_context_attributes::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "getImageData", 4, op_get_image_data::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "getTransform", 0, op_get_transform::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "isContextLost", 0, op_is_context_lost::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "isPointInPath", 2, op_is_point_in_path::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "lineTo", 2, op_line_to::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "moveTo", 2, op_move_to::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "putImageData", 3, op_put_image_data::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "quadraticCurveTo", 4, op_quadratic_curve_to::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "rect", 4, op_rect::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "reset", 0, op_reset::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "resetTransform", 0, op_reset_transform::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "restore", 0, op_restore::<H>, swb_js::Attributes::MEMBER)?;

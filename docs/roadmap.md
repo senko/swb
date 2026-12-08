@@ -9675,6 +9675,47 @@ API is in the step's notes, `out/m18-patches/notes/step1-notes.md`):
   standard; tests with sandboxed frames, redirect chains, `src` changes,
   `data:`, `srcset` and `<picture>`.
 
+#### Step 3 results (2026-12-08; ADR 0051 section 10)
+
+- Paths (`beginPath`, `moveTo`, `lineTo`, `closePath`, `rect`, `arc`,
+  `arcTo`, `ellipse`, `quadraticCurveTo`, `bezierCurveTo`), `fill` with
+  both rules, `clip` (anti-aliased, nested by intersection, kept by `save`
+  and `restore`, bounding every draw and the unbounded composite
+  operations; not `putImageData`), `isPointInPath`, and linear, radial and
+  conic gradients (`fillStyle` holds the object; the interface
+  `CanvasGradient`) in `swb-canvas`. Curves are cut into lines by textbook
+  rules (an arc: the fewest segments whose sagitta is at most 0.2 px, at
+  least 4 per quarter turn; a Bézier curve: the flatness bound of its second
+  differences), with the two constants fitted to the probe answers; a path's
+  coverage has 16 sub-scanlines per row. No `Path2D`, `roundRect`, strokes
+  or patterns.
+- `canvas-2d.json` (106 cases): the paths, clips and gradients run in full,
+  each key with its own tolerance at the measured maximum: rectangle paths,
+  clips and most straight edges byte-exact, gradients within 2 per channel
+  (Chromium dithers), curves up to 81 levels of alpha at edge pixels for
+  small circles (Chromium's circle of radius 3.5 is squarer than any regular
+  polygon; most keys much less). One case departs by key (`createPattern`).
+- Review: no must-fix, but the first rule for cutting curves had the
+  structure of an existing rasterizer's code (from the model's memory, not
+  from the probe data; ADR 0021), and `credits.md` said otherwise. The fix
+  round replaced it by the textbook rule above (the old one gave up to 44
+  levels on small circles, the new one 81) and said so in `credits.md` and
+  ADR 0051; it also applied the coverage rule of rectangle edges to
+  rectangles only (sloped edges became exact), set per-key tolerances,
+  counted gradient stops in the script heap and the edge list of a fill in
+  the memory budget, and repaired docs.
+- Cost (release build, 480 x 300): a rectangle path on whole pixels 1.3 µs,
+  a circle of radius 30 46 µs, a gradient over the whole canvas 1.7 ms
+  (linear), 3.8 ms (radial), 5.2 ms (conic); a clip on whole pixels costs
+  nothing per pixel. The work budget also counts path points and edge
+  crossings. 6 hostile cases, ok (huge paths and arcs, 10,000 nested clips,
+  gradients with 10,000 stops: each within 1.2 s).
+- Ars Technica's WAF fingerprint now runs `rect`, `isPointInPath` and
+  `fillRect`; it stops at `font` and `fillText` (step 4; `toDataURL`
+  after them). With the game's script and `fillText` stubbed, the game's
+  states and the canvas of the loading frames and the first title frame
+  equal Chromium's.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -9719,6 +9760,19 @@ API is in the step's notes, `out/m18-patches/notes/step1-notes.md`):
   `crossorigin` taints the canvas (Chromium does not when the server
   allows it); a canvas drawn into itself copies the whole bitmap (the source
   rectangle and 2 px would do).
+- Canvas 2D paths (M18 step 3): small circles differ by up to 81 levels of
+  alpha at edge pixels (Chromium's are squarer than a regular polygon and
+  cover the bottom rows less than the top; a closer fit needs more probe
+  data of small circles, and a rule found from that data alone); quadratic
+  and cubic curves have no probe data (only the textbook bound); closing a
+  one-point subpath does nothing (strokes will need it); the 16
+  sub-scanlines per row are off by up to about
+  6 levels from the exact area for edges that are not on sixteenths; nested
+  mask clips cost one mask each (a clip past the memory budget clips
+  everything); the number of segments of a cubic curve is chosen, not
+  measured; a path under a singular matrix adds nothing (Chromium's rule for
+  curves not measured); the game-like layer case has no byte-exact check
+  (dither); `Path2D`, `roundRect`, `createPattern` and strokes do not exist.
 - Tests (M18 step 2a): `common/probe_rows.rs` `pixels_row` rounds the corner
   of an area half away from zero, the probe tool (Python) half to even;
   `canvas_2d.rs` rounds before the call; the helper should round as the tool.
@@ -9808,7 +9862,7 @@ API is in the step's notes, `out/m18-patches/notes/step1-notes.md`):
   clock's ink is 1.0 % to 1.3 % above. When this is fixed, lower
   `INK_TOLERANCE` of `crates/engine/tests/smil.rs` (1.5 %) to about 1 %:
   now it leaves almost no margin above the bias.
-- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone (again in the full check of step 3a in main, and of M18 step 1 in main; passed alone 3 of 3). `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone.
+- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone (again in the full check of step 3a in main, and of M18 step 1 in main; passed alone 3 of 3). `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone; again in the full check of M18 step 3 in main (passed alone 3 of 3).
 - `layout` (M17 step 2, ADR 0050): SVG text departures, in the order of
   the likely need: the text API of `SVGTextContentElement`
   (`getComputedTextLength`, `getNumberOfChars`, `getStartPositionOfChar`,

@@ -8,18 +8,16 @@
 //! - `js`: the case's result object `R`, compared key by key; numbers
 //!   within [`NUMBER_TOLERANCE`]; the pixel lists of the probe's `D()`
 //!   (`ff0000ff*3 00000000`) exactly, or per channel within the tolerance of
-//!   [`LIST_TOLERANCES`] for the keys of fills under a rotation (tiny-skia's
-//!   anti-aliasing);
+//!   [`LIST_TOLERANCES`] for the keys of fills under a rotation, of curves
+//!   and of gradients (the rasterizer of Chromium and the dither of its
+//!   gradients: ADR 0051 section 10);
 //! - `boxes`: the border box of the canvas within [`BOX_TOLERANCE`];
 //! - `pixels`: the screenshot under the canvas, each channel within
 //!   [`PIXEL_TOLERANCE`].
 //!
-//! The members of later steps (step 3 paths, `clip` and
-//! gradients, step 4 text and fonts) are missing or draw nothing: the keys
-//! and cases that use them are in [`DEPARTURES`] with their step, and a few
-//! statements of in-scope cases that call them are taken out of the page
-//! first ([`STRIPPED`]), so that the rest of the case runs. A departure that
-//! is equal to Chromium now fails the test (the list is out of date).
+//! The members of step 4 (text and fonts) are missing: the keys and cases
+//! that use them are in [`DEPARTURES`] with their step. A departure that is
+//! equal to Chromium now fails the test (the list is out of date).
 
 // Test helpers outside `#[test]` functions unwrap too.
 #![allow(clippy::unwrap_used)]
@@ -48,25 +46,96 @@ const BOX_TOLERANCE: f64 = 0.5;
 /// their own rounding.
 const PIXEL_TOLERANCE: i32 = 2;
 
+/// The tolerance of the pixel lists of a gradient with alpha or in a row:
+/// Chromium dithers its gradients (measured: up to 2 per premultiplied
+/// channel; 1 for most keys).
+const DITHER: i32 = 2;
+
 /// Pixel lists of `js` rows compared per premultiplied channel: (case, key,
-/// largest difference). Fills under a rotation or a shear: swb's coverage is
-/// the exact area, Chromium's is supersampled (measured differences up to 38
-/// at an edge pixel of a 45 degree edge, `swb_canvas` `coverage.rs`).
+/// largest difference). The values are the largest differences that the
+/// run measured (`SWB_TOL0=1`, which sets every tolerance to 0 and prints
+/// every key that differs); a key that is not listed is exact. Key `*`:
+/// every key of the case.
+///
+/// - Curves: Chromium's arcs are polygons whose pixels differ from the
+///   regular polygon of swb's flattening (`swb_canvas` `path.rs`, ADR 0051
+///   section 10): its circles of radius 3.5 are squarer (up to 81 levels of
+///   alpha at an edge pixel), and its polygon is not symmetric between the
+///   top and the bottom of a circle.
+/// - Sloped edges of fills: 16 sub-scanlines against Chromium's
+///   supersampling (up to 15 levels).
+/// - Fills and images under a rotation or a shear: swb's coverage is the
+///   exact area, Chromium's is supersampled (`swb_canvas` `coverage.rs`,
+///   `image.rs`).
 const LIST_TOLERANCES: &[(&str, &str, i32)] = &[
-    ("transform-fill-rect", "rotate45", 40),
-    ("transform-fill-rect", "rotate_neg30", 40),
-    ("transform-fill-rect", "setTransform_shear", 40),
-    ("transform-fill-rect", "setTransform_skew_y", 40),
-    ("transform-fill-rect", "translucent_rotated", 40),
-    ("transform-fill-rect", "order_translate_rotate", 40),
-    ("transform-fill-rect", "clearRect_rotated", 255),
-    ("clearrect-state", "rotated", 255),
-    // Images under a rotation or shear: the edge coverage is the exact area
-    // (`swb_canvas` `image.rs`); the interior is sampled the same way.
-    ("drawimage-transforms", "rot45_nosmooth", 40),
-    ("drawimage-transforms", "rot45_smooth", 40),
-    ("drawimage-transforms", "rot30_scale", 40),
-    ("drawimage-transforms", "skew", 40),
+    ("path-arc", "circle_frac_center", 57),
+    ("path-arc", "circle_r0_5", 9),
+    ("path-arc", "circle_r1", 4),
+    ("path-arc", "circle_r3_5", 81),
+    ("path-arc", "circle_r5", 27),
+    ("path-arc", "half", 22),
+    ("path-arc", "half_ccw", 27),
+    ("path-arc", "line_from_previous", 32),
+    ("path-arc", "quarter", 36),
+    ("path-arc", "quarter_with_center", 36),
+    ("path-arc", "start_gt_end_cw", 27),
+    ("path-arc", "sweep_over_2pi", 27),
+    ("path-arc", "sweep_over_2pi_ccw", 27),
+    ("path-arc", "three_quarters", 28),
+    ("path-arc", "translucent_circle", 14),
+    ("path-arc", "two_circles_evenodd", 51),
+    ("path-arc", "two_circles_nonzero", 51),
+    ("path-arc", "two_circles_opposite", 51),
+    ("path-ellipse", "e_1x1", 4),
+    ("path-ellipse", "e_3x5", 20),
+    ("path-ellipse", "e_6x3", 20),
+    ("path-ellipse", "e_circle", 52),
+    ("path-ellipse", "e_frac", 10),
+    ("path-ellipse", "e_game_shadow", 54),
+    ("path-ellipse", "e_half", 22),
+    ("path-ellipse", "e_half_ccw", 35),
+    ("path-ellipse", "e_over_2pi", 20),
+    ("path-ellipse", "e_rot45", 18),
+    ("path-ellipse", "e_rot90", 25),
+    ("path-ellipse", "e_rot_neg", 39),
+    ("path-ellipse", "e_translucent", 8),
+    ("path-clip", "arc", 27),
+    ("path-clip", "rotated_clip", 4),
+    ("transform-fill-rect", "path_rotated", 27),
+    ("drawimage-transforms", "clip_arc", 13),
+    ("path-lines-and-close", "star_evenodd", 15),
+    ("path-lines-and-close", "star_nonzero", 8),
+    ("path-lines-and-close", "triangle_frac", 6),
+    ("gradient-linear-rows", "game_fx_stops", DITHER),
+    ("gradient-linear-rows", "translucent_both", DITHER),
+    ("gradient-linear-rows", "transparent_black_end", DITHER),
+    ("gradient-linear-rows", "transparent_white_end", DITHER),
+    ("gradient-linear-rows", "*", 1),
+    // A circle of radius 6 on which a gradient is drawn: the 60 is the
+    // circle's polygon (pixel (4, 12): alpha 188 against Chromium's 248),
+    // not the gradient.
+    ("gradient-linear-directions-and-transform", "on_path", 60),
+    (
+        "gradient-linear-directions-and-transform",
+        "rotate_game_form",
+        21,
+    ),
+    ("gradient-linear-directions-and-transform", "*", 1),
+    ("gradient-radial", "game_glow", DITHER),
+    ("gradient-radial", "game_sun_offcenter", DITHER),
+    ("gradient-radial", "translucent_to_clear", DITHER),
+    ("gradient-radial", "*", 1),
+    ("gradient-errors-and-api", "*", 1),
+    ("composite-fillrect-translucent-on-gradient-bg", "*", 1),
+    ("transform-fill-rect", "rotate45", 25),
+    ("transform-fill-rect", "rotate_neg30", 28),
+    ("transform-fill-rect", "setTransform_skew_y", 4),
+    ("transform-fill-rect", "translucent_rotated", 1),
+    ("transform-fill-rect", "order_translate_rotate", 29),
+    ("drawimage-transforms", "rot45_nosmooth", 22),
+    ("drawimage-transforms", "rot45_smooth", 22),
+    ("drawimage-transforms", "rot30_scale", 29),
+    ("drawimage-transforms", "skew", 2),
 ];
 
 /// The points of `pixels` rows where swb departs from Chromium: (case,
@@ -128,40 +197,6 @@ const PIXEL_DEPARTURES: &[(&str, [i64; 2], &str)] = &[
     ),
 ];
 
-/// Statements of in-scope cases that use the members of later steps: they
-/// are removed from the page before it runs (case, the exact text).
-const STRIPPED: &[(&str, &str)] = &[
-    (
-        "clearrect-state",
-        "ctx.beginPath();ctx.rect(3,3,3,3);ctx.clip();",
-    ),
-    // The clip does not apply to `putImageData`: the key is equal without it.
-    (
-        "imagedata-put-and-get-forms",
-        "ctx.beginPath();ctx.rect(0,0,1,1);ctx.clip();",
-    ),
-    (
-        "state-save-restore",
-        "ctx.beginPath();ctx.rect(1,1,3,3);ctx.save();ctx.beginPath();ctx.rect(8,8,3,3);ctx.restore();ctx.fillStyle='#f00';ctx.fill();\nout.path_not_saved=D(ctx,0,0,12,12);",
-    ),
-    (
-        "state-save-restore",
-        "ctx.clearRect(0,0,16,16);ctx.save();ctx.beginPath();ctx.rect(0,0,2,2);ctx.clip();ctx.restore();ctx.fillRect(0,0,6,6);\nout.clip_restored=D(ctx,0,0,8,8);",
-    ),
-    (
-        "canvas-element-width-height",
-        "ctx.beginPath();ctx.rect(0,0,5,5);cv.width=16;ctx.fillStyle='#f00';ctx.fill();out.path_reset=P(ctx,2,2);",
-    ),
-    (
-        "canvas-element-width-height",
-        "ctx.beginPath();ctx.rect(0,0,2,2);ctx.clip();cv.width=16;ctx.fillRect(0,0,6,6);out.clip_reset=D(ctx,0,0,4,4);",
-    ),
-    (
-        "fillstyle-non-strings",
-        "const g=ctx.createLinearGradient(0,0,4,0);ctx.fillStyle=g;out.gradient_same=ctx.fillStyle===g;",
-    ),
-];
-
 /// The reason of the keys of `drawImage` with a `globalAlpha` below 1 that
 /// are a level off in some cells.
 const ALPHA_IMAGE: &str = "globalAlpha on an image (one level off)";
@@ -169,19 +204,6 @@ const ALPHA_IMAGE: &str = "globalAlpha on an image (one level off)";
 /// The cases (key `*`) and keys of `R` that differ from Chromium in swb, by
 /// reason. "Step N" names the step of M18 that adds what is missing.
 const DEPARTURES: &[(&str, &str, &str)] = &[
-    // Step 3 members in cases of `drawImage`.
-    (
-        "drawimage-large-layers-like-the-game",
-        "*",
-        "gradients (step 3)",
-    ),
-    ("drawimage-transforms", "clip", "clip (step 3)"),
-    ("drawimage-transforms", "clip_frac", "clip (step 3)"),
-    (
-        "drawimage-transforms",
-        "clip_arc",
-        "paths and clip (step 3)",
-    ),
     // `globalAlpha` on an image: Chromium's arithmetic differs by operation
     // and is not one formula (`swb_canvas` `image.rs`, `alpha_plan`): the
     // `f32` family and `source-over` are close (a coverage of
@@ -260,41 +282,11 @@ const DEPARTURES: &[(&str, &str, &str)] = &[
         "medium scale=4",
         "medium filter: four pixels one level off",
     ),
-    // Step 3: paths, `clip` and gradients.
-    ("path-rect-fill", "*", "paths (step 3)"),
-    ("path-lines-and-close", "*", "paths (step 3)"),
-    ("path-arc", "*", "paths (step 3)"),
-    ("path-ellipse", "*", "paths (step 3)"),
-    ("path-clip", "*", "paths and clip (step 3)"),
-    ("gradient-linear-rows", "*", "gradients (step 3)"),
+    // Patterns are not in M18.
     (
-        "gradient-linear-directions-and-transform",
-        "*",
-        "gradients (step 3)",
-    ),
-    ("gradient-radial", "*", "gradients (step 3)"),
-    ("gradient-errors-and-api", "*", "gradients (step 3)"),
-    ("gradient-radial-errors", "*", "gradients (step 3)"),
-    (
-        "composite-fillrect-translucent-on-gradient-bg",
-        "*",
-        "gradients (step 3)",
-    ),
-    (
-        "composite-clip-and-restrict-to-source-area",
-        "*",
-        "paths and clip (step 3)",
-    ),
-    ("transform-fill-rect", "path_rotated", "paths (step 3)"),
-    (
-        "clearrect-state",
-        "clip",
-        "clip (step 3, the statement is taken out)",
-    ),
-    (
-        "fillstyle-non-strings",
-        "gradient_same",
-        "gradients (step 3, the statement is taken out)",
+        "gradient-radial-errors",
+        "pattern_canvas",
+        "createPattern (patterns are not in M18)",
     ),
     // Step 4: text, `font` and `document.fonts`.
     ("font-loading-states", "*", "fonts (step 4)"),
@@ -306,7 +298,7 @@ const DEPARTURES: &[(&str, &str, &str)] = &[
     ("text-fill-state-and-edge-cases", "*", "text (step 4)"),
     ("text-fallback-fonts", "*", "text (step 4)"),
     // `font`, `textAlign` and `textBaseline` are in the state snapshots
-    // (step 4); the path and clip parts are taken out (step 3).
+    // (step 4).
     (
         "state-save-restore",
         "initial",
@@ -323,29 +315,9 @@ const DEPARTURES: &[(&str, &str, &str)] = &[
         "font, textAlign, textBaseline (step 4)",
     ),
     (
-        "state-save-restore",
-        "path_not_saved",
-        "paths (step 3, the statement is taken out)",
-    ),
-    (
-        "state-save-restore",
-        "clip_restored",
-        "clip (step 3, the statement is taken out)",
-    ),
-    (
         "canvas-element-width-height",
         "after_width_assign_same",
         "font (step 4)",
-    ),
-    (
-        "canvas-element-width-height",
-        "path_reset",
-        "paths (step 3, the statement is taken out)",
-    ),
-    (
-        "canvas-element-width-height",
-        "clip_reset",
-        "clip (step 3, the statement is taken out)",
     ),
     // The defaults of the members of later steps and of strokes (not in M18).
     (
@@ -459,7 +431,6 @@ impl Fetcher for CaseSite {
 
 /// The page of `case`, loaded in virtual time.
 fn open(case: &Value, results: &Value) -> Page {
-    let name = case["name"].as_str().unwrap();
     let files = case["files"]
         .as_object()
         .map(|files| {
@@ -472,14 +443,7 @@ fn open(case: &Value, results: &Value) -> Page {
                 .collect()
         })
         .unwrap_or_default();
-    let mut html = case["html"].as_str().unwrap().to_owned();
-    for (_, text) in STRIPPED.iter().filter(|(c, _)| *c == name) {
-        assert!(
-            html.contains(text),
-            "{name}: the stripped text is in the page: {text}"
-        );
-        html = html.replace(text, "");
-    }
+    let html = case["html"].as_str().unwrap().to_owned();
     let site = CaseSite { html, files };
     let mut page = new_page(Arc::new(site), 2, viewport_of(results));
     page.set_javascript(true);
@@ -550,6 +514,56 @@ fn same(got: &Value, want: &Value, list_tolerance: i32) -> bool {
     }
 }
 
+/// The case whose keys hold the hash of a bitmap with dithered gradients, a
+/// row of it and four pixels: the hash differs from Chromium's, so the row
+/// and the pixels are compared within [`DITHER`] without it.
+const LAYERS: &str = "drawimage-large-layers-like-the-game";
+
+/// Pixels as `[r, g, b, a]`.
+type Pixels = Vec<[i32; 4]>;
+
+/// The row and the pixels of a key of [`LAYERS`] without the hash: the
+/// row's pixels (without a last word that the probe's `slice(0, 400)` cut)
+/// and the four pixels after the `|`.
+fn layer_pixels(value: &Value) -> Option<(Pixels, Pixels)> {
+    let text = value.as_str()?;
+    let (_, rest) = text.split_once(' ')?;
+    let (row, points) = rest.split_once(" | ")?;
+    let whole: Vec<&str> = row
+        .split(' ')
+        .filter(|w| w.len() == 8 || w.contains('*'))
+        .collect();
+    Some((expand(&whole.join(" "))?, expand(points)?))
+}
+
+/// True if the row and pixels of a key of [`LAYERS`] are within the dither
+/// (the row compared over the pixels that both strings hold).
+fn layers_same(got: &Value, want: &Value) -> bool {
+    let (Some((row, points)), Some((want_row, want_points))) =
+        (layer_pixels(got), layer_pixels(want))
+    else {
+        return false;
+    };
+    let near = |a: &[i32; 4], b: &[i32; 4]| {
+        let premultiplied = |p: &[i32; 4]| {
+            [
+                p[0] * p[3] / 255,
+                p[1] * p[3] / 255,
+                p[2] * p[3] / 255,
+                p[3],
+            ]
+        };
+        premultiplied(a)
+            .iter()
+            .zip(premultiplied(b))
+            .all(|(u, v)| (u - v).abs() <= DITHER)
+    };
+    points.len() == want_points.len()
+        && row.len().min(want_row.len()) >= 40
+        && row.iter().zip(&want_row).all(|(a, b)| near(a, b))
+        && points.iter().zip(&want_points).all(|(a, b)| near(a, b))
+}
+
 /// The departure of `key` of `case` (or of the whole case), if listed.
 fn departure(case: &str, key: &str) -> Option<usize> {
     DEPARTURES
@@ -594,10 +608,21 @@ fn js_row(name: &str, row: usize, got: &Value, want: &Value, out: &mut Outcome) 
     for (key, value) in want_keys {
         let tolerance = LIST_TOLERANCES
             .iter()
-            .find(|(c, k, _)| *c == name && *k == key.as_str())
+            .find(|(c, k, _)| *c == name && (*k == key.as_str() || *k == "*"))
             .map_or(0, |t| t.2);
+        // `SWB_TOL0=1`: every tolerance is 0, so that the failures list every
+        // key that differs (the measurement of the table above).
+        let tolerance = if std::env::var_os("SWB_TOL0").is_some() {
+            0
+        } else {
+            tolerance
+        };
         let g = got.get(key).unwrap_or(&Value::Null);
-        let differs = !same(g, value, tolerance);
+        let differs = if name == LAYERS {
+            !layers_same(g, value)
+        } else {
+            !same(g, value, tolerance)
+        };
         note(out, departure(name, key), differs, || {
             format!("{name} #{row} js R.{key}: swb {g}, Chromium {value}")
         });

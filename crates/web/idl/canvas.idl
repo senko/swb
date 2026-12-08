@@ -13,23 +13,27 @@
 // THIRD_PARTY_NOTICES.md for the license text.
 //
 // swb cut this file to `ImageData` with its settings, and to the members of
-// `CanvasRenderingContext2D` that M18 steps 2a and 2b implement (ADR 0051): the
-// canvas, the settings, the state, the transform, compositing, image
-// smoothing, `fillStyle` for colors, `clearRect` and `fillRect`, `drawImage`
-// and the pixel transfers. The later steps add their members: a member that
-// is not here does not exist for scripts.
+// `CanvasRenderingContext2D` that M18 steps 2a, 2b and 3 implement (ADR 0051):
+// the canvas, the settings, the state, the transform, compositing, image
+// smoothing, `fillStyle` for colors and gradients, `clearRect` and `fillRect`,
+// `drawImage`, the pixel transfers, the path members (`CanvasPath` and
+// `CanvasDrawPath` without the `Path2D` forms and the stroke members) and
+// `CanvasGradient`. The later steps add their members: a member that is not
+// here does not exist for scripts.
 //
-// swb's own lines: `fillStyle` has the type DOMString and is `[SwbCustom]`
-// (the standard's type is `(DOMString or CanvasGradient or CanvasPattern)`;
-// gradients and patterns come in step 3; the setter caches the parse of a
-// repeated string), `drawImage` is one `[SwbCustom]` operation with the
-// arguments of its first overload (its three forms, with 3, 5 and 9 or more
-// arguments, are told apart by hand: the first argument is taken as `any` and
-// checked as a canvas or image element; the extra arguments of a call with
-// more than 9 are ignored, as in Chromium), and `CanvasToneMapping` with the
-// member `toneMapping` of the settings are Chromium's (its
-// `getContextAttributes()` returns them; from the HDR canvas proposal, not the
-// standard).
+// swb's own lines:
+//
+// - `fillStyle` has the type `(DOMString or CanvasGradient)` and is
+//   `[SwbCustom]` (the standard's type has `CanvasPattern` too, which M18
+//   does not have; the setter caches the parse of a repeated string).
+// - `drawImage` is one `[SwbCustom]` operation with the arguments of its
+//   first overload (its three forms, with 3, 5 and 9 or more arguments, are
+//   told apart by hand: the first argument is taken as `any` and checked as
+//   a canvas or image element; the extra arguments of a call with more than
+//   9 are ignored, as in Chromium).
+// - `CanvasToneMapping` with the member `toneMapping` of the settings are
+//   Chromium's (its `getContextAttributes()` returns them; from the HDR
+//   canvas proposal, not the standard).
 //
 // The IDL of the standard says `PredefinedColorSpace` is part of the Canvas
 // 2D section; Chromium 148 has `pixelFormat` on `ImageData` and
@@ -69,8 +73,10 @@ CanvasRenderingContext2D includes CanvasCompositing;
 CanvasRenderingContext2D includes CanvasImageSmoothing;
 CanvasRenderingContext2D includes CanvasFillStrokeStyles;
 CanvasRenderingContext2D includes CanvasRect;
+CanvasRenderingContext2D includes CanvasDrawPath;
 CanvasRenderingContext2D includes CanvasDrawImage;
 CanvasRenderingContext2D includes CanvasImageData;
+CanvasRenderingContext2D includes CanvasPath;
 
 interface mixin CanvasSettings {
   // settings
@@ -114,13 +120,46 @@ interface mixin CanvasImageSmoothing {
 
 interface mixin CanvasFillStrokeStyles {
   // colors and styles (see also the CanvasPathDrawingStyles and CanvasTextDrawingStyles interfaces)
-  [SwbCustom] attribute DOMString fillStyle; // (default black)
+  [SwbCustom] attribute (DOMString or CanvasGradient) fillStyle; // (default black)
+
+  [NewObject] CanvasGradient createLinearGradient(double x0, double y0, double x1, double y1);
+  [NewObject] CanvasGradient createRadialGradient(double x0, double y0, double r0, double x1, double y1, double r1);
+  [NewObject] CanvasGradient createConicGradient(double startAngle, double x, double y);
 };
 
 interface mixin CanvasRect {
   // rects
   undefined clearRect(unrestricted double x, unrestricted double y, unrestricted double w, unrestricted double h);
   undefined fillRect(unrestricted double x, unrestricted double y, unrestricted double w, unrestricted double h);
+};
+
+enum CanvasFillRule { "nonzero", "evenodd" };
+
+interface mixin CanvasDrawPath {
+  // path API (see also CanvasPath)
+  undefined beginPath();
+  undefined fill(optional CanvasFillRule fillRule = "nonzero");
+  undefined clip(optional CanvasFillRule fillRule = "nonzero");
+  boolean isPointInPath(unrestricted double x, unrestricted double y, optional CanvasFillRule fillRule = "nonzero");
+};
+
+[Exposed=(Window,Worker)]
+interface CanvasGradient {
+  // opaque object
+  undefined addColorStop(double offset, DOMString color);
+};
+
+interface mixin CanvasPath {
+  // shared path API methods
+  undefined closePath();
+  undefined moveTo(unrestricted double x, unrestricted double y);
+  undefined lineTo(unrestricted double x, unrestricted double y);
+  undefined quadraticCurveTo(unrestricted double cpx, unrestricted double cpy, unrestricted double x, unrestricted double y);
+  undefined bezierCurveTo(unrestricted double cp1x, unrestricted double cp1y, unrestricted double cp2x, unrestricted double cp2y, unrestricted double x, unrestricted double y);
+  undefined arcTo(unrestricted double x1, unrestricted double y1, unrestricted double x2, unrestricted double y2, unrestricted double radius);
+  undefined rect(unrestricted double x, unrestricted double y, unrestricted double w, unrestricted double h);
+  undefined arc(unrestricted double x, unrestricted double y, unrestricted double radius, unrestricted double startAngle, unrestricted double endAngle, optional boolean counterclockwise = false);
+  undefined ellipse(unrestricted double x, unrestricted double y, unrestricted double radiusX, unrestricted double radiusY, unrestricted double rotation, unrestricted double startAngle, unrestricted double endAngle, optional boolean counterclockwise = false);
 };
 
 interface mixin CanvasDrawImage {

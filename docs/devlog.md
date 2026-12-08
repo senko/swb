@@ -4,6 +4,18 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-08: M18 step 3, paths, `clip`, gradients
+
+- Paths with lines, arcs, ellipses and Bézier curves, `fill` with both
+  rules, an anti-aliased `clip` that every draw honours, `isPointInPath`, and
+  linear, radial and conic gradients.
+- Learned: Chromium's circles are polygons whose edge pixels its
+  rasterizer covers unevenly (bottom rows less than top), so curves match
+  only within 45 levels of alpha at edge pixels; rectangle paths and clips
+  are byte-exact; gradients are dithered (within 4).
+- Ars Technica's WAF script gets past `isPointInPath` and stops at text.
+- Next: step 4, text, `document.fonts` and `toDataURL`.
+
 ## 2026-12-08: M18 step 2b, `drawImage`
 
 - `drawImage` of canvases and images in its three forms, with Chromium's

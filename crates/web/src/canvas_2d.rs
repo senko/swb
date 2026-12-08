@@ -27,7 +27,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use swb_canvas::{Canvas, Composite, FillStyle, Matrix, Quality};
+use swb_canvas::{Canvas, Composite, FillRule, FillStyle, Gradient, GradientRef, Matrix, Quality};
 use swb_dom::{NodeId, QualName, ns};
 use swb_js::{Gc, GenericData, NativeCall, NativeReturn, Object, Runtime, Tracer, Value, VmResult};
 use swb_js_text::Str16;
@@ -36,8 +36,9 @@ use swb_style::Color;
 use crate::bindings::{self as b, Context, Cx, Exception, Platform};
 use crate::generated as g;
 use crate::generated::types::{
-    CanvasColorType, CanvasRenderingContext2DSettings, CanvasToneMapping, CanvasToneMappingMode,
-    DOMMatrix2DInit, ImageDataSettings, ImageSmoothingQuality, PredefinedColorSpace,
+    CanvasColorType, CanvasFillRule, CanvasRenderingContext2DSettings, CanvasToneMapping,
+    CanvasToneMappingMode, DOMMatrix2DInit, ImageDataSettings, ImageSmoothingQuality,
+    PredefinedColorSpace,
 };
 use crate::state::{Slot, WebState, dom, engine_mut, set_side_object, side_object};
 
@@ -58,6 +59,31 @@ pub(crate) struct ContextData {
     settings: Settings,
     /// The parsed `fillStyle` strings (Latin-1 bytes; `None`: invalid).
     colors: HashMap<Vec<u8>, Option<Color>>,
+    /// The `CanvasGradient` objects that `fillStyle` was set to, by gradient
+    /// (so that the getter returns the same object). Entries that no saved
+    /// state holds any more are dropped when the table has grown
+    /// ([`remember_gradient`]).
+    gradients: HashMap<usize, Gc<Object>>,
+    /// The size at which the table of gradients is pruned next.
+    gradients_limit: usize,
+}
+
+/// The data of a `CanvasGradient` object.
+struct GradientData {
+    gradient: Rc<Gradient>,
+    /// The canvas element that made it (`currentcolor` in a stop is its
+    /// color).
+    element: NodeId,
+}
+
+impl GenericData for GradientData {
+    fn trace(&self, _tracer: &mut Tracer<'_>) {}
+
+    /// The stops (up to 6.3 MB) count against the script heap, so that many
+    /// large gradients end the script at the heap limit.
+    fn heap_size(&self) -> usize {
+        size_of::<GradientData>() + self.gradient.heap_bytes()
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -69,14 +95,21 @@ struct Settings {
 }
 
 impl GenericData for ContextData {
-    fn trace(&self, _tracer: &mut Tracer<'_>) {}
+    fn trace(&self, tracer: &mut Tracer<'_>) {
+        for object in self.gradients.values() {
+            tracer.object(*object);
+        }
+    }
 
     /// The bitmap's memory counts against the document's canvas budget, not
     /// the script heap.
     fn heap_size(&self) -> usize {
-        self.colors.len() * 32
+        self.colors.len() * 32 + self.gradients.len() * 24
     }
 }
+
+/// The smallest size of the table of gradient objects that is pruned.
+const GRADIENTS_PRUNE: usize = 64;
 
 /// The data of `this`.
 fn data_of(rt: &Runtime, this: Platform) -> b::Result<&ContextData> {
@@ -126,6 +159,8 @@ pub(crate) fn get_context(
             display_p3: settings.color_space == PredefinedColorSpace::DisplayP3,
         },
         colors: HashMap::new(),
+        gradients: HashMap::new(),
+        gradients_limit: GRADIENTS_PRUNE,
     };
     let data = cx.rt.alloc_host_data(data)?;
     let context = cx
@@ -198,6 +233,7 @@ fn fill_of(rt: &mut Runtime, element: NodeId, color: Color) -> VmResult<FillStyl
     Ok(FillStyle {
         color: [rgba.r, rgba.g, rgba.b, rgba.a],
         text: text.map(Rc::from),
+        gradient: None,
     })
 }
 
@@ -253,6 +289,12 @@ fn set_fill_style(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn>
         |rt| {
             let this = b::glue::this_platform(rt, call, g::CANVAS_RENDERING_CONTEXT2_D)?;
             let value = rt.arg(call, 0);
+            if let Value::Object(object) = value
+                && rt.implements(value, g::CANVAS_GRADIENT)
+            {
+                set_gradient_style(rt, this, object)?;
+                return Ok(Value::Undefined);
+            }
             let color = match style_value(rt, value) {
                 StyleValue::Short(buffer, len) => {
                     let key = &buffer[..len];
@@ -290,6 +332,11 @@ fn fill_style(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
         |rt| {
             let this = b::glue::this_platform(rt, call, g::CANVAS_RENDERING_CONTEXT2_D)?;
             let fill = with_canvas(rt, this, |canvas| canvas.state().fill.clone())?;
+            if let Some(gradient) = &fill.gradient
+                && let Some(object) = data_of(rt, this)?.gradients.get(&gradient.id())
+            {
+                return Ok(Value::Object(*object));
+            }
             let [r, g, b, a] = fill.color;
             let text = fill.text.as_deref().map_or_else(
                 || swb_style::canvas_color_text(swb_style::Rgba::new(r, g, b, a)),
@@ -298,6 +345,123 @@ fn fill_style(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
             Ok(b::to_js::string(rt, &text)?)
         },
     )
+}
+
+// ----- gradients (step 3) -----
+
+/// The gradient of a `CanvasGradient` object.
+fn gradient_of(rt: &Runtime, object: Gc<Object>) -> Option<Rc<Gradient>> {
+    let (_, swb_js::HostData::Generic(handle)) = rt.host_object(object.into())? else {
+        return None;
+    };
+    rt.heap()
+        .generic::<GradientData>(handle)
+        .ok()
+        .map(|data| Rc::clone(&data.gradient))
+}
+
+/// `fillStyle = gradient`: the state holds the gradient, the context
+/// remembers the object for the getter.
+fn set_gradient_style(rt: &mut Runtime, this: Platform, object: Gc<Object>) -> b::Result<()> {
+    let Some(gradient) = gradient_of(rt, object) else {
+        return Err(b::glue::illegal_invocation());
+    };
+    let reference = GradientRef(gradient);
+    let id = reference.id();
+    with_canvas(rt, this, |canvas| {
+        let fill = &mut canvas.state_mut().fill;
+        fill.gradient = Some(reference);
+        fill.text = None;
+    })?;
+    remember_gradient(rt, this, id, object)
+}
+
+/// Records `object` as the object of the gradient `id`. When the table has
+/// grown to its limit, the entries of gradients that no state holds are
+/// dropped (the limit then doubles the size that is left, so a loop that
+/// makes a gradient per frame prunes in constant time on average).
+fn remember_gradient(
+    rt: &mut Runtime,
+    this: Platform,
+    id: usize,
+    object: Gc<Object>,
+) -> b::Result<()> {
+    let data = b::glue::generic_data_mut::<ContextData>(rt, this)?;
+    data.gradients.insert(id, object);
+    if data.gradients.len() < data.gradients_limit {
+        return Ok(());
+    }
+    // The walk of the save stack costs as much as the stack is deep; the
+    // doubling limit makes it rare.
+    let live = with_canvas(rt, this, |canvas| canvas.gradient_ids())?;
+    let data = b::glue::generic_data_mut::<ContextData>(rt, this)?;
+    data.gradients.retain(|id, _| live.contains(id));
+    data.gradients_limit = (data.gradients.len() * 2).max(GRADIENTS_PRUNE);
+    Ok(())
+}
+
+/// A `CanvasGradient` object for `gradient`.
+fn new_gradient(cx: &mut Cx<'_>, this: Platform, gradient: Rc<Gradient>) -> b::Result<Gc<Object>> {
+    let element = data_of(cx.rt, this)?.element;
+    let realm = cx.realm();
+    let data = cx.rt.alloc_host_data(GradientData { gradient, element })?;
+    Ok(cx.rt.new_host_object(realm, g::CANVAS_GRADIENT, data)?)
+}
+
+/// The canvas crate's fill rule.
+fn rule_of(rule: CanvasFillRule) -> FillRule {
+    match rule {
+        CanvasFillRule::Nonzero => FillRule::NonZero,
+        CanvasFillRule::Evenodd => FillRule::EvenOdd,
+    }
+}
+
+/// The `IndexSizeError` of a negative radius.
+fn negative_radius(what: &str, radius: f64) -> Exception {
+    Exception::dom(
+        "IndexSizeError",
+        format!("The {what}radius provided ({radius}) is negative."),
+    )
+}
+
+impl g::canvas_gradient::CanvasGradientImpl for WebState {
+    /// `addColorStop(offset, color)`: an offset outside 0 to 1 is an
+    /// `IndexSizeError`, a color that does not parse a `SyntaxError`
+    /// (Chromium's order and messages, measured).
+    fn add_color_stop(
+        cx: &mut Cx<'_>,
+        this: Platform,
+        offset: f64,
+        color: String,
+    ) -> b::Result<()> {
+        let data = b::glue::generic_data::<GradientData>(cx.rt, this)?;
+        let (gradient, element) = (Rc::clone(&data.gradient), data.element);
+        if !(0.0..=1.0).contains(&offset) {
+            return Err(Exception::dom(
+                "IndexSizeError",
+                format!("The provided value ({offset}) is outside the range (0.0, 1.0)."),
+            ));
+        }
+        let Some(parsed) = swb_style::parse_canvas_color(&color) else {
+            return Err(Exception::dom(
+                "SyntaxError",
+                format!("The value provided ('{color}') could not be parsed as a color."),
+            ));
+        };
+        let fill = fill_of(cx.rt, element, parsed)?;
+        // The stops grow with each call: charge the growth to the heap now,
+        // not at the next collection.
+        let swb_js::HostData::Generic(handle) = this.data else {
+            return Err(b::glue::illegal_invocation());
+        };
+        cx.rt
+            .heap_mut()
+            .generic_resized::<GradientData, _>(handle, |_| {
+                gradient.add_color_stop(offset, fill.color);
+            })
+            .map_err(|_| b::glue::illegal_invocation())?;
+        Ok(())
+    }
 }
 
 // ----- drawImage (step 2b) -----
@@ -747,6 +911,171 @@ impl g::canvas_rendering_context2_d::CanvasRenderingContext2DImpl for WebState {
 
     fn draw_image(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
         draw_image(rt, call)
+    }
+
+    fn create_linear_gradient(
+        cx: &mut Cx<'_>,
+        this: Platform,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+    ) -> b::Result<Gc<Object>> {
+        new_gradient(cx, this, Gradient::linear(x0, y0, x1, y1))
+    }
+
+    /// A negative radius is an `IndexSizeError`.
+    fn create_radial_gradient(
+        cx: &mut Cx<'_>,
+        this: Platform,
+        x0: f64,
+        y0: f64,
+        r0: f64,
+        x1: f64,
+        y1: f64,
+        r1: f64,
+    ) -> b::Result<Gc<Object>> {
+        for r in [r0, r1] {
+            if r < 0.0 {
+                return Err(negative_radius("", r));
+            }
+        }
+        new_gradient(cx, this, Gradient::radial(x0, y0, r0, x1, y1, r1))
+    }
+
+    fn create_conic_gradient(
+        cx: &mut Cx<'_>,
+        this: Platform,
+        start_angle: f64,
+        x: f64,
+        y: f64,
+    ) -> b::Result<Gc<Object>> {
+        new_gradient(cx, this, Gradient::conic(start_angle, x, y))
+    }
+
+    fn begin_path(cx: &mut Cx<'_>, this: Platform) -> b::Result<()> {
+        with_canvas(cx.rt, this, Canvas::begin_path)
+    }
+
+    fn fill(cx: &mut Cx<'_>, this: Platform, fill_rule: CanvasFillRule) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| c.fill(rule_of(fill_rule)))
+    }
+
+    fn clip(cx: &mut Cx<'_>, this: Platform, fill_rule: CanvasFillRule) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| c.clip(rule_of(fill_rule)))
+    }
+
+    fn is_point_in_path(
+        cx: &mut Cx<'_>,
+        this: Platform,
+        x: f64,
+        y: f64,
+        fill_rule: CanvasFillRule,
+    ) -> b::Result<bool> {
+        with_canvas(cx.rt, this, |c| {
+            c.is_point_in_path(x, y, rule_of(fill_rule))
+        })
+    }
+
+    fn close_path(cx: &mut Cx<'_>, this: Platform) -> b::Result<()> {
+        with_canvas(cx.rt, this, Canvas::close_path)
+    }
+
+    fn move_to(cx: &mut Cx<'_>, this: Platform, x: f64, y: f64) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| c.move_to(x, y))
+    }
+
+    fn line_to(cx: &mut Cx<'_>, this: Platform, x: f64, y: f64) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| c.line_to(x, y))
+    }
+
+    fn quadratic_curve_to(
+        cx: &mut Cx<'_>,
+        this: Platform,
+        cpx: f64,
+        cpy: f64,
+        x: f64,
+        y: f64,
+    ) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| c.quadratic_curve_to(cpx, cpy, x, y))
+    }
+
+    fn bezier_curve_to(
+        cx: &mut Cx<'_>,
+        this: Platform,
+        cp1x: f64,
+        cp1y: f64,
+        cp2x: f64,
+        cp2y: f64,
+        x: f64,
+        y: f64,
+    ) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| {
+            c.bezier_curve_to(cp1x, cp1y, cp2x, cp2y, x, y);
+        })
+    }
+
+    fn arc_to(
+        cx: &mut Cx<'_>,
+        this: Platform,
+        x1: f64,
+        y1: f64,
+        x2: f64,
+        y2: f64,
+        radius: f64,
+    ) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| c.arc_to((x1, y1), (x2, y2), radius))?
+            .map_err(|_| negative_radius("", radius))
+    }
+
+    fn rect(cx: &mut Cx<'_>, this: Platform, x: f64, y: f64, w: f64, h: f64) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| c.rect(x, y, w, h))
+    }
+
+    fn arc(
+        cx: &mut Cx<'_>,
+        this: Platform,
+        x: f64,
+        y: f64,
+        radius: f64,
+        start_angle: f64,
+        end_angle: f64,
+        counterclockwise: bool,
+    ) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| {
+            c.arc((x, y), radius, (start_angle, end_angle), counterclockwise)
+        })?
+        .map_err(|_| negative_radius("", radius))
+    }
+
+    fn ellipse(
+        cx: &mut Cx<'_>,
+        this: Platform,
+        x: f64,
+        y: f64,
+        radius_x: f64,
+        radius_y: f64,
+        rotation: f64,
+        start_angle: f64,
+        end_angle: f64,
+        counterclockwise: bool,
+    ) -> b::Result<()> {
+        with_canvas(cx.rt, this, |c| {
+            c.ellipse(
+                (x, y),
+                (radius_x, radius_y),
+                rotation,
+                (start_angle, end_angle),
+                counterclockwise,
+            )
+        })?
+        .map_err(|_| {
+            if radius_x < 0.0 {
+                negative_radius("major-axis ", radius_x)
+            } else {
+                negative_radius("minor-axis ", radius_y)
+            }
+        })
     }
 
     /// `createImageData(sw, sh)`: negative sizes count by their absolute

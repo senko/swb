@@ -404,6 +404,10 @@ impl Canvas {
         rects: &Rects,
         m: &Matrix,
     ) -> bool {
+        // A clip needs the coverage of the general path.
+        if self.state.clip.is_some() {
+            return false;
+        }
         let Shape::Rect { x, y } = &plan.shape else {
             return false;
         };

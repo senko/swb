@@ -184,6 +184,12 @@ impl Source {
     /// The alpha is `round(global_alpha * a)` in `f32` (measured: alpha 0.3
     /// gives 77, the `f32` product 76.500003).
     pub(crate) fn new(rgba: [u8; 4], global_alpha: f64) -> Source {
+        Source::with_float(rgba, global_alpha, true)
+    }
+
+    /// [`Source::new`] that computes the float form only if `float` is true
+    /// (the family of `color-dodge` and the non-separable modes reads it).
+    pub(crate) fn with_float(rgba: [u8; 4], global_alpha: f64, float: bool) -> Source {
         let [r, g, b, a] = rgba;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let alpha = ((global_alpha as f32) * f32::from(a) + 0.5)
@@ -195,13 +201,17 @@ impl Source {
             crate::color::premultiply(b, alpha),
             alpha,
         ];
-        let af = f32::from(alpha) * INV255;
-        let float = [
-            f32::from(r) * INV255 * af,
-            f32::from(g) * INV255 * af,
-            f32::from(b) * INV255 * af,
-            af,
-        ];
+        let float = if float {
+            let af = f32::from(alpha) * INV255;
+            [
+                f32::from(r) * INV255 * af,
+                f32::from(g) * INV255 * af,
+                f32::from(b) * INV255 * af,
+                af,
+            ]
+        } else {
+            [0.0; 4]
+        };
         Source { premul, float }
     }
 

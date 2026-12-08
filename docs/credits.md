@@ -28,7 +28,9 @@ Format: source, license (for code), what it influenced.
   `ImageData` in `crates/web/idl/canvas.idl` (BSD-3-Clause, as above), and
   the 2D context's algorithms (the state, the transform, `fillRect`,
   `clearRect`, `drawImage` with its source and destination rectangles and
-  the origin-clean flag, the pixel transfers) of `swb-canvas` and `swb-web`
+  the origin-clean flag, the pixel transfers, the path members with their
+  `arc` and `arcTo` algorithms, `clip`, `isPointInPath`, the gradients and the
+  rule of the two-circle radial gradient) of `swb-canvas` and `swb-web`
   (ADR 0051).
 - WHATWG Web IDL Standard — https://webidl.spec.whatwg.org/ — the
   conversions of `swb-web` (§3.2), overload resolution (§3.6), the
@@ -401,6 +403,21 @@ Format: source, license (for code), what it influenced.
   `crates/canvas/src/image.rs` (ADR 0051 section 9). The choice of B and C
   and of the premultiplied clamp was fitted to the bytes of Chromium's
   answers, not taken from any source code.
+- The flattening of arcs and Bezier curves in `crates/canvas/src/path.rs`
+  (ADR 0051 section 10): textbook geometry only. An arc of radius `r` and
+  sweep `t` is cut into the smallest number `n` of equal steps with
+  `r (1 - cos(t / 2n)) <= tol` (the sagitta of a circle's chord:
+  elementary trigonometry). A quadratic Bezier curve has the distance
+  bound `|p0 - 2 c + p| / (4 n^2)` from the second derivative and the
+  error of linear interpolation, `h^2 / 8 * max|B''|` (any numerical
+  analysis text, for example Burden and Faires, "Numerical Analysis", the
+  interpolation error); a cubic one `3 M / (4 n^2)` with `M` the larger
+  second difference of the control points. Only two numbers were fitted to
+  the bytes of Chromium's answers (circles of radius 0.5 to 10, ellipses):
+  `tol` = 0.2 px and the minimum of 4 steps per quarter turn. An earlier
+  version of this code (conics cut into quadratic curves with a bit-length
+  rule) had the structure of an existing rasterizer's published method and
+  was replaced; the code now has no part of it.
 - Donald E. Knuth, The Art of Computer Programming, vol. 3, §6.4
   (multiplicative hashing with the golden ratio) — the name cache of
   `js-syntax/src/interner.rs`.

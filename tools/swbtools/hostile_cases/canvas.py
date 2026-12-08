@@ -342,3 +342,159 @@ def canvas_draw_image_tainting_image() -> Page:
         doc("<canvas id=c></canvas><script>" + body + "</script>"),
         files={"p.gif": gif},
     )
+
+
+@case(
+    "Canvas 2D paths (M18 step 3): a path of 1,000,000 segments filled and clipped, then "
+    "isPointInPath on it in a loop (the path holds up to 2 Mi points; each read of its points "
+    "counts as work; ADR 0051 section 10)",
+    time_limit_s=30,
+    swb_args=JS,
+    expect_log=("did more than", "canvas done"),
+)
+def canvas_path_million_segments() -> Page:
+    body = (
+        "cv.width = 480; cv.height = 300; ctx.fillStyle = '#f80'; ctx.beginPath();"
+        "ctx.moveTo(0, 0);"
+        "for (let i = 0; i < 1000000; i++) ctx.lineTo((i * 7) % 480, (i * 13) % 300);"
+        "ctx.fill(); ctx.fill('evenodd'); ctx.clip(); ctx.fillRect(0, 0, 480, 300);"
+        "let n = 0; for (let i = 0; i < 100000; i++) if (ctx.isPointInPath(i % 480, 5)) n++;"
+    )
+    return Page(script(body, "n"))
+
+
+@case(
+    "Canvas 2D paths (M18 step 3): arc, ellipse, arcTo and curves with huge, tiny and "
+    "non-finite radii, angles and points, 200,000 calls, filled every 100 calls (a curve is "
+    "cut into at most 64 segments per piece; ADR 0051 section 10)",
+    time_limit_s=30,
+    swb_args=JS,
+    expect_log="canvas done",
+)
+def canvas_path_huge_arcs() -> Page:
+    body = (
+        "const big = [1e30, 1e300, 1e6, 1e-300, 0, 5e-324, 1e15, 3, 2 ** 53, NaN, Infinity];"
+        "let errors = 0;"
+        "for (let i = 0; i < 200000; i++) {"
+        " const r = big[i % big.length], a = big[(i * 3 + 1) % big.length],"
+        " b = big[(i * 7) % big.length];"
+        " try { ctx.arc(a, b, r, 0, Math.PI * 2 * (i % 5)); ctx.arc(b, a, r, a, b, true);"
+        "  ctx.ellipse(a, b, r, b, a, 0, 7, i % 2); ctx.arcTo(a, b, r, a, b);"
+        "  ctx.quadraticCurveTo(a, b, r, a); ctx.bezierCurveTo(a, b, r, a, b, r); }"
+        " catch (e) { errors++; }"
+        " if (i % 100 == 99) { ctx.fill(); ctx.beginPath(); } }"
+        "ctx.fill();"
+    )
+    return Page(script(body, "errors"))
+
+
+@case(
+    "Canvas 2D clip (M18 step 3): 10,000 nested clips, each of a circle that differs a little "
+    "(a coverage mask each, charged to the canvases' memory), with a fill at the bottom, "
+    "then 10,000 restores (ADR 0051 section 10)",
+    time_limit_s=30,
+    swb_args=JS,
+    expect_log="canvas done",
+)
+def canvas_clip_nested_deep() -> Page:
+    body = (
+        "cv.width = 480; cv.height = 300; ctx.fillStyle = '#0af';"
+        "for (let i = 0; i < 10000; i++) { ctx.save(); ctx.beginPath();"
+        " ctx.arc(240, 150, 140 - (i % 7) * 0.01, 0, Math.PI * 2); ctx.clip(); }"
+        "ctx.fillRect(0, 0, 480, 300);"
+        "for (let i = 0; i < 10000; i++) ctx.restore();"
+        "ctx.fillRect(0, 0, 10, 10);"
+    )
+    return Page(script(body, "ctx.getImageData(0, 0, 1, 1).data[3]"))
+
+
+@case(
+    "Canvas 2D clip (M18 step 3): save, a circle clip, a fill and restore 200,000 times on a "
+    "480 x 300 canvas, also with `copy` and `destination-in` fills (the unbounded operations "
+    "act inside the clip only; ADR 0051 section 10)",
+    time_limit_s=30,
+    swb_args=JS,
+    expect_log=("did more than", "canvas done"),
+)
+def canvas_clip_in_a_loop() -> Page:
+    body = (
+        "cv.width = 480; cv.height = 300; ctx.fillStyle = '#f80';"
+        "for (let i = 0; i < 200000; i++) { ctx.save(); ctx.beginPath();"
+        " ctx.arc(i % 480, 150, 20 + (i % 9), 0, Math.PI * 2); ctx.clip();"
+        " ctx.globalCompositeOperation = ['source-over', 'copy', 'destination-in'][i % 3];"
+        " ctx.fillRect(0, 0, 480, 300); ctx.restore(); }"
+    )
+    return Page(script(body))
+
+
+@case(
+    "Canvas 2D gradients (M18 step 3): a gradient of 10,000 stops filled 20,000 times, and "
+    "a new radial gradient with 3 stops per fill 100,000 times (the stops are borrowed, not "
+    "copied; the objects of the fill styles are dropped when the context's table is pruned, and "
+    "a gradient that a saved state holds comes back from restore() as the same object; "
+    "ADR 0051 section 10)",
+    time_limit_s=30,
+    swb_args=JS,
+    expect_log="canvas done true true object",
+)
+def canvas_gradients_many_stops() -> Page:
+    body = (
+        "cv.width = 480; cv.height = 300;"
+        "const g = ctx.createLinearGradient(0, 0, 480, 0);"
+        "for (let i = 0; i < 10000; i++) g.addColorStop(i / 10000, 'rgb(' + (i % 256) + ',0,0)');"
+        "ctx.fillStyle = g; for (let i = 0; i < 20000; i++) ctx.fillRect(i % 480, i % 300, 40, 4);"
+        "for (let i = 0; i < 100000; i++) {"
+        " const r = ctx.createRadialGradient(i % 480, 100, 0, i % 480, 100, 30);"
+        " r.addColorStop(0, '#fff'); r.addColorStop(0.5, 'rgba(255,0,0,0.5)');"
+        " r.addColorStop(1, '#0000');"
+        " ctx.fillStyle = r; ctx.fillRect(0, 0, 480, 300); ctx.save(); }"
+        "const keep = ctx.createLinearGradient(0, 0, 1, 1); ctx.fillStyle = keep; ctx.save();"
+        "for (let i = 0; i < 1000; i++) ctx.fillStyle = ctx.createLinearGradient(0, 0, i + 1, 1);"
+        "const mid = ctx.fillStyle; ctx.restore();"
+    )
+    what = "(ctx.fillStyle === keep) + ' ' + (mid !== keep) + ' ' + typeof ctx.fillStyle"
+    return Page(script(body, what))
+
+
+@case(
+    "Canvas 2D gradients (M18 step 3 fix round): 2,000 gradients that each hold 262,144 stops "
+    "(6.3 MB each, 12 GB in all) kept in an array: the stops count in the script heap, so the "
+    "heap limit ends the script long before the memory grows without bound (ADR 0051 "
+    "section 10)",
+    time_limit_s=40,
+    swb_args=JS,
+    expect_log="heap limit",
+)
+def canvas_gradients_many_large() -> Page:
+    body = (
+        "const keep = [];"
+        "for (let n = 0; n < 2000; n++) {"
+        " const g = ctx.createLinearGradient(0, 0, 100, 0); keep.push(g);"
+        " for (let i = 0; i < 262144; i++) g.addColorStop(i / 262144, '#fff'); }"
+    )
+    return Page(script(body))
+
+
+@case(
+    "Canvas 2D gradients (M18 step 3): stops added in a loop of 1,000,000 calls to one "
+    "gradient (the first 262,144 are kept), radial gradients with huge, equal and tiny radii "
+    "and centers, conic gradients, filled over a 480 x 300 canvas (ADR 0051 section 10)",
+    time_limit_s=30,
+    swb_args=JS,
+    expect_log=("did more than", "canvas done"),
+)
+def canvas_gradients_bad_numbers() -> Page:
+    body = (
+        "cv.width = 480; cv.height = 300;"
+        "const g = ctx.createLinearGradient(0, 0, 1e300, 1e-300);"
+        "for (let i = 0; i < 1000000; i++) g.addColorStop((i % 1000) / 1000, '#fff');"
+        "const nums = [0, 1e-300, 1e300, 5, 240, -1e300, 2 ** 53];"
+        "let n = 0;"
+        "for (let i = 0; i < 20000; i++) {"
+        " const a = nums[i % 7], b = nums[(i * 3 + 1) % 7], c = Math.abs(nums[(i * 5) % 7]);"
+        " try { const r = i % 2 ? ctx.createRadialGradient(a, b, c, b, a, c) :"
+        "  ctx.createConicGradient(a, b, c);"
+        "  r.addColorStop(0, '#f00'); r.addColorStop(1, '#00f'); ctx.fillStyle = r;"
+        "  ctx.fillRect(0, 0, 480, 300); n++; } catch (e) { n += 1000000; } }"
+    )
+    return Page(script(body, "n"))

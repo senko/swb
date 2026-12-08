@@ -30,6 +30,8 @@ struct Inner {
     warned: Cell<bool>,
     /// True once a `drawImage` that the budget degraded was logged.
     degraded_warned: Cell<bool>,
+    /// True once a path fill or clip that the budget skipped was logged.
+    skipped_warned: Cell<bool>,
 }
 
 impl Default for DocumentCanvasState {
@@ -55,6 +57,7 @@ impl DocumentCanvasState {
             work_limit,
             warned: Cell::new(false),
             degraded_warned: Cell::new(false),
+            skipped_warned: Cell::new(false),
         }))
     }
 
@@ -117,6 +120,18 @@ impl DocumentCanvasState {
                 } else {
                     "takes a cheaper filter"
                 }
+            );
+        }
+    }
+
+    /// Logs a warning the first time for the document that a path fill or
+    /// clip (`what`) did not run because its cost did not fit.
+    pub(crate) fn note_skipped(&self, what: &str) {
+        if !self.0.skipped_warned.replace(true) {
+            log::warn!(
+                "{what} of the document costs more than the {} units of work that are left \
+                 in this task: it is not made",
+                self.work_left()
             );
         }
     }

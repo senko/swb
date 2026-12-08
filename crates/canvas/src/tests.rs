@@ -8,6 +8,7 @@ pub(crate) fn red() -> FillStyle {
     FillStyle {
         color: [255, 0, 0, 255],
         text: None,
+        gradient: None,
     }
 }
 
@@ -356,6 +357,7 @@ fn a_rectangle_with_a_nan_edge_covers_nothing() {
     c.state_mut().fill = FillStyle {
         color: [0, 0, 255, 255],
         text: None,
+        gradient: None,
     };
     c.fill_rect(f64::MAX, 0.0, f64::MAX, 8.0);
     c.set_transform(&Matrix::IDENTITY);
@@ -463,11 +465,13 @@ fn unbounded_fills_equal_the_per_pixel_pass() {
                 c.state_mut().fill = FillStyle {
                     color: [10, 200, 90, 255],
                     text: None,
+                    gradient: None,
                 };
                 c.fill_rect(0.0, 0.0, 12.0, 10.0);
                 c.state_mut().fill = FillStyle {
                     color: [200, 40, 40, 200],
                     text: None,
+                    gradient: None,
                 };
                 c.state_mut().composite = op;
                 c.rotate(rotation);
@@ -529,6 +533,7 @@ fn a_loop_of_unbounded_fills_ends() {
     c.state_mut().fill = FillStyle {
         color: [0, 255, 0, 255],
         text: None,
+        gradient: None,
     };
     c.fill_rect(0.0, 0.0, 1.0, 1.0);
     assert_eq!(px(&c, 0, 0), "ff0000ff");
