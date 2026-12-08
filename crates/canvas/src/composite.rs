@@ -174,6 +174,10 @@ pub(crate) struct Source {
     pub(crate) premul: [u8; 4],
     /// Premultiplied float RGBA in 0..1 (the float family).
     pub(crate) float: [f32; 4],
+    /// True for a pixel of a gradient: `float` then holds its color after
+    /// the dither and before any rounding, and [`blend`] computes the
+    /// operations of [`graded_blend`] from it in float.
+    pub(crate) graded: bool,
 }
 
 /// 1/255 in `f32`: multiplying by it fits the measured tables.
@@ -212,7 +216,11 @@ impl Source {
         } else {
             [0.0; 4]
         };
-        Source { premul, float }
+        Source {
+            premul,
+            float,
+            graded: false,
+        }
     }
 
     /// The source of one pixel of an image: premultiplied 8-bit RGBA, as the
@@ -232,13 +240,18 @@ impl Source {
         } else {
             [0.0; 4]
         };
-        Source { premul, float }
+        Source {
+            premul,
+            float,
+            graded: false,
+        }
     }
 
     /// The transparent source (the outside of a shape).
     pub(crate) const TRANSPARENT: Source = Source {
         premul: [0; 4],
         float: [0.0; 4],
+        graded: false,
     };
 
     /// True if the source is opaque.
@@ -277,6 +290,18 @@ fn byte(x: u32) -> u8 {
 /// `dst` after `op` with `src` at `coverage` (0..=255).
 #[inline]
 pub(crate) fn blend(op: Composite, src: &Source, dst: [u8; 4], coverage: u8) -> [u8; 4] {
+    if src.graded
+        && matches!(
+            op,
+            Composite::SourceOver
+                | Composite::Lighter
+                | Composite::Multiply
+                | Composite::Screen
+                | Composite::DestinationOut
+        )
+    {
+        return graded_blend(op, src, dst, coverage);
+    }
     match op {
         Composite::SourceOver => source_over(src.premul, dst, coverage),
         Composite::ColorDodge
@@ -472,6 +497,34 @@ fn soft_light(s: f32, d: f32, sa: f32, da: f32) -> f32 {
     let lite_dst = m.max(0.0).sqrt() - m;
     let lite_src = d * sa + da * (s2 - sa) * if 4.0 * d <= da { dark_dst } else { lite_dst };
     s * (1.0 - da) + d * (1.0 - sa) + if s2 <= sa { dark_src } else { lite_src }
+}
+
+/// A gradient's source with `source-over`, `lighter`, `multiply`, `screen`
+/// or `destination-out`, as Chromium computes it (ADR 0051 section 14): the
+/// dithered color of the source is not rounded before the blend; the result
+/// is stored with one rounding.
+fn graded_blend(op: Composite, src: &Source, dst: [u8; 4], coverage: u8) -> [u8; 4] {
+    let s = src.float;
+    let d = dst.map(|v| f32::from(v) * INV255);
+    let (sa, da) = (s[3], d[3]);
+    let full: [f32; 4] = [0, 1, 2, 3].map(|i| {
+        let (sc, dc) = (s[i], d[i]);
+        match op {
+            Composite::Lighter => (sc + dc).min(1.0),
+            Composite::DestinationOut => dc * (1.0 - sa),
+            Composite::Multiply if i < 3 => sc * (1.0 - da) + dc * (1.0 - sa) + sc * dc,
+            Composite::Screen if i < 3 => sc + dc - sc * dc,
+            _ => sc + dc * (1.0 - sa),
+        }
+    });
+    let c = f32::from(coverage) * INV255;
+    [0, 1, 2, 3].map(|i| {
+        store(if coverage == 255 {
+            full[i]
+        } else {
+            full[i] * c + d[i] * (1.0 - c)
+        })
+    })
 }
 
 /// The float family: dodge, burn, soft-light and the non-separable modes.

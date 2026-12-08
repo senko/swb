@@ -1403,7 +1403,9 @@ temporary directory, loaded by navigation.
   `"right"` at the pointer position; `{"type": "abc"}` types text (a
   character that is not on the US layout is inserted without key events,
   as Playwright does); `{"key": "Shift+Tab"}` presses a key (`Enter`,
-  `Tab`, `Space`, `ArrowDown`, `a`, ...); `{"wheel": [dx, dy]}` turns the
+  `Tab`, `Space`, `ArrowDown`, `a`, ...); `{"keydown": "ArrowUp"}` and
+  `{"keyup": "ArrowUp"}` press and release a key apart (M18 step 5: a
+  held key, Playwright's `keyboard.down` and `keyboard.up`); `{"wheel": [dx, dy]}` turns the
   wheel at the pointer position; `{"wait": 100}` runs the event loop for
   100 ms; `{"focus": "#a"}` calls `focus()` on the element that the selector names
   (the forms below; a selector without a match is an error); `{"eval":
@@ -2012,8 +2014,8 @@ rules 2026-12-07; `ATTRIBUTION.md` in both directories, an entry in
 
 | File (cases) | What it measures |
 |---|---|
-| `tools/probes/canvas-2d.json` (106) | The Canvas 2D that the game uses, with its argument forms and the neighbours. The `js` value `R` of a case is an object of named results; a canvas is read with `getImageData` (`P` one pixel, `D` a rectangle as run-length coded `rrggbbaa` words: `ff0000ff*3`, `H` a hash). `fillRect` and `clearRect` (whole, fractional, negative, degenerate, outside); `fillStyle` (89 strings: hex of 3, 4, 6 and 8 digits, `rgb()`, `rgba()`, `hsl()`, `hwb()`, `color()`, `lab()`, `oklch()`, `color-mix()`, names, system colors, 30 invalid ones, and non-strings) with the pixel and the serialization; `globalAlpha`; `globalCompositeOperation` (29 cases: the 26 operations of the spec, one case each, over 8 destinations x 8 sources by a fill, by a `drawImage`, by a `drawImage` at alpha 0.5 and onto a `putImageData` destination; the names and invalid names; the game's layers; the area outside the source shape); `drawImage` (3, 5, 9 arguments; smoothing off and on at scales 0.25 to 4; the quality; fractional destinations; the alpha and the operations; the destination canvas as source; an `<img>` source from a data URL; errors; transforms and clips; the origin-clean flag: a `file:` image taints the canvas, a new size and `reset()`, a broken image; M18 step 2b added the case `drawimage-taint`); `getImageData`, `putImageData` (3 and 7 arguments), `createImageData`, `new ImageData` (the premultiplied round trip for every alpha 0 to 255; forms and errors); paths (`rect`, `moveTo`, `lineTo`, `closePath`, `arc`, `ellipse`, fill rules, `clip`, `save` and `restore`); transforms (`translate`, `rotate`, `scale`, `setTransform`, `transform`, `resetTransform`, `getTransform`) on fills, `drawImage`, text and clips; linear and radial gradients (the game's forms, stops, errors, degenerate cases, transforms, `globalAlpha`); text (`document.fonts` `load`, `check`, `ready`, `status`; `font` strings; the Press Start 2P pixel rows at 8, 16, 24 and 32 px; `textAlign`, `textBaseline`, fractional positions; the fallback fonts); the canvas element (`width` and `height`, `getContext`, the CSS scaling with `image-rendering: pixelated; image-rendering: crisp-edges` at the `fit()` steps of the game for nine window sizes, with `boxes` and `pixels` rows of the element). |
-| `tools/probes/race-game.json` (49) | The case `init-script-contract` (the init script alone: swb already gives Chromium's values for its five queries) and 48 cases of the game itself, from the fixture's files (`files`: the 17 scripts, the font and `tools/probes/race-init.js`, in a flat directory, over `file:`), driven by the method below: the loading screen at 3 frame lengths, the title at 3 to 1,140 frames, 10 menu cases (arrow keys, WASD, the kinds of race, the tracks, the driver name, the high scores, the presentation view, `M`, `N`, `L`), a race from the menu (countdown, GO, 400 frames, pause, restart, quit), `?demo` at frames 1 to 1,418 and `?demo&t=N` for N = 1 to 75 (the finish and the results), the other tracks, `?records`, `?fps`, and 11 driving cases (arrow keys and WASD, steering both ways, braking, reversing, coasting, a false start, a lap of 1,000 frames). Each query records the game's state, the FNV-1a hash of the 480 x 300 canvas and (first, last and every third query) 540 sample points. |
+| `tools/probes/canvas-2d.json` (108) | The Canvas 2D that the game uses, with its argument forms and the neighbours. The `js` value `R` of a case is an object of named results; a canvas is read with `getImageData` (`P` one pixel, `D` a rectangle as run-length coded `rrggbbaa` words: `ff0000ff*3`, `H` a hash). `fillRect` and `clearRect` (whole, fractional, negative, degenerate, outside); `fillStyle` (89 strings: hex of 3, 4, 6 and 8 digits, `rgb()`, `rgba()`, `hsl()`, `hwb()`, `color()`, `lab()`, `oklch()`, `color-mix()`, names, system colors, 30 invalid ones, and non-strings) with the pixel and the serialization; `globalAlpha`; `globalCompositeOperation` (29 cases: the 26 operations of the spec, one case each, over 8 destinations x 8 sources by a fill, by a `drawImage`, by a `drawImage` at alpha 0.5 and onto a `putImageData` destination; the names and invalid names; the game's layers; the area outside the source shape); `drawImage` (3, 5, 9 arguments; smoothing off and on at scales 0.25 to 4; the quality; fractional destinations; the alpha and the operations; the destination canvas as source; an `<img>` source from a data URL; errors; transforms and clips; the origin-clean flag: a `file:` image taints the canvas, a new size and `reset()`, a broken image; M18 step 2b added the case `drawimage-taint`); `getImageData`, `putImageData` (3 and 7 arguments), `createImageData`, `new ImageData` (the premultiplied round trip for every alpha 0 to 255; forms and errors); paths (`rect`, `moveTo`, `lineTo`, `closePath`, `arc`, `ellipse`, fill rules, `clip`, `save` and `restore`); transforms (`translate`, `rotate`, `scale`, `setTransform`, `transform`, `resetTransform`, `getTransform`) on fills, `drawImage`, text and clips; linear and radial gradients (the game's forms, stops, errors, degenerate cases, transforms, `globalAlpha`); text (`document.fonts` `load`, `check`, `ready`, `status`; `font` strings; the Press Start 2P pixel rows at 8, 16, 24 and 32 px; `textAlign`, `textBaseline`, fractional positions; the fallback fonts); the canvas element (`width` and `height`, `getContext`, the CSS scaling with `image-rendering: pixelated; image-rendering: crisp-edges` at the `fit()` steps of the game for nine window sizes, with `boxes` and `pixels` rows of the element). |
+| `tools/probes/race-game.json` (54) | The case `init-script-contract` (the init script alone: swb already gives Chromium's values for its five queries) and 53 cases of the game itself, from the fixture's files (`files`: the 17 scripts, the font and `tools/probes/race-init.js`, in a flat directory, over `file:`), driven by the method below: the loading screen at 3 frame lengths, the title at 3 to 1,140 frames, 10 menu cases (arrow keys, WASD, the kinds of race, the tracks, the driver name, the high scores, the presentation view, `M`, `N`, `L`), a race from the menu (countdown, GO, 400 frames, pause, restart, quit), `?demo` at frames 1 to 1,418 and `?demo&t=N` for N = 1 to 75 (the finish and the results), the other tracks, `?records`, `?fps`, 11 driving cases (arrow keys and WASD, steering both ways, braking, reversing, coasting, a false start, a lap of 1,000 frames), and 5 cases with real keys through swb's own input path (`real-keys-*`, M18 step 5: the menu letters, the up arrow, steering, WASD with braking, pause and quit). Each query records the game's state, the FNV-1a hash of the 480 x 300 canvas and (first, last and every third query) 540 sample points. |
 | `tools/probes/race-init.js` | The init script of the method. |
 | `tools/probes/race-capture-steps.json` | The step groups of the capture. |
 
@@ -2073,10 +2075,34 @@ a function of the frame count:
   of straight driving, steering and braking, and they end at walls; the state
   after them is exact (the same in three runs).
 
+**The test of the game's cases** (M18 step 5, ADR 0051 section 14):
+`crates/automation/tests/race_game.rs` runs the cases of `race-game.json` in swb
+with Chromium's answers in `crates/engine/tests/data/race-game.json`. It lives in
+`swb-automation` because the key steps (`key`, `keydown`, `keyup`: swb's own input
+path) are run by `run_steps`. The `state` of every row is compared exactly (the
+screen, the selection, every car's position, speed and lap), the FNV hash of the
+canvas, the grid of 540 points and the 24 x 15 block means (`__lookg`) per
+channel, the `pixels` rows (the screenshot under the canvas) and the `boxes`
+rows. The state is exact in all 54 cases; the pixels are not (the hash differs in
+all but a few rows): `DEPARTURES` has one rule per case with the largest
+difference of the grid and of the block means that the run measured (up to 4 and 1
+levels; the cause is the anti-aliased edges of curves), and the test fails if a row differs more or if the maxima
+are no longer reached (`SWB_RACE_REPORT=1` prints every row and does not fail;
+`SWB_RACE_CASES=a,b` runs some cases; `SWB_RACE_WORKERS=n` the number of cases at
+once, 3 by default). The limits of a script are real time (5 s for a task), and
+the game's boot is one task of 3 s in the release build: a case that reaches one
+runs again, three times at most. Two cases have a task of 3.9 s or more
+(`demo-t75-finish`, `demo-track-4`) and fail in the test profile: `EXCLUDED`, run
+by the ignored test in the release build, where they pass
+(`cargo test --release -p swb-automation --test race_game -- --ignored`).
+`menu-track-row-switch` has two of its switches of track (a switch is one task of
+1 to 5 s; the third and fourth of the first version passed the limit).
+
 **Which Chromium rules the cases show** are in the roadmap (M18, "Step 1
 results"). Where a case shows noise that an implementation can not copy
 exactly: Chromium dithers gradients (the sample row `game_fx_stops` of
-`gradient-linear-rows` has +-2 noise in each channel), and the edge pixels of
+`gradient-linear-rows` has +-2 noise in each channel; swb dithers the same way since
+step 5 and is exact, the cases `gradient-dither-*` of `canvas-2d.json`), and the edge pixels of
 paths and rotated draws come from its rasterizer (a tolerance of a few
 levels).
 
@@ -2084,7 +2110,7 @@ levels).
 `query`, with a test in `tools/tests/test_probe.py`.
 
 **The test of the Canvas 2D cases** (M18 step 2a, ADR 0051):
-`crates/engine/tests/canvas_2d.rs` runs the 106 cases of `canvas-2d.json` in swb
+`crates/engine/tests/canvas_2d.rs` runs the 108 cases of `canvas-2d.json` in swb
 and compares the result object `R` of each case key by key with Chromium's
 answers (numbers within 1e-6; the pixel lists of `D()` exactly, or, for the
 keys of fills under a rotation, per premultiplied channel within the
@@ -2116,12 +2142,11 @@ cases `path-*`, `gradient-*`, `composite-clip-and-restrict-to-source-area`,
 (`LIST_TOLERANCES`: one value per key, the measured maximum per premultiplied channel; a key that is not
 listed is exact; key `*` for a whole case): curves per key up to 81 (a circle of radius 3.5; most
 below 55), the stars of `path-lines-and-close` 15 and 8, `triangle_frac` 6 (the other keys of that case are
-exact), gradients 1 or 2 (`DITHER`), a gradient on a circle of radius 6 60 (the circle's
-polygon, not the gradient), a gradient on a rotated rectangle 21. `SWB_TOL0=1 cargo test -p swb-engine
+exact), a gradient on a circle of radius 6 60 (the circle's
+polygon, not the gradient), a gradient on a rotated rectangle 21 (gradients are dithered as
+Chromium does since step 5, and exact). `SWB_TOL0=1 cargo test -p swb-engine
 --test canvas_2d` sets every tolerance to 0, so that the failures list every key that differs (the
-measurement of the table). The case `drawimage-large-layers-like-the-game` holds the
-hash of a bitmap with dithered gradients: `layers_same` compares its row and pixels
-within `DITHER` without the hash. `createPattern` (`gradient-radial-errors`
+measurement of the table). `createPattern` (`gradient-radial-errors`
 `pattern_canvas`) is a departure. The unit tests of paths, clips and gradients are in
 `crates/canvas/src/paths/tests.rs`, `path.rs`, `raster.rs` and `gradient.rs`. Hostile
 cases `canvas-path-*`, `canvas-clip-*` and `canvas-gradients-*` in

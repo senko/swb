@@ -353,6 +353,8 @@ STEP_KINDS = (
     "mouseup",
     "type",
     "key",
+    "keydown",
+    "keyup",
     "wheel",
     "wait",
     "focus",

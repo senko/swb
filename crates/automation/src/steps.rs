@@ -9,7 +9,8 @@
 //! selector (the center of the first match; see [`split_selector`] for the
 //! Playwright forms `:visible` and `>> nth=N`) or `[x, y]`; `mousedown` and
 //! `mouseup` take a button name at the pointer position; `type` takes
-//! text; `key` a key name with modifiers (`Shift+Tab`); `wheel` takes
+//! text; `key` a key name with modifiers (`Shift+Tab`); `keydown` and
+//! `keyup` the press and the release alone of a key (a held key); `wheel` takes
 //! `[dx, dy]` at the pointer position; `wait` takes milliseconds of page
 //! time; `focus` takes a selector (the forms of the pointer steps); `eval`
 //! takes an expression; `record` takes an expression and prints its answer
@@ -292,6 +293,7 @@ fn run_step(page: &mut Page, step: &Value) -> Result<(), String> {
         "mousedown" | "mouseup" => mouse_button_step(page, kind, argument)?,
         "type" => type_text(page, argument)?,
         "key" => key_step(page, argument)?,
+        "keydown" | "keyup" => key_hold_step(page, kind, argument)?,
         "wheel" => wheel_step(page, argument)?,
         "wait" => wait_step(page, argument)?,
         "focus" => {
@@ -355,6 +357,22 @@ fn key_step(page: &mut Page, argument: &Value) -> Result<(), String> {
         "input.key",
         json!({ "key": key, "modifiers": modifiers }),
     )?;
+    Ok(())
+}
+
+/// The `keydown` and `keyup` steps: only the press or only the release of a
+/// key (the key stays held between the steps).
+fn key_hold_step(page: &mut Page, kind: &str, argument: &Value) -> Result<(), String> {
+    let spec = argument
+        .as_str()
+        .ok_or("keydown and keyup need a key name")?;
+    let (modifiers, key) = split_key(spec);
+    let method = if kind == "keydown" {
+        "input.keyDown"
+    } else {
+        "input.keyUp"
+    };
+    call(page, method, json!({ "key": key, "modifiers": modifiers }))?;
     Ok(())
 }
 

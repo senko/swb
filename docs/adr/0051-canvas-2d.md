@@ -589,10 +589,10 @@ measured (the cases `path-*`, `gradient-*`, `composite-clip-and-restrict-to-sour
   drops `g`) is outside every budget (a review could not show growth: the
   heap limit ended the test script first). A fill of 4,096 pixels
   or more reads its colors from a table of 1,024 entries (about 1/4 level of
-  error), a smaller one computes them. Chromium dithers its gradients (up to
-  2 per channel along a row, up to 6 with alpha); swb does not. The tests
-  compare gradients within 2 per premultiplied channel (1 for most cases,
-  measured).
+  error), a smaller one computes them. Chromium dithers the color channels of its gradients, and swb
+  does the same since M18 step 5 (see "Gradient dither" below): the tests
+  compare gradients exactly, except for the edges of rotated shapes and one
+  pixel of a radial gradient.
 - **The work budget** counts, in pixels of a solid fill (3 ns): the points that
   a fill or a clip reads (8 each: the edge list), the crossings of the edges
   with the 16 sub-scanlines of each row (4 each: 10 to 15 ns with the sort of
@@ -799,6 +799,32 @@ cases `font-*` and `text-*` of `tools/probes/canvas-2d.json`).
   canvases, 150 calls, and two canvases without a context in loops of 100,000
   calls).
 
+### 14. Gradient dither and the racing game (step 5)
+
+**Gradient dither.** The racing game showed it: its full-screen light and
+shade layers are gradients, and swb's frames differed from Chromium's by up to 7
+levels over the whole frame (the game then quantizes the layers itself in steps of
+5 or 6 levels, so a difference of one level at a step's edge becomes 5 or 6).
+Chromium dithers the color channels of a gradient and does not dither the
+alpha (the cases `gradient-dither-opaque` and
+`gradient-dither-alpha-on-black` of `canvas-2d.json`: a gradient of one level
+over 100,000 px at 65 fractions of the level, premultiplied, on a clear canvas
+and over black). The pattern is an ordered one of 8 x 8 device pixels of the canvas
+(period 8 in both directions, 64 distinct thresholds: `DITHER` in `gradient.rs`).
+The order of the steps (measured with the alpha cases): the gradient's color is
+premultiplied in float, the threshold's offset from the middle of a level
+(`(64.5 - k) / 64 - 0.5`, `k` the table's entry) is added to each color
+channel, the channel is cut to the source's alpha (so a color of alpha 100.25
+never shows 101), and only then is the source blended with the destination in
+float and the result stored with one rounding. swb does the same for
+`source-over`, `lighter`, `multiply`, `screen` and `destination-out`
+(`graded_blend` in `composite.rs`); the other operations read the dithered
+bytes. Result: every gradient key of `canvas-2d.json`, both new cases and the
+hash of the game's layers are exact (the tolerances `DITHER` and `layers_same`
+of `canvas_2d.rs` are gone), except for rotated edges. In the game's frames
+the differences fell from up to 7 levels in 10,000 pixels (half of the frame
+differed) to the edges of curves: 436 pixels, up to 9 levels.
+
 ### Departures (backlog)
 
 - Text (step 4): the system fonts' hinted glyphs (Chromium hints them: the ink
@@ -829,8 +855,8 @@ cases `font-*` and `text-*` of `tools/probes/canvas-2d.json`).
   and `createPattern` do not exist; a path under a singular matrix adds
   nothing (Chromium's rule for `arc` and the curves is not measured); a path
   keeps at most 2 Mi points.
-- Gradients (step 3): no dither (Chromium's differs by up to 2 per
-  premultiplied channel); a fill of 4,096 pixels or more quantizes the offset to 1/1,023.
+- Gradients (step 3): a fill of 4,096 pixels or more quantizes the offset to
+  1/1,023 (interpolated between the entries).
 - Clip (step 3): a clip mask that the memory budget does not allow, or that
   the work budget does not allow, clips everything (Chromium has no such
   limit).

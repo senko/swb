@@ -4,6 +4,24 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-08: M18 step 5, the racing game in swb
+
+- The owner came back and had steps 1 to 4 committed from the night's
+  patches (011a000d to 273f75c1).
+- The game's 54 probe cases run against Chromium in a new test: the game's
+  state (positions, times, screens) is exact in all; the pixels differ only
+  at the edges of curves (about 440 of 144,000 a frame). Five cases drive
+  the game with keys through swb's own input path (new `keydown`/`keyup`
+  steps).
+- The common pixel difference was Chromium's gradient dither (an ordered
+  8 x 8 pattern, measured); the game's light and shade layers amplified it.
+  swb dithers the same way now; all gradient probe keys are exact.
+- Learned: the apparent differences of the game's state were swb's 5 s task
+  limit under load (the boot is one task of 3 s in release); under virtual
+  time `performance.now()` stands still inside a task, so the game's
+  time-sliced loading loops do not end their slices (backlog).
+- Next: step 6, the game in the GUI.
+
 ## 2026-12-08: M18 step 4, text, `document.fonts`, `toDataURL`
 
 - `fillText` with swb's text stack and the document's web fonts; `font`,

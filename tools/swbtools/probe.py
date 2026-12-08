@@ -575,6 +575,10 @@ async def run_steps(
             await page.keyboard.type(argument)
         elif kind == "key":
             await page.keyboard.press(argument)
+        elif kind == "keydown":
+            await page.keyboard.down(argument)
+        elif kind == "keyup":
+            await page.keyboard.up(argument)
         elif kind == "wheel":
             await page.mouse.wheel(argument[0], argument[1])
         elif kind == "wait":

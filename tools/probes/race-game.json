@@ -209,7 +209,7 @@
    ]
   },
   {
-   "name": "loading-slow-step-1ms",
+   "name": "loading-slow-step-2ms",
    "viewport": [
     1280,
     800
@@ -218,7 +218,7 @@
    "now": "2026-12-07T12:00:00Z",
    "now_frozen": true,
    "time_zone": "Europe/Zagreb",
-   "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Super On-and-Off Road</title><style>/* Press Start 2P by Cody \"CodeMan38\" Boisclair, SIL Open Font License 1.1 (fonts/OFL.txt) */\n@font-face {\n  font-family: \"Press Start 2P\";\n  src: url(\"press-start-2p.woff2\") format(\"woff2\");\n  font-display: swap;\n}\n\nhtml, body {\n  margin: 0;\n  height: 100%;\n  background: #000;\n  overflow: hidden;\n}\n\nbody {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n\n#screen {\n  display: block;\n  image-rendering: pixelated;\n  image-rendering: crisp-edges;\n  background: #000;\n}\n\n/* Touch: no zooming, scrolling or text selection over the game. */\nhtml, body, #screen {\n  touch-action: none;\n  user-select: none;\n  -webkit-user-select: none;\n  -webkit-tap-highlight-color: transparent;\n  overscroll-behavior: none;\n}\n\n/* The phone's name field: out of sight, but focusable so the soft keyboard\n   opens (16px so iOS doesn't zoom, selectable so iOS lets it type). */\n#name {\n  position: fixed;\n  top: 0;\n  left: 0;\n  width: 1px;\n  height: 1px;\n  padding: 0;\n  border: 0;\n  opacity: 0;\n  font-size: 16px;\n  user-select: text;\n  -webkit-user-select: text;\n}\n\n/* Phones held upright: ask for landscape. */\n#rotate {\n  display: none;\n  position: fixed;\n  inset: 0;\n  align-items: center;\n  justify-content: center;\n  text-align: center;\n  padding: 24px;\n  background: rgba(12, 14, 26, 0.92);\n  color: #ffe040;\n  font: 12px/2 \"Press Start 2P\", monospace;\n}\n\n@media (orientation: portrait) and (pointer: coarse) {\n  #rotate { display: flex; }\n}\n</style></head><body><canvas id=\"screen\" width=\"480\" height=\"300\"></canvas><div id=\"rotate\">TURN YOUR PHONE<br>SIDEWAYS</div><script>window.__PERF_STEP = 1;</script><script src=\"race-init.js\"></script><script src=\"util.js\"></script><script src=\"data.js\"></script><script src=\"track.js\"></script><script src=\"physics.js\"></script><script src=\"race.js\"></script><script src=\"sprites.js\"></script><script src=\"profile.js\"></script><script src=\"ghost.js\"></script><script src=\"records.js\"></script><script src=\"audio.js\"></script><script src=\"music.js\"></script><script src=\"render.js\"></script><script src=\"fx.js\"></script><script src=\"input.js\"></script><script src=\"screens.js\"></script><script src=\"replay.js\"></script><script src=\"main.js\"></script></body></html>",
+   "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Super On-and-Off Road</title><style>/* Press Start 2P by Cody \"CodeMan38\" Boisclair, SIL Open Font License 1.1 (fonts/OFL.txt) */\n@font-face {\n  font-family: \"Press Start 2P\";\n  src: url(\"press-start-2p.woff2\") format(\"woff2\");\n  font-display: swap;\n}\n\nhtml, body {\n  margin: 0;\n  height: 100%;\n  background: #000;\n  overflow: hidden;\n}\n\nbody {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n\n#screen {\n  display: block;\n  image-rendering: pixelated;\n  image-rendering: crisp-edges;\n  background: #000;\n}\n\n/* Touch: no zooming, scrolling or text selection over the game. */\nhtml, body, #screen {\n  touch-action: none;\n  user-select: none;\n  -webkit-user-select: none;\n  -webkit-tap-highlight-color: transparent;\n  overscroll-behavior: none;\n}\n\n/* The phone's name field: out of sight, but focusable so the soft keyboard\n   opens (16px so iOS doesn't zoom, selectable so iOS lets it type). */\n#name {\n  position: fixed;\n  top: 0;\n  left: 0;\n  width: 1px;\n  height: 1px;\n  padding: 0;\n  border: 0;\n  opacity: 0;\n  font-size: 16px;\n  user-select: text;\n  -webkit-user-select: text;\n}\n\n/* Phones held upright: ask for landscape. */\n#rotate {\n  display: none;\n  position: fixed;\n  inset: 0;\n  align-items: center;\n  justify-content: center;\n  text-align: center;\n  padding: 24px;\n  background: rgba(12, 14, 26, 0.92);\n  color: #ffe040;\n  font: 12px/2 \"Press Start 2P\", monospace;\n}\n\n@media (orientation: portrait) and (pointer: coarse) {\n  #rotate { display: flex; }\n}\n</style></head><body><canvas id=\"screen\" width=\"480\" height=\"300\"></canvas><div id=\"rotate\">TURN YOUR PHONE<br>SIDEWAYS</div><script>window.__PERF_STEP = 2;</script><script src=\"race-init.js\"></script><script src=\"util.js\"></script><script src=\"data.js\"></script><script src=\"track.js\"></script><script src=\"physics.js\"></script><script src=\"race.js\"></script><script src=\"sprites.js\"></script><script src=\"profile.js\"></script><script src=\"ghost.js\"></script><script src=\"records.js\"></script><script src=\"audio.js\"></script><script src=\"music.js\"></script><script src=\"render.js\"></script><script src=\"fx.js\"></script><script src=\"input.js\"></script><script src=\"screens.js\"></script><script src=\"replay.js\"></script><script src=\"main.js\"></script></body></html>",
    "files": {
     "race-init.js": "tools/probes/race-init.js",
     "util.js": "fixtures/js/super-on-and-off-road/files/3da52ddae58db0e3.js",
@@ -323,10 +323,7 @@
      "js": "__go(120).then(__lookg)"
     },
     {
-     "js": "__go(300).then(__look)"
-    },
-    {
-     "js": "__go(600).then(__lookg)"
+     "js": "__go(60).then(__lookg)"
     }
    ]
   },
@@ -689,15 +686,6 @@
     },
     {
      "js": "(async () => {await __tap('ArrowRight');await __go(30); return __look(); })()"
-    },
-    {
-     "js": "(async () => {await __tap('ArrowRight');await __go(30); return __lookg(); })()"
-    },
-    {
-     "js": "(async () => {await __tap('ArrowRight');await __go(30); return __look(); })()"
-    },
-    {
-     "js": "(async () => {await __tap('ArrowLeft');await __go(30); return __lookg(); })()"
     }
    ]
   },
@@ -1171,7 +1159,7 @@
    ],
    "measure": [
     {
-     "js": "(async () => {await __go(60);await __tap('Enter');await __go(400); return __lookg(); })()"
+     "js": "(async () => {await __go(60);await __tap('Enter');await __go(200); return __lookg(); })()"
     },
     {
      "pixels": "#screen",
@@ -1340,10 +1328,7 @@
      "js": "__go(120).then(__look)"
     },
     {
-     "js": "__go(300).then(__look)"
-    },
-    {
-     "js": "__go(900).then(__lookg)"
+     "js": "__go(180).then(__lookg)"
     }
    ],
    "query": "?demo"
@@ -1714,16 +1699,10 @@
      "js": "__go(300).then(__lookg)"
     },
     {
-     "js": "__go(600).then(__look)"
-    },
-    {
      "js": "__go(300).then(__look)"
     },
     {
-     "js": "__go(600).then(__lookg)"
-    },
-    {
-     "js": "__go(600).then(__lookg)"
+     "js": "__go(300).then(__lookg)"
     }
    ],
    "query": "?demo&t=75"
@@ -2646,13 +2625,13 @@
      "js": "(async () => {await __go(60);await __tap('Enter');await __go(185); return __lookg(); })()"
     },
     {
-     "js": "__run([[300, ['ArrowUp']], [40, ['ArrowUp', 'ArrowLeft']], [200, ['ArrowUp']], [45, ['ArrowUp', 'ArrowLeft']], [300, ['ArrowUp']]]).then(__look)"
+     "js": "__run([[300, ['ArrowUp']], [40, ['ArrowUp', 'ArrowLeft']]]).then(__look)"
     },
     {
-     "js": "__run([[40, ['ArrowUp', 'ArrowLeft']], [300, ['ArrowUp']], [40, ['ArrowUp', 'ArrowRight']], [300, ['ArrowUp']]]).then(__lookg)"
+     "js": "__run([[200, ['ArrowUp']], [45, ['ArrowUp', 'ArrowLeft']]]).then(__look)"
     },
     {
-     "js": "__run([[600, ['ArrowUp']]]).then(__lookg)"
+     "js": "__run([[300, ['ArrowUp']]]).then(__lookg)"
     }
    ]
   },
@@ -2815,6 +2794,371 @@
     },
     {
      "js": "(async () => {await __tap('Enter');await __go(5); return __lookg(); })()"
+    }
+   ]
+  },
+  {
+   "name": "real-keys-menu-letters",
+   "viewport": [
+    1280,
+    800
+   ],
+   "javascript": true,
+   "now": "2026-12-07T12:00:00Z",
+   "now_frozen": true,
+   "time_zone": "Europe/Zagreb",
+   "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Super On-and-Off Road</title><style>/* Press Start 2P by Cody \"CodeMan38\" Boisclair, SIL Open Font License 1.1 (fonts/OFL.txt) */\n@font-face {\n  font-family: \"Press Start 2P\";\n  src: url(\"press-start-2p.woff2\") format(\"woff2\");\n  font-display: swap;\n}\n\nhtml, body {\n  margin: 0;\n  height: 100%;\n  background: #000;\n  overflow: hidden;\n}\n\nbody {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n\n#screen {\n  display: block;\n  image-rendering: pixelated;\n  image-rendering: crisp-edges;\n  background: #000;\n}\n\n/* Touch: no zooming, scrolling or text selection over the game. */\nhtml, body, #screen {\n  touch-action: none;\n  user-select: none;\n  -webkit-user-select: none;\n  -webkit-tap-highlight-color: transparent;\n  overscroll-behavior: none;\n}\n\n/* The phone's name field: out of sight, but focusable so the soft keyboard\n   opens (16px so iOS doesn't zoom, selectable so iOS lets it type). */\n#name {\n  position: fixed;\n  top: 0;\n  left: 0;\n  width: 1px;\n  height: 1px;\n  padding: 0;\n  border: 0;\n  opacity: 0;\n  font-size: 16px;\n  user-select: text;\n  -webkit-user-select: text;\n}\n\n/* Phones held upright: ask for landscape. */\n#rotate {\n  display: none;\n  position: fixed;\n  inset: 0;\n  align-items: center;\n  justify-content: center;\n  text-align: center;\n  padding: 24px;\n  background: rgba(12, 14, 26, 0.92);\n  color: #ffe040;\n  font: 12px/2 \"Press Start 2P\", monospace;\n}\n\n@media (orientation: portrait) and (pointer: coarse) {\n  #rotate { display: flex; }\n}\n</style></head><body><canvas id=\"screen\" width=\"480\" height=\"300\"></canvas><div id=\"rotate\">TURN YOUR PHONE<br>SIDEWAYS</div><script src=\"race-init.js\"></script><script src=\"util.js\"></script><script src=\"data.js\"></script><script src=\"track.js\"></script><script src=\"physics.js\"></script><script src=\"race.js\"></script><script src=\"sprites.js\"></script><script src=\"profile.js\"></script><script src=\"ghost.js\"></script><script src=\"records.js\"></script><script src=\"audio.js\"></script><script src=\"music.js\"></script><script src=\"render.js\"></script><script src=\"fx.js\"></script><script src=\"input.js\"></script><script src=\"screens.js\"></script><script src=\"replay.js\"></script><script src=\"main.js\"></script></body></html>",
+   "files": {
+    "race-init.js": "tools/probes/race-init.js",
+    "util.js": "fixtures/js/super-on-and-off-road/files/3da52ddae58db0e3.js",
+    "data.js": "fixtures/js/super-on-and-off-road/files/649209f6337699d3.js",
+    "track.js": "fixtures/js/super-on-and-off-road/files/5b3ce0345ef68940.js",
+    "physics.js": "fixtures/js/super-on-and-off-road/files/0019157124a01cba.js",
+    "race.js": "fixtures/js/super-on-and-off-road/files/3797016282d13e75.js",
+    "sprites.js": "fixtures/js/super-on-and-off-road/files/14bee01ec0d1f44a.js",
+    "profile.js": "fixtures/js/super-on-and-off-road/files/420c3ae70740c518.js",
+    "ghost.js": "fixtures/js/super-on-and-off-road/files/6a9d16f6af08fdb2.js",
+    "records.js": "fixtures/js/super-on-and-off-road/files/3d831f9dc0bd6e20.js",
+    "audio.js": "fixtures/js/super-on-and-off-road/files/c432d99429c2ccbc.js",
+    "music.js": "fixtures/js/super-on-and-off-road/files/1ec21d1d0a0ec74f.js",
+    "render.js": "fixtures/js/super-on-and-off-road/files/14de382ad8387a01.js",
+    "fx.js": "fixtures/js/super-on-and-off-road/files/7e45f91cd5029a7d.js",
+    "input.js": "fixtures/js/super-on-and-off-road/files/8d10ddeabdc5badf.js",
+    "screens.js": "fixtures/js/super-on-and-off-road/files/326b730bfd2dec91.js",
+    "replay.js": "fixtures/js/super-on-and-off-road/files/7e2ddeba07558d73.js",
+    "main.js": "fixtures/js/super-on-and-off-road/files/4a2f047a2714940f.js",
+    "press-start-2p.woff2": "fixtures/js/super-on-and-off-road/files/5bd44fee71c38c48.woff2"
+   },
+   "steps": [
+    {
+     "wait": 300
+    },
+    {
+     "eval": "__go(60)"
+    },
+    {
+     "key": "s"
+    },
+    {
+     "eval": "__go(3)"
+    },
+    {
+     "key": "d"
+    },
+    {
+     "eval": "__go(3)"
+    },
+    {
+     "key": "w"
+    },
+    {
+     "eval": "__go(3)"
+    },
+    {
+     "key": "Space"
+    },
+    {
+     "eval": "__go(3)"
+    }
+   ],
+   "measure": [
+    {
+     "js": "__go(1).then(__lookg)"
+    },
+    {
+     "js": "__go(30).then(__look)"
+    }
+   ]
+  },
+  {
+   "name": "real-keys-drive-up",
+   "viewport": [
+    1280,
+    800
+   ],
+   "javascript": true,
+   "now": "2026-12-07T12:00:00Z",
+   "now_frozen": true,
+   "time_zone": "Europe/Zagreb",
+   "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Super On-and-Off Road</title><style>/* Press Start 2P by Cody \"CodeMan38\" Boisclair, SIL Open Font License 1.1 (fonts/OFL.txt) */\n@font-face {\n  font-family: \"Press Start 2P\";\n  src: url(\"press-start-2p.woff2\") format(\"woff2\");\n  font-display: swap;\n}\n\nhtml, body {\n  margin: 0;\n  height: 100%;\n  background: #000;\n  overflow: hidden;\n}\n\nbody {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n\n#screen {\n  display: block;\n  image-rendering: pixelated;\n  image-rendering: crisp-edges;\n  background: #000;\n}\n\n/* Touch: no zooming, scrolling or text selection over the game. */\nhtml, body, #screen {\n  touch-action: none;\n  user-select: none;\n  -webkit-user-select: none;\n  -webkit-tap-highlight-color: transparent;\n  overscroll-behavior: none;\n}\n\n/* The phone's name field: out of sight, but focusable so the soft keyboard\n   opens (16px so iOS doesn't zoom, selectable so iOS lets it type). */\n#name {\n  position: fixed;\n  top: 0;\n  left: 0;\n  width: 1px;\n  height: 1px;\n  padding: 0;\n  border: 0;\n  opacity: 0;\n  font-size: 16px;\n  user-select: text;\n  -webkit-user-select: text;\n}\n\n/* Phones held upright: ask for landscape. */\n#rotate {\n  display: none;\n  position: fixed;\n  inset: 0;\n  align-items: center;\n  justify-content: center;\n  text-align: center;\n  padding: 24px;\n  background: rgba(12, 14, 26, 0.92);\n  color: #ffe040;\n  font: 12px/2 \"Press Start 2P\", monospace;\n}\n\n@media (orientation: portrait) and (pointer: coarse) {\n  #rotate { display: flex; }\n}\n</style></head><body><canvas id=\"screen\" width=\"480\" height=\"300\"></canvas><div id=\"rotate\">TURN YOUR PHONE<br>SIDEWAYS</div><script src=\"race-init.js\"></script><script src=\"util.js\"></script><script src=\"data.js\"></script><script src=\"track.js\"></script><script src=\"physics.js\"></script><script src=\"race.js\"></script><script src=\"sprites.js\"></script><script src=\"profile.js\"></script><script src=\"ghost.js\"></script><script src=\"records.js\"></script><script src=\"audio.js\"></script><script src=\"music.js\"></script><script src=\"render.js\"></script><script src=\"fx.js\"></script><script src=\"input.js\"></script><script src=\"screens.js\"></script><script src=\"replay.js\"></script><script src=\"main.js\"></script></body></html>",
+   "files": {
+    "race-init.js": "tools/probes/race-init.js",
+    "util.js": "fixtures/js/super-on-and-off-road/files/3da52ddae58db0e3.js",
+    "data.js": "fixtures/js/super-on-and-off-road/files/649209f6337699d3.js",
+    "track.js": "fixtures/js/super-on-and-off-road/files/5b3ce0345ef68940.js",
+    "physics.js": "fixtures/js/super-on-and-off-road/files/0019157124a01cba.js",
+    "race.js": "fixtures/js/super-on-and-off-road/files/3797016282d13e75.js",
+    "sprites.js": "fixtures/js/super-on-and-off-road/files/14bee01ec0d1f44a.js",
+    "profile.js": "fixtures/js/super-on-and-off-road/files/420c3ae70740c518.js",
+    "ghost.js": "fixtures/js/super-on-and-off-road/files/6a9d16f6af08fdb2.js",
+    "records.js": "fixtures/js/super-on-and-off-road/files/3d831f9dc0bd6e20.js",
+    "audio.js": "fixtures/js/super-on-and-off-road/files/c432d99429c2ccbc.js",
+    "music.js": "fixtures/js/super-on-and-off-road/files/1ec21d1d0a0ec74f.js",
+    "render.js": "fixtures/js/super-on-and-off-road/files/14de382ad8387a01.js",
+    "fx.js": "fixtures/js/super-on-and-off-road/files/7e45f91cd5029a7d.js",
+    "input.js": "fixtures/js/super-on-and-off-road/files/8d10ddeabdc5badf.js",
+    "screens.js": "fixtures/js/super-on-and-off-road/files/326b730bfd2dec91.js",
+    "replay.js": "fixtures/js/super-on-and-off-road/files/7e2ddeba07558d73.js",
+    "main.js": "fixtures/js/super-on-and-off-road/files/4a2f047a2714940f.js",
+    "press-start-2p.woff2": "fixtures/js/super-on-and-off-road/files/5bd44fee71c38c48.woff2"
+   },
+   "steps": [
+    {
+     "wait": 300
+    },
+    {
+     "eval": "__go(60)"
+    },
+    {
+     "key": "Enter"
+    },
+    {
+     "eval": "__go(185)"
+    },
+    {
+     "keydown": "ArrowUp"
+    }
+   ],
+   "measure": [
+    {
+     "js": "__go(30).then(__look)"
+    },
+    {
+     "js": "__go(60).then(__lookg)"
+    },
+    {
+     "js": "__go(120).then(__look)"
+    },
+    {
+     "js": "__go(240).then(__lookg)"
+    }
+   ]
+  },
+  {
+   "name": "real-keys-drive-steer",
+   "viewport": [
+    1280,
+    800
+   ],
+   "javascript": true,
+   "now": "2026-12-07T12:00:00Z",
+   "now_frozen": true,
+   "time_zone": "Europe/Zagreb",
+   "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Super On-and-Off Road</title><style>/* Press Start 2P by Cody \"CodeMan38\" Boisclair, SIL Open Font License 1.1 (fonts/OFL.txt) */\n@font-face {\n  font-family: \"Press Start 2P\";\n  src: url(\"press-start-2p.woff2\") format(\"woff2\");\n  font-display: swap;\n}\n\nhtml, body {\n  margin: 0;\n  height: 100%;\n  background: #000;\n  overflow: hidden;\n}\n\nbody {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n\n#screen {\n  display: block;\n  image-rendering: pixelated;\n  image-rendering: crisp-edges;\n  background: #000;\n}\n\n/* Touch: no zooming, scrolling or text selection over the game. */\nhtml, body, #screen {\n  touch-action: none;\n  user-select: none;\n  -webkit-user-select: none;\n  -webkit-tap-highlight-color: transparent;\n  overscroll-behavior: none;\n}\n\n/* The phone's name field: out of sight, but focusable so the soft keyboard\n   opens (16px so iOS doesn't zoom, selectable so iOS lets it type). */\n#name {\n  position: fixed;\n  top: 0;\n  left: 0;\n  width: 1px;\n  height: 1px;\n  padding: 0;\n  border: 0;\n  opacity: 0;\n  font-size: 16px;\n  user-select: text;\n  -webkit-user-select: text;\n}\n\n/* Phones held upright: ask for landscape. */\n#rotate {\n  display: none;\n  position: fixed;\n  inset: 0;\n  align-items: center;\n  justify-content: center;\n  text-align: center;\n  padding: 24px;\n  background: rgba(12, 14, 26, 0.92);\n  color: #ffe040;\n  font: 12px/2 \"Press Start 2P\", monospace;\n}\n\n@media (orientation: portrait) and (pointer: coarse) {\n  #rotate { display: flex; }\n}\n</style></head><body><canvas id=\"screen\" width=\"480\" height=\"300\"></canvas><div id=\"rotate\">TURN YOUR PHONE<br>SIDEWAYS</div><script src=\"race-init.js\"></script><script src=\"util.js\"></script><script src=\"data.js\"></script><script src=\"track.js\"></script><script src=\"physics.js\"></script><script src=\"race.js\"></script><script src=\"sprites.js\"></script><script src=\"profile.js\"></script><script src=\"ghost.js\"></script><script src=\"records.js\"></script><script src=\"audio.js\"></script><script src=\"music.js\"></script><script src=\"render.js\"></script><script src=\"fx.js\"></script><script src=\"input.js\"></script><script src=\"screens.js\"></script><script src=\"replay.js\"></script><script src=\"main.js\"></script></body></html>",
+   "files": {
+    "race-init.js": "tools/probes/race-init.js",
+    "util.js": "fixtures/js/super-on-and-off-road/files/3da52ddae58db0e3.js",
+    "data.js": "fixtures/js/super-on-and-off-road/files/649209f6337699d3.js",
+    "track.js": "fixtures/js/super-on-and-off-road/files/5b3ce0345ef68940.js",
+    "physics.js": "fixtures/js/super-on-and-off-road/files/0019157124a01cba.js",
+    "race.js": "fixtures/js/super-on-and-off-road/files/3797016282d13e75.js",
+    "sprites.js": "fixtures/js/super-on-and-off-road/files/14bee01ec0d1f44a.js",
+    "profile.js": "fixtures/js/super-on-and-off-road/files/420c3ae70740c518.js",
+    "ghost.js": "fixtures/js/super-on-and-off-road/files/6a9d16f6af08fdb2.js",
+    "records.js": "fixtures/js/super-on-and-off-road/files/3d831f9dc0bd6e20.js",
+    "audio.js": "fixtures/js/super-on-and-off-road/files/c432d99429c2ccbc.js",
+    "music.js": "fixtures/js/super-on-and-off-road/files/1ec21d1d0a0ec74f.js",
+    "render.js": "fixtures/js/super-on-and-off-road/files/14de382ad8387a01.js",
+    "fx.js": "fixtures/js/super-on-and-off-road/files/7e45f91cd5029a7d.js",
+    "input.js": "fixtures/js/super-on-and-off-road/files/8d10ddeabdc5badf.js",
+    "screens.js": "fixtures/js/super-on-and-off-road/files/326b730bfd2dec91.js",
+    "replay.js": "fixtures/js/super-on-and-off-road/files/7e2ddeba07558d73.js",
+    "main.js": "fixtures/js/super-on-and-off-road/files/4a2f047a2714940f.js",
+    "press-start-2p.woff2": "fixtures/js/super-on-and-off-road/files/5bd44fee71c38c48.woff2"
+   },
+   "steps": [
+    {
+     "wait": 300
+    },
+    {
+     "eval": "__go(60)"
+    },
+    {
+     "key": "Enter"
+    },
+    {
+     "eval": "__go(185)"
+    },
+    {
+     "keydown": "ArrowUp"
+    },
+    {
+     "eval": "__go(120)"
+    },
+    {
+     "keydown": "ArrowLeft"
+    },
+    {
+     "eval": "__go(30)"
+    },
+    {
+     "keyup": "ArrowLeft"
+    },
+    {
+     "keydown": "ArrowRight"
+    },
+    {
+     "eval": "__go(30)"
+    },
+    {
+     "keyup": "ArrowRight"
+    },
+    {
+     "eval": "__go(30)"
+    }
+   ],
+   "measure": [
+    {
+     "js": "__go(1).then(__lookg)"
+    },
+    {
+     "js": "__go(60).then(__look)"
+    },
+    {
+     "js": "__go(120).then(__lookg)"
+    }
+   ]
+  },
+  {
+   "name": "real-keys-drive-wasd-brake",
+   "viewport": [
+    1280,
+    800
+   ],
+   "javascript": true,
+   "now": "2026-12-07T12:00:00Z",
+   "now_frozen": true,
+   "time_zone": "Europe/Zagreb",
+   "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Super On-and-Off Road</title><style>/* Press Start 2P by Cody \"CodeMan38\" Boisclair, SIL Open Font License 1.1 (fonts/OFL.txt) */\n@font-face {\n  font-family: \"Press Start 2P\";\n  src: url(\"press-start-2p.woff2\") format(\"woff2\");\n  font-display: swap;\n}\n\nhtml, body {\n  margin: 0;\n  height: 100%;\n  background: #000;\n  overflow: hidden;\n}\n\nbody {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n\n#screen {\n  display: block;\n  image-rendering: pixelated;\n  image-rendering: crisp-edges;\n  background: #000;\n}\n\n/* Touch: no zooming, scrolling or text selection over the game. */\nhtml, body, #screen {\n  touch-action: none;\n  user-select: none;\n  -webkit-user-select: none;\n  -webkit-tap-highlight-color: transparent;\n  overscroll-behavior: none;\n}\n\n/* The phone's name field: out of sight, but focusable so the soft keyboard\n   opens (16px so iOS doesn't zoom, selectable so iOS lets it type). */\n#name {\n  position: fixed;\n  top: 0;\n  left: 0;\n  width: 1px;\n  height: 1px;\n  padding: 0;\n  border: 0;\n  opacity: 0;\n  font-size: 16px;\n  user-select: text;\n  -webkit-user-select: text;\n}\n\n/* Phones held upright: ask for landscape. */\n#rotate {\n  display: none;\n  position: fixed;\n  inset: 0;\n  align-items: center;\n  justify-content: center;\n  text-align: center;\n  padding: 24px;\n  background: rgba(12, 14, 26, 0.92);\n  color: #ffe040;\n  font: 12px/2 \"Press Start 2P\", monospace;\n}\n\n@media (orientation: portrait) and (pointer: coarse) {\n  #rotate { display: flex; }\n}\n</style></head><body><canvas id=\"screen\" width=\"480\" height=\"300\"></canvas><div id=\"rotate\">TURN YOUR PHONE<br>SIDEWAYS</div><script src=\"race-init.js\"></script><script src=\"util.js\"></script><script src=\"data.js\"></script><script src=\"track.js\"></script><script src=\"physics.js\"></script><script src=\"race.js\"></script><script src=\"sprites.js\"></script><script src=\"profile.js\"></script><script src=\"ghost.js\"></script><script src=\"records.js\"></script><script src=\"audio.js\"></script><script src=\"music.js\"></script><script src=\"render.js\"></script><script src=\"fx.js\"></script><script src=\"input.js\"></script><script src=\"screens.js\"></script><script src=\"replay.js\"></script><script src=\"main.js\"></script></body></html>",
+   "files": {
+    "race-init.js": "tools/probes/race-init.js",
+    "util.js": "fixtures/js/super-on-and-off-road/files/3da52ddae58db0e3.js",
+    "data.js": "fixtures/js/super-on-and-off-road/files/649209f6337699d3.js",
+    "track.js": "fixtures/js/super-on-and-off-road/files/5b3ce0345ef68940.js",
+    "physics.js": "fixtures/js/super-on-and-off-road/files/0019157124a01cba.js",
+    "race.js": "fixtures/js/super-on-and-off-road/files/3797016282d13e75.js",
+    "sprites.js": "fixtures/js/super-on-and-off-road/files/14bee01ec0d1f44a.js",
+    "profile.js": "fixtures/js/super-on-and-off-road/files/420c3ae70740c518.js",
+    "ghost.js": "fixtures/js/super-on-and-off-road/files/6a9d16f6af08fdb2.js",
+    "records.js": "fixtures/js/super-on-and-off-road/files/3d831f9dc0bd6e20.js",
+    "audio.js": "fixtures/js/super-on-and-off-road/files/c432d99429c2ccbc.js",
+    "music.js": "fixtures/js/super-on-and-off-road/files/1ec21d1d0a0ec74f.js",
+    "render.js": "fixtures/js/super-on-and-off-road/files/14de382ad8387a01.js",
+    "fx.js": "fixtures/js/super-on-and-off-road/files/7e45f91cd5029a7d.js",
+    "input.js": "fixtures/js/super-on-and-off-road/files/8d10ddeabdc5badf.js",
+    "screens.js": "fixtures/js/super-on-and-off-road/files/326b730bfd2dec91.js",
+    "replay.js": "fixtures/js/super-on-and-off-road/files/7e2ddeba07558d73.js",
+    "main.js": "fixtures/js/super-on-and-off-road/files/4a2f047a2714940f.js",
+    "press-start-2p.woff2": "fixtures/js/super-on-and-off-road/files/5bd44fee71c38c48.woff2"
+   },
+   "steps": [
+    {
+     "wait": 300
+    },
+    {
+     "eval": "__go(60)"
+    },
+    {
+     "key": "Enter"
+    },
+    {
+     "eval": "__go(185)"
+    },
+    {
+     "keydown": "w"
+    },
+    {
+     "eval": "__go(120)"
+    },
+    {
+     "keydown": "a"
+    },
+    {
+     "eval": "__go(30)"
+    },
+    {
+     "keyup": "a"
+    },
+    {
+     "keyup": "w"
+    },
+    {
+     "keydown": "s"
+    },
+    {
+     "eval": "__go(60)"
+    }
+   ],
+   "measure": [
+    {
+     "js": "__go(1).then(__lookg)"
+    },
+    {
+     "js": "__go(60).then(__look)"
+    },
+    {
+     "js": "__go(60).then(__lookg)"
+    }
+   ]
+  },
+  {
+   "name": "real-keys-pause-and-quit",
+   "viewport": [
+    1280,
+    800
+   ],
+   "javascript": true,
+   "now": "2026-12-07T12:00:00Z",
+   "now_frozen": true,
+   "time_zone": "Europe/Zagreb",
+   "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Super On-and-Off Road</title><style>/* Press Start 2P by Cody \"CodeMan38\" Boisclair, SIL Open Font License 1.1 (fonts/OFL.txt) */\n@font-face {\n  font-family: \"Press Start 2P\";\n  src: url(\"press-start-2p.woff2\") format(\"woff2\");\n  font-display: swap;\n}\n\nhtml, body {\n  margin: 0;\n  height: 100%;\n  background: #000;\n  overflow: hidden;\n}\n\nbody {\n  display: flex;\n  align-items: center;\n  justify-content: center;\n}\n\n#screen {\n  display: block;\n  image-rendering: pixelated;\n  image-rendering: crisp-edges;\n  background: #000;\n}\n\n/* Touch: no zooming, scrolling or text selection over the game. */\nhtml, body, #screen {\n  touch-action: none;\n  user-select: none;\n  -webkit-user-select: none;\n  -webkit-tap-highlight-color: transparent;\n  overscroll-behavior: none;\n}\n\n/* The phone's name field: out of sight, but focusable so the soft keyboard\n   opens (16px so iOS doesn't zoom, selectable so iOS lets it type). */\n#name {\n  position: fixed;\n  top: 0;\n  left: 0;\n  width: 1px;\n  height: 1px;\n  padding: 0;\n  border: 0;\n  opacity: 0;\n  font-size: 16px;\n  user-select: text;\n  -webkit-user-select: text;\n}\n\n/* Phones held upright: ask for landscape. */\n#rotate {\n  display: none;\n  position: fixed;\n  inset: 0;\n  align-items: center;\n  justify-content: center;\n  text-align: center;\n  padding: 24px;\n  background: rgba(12, 14, 26, 0.92);\n  color: #ffe040;\n  font: 12px/2 \"Press Start 2P\", monospace;\n}\n\n@media (orientation: portrait) and (pointer: coarse) {\n  #rotate { display: flex; }\n}\n</style></head><body><canvas id=\"screen\" width=\"480\" height=\"300\"></canvas><div id=\"rotate\">TURN YOUR PHONE<br>SIDEWAYS</div><script src=\"race-init.js\"></script><script src=\"util.js\"></script><script src=\"data.js\"></script><script src=\"track.js\"></script><script src=\"physics.js\"></script><script src=\"race.js\"></script><script src=\"sprites.js\"></script><script src=\"profile.js\"></script><script src=\"ghost.js\"></script><script src=\"records.js\"></script><script src=\"audio.js\"></script><script src=\"music.js\"></script><script src=\"render.js\"></script><script src=\"fx.js\"></script><script src=\"input.js\"></script><script src=\"screens.js\"></script><script src=\"replay.js\"></script><script src=\"main.js\"></script></body></html>",
+   "files": {
+    "race-init.js": "tools/probes/race-init.js",
+    "util.js": "fixtures/js/super-on-and-off-road/files/3da52ddae58db0e3.js",
+    "data.js": "fixtures/js/super-on-and-off-road/files/649209f6337699d3.js",
+    "track.js": "fixtures/js/super-on-and-off-road/files/5b3ce0345ef68940.js",
+    "physics.js": "fixtures/js/super-on-and-off-road/files/0019157124a01cba.js",
+    "race.js": "fixtures/js/super-on-and-off-road/files/3797016282d13e75.js",
+    "sprites.js": "fixtures/js/super-on-and-off-road/files/14bee01ec0d1f44a.js",
+    "profile.js": "fixtures/js/super-on-and-off-road/files/420c3ae70740c518.js",
+    "ghost.js": "fixtures/js/super-on-and-off-road/files/6a9d16f6af08fdb2.js",
+    "records.js": "fixtures/js/super-on-and-off-road/files/3d831f9dc0bd6e20.js",
+    "audio.js": "fixtures/js/super-on-and-off-road/files/c432d99429c2ccbc.js",
+    "music.js": "fixtures/js/super-on-and-off-road/files/1ec21d1d0a0ec74f.js",
+    "render.js": "fixtures/js/super-on-and-off-road/files/14de382ad8387a01.js",
+    "fx.js": "fixtures/js/super-on-and-off-road/files/7e45f91cd5029a7d.js",
+    "input.js": "fixtures/js/super-on-and-off-road/files/8d10ddeabdc5badf.js",
+    "screens.js": "fixtures/js/super-on-and-off-road/files/326b730bfd2dec91.js",
+    "replay.js": "fixtures/js/super-on-and-off-road/files/7e2ddeba07558d73.js",
+    "main.js": "fixtures/js/super-on-and-off-road/files/4a2f047a2714940f.js",
+    "press-start-2p.woff2": "fixtures/js/super-on-and-off-road/files/5bd44fee71c38c48.woff2"
+   },
+   "steps": [
+    {
+     "wait": 300
+    },
+    {
+     "eval": "__go(60)"
+    },
+    {
+     "key": "Enter"
+    },
+    {
+     "eval": "__go(300)"
+    },
+    {
+     "key": "Escape"
+    },
+    {
+     "eval": "__go(3)"
+    }
+   ],
+   "measure": [
+    {
+     "js": "__go(1).then(__lookg)"
+    },
+    {
+     "js": "__go(60).then(__look)"
     }
    ]
   }

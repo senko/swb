@@ -5,18 +5,21 @@
 //
 // - requestAnimationFrame callbacks run only inside window.__go(), at times
 //   that are exact multiples of 1/60 s (the real frame loop never runs);
-// - performance.now() is virtual: the time of the frame plus 0.25 ms for each
-//   call within the frame (the game's 3 ms and 20 ms work slices then take 12
-//   and 80 calls, whatever the speed of the machine);
+// - performance.now() is virtual: the time of the frame plus 1 ms for each
+//   call within the frame (the game's 3 ms and 20 ms work slices then take 2
+//   and 20 steps of building, whatever the speed of the machine; the first
+//   version of the probe used 0.25 ms, 11 and 80 steps, which took swb 0.5 s
+//   a frame: M18 step 5);
 // - Math.random() is a seeded generator, crypto.randomUUID() a fixed UUID (the
 //   driver name on the title screen comes from it), localStorage is empty
 //   (settings of an earlier case), indexedDB and the Web Audio contexts do not
 //   exist (the game runs silent and with no sprite cache, as in swb);
 // - window.__go(n) runs n frames; window.__run(plan) runs a key plan; window.
 //   __state() reads the game's state.
-// The frames, keys and state reads wait on microtasks only, so a step
-// `{"eval": "__go(60)"}` is finished when the step returns, in Chromium and in
-// swb. The game's boot is the exception: it waits for
+// The frames wait on the microtasks of the frame and then on a timer task (each
+// frame is a task of its own, as in a browser; swb limits the time of a task),
+// so a step `{"eval": "__go(60)"}` is finished when the step returns (both
+// browsers wait for the promise). The game's boot waits for
 // `document.fonts.load('8px "Press Start 2P"')` (a real task, or the game's
 // 2.5 s timeout when `document.fonts` is missing). Chromium's cases are stable
 // because the probe waits for the fonts before the steps; swb must finish the
@@ -47,10 +50,10 @@
     try { Object.defineProperty(window, name, { value: undefined, configurable: true, writable: true }); } catch (e) { /* ignore */ }
   }
 
-  // A case can set window.__PERF_STEP (ms per call, default 0.25) before this
+  // A case can set window.__PERF_STEP (ms per call, default 1) before this
   // file runs: a larger step makes the game's work slices shorter, so that the
   // loading screen and the background builds last more frames.
-  performance.now = () => T0 + frames * FRAME_MS + (sub += window.__PERF_STEP || 0.25);
+  performance.now = () => T0 + frames * FRAME_MS + (sub += window.__PERF_STEP || 1);
   // No network: the game's calls (records, status, ghosts) fail at once, in a
   // microtask, so that no answer arrives between two frames at a random time.
   window.fetch = () => Promise.reject(new TypeError('Failed to fetch'));
@@ -58,6 +61,11 @@
   window.cancelAnimationFrame = id => { queue = queue.filter(e => e[0] !== id); };
 
   const drain = async () => { for (let i = 0; i < 12; i++) await 0; };
+  // Each frame is a task of its own, as in a browser: the microtasks of a frame
+  // run, then a timer task starts the next one. (swb limits the time of a task
+  // and the total of its long tasks; a loop of frames in microtasks would be
+  // one task. The game's own state does not see the difference.)
+  const nextTask = () => new Promise(resolve => setTimeout(resolve, 0));
 
   // Runs n frames. The callbacks that were queued before the frame run at its
   // time; the ones that they queue run in the next frame.
@@ -70,6 +78,7 @@
       queue = [];
       for (const [, cb] of run) cb(now);
       await drain();
+      await nextTask();
     }
     return frames;
   };
@@ -139,7 +148,32 @@
     return s;
   };
 
-  // The state and the hash (what the cases record), and with the grid.
+  // The mean RGB of each block of 20 x 20 pixels of the canvas (24 x 15
+  // blocks), rounded, 6 hex digits each, row by row: the means do not see the
+  // dither of gradients and the edge pixels of anti-aliased shapes, so a
+  // comparison with a small tolerance still finds a missing sprite or shadow.
+  window.__blocks = () => {
+    const cv = document.getElementById('screen');
+    const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+    const hex = v => (v < 16 ? '0' : '') + v.toString(16);
+    let s = '';
+    for (let by = 0; by < 15; by++) {
+      for (let bx = 0; bx < 24; bx++) {
+        let r = 0, g = 0, b = 0;
+        for (let y = by * 20; y < by * 20 + 20; y++) {
+          for (let x = bx * 20; x < bx * 20 + 20; x++) {
+            const k = (y * cv.width + x) * 4;
+            r += d[k]; g += d[k + 1]; b += d[k + 2];
+          }
+        }
+        s += hex(Math.round(r / 400)) + hex(Math.round(g / 400)) + hex(Math.round(b / 400));
+      }
+    }
+    return s;
+  };
+
+  // The state and the hash (what the cases record), and with the grid and the
+  // block means.
   window.__look = () => ({ state: window.__state(), hash: window.__hash() });
-  window.__lookg = () => ({ state: window.__state(), hash: window.__hash(), grid: window.__grid() });
+  window.__lookg = () => ({ state: window.__state(), hash: window.__hash(), grid: window.__grid(), blocks: window.__blocks() });
 })();

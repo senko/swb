@@ -3666,6 +3666,26 @@
     "px.gif": "fixtures/pages/hacker-news/files/2dfe28cbdb83f01c.gif"
    },
    "javascript": true
+  },
+  {
+   "name": "gradient-dither-opaque",
+   "html": "<!DOCTYPE html><meta charset=utf-8><canvas id=c width=32 height=32></canvas><script>\nconst cv=document.getElementById('c'),ctx=cv.getContext('2d');\n// A gradient from 100 to 101 over 1e5 px, placed so that the value at x=0 is 100+f: each 32x32 block shows the dither thresholds at that fraction (digit = value - 98 of the red channel; the green and blue channels are checked to follow it).\nconst L=1e5;\nconst blk=(fr,chan)=>{ctx.clearRect(0,0,32,32);const g=ctx.createLinearGradient(-fr*L,0,(1-fr)*L,0);g.addColorStop(0,chan==0?'rgb(100,50,200)':'rgb(100,50,200)');g.addColorStop(1,'rgb(101,51,201)');ctx.fillStyle=g;ctx.fillRect(0,0,32,32);const d=ctx.getImageData(0,0,32,32).data;const rows=[];let same=true;for(let y=0;y<32;y++){let s='';for(let x=0;x<32;x++){const i=(y*32+x)*4;s+=String(d[i]-98);if(d[i+1]-48!==d[i]-98||d[i+2]-198!==d[i]-98)same=false;if(d[i+3]!==255)same=false}rows.push(s)}return {same,rows}};\nconst out={};\nfor(let k=0;k<=64;k++) out['f'+k]=blk(k/64);\nwindow.R=out;\n</script>",
+   "measure": [
+    {
+     "js": "R"
+    }
+   ],
+   "javascript": true
+  },
+  {
+   "name": "gradient-dither-alpha-on-black",
+   "html": "<!DOCTYPE html><meta charset=utf-8><canvas id=c width=32 height=32></canvas><script>\nconst cv=document.getElementById('c'),ctx=cv.getContext('2d');\n// White with the alpha going from 100/255 to 101/255 over 1e5 px (the alpha at x=0 is (100+f)/255), drawn on opaque black: the red channel is the premultiplied value (digit = value - 98), and the alpha is read from a clear canvas (digit = value - 98).\nconst L=1e5;\nconst run=(fr,black)=>{ctx.globalCompositeOperation='copy';ctx.fillStyle=black?'#000':'rgba(0,0,0,0)';ctx.fillRect(0,0,32,32);ctx.globalCompositeOperation='source-over';const g=ctx.createLinearGradient(-fr*L,0,(1-fr)*L,0);g.addColorStop(0,'rgba(255,255,255,'+(100/255)+')');g.addColorStop(1,'rgba(255,255,255,'+(101/255)+')');ctx.fillStyle=g;ctx.fillRect(0,0,32,32);const d=ctx.getImageData(0,0,32,32).data;const rows=[];for(let y=0;y<8;y++){let s='';for(let x=0;x<8;x++){s+=String(d[(y*32+x)*4+(black?0:3)]-98)}rows.push(s)}return rows};\nconst out={};\nfor(const k of [0,8,16,24,32,40,48,56,64]){out['black'+k]=run(k/64,true);out['clear'+k]=run(k/64,false)}\nwindow.R=out;\n</script>",
+   "measure": [
+    {
+     "js": "R"
+    }
+   ],
+   "javascript": true
   }
  ]
 }

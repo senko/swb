@@ -1,5 +1,5 @@
 //! Canvas 2D (M18, ADR 0051): the cases of the Chromium probe
-//! `tools/probes/canvas-2d.json` (106 cases) with the answers of Chromium 148
+//! `tools/probes/canvas-2d.json` (108 cases) with the answers of Chromium 148
 //! (`tests/data/canvas-2d.json`; three runs agree byte for byte).
 //!
 //! Each case page runs in swb with scripts on in its viewport; the rows run
@@ -8,9 +8,8 @@
 //! - `js`: the case's result object `R`, compared key by key; numbers
 //!   within [`NUMBER_TOLERANCE`]; the pixel lists of the probe's `D()`
 //!   (`ff0000ff*3 00000000`) exactly, or per channel within the tolerance of
-//!   [`LIST_TOLERANCES`] for the keys of fills under a rotation, of curves
-//!   and of gradients (the rasterizer of Chromium and the dither of its
-//!   gradients: ADR 0051 section 10);
+//!   [`LIST_TOLERANCES`] for the keys of fills under a rotation and of curves
+//!   (the rasterizer of Chromium: ADR 0051 section 10);
 //! - `boxes`: the border box of the canvas within [`BOX_TOLERANCE`];
 //! - `pixels`: the screenshot under the canvas, each channel within
 //!   [`PIXEL_TOLERANCE`].
@@ -46,11 +45,6 @@ const BOX_TOLERANCE: f64 = 0.5;
 /// a canvas with `image-rendering: auto` is bilinear in both browsers, with
 /// their own rounding.
 const PIXEL_TOLERANCE: i32 = 2;
-
-/// The tolerance of the pixel lists of a gradient with alpha or in a row:
-/// Chromium dithers its gradients (measured: up to 2 per premultiplied
-/// channel; 1 for most keys).
-const DITHER: i32 = 2;
 
 /// Pixel lists of `js` rows compared per premultiplied channel: (case, key,
 /// largest difference). The values are the largest differences that the
@@ -107,11 +101,6 @@ const LIST_TOLERANCES: &[(&str, &str, i32)] = &[
     ("path-lines-and-close", "star_evenodd", 15),
     ("path-lines-and-close", "star_nonzero", 8),
     ("path-lines-and-close", "triangle_frac", 6),
-    ("gradient-linear-rows", "game_fx_stops", DITHER),
-    ("gradient-linear-rows", "translucent_both", DITHER),
-    ("gradient-linear-rows", "transparent_black_end", DITHER),
-    ("gradient-linear-rows", "transparent_white_end", DITHER),
-    ("gradient-linear-rows", "*", 1),
     // A circle of radius 6 on which a gradient is drawn: the 60 is the
     // circle's polygon (pixel (4, 12): alpha 188 against Chromium's 248),
     // not the gradient.
@@ -121,13 +110,6 @@ const LIST_TOLERANCES: &[(&str, &str, i32)] = &[
         "rotate_game_form",
         21,
     ),
-    ("gradient-linear-directions-and-transform", "*", 1),
-    ("gradient-radial", "game_glow", DITHER),
-    ("gradient-radial", "game_sun_offcenter", DITHER),
-    ("gradient-radial", "translucent_to_clear", DITHER),
-    ("gradient-radial", "*", 1),
-    ("gradient-errors-and-api", "*", 1),
-    ("composite-fillrect-translucent-on-gradient-bg", "*", 1),
     ("transform-fill-rect", "rotate45", 25),
     ("transform-fill-rect", "rotate_neg30", 28),
     ("transform-fill-rect", "setTransform_skew_y", 4),
@@ -141,7 +123,6 @@ const LIST_TOLERANCES: &[(&str, &str, i32)] = &[
     // a compression by `maxWidth` and under a gradient is one level off in
     // some pixels (swb's glyph rasterizer and Chromium's FreeType round the
     // half coverage the other way: 127 and 128; the gradient is dithered).
-    ("text-fill-state-and-edge-cases", "gradient", DITHER),
     ("text-fill-state-and-edge-cases", "maxwidth_narrow", 1),
     ("text-fill-state-and-edge-cases", "translate_frac", 1),
 ];
@@ -560,56 +541,6 @@ fn same(got: &Value, want: &Value, list_tolerance: i32) -> bool {
     }
 }
 
-/// The case whose keys hold the hash of a bitmap with dithered gradients, a
-/// row of it and four pixels: the hash differs from Chromium's, so the row
-/// and the pixels are compared within [`DITHER`] without it.
-const LAYERS: &str = "drawimage-large-layers-like-the-game";
-
-/// Pixels as `[r, g, b, a]`.
-type Pixels = Vec<[i32; 4]>;
-
-/// The row and the pixels of a key of [`LAYERS`] without the hash: the
-/// row's pixels (without a last word that the probe's `slice(0, 400)` cut)
-/// and the four pixels after the `|`.
-fn layer_pixels(value: &Value) -> Option<(Pixels, Pixels)> {
-    let text = value.as_str()?;
-    let (_, rest) = text.split_once(' ')?;
-    let (row, points) = rest.split_once(" | ")?;
-    let whole: Vec<&str> = row
-        .split(' ')
-        .filter(|w| w.len() == 8 || w.contains('*'))
-        .collect();
-    Some((expand(&whole.join(" "))?, expand(points)?))
-}
-
-/// True if the row and pixels of a key of [`LAYERS`] are within the dither
-/// (the row compared over the pixels that both strings hold).
-fn layers_same(got: &Value, want: &Value) -> bool {
-    let (Some((row, points)), Some((want_row, want_points))) =
-        (layer_pixels(got), layer_pixels(want))
-    else {
-        return false;
-    };
-    let near = |a: &[i32; 4], b: &[i32; 4]| {
-        let premultiplied = |p: &[i32; 4]| {
-            [
-                p[0] * p[3] / 255,
-                p[1] * p[3] / 255,
-                p[2] * p[3] / 255,
-                p[3],
-            ]
-        };
-        premultiplied(a)
-            .iter()
-            .zip(premultiplied(b))
-            .all(|(u, v)| (u - v).abs() <= DITHER)
-    };
-    points.len() == want_points.len()
-        && row.len().min(want_row.len()) >= 40
-        && row.iter().zip(&want_row).all(|(a, b)| near(a, b))
-        && points.iter().zip(&want_points).all(|(a, b)| near(a, b))
-}
-
 /// The departure of `key` of `case` (or of the whole case), if listed.
 fn departure(case: &str, key: &str) -> Option<usize> {
     DEPARTURES
@@ -664,11 +595,7 @@ fn js_row(name: &str, row: usize, got: &Value, want: &Value, out: &mut Outcome) 
             tolerance
         };
         let g = got.get(key).unwrap_or(&Value::Null);
-        let differs = if name == LAYERS {
-            !layers_same(g, value)
-        } else {
-            !same(g, value, tolerance)
-        };
+        let differs = !same(g, value, tolerance);
         note(out, departure(name, key), differs, || {
             format!("{name} #{row} js R.{key}: swb {g}, Chromium {value}")
         });

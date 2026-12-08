@@ -191,6 +191,42 @@ fn canceled_keydown_has_no_default_action() {
     });
 }
 
+/// The `keydown` and `keyup` steps (`input.keyDown`, `input.keyUp`, M18
+/// step 5): a held key gets its `keydown` (and `keypress` for a character)
+/// at once and its `keyup` only at the release, also while another key is
+/// pressed and released and while the page runs; an unknown key name is an
+/// error.
+#[test]
+fn held_keys_are_released_only_by_keyup() {
+    on_page_thread(|| {
+        let site = Site::new("held-keys");
+        let html = format!(
+            "{BODY}<script>\
+             var log = [];\
+             for (const type of ['keydown', 'keypress', 'keyup']) {{\
+               document.addEventListener(type, function (e) {{ log.push(e.type + ' ' + e.code); }});\
+             }}\
+             </script>"
+        );
+        let mut page = page_of(&site, &html);
+        run_steps(
+            &mut page,
+            &steps(
+                r#"[{"keydown":"w"},{"wait":100},{"keydown":"ArrowLeft"},{"keyup":"ArrowLeft"}]"#,
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            value(&mut page, "log.join('|')"),
+            "keydown KeyW|keypress KeyW|keydown ArrowLeft|keyup ArrowLeft"
+        );
+        run_steps(&mut page, &steps(r#"[{"keyup":"w"}]"#)).unwrap();
+        assert_eq!(value(&mut page, "log.slice(4).join('|')"), "keyup KeyW");
+        let error = run_steps(&mut page, &steps(r#"[{"keydown":"NoSuchKey"}]"#)).unwrap_err();
+        assert!(error.contains("NoSuchKey"), "{error}");
+    });
+}
+
 /// A canceled `click` on a link does not navigate; an uncanceled one does.
 /// A canceled `mousedown` does not focus and does not start a selection.
 #[test]

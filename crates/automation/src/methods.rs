@@ -151,6 +151,8 @@ pub(crate) fn execute(page: &mut Page, method: &str, params: Value) -> Outcome {
         "input.mouseDown" => mouse_down(page, params),
         "input.mouseUp" => mouse_up(page, params),
         "input.key" => key(page, params),
+        "input.keyDown" => key_hold(page, params, true),
+        "input.keyUp" => key_hold(page, params, false),
         "input.type" => type_text(page, params),
         "selection.get" => Ok(json!({ "text": page.selected_text() })),
         "selection.selectAll" => Ok(json!({ "changed": page.select_all() })),
@@ -982,4 +984,21 @@ fn key(page: &mut Page, params: Value) -> MethodResult {
     let handled = page.key_down(&key, modifiers);
     page.key_up(&key, modifiers);
     Ok(json!({ "handled": handled }))
+}
+
+/// `input.keyDown` and `input.keyUp`: only the press or only the release
+/// of a key (Playwright's `keyboard.down` and `keyboard.up`), so that a
+/// key can stay held while the page runs (a game that steers while a key is
+/// down).
+fn key_hold(page: &mut Page, params: Value, down: bool) -> MethodResult {
+    let p: KeyParams = parse(params)?;
+    let key = Key::from_dom(&p.key)
+        .ok_or_else(|| RpcError::invalid_params(format!("unknown key {}", p.key)))?;
+    let modifiers = modifiers(&p.modifiers)?;
+    if down {
+        Ok(json!({ "handled": page.key_down(&key, modifiers) }))
+    } else {
+        page.key_up(&key, modifiers);
+        Ok(json!({}))
+    }
 }

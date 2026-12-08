@@ -9745,6 +9745,61 @@ API is in the step's notes, `out/m18-patches/notes/step1-notes.md`):
   fonts, 10,000 fonts, `document.fonts.load` in a loop, a huge `toDataURL`),
   each within 2.5 s.
 
+#### Step 5 results (2026-12-08; ADR 0051 section 14; test `crates/automation/tests/race_game.rs`)
+
+The first implementer stopped at the weekly usage limit; a second one
+continued from its patch.
+
+- The game's 54 cases of `race-game.json` (5 new: `real-keys-*`, with keys
+  through swb's own input path, the new automation steps `keydown` and
+  `keyup`) run in `swb-automation` against Chromium's answers (recorded
+  again, three equal runs, after the case changes): the game's state is
+  exact in all 54 cases (works items 1 to 4: loading, title, menus, a race
+  from the menu, the demo race at fixed times, driving with the arrow keys
+  and WASD; item 6: the pixel font). 3 cases are equal in full; in the
+  others only the edges of curves differ (about 440 of 144,000 pixels a
+  frame: car shadows and wheels, Chromium's anti-aliasing of arcs and
+  ellipses): at most 4 levels at the 540 grid points and 1 level in the
+  block means, listed per case in `DEPARTURES`.
+- The common difference before (about 11,000 pixels a frame, up to 7
+  levels, already on the title screen) was Chromium's gradient dither. The
+  game's light and shade layers are gradients, and the game quantizes them
+  in steps of 5 or 6 levels, so one level became up to 7. Measured with two
+  new probe cases (`gradient-dither-*`): an ordered 8 x 8 pattern of 64
+  thresholds on the premultiplied color channels, the alpha not dithered,
+  the offset cut to the source alpha and blended in float with one
+  rounding. Every gradient key of `canvas-2d.json` is now exact (108
+  cases), and the gradient tolerances of `canvas_2d.rs` are removed.
+- The differences of the game's state in the first run (`demo-t75-finish`,
+  `demo-track-3`, `demo-track-4`, `menu-track-row-switch`,
+  `race-page-pixels`) were the 5 s task limit of scripts, reached when the
+  test ran 6 cases at once: the boot is one task of about 3 s in the
+  release build. The test runs at most 3 cases at once
+  (`SWB_RACE_WORKERS`) and runs a case again (3 times at most) only when
+  an error answer or a console error shows a limit; `menu-track-row-switch`
+  keeps its first two track switches (the later ones are tasks of 4 to
+  5 s). `demo-t75-finish` (`?t=75`: 75 s of the race at the boot, in one
+  task) and `demo-track-4` (a track build in one task) take 3.9 and 4.0 s in
+  release and more than 5 s in the test profile: an `#[ignore]` test runs
+  them in the release build (`cargo test --release -p swb-automation --test
+  race_game -- --ignored`; both pass). `just check` does not run it; the
+  exit test of step 7 does.
+- Cost: no hot spot in swb's own code. The boot is the interpreter (94 % of
+  the instructions; one task of 2.9 s in release after the font load);
+  a steady race frame is 71 % interpreter, 22 % Canvas 2D, 4 % allocator,
+  1 % bindings. The interpreter is not tuned for the game (owner). The test
+  takes about 6 minutes.
+- `compare --js super-on-and-off-road`: geometry, size and relative
+  1.0000, pixels 0.5145: under `--virtual-time` `performance.now()` does
+  not advance inside a task, so the game's loading loops, which build
+  sprites "until 3 ms have passed", run all builds in one callback, reach
+  the 5 s limit, and the screenshot shows the loading. In real time the
+  callbacks take 1.0 and 2.2 s, with no warning (backlog).
+- Review: no must-fix. Fixed: the case count in `testing.md`, a test of
+  the `keydown` and `keyup` steps (`held_keys_are_released_only_by_keyup`),
+  retries only on error answers, the `repeat` of a second `keyDown`
+  documented, long comment lines.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -9819,6 +9874,31 @@ API is in the step's notes, `out/m18-patches/notes/step1-notes.md`):
 - Tests (M18 step 2a): `common/probe_rows.rs` `pixels_row` rounds the corner
   of an area half away from zero, the probe tool (Python) half to even;
   `canvas_2d.rs` rounds before the call; the helper should round as the tool.
+- Virtual time (M18 step 5): under `--virtual-time` (`compare`, `snapshot`,
+  headless tests) `performance.now()` does not advance inside a task, so a
+  page loop that runs "until N ms have passed" never ends its slice and runs
+  until the 5 s task limit (the racing game's sprite builds: `compare --js
+  super-on-and-off-road` pixels 0.5145, the loading in the screenshot).
+  Proposal: advance the virtual `performance.now()` by a small step per
+  call, as the probe's init script does in both browsers; check that the
+  other targets keep their scores.
+- Canvas 2D gradient dither (M18 step 5): the pattern is anchored at the
+  canvas's device pixel (0, 0) and measured only for fills at the origin;
+  a fill at an offset that is not a multiple of 8, with `globalAlpha` or
+  under a transform has no probe case (add one, for example `fillRect` at
+  3, 5 with `globalAlpha` 0.5). The operations other than `source-over`,
+  `lighter`, `multiply`, `screen` and `destination-out` blend the dithered
+  bytes (not measured).
+- The racing game's test (M18 step 5): `race_game.rs` takes about 6
+  minutes of `just check` (each case boots the game: 3 s of interpreter in
+  release, more in the test profile); near-duplicate cases (`demo-t1`,
+  `demo-t2`, `demo-t5`, the three `loading-*` cases, some `drive-*`
+  variants) could go. Its single game tasks of 1 to 5 s are near the 5 s
+  limit, so the test is load-sensitive (it retries a case that reached a
+  limit). `demo-t75-finish` and `demo-track-4` run only in the ignored
+  release test.
+- Automation (M18 step 5): `input.keyDown` of a key that is already held
+  sends `keydown` without `repeat` (Playwright sets it).
 
 ## Backlog from M17
 
