@@ -4,6 +4,21 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-08: M18 step 7, the exit test
+
+- The tools' runs: the other targets keep their M17 scores with JavaScript
+  on and off; the canvas hostile cases pass; the game's slow cases pass in
+  the release build.
+- The exit test `m18_exit.rs` maps each works item to its tests and runs;
+  no item is missed; items 1 to 6 and 8 have listed departures (curve
+  edges, the GUI's 40 frames per second, glyph coverage at fractional
+  positions, system fonts).
+- Learned: Ars Technica's JS-on pixel score swings between two values from
+  run to run (a random A/B headline); a hostile case's memory grew with
+  the same code (the machine changed), so a regression check needs the old
+  binary on today's machine, not only the old number.
+- Next: the owner plays the game; then the M18 maintenance.
+
 ## 2026-12-08: M18 step 6, the racing game in the GUI
 
 - The game runs in the window and can be played with the keyboard: 40

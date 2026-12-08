@@ -42,7 +42,7 @@ const SWB_VALUES: &[(&str, usize, &str, &str, &str)] = &[
         0,
         "",
         r#""error: TypeError: x.measureText is not a function""#,
-        "the query calls measureText and toDataURL, which are not in M18 step 2a (ADR 0051: measureText and toDataURL are not in M18); the prototype of the canvas element has only getContext (no captureStream, toBlob, toDataURL, transferControlToOffscreen); the 2D context itself is tested in crates/engine/tests/canvas_2d.rs",
+        "the query calls measureText first, which swb does not have (ADR 0051: not in M18; M19 needs it); toDataURL exists since M18 step 4, captureStream, toBlob and transferControlToOffscreen do not; the 2D context itself is tested in crates/engine/tests/canvas_2d.rs",
     ),
     (
         "offscreen-canvas-and-image-bitmap",

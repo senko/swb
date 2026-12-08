@@ -137,6 +137,9 @@ def color_mix_nested_1000_deep() -> Page:
     "`currentcolor`): the table of mixed colors holds each once, and a script logs "
     '`mixes ok` (ADR 0038 section "7b")',
     time_limit_s=30,
+    # 1022 MiB in M17 step 4a, 1033 MiB with the same code (d50b6a1) on 2026-12-08: the
+    # machine's environment changed, not swb; the default limit of 1024 MiB was too tight.
+    rss_limit_mib=1100,
     expect_log="mixes ok",
     swb_args=JS,
 )

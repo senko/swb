@@ -51,3 +51,41 @@ fn fixture_geometry_scores_do_not_regress() {
         failures.join("\n")
     );
 }
+
+/// M18 works item 7: the racing game's page with JavaScript off (the black canvas) renders as
+/// Chromium's screenshot of the fixture, pixel by pixel (the tool's score is 1.0000; the
+/// channels may differ by 2 at most).
+#[test]
+fn the_racing_game_without_javascript_is_chromiums_screenshot() {
+    let mut page = common::load_fixture(
+        "super-on-and-off-road",
+        false,
+        Size::new(1280.0, 800.0),
+        |_| {},
+    )
+    .expect("the committed fixture of the racing game");
+    common::settle(&mut page);
+    let got = common::render_viewport(&mut page);
+    let want = swb_engine::Pixmap::decode_png(
+        &std::fs::read(
+            common::repo_root()
+                .join("fixtures/pages/super-on-and-off-road/reference/screenshot.png"),
+        )
+        .expect("the reference screenshot"),
+    )
+    .expect("a valid PNG");
+    assert_eq!((got.width(), got.height()), (want.width(), want.height()));
+    let mut different = 0;
+    for y in 0..got.height() {
+        for x in 0..got.width() {
+            let (a, b) = (common::rgb(&got, x, y), common::rgb(&want, x, y));
+            if a.0.abs_diff(b.0) > 2 || a.1.abs_diff(b.1) > 2 || a.2.abs_diff(b.2) > 2 {
+                different += 1;
+            }
+        }
+    }
+    assert_eq!(
+        different, 0,
+        "pixels that differ from Chromium's by more than 2"
+    );
+}

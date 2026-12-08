@@ -637,8 +637,8 @@ measured (the cases `path-*`, `gradient-*`, `composite-clip-and-restrict-to-sour
   angles, the own canvas as source, the unbounded operations, `globalAlpha`,
   the row copy against the sampled draw, the origin-clean flag, the work budget,
   a 1 x 1 source scaled to a huge destination).
-- `crates/engine/tests/canvas_2d.rs`: the 106 cases of the probe file with
-  Chromium's answers, key by key, with the departures by step and reason
+- `crates/engine/tests/canvas_2d.rs`: the cases of the probe file (106 at step
+  4, 108 since step 5) with Chromium's answers, key by key, with the departures by step and reason
   (a departure that is equal now fails the test). The case `drawimage-taint`
   (step 2b) checks the origin-clean flag and the broken image against
   Chromium.
@@ -652,9 +652,9 @@ measured (the cases `path-*`, `gradient-*`, `composite-clip-and-restrict-to-sour
   (the sweep, the cutting of circles), `raster.rs` (coverage values, the
   rectangle shortcut against the sub-scanlines, the point test) and
   `gradient.rs` (interpolation, stops, degenerate shapes, the radial rule, the
-  conic one); the 106 cases of `canvas_2d.rs` with a tolerance per key
-  (`LIST_TOLERANCES`: the measured maxima; curves up to 81, gradients 1 or
-  2).
+  conic one); the cases of `canvas_2d.rs` with a tolerance per key
+  (`LIST_TOLERANCES`: the measured maxima; curves up to 81; gradients 1 or 2
+  until step 5, exact since the dither).
 - Step 4: unit tests in `text/tests.rs` (the alignment, `start` and `end` by
   direction, the baselines, the rounding of y and the quarter pixels of x,
   `maxWidth`, bad numbers and empty text, the transform, alpha and clip, the
@@ -662,7 +662,7 @@ measured (the cases `path-*`, `gradient-*`, `composite-clip-and-restrict-to-sour
   `png.rs` (the CRC, the PNG decoded to the pixels, no bitmap, the work),
   `style/src/cssom/canvas_font.rs` (27 font strings with their
   serialization, relative sizes), `crates/text/tests/web_fonts.rs` (the faces
-  that a query finds and the states); `canvas_2d.rs` runs all 106 cases (the 8 of
+  that a query finds and the states); `canvas_2d.rs` runs all cases (the 8 of
   `font-*` and `text-*` too; the departures are listed there with their
   reasons); `crates/engine/tests/canvas_text.rs` (a missing font file, the
   status, `ready`, text that starts a load, the set's methods, `toDataURL`,
@@ -870,6 +870,34 @@ Chromium 148 headless, muted, `animation-cpu super-on-and-off-road --js
 The main thread is saturated: of 0.52 s of busy time, 0.40 s is the pump (the
 game's script, the interpreter) and 0.11 s the redraws. The game's fixed step
 (1/60 s) runs at the frame rate that this allows. No tuning was done (owner decision).
+
+### 16. The exit test (step 7)
+
+`crates/engine/tests/m18_exit.rs` (pattern: `m17_exit.rs`) has a module per works
+item with its map and guards that every named test, probe case, answer and hostile
+case exists. Step 7a ran the tools (release build, main at ceee9a34); the numbers
+are in the modules and in the roadmap ("Step 7 results"). One test was added:
+`fixture_scores.rs` `the_racing_game_without_javascript_is_chromiums_screenshot`
+(item 7: the tool's pixel score of 1.0000 had no Rust test).
+
+Verdicts:
+
+| Item | Verdict |
+|---|---|
+| 1 Loading and title | Met with departures: curve edges in the canvas (at most 2 levels at grid points); the tool's pixel score of the JS-on page is 0.5145 under `--virtual-time` (the game's "until 3 ms" loops reach the 5 s limit: backlog "Virtual time"); Chromium's console on the game is not recorded. |
+| 2 Menus | Met with departures: the state is exact in all cases; curve edges; `menu-track-row-switch` compares the first two track switches only. |
+| 3 The race | Met with departures: the state is exact; about 440 of 144,000 pixels a frame differ (shadows and wheels), at most 3 levels at the grid points (4 in some menu and real-key cases); two cases run only in the ignored release test (24.5 s, passed). |
+| 4 Driving | Met with departures: the state is exact in all 18 cases, with synthetic and real keys; curve edges; no fixed sequence drives a full lap. |
+| 5 The GUI | Met with departures: the game runs and is played with the keyboard, the canvas is scaled crisp (nearest), no layout in a frame; 39.9 frames per second and 96 % of a core against Chromium's 60 and 30.5 % (no number was required; the interpreter is not tuned); at 10 sample points of the scale probes (scales 3.5 and 481/480, not the game's 2.5) a device pixel on a source pixel edge shows the other source pixel in Chromium. The owner plays at the end. |
+| 6 The pixel font | Met with departures: the pixel font at whole-pixel positions and `document.fonts` equal Chromium's byte for byte; at fractional positions and under a `maxWidth` compression the glyph coverage is one level off in some pixels (127 against 128); the system fonts differ (hinting, `top` baseline), also in the fallback before the load; no `measureText`. |
+| 7 JavaScript off | Met: geometry, size, relative and pixels 1.0000; every pixel of the screenshot within 2 levels (test). |
+| 8 Canvas 2D beyond the game | Met with the listed departures of "Departures (backlog)" (small circles, rotated edges, one `color-dodge` cell, image alpha, system fonts, missing strokes, `measureText`, `createPattern`, `Path2D`). |
+| 9 Hostile pages, other targets, no script error | Met with open points: all 29 canvas cases ok (max 5.07 s, 390 MiB); the other targets equal M17 with JavaScript on and off, except `js-ars-technica` pixels 0.9980 to 0.9990 (its random A/B variant, not M18); `CANVAS_GAP_ERRORS` is empty. Open: the console of the other targets was not compared with Chromium's or M17's. |
+
+Not part of the checks: a hostile case `color-mix-200000-distinct-colors` went over
+its memory limit by 1 % in step 7a (1,035 of 1,024 MiB). The same code as at the end of
+M17 (d50b6a1) now measures 1,033 MiB on this machine (1,022 MiB in M17 step 4a), so M18
+did not cause it; the case's limit is 1,100 MiB now.
 
 ### Departures (backlog)
 

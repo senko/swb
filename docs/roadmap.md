@@ -9842,6 +9842,47 @@ continued from its patch.
 - Review: no must-fix; the focus, synthetic presses and the crisp scaling
   test came from it, with five nits.
 
+#### Step 7 results (2026-12-08; ADR 0051 section 16; test `crates/engine/tests/m18_exit.rs`)
+
+- 7a (`measurer`, release build, main at ceee9a34; runs in `out/m18-s7a/`):
+  with JavaScript off all 11 targets equal M17 step 4a, and the game's page
+  is 1.0000 in all four scores (item 7: the black canvas). With JavaScript
+  on all targets equal M17 except `js-ars-technica`, whose pixels are
+  0.9990 or 0.9980 from run to run: its A/B headline test picks a variant
+  with `Math.random()` (four runs of the same build alternated; known,
+  not M18); the game's page: geometry 1.0000, pixels 0.5145 (the
+  virtual-time problem of the backlog). The player pages with the media
+  build equal M17. Hostile set (712 cases): 677 ok, the known failure
+  `nest-div-100000`, 33 skipped (media), and
+  `color-mix-200000-distinct-colors` over its memory limit (1,035 of
+  1,024 MiB): the code of the end of M17 (d50b6a1) measures 1,033 MiB on
+  this machine now (1,022 MiB in M17), so M18 did not cause it; its limit
+  is 1,100 MiB now. All 29 canvas cases ok (at most 5.07 s). The release
+  test of the two slow game cases passed (24.5 s).
+- 7b (`implementer`): the exit test, a module per works item with its map
+  (tests, probe cases, runs, hostile cases, what no test checks) and guards:
+  every named test exists (the release test as `#[ignore]`, its cases equal
+  to `EXCLUDED`), each of the 54 cases of `race-game.json` has Chromium's
+  answer and an item, each of the 108 cases of `canvas-2d.json` too, the
+  28 cases of `hostile_cases/canvas.py` are item 9's list and each of the
+  six kinds of item 9 names its cases, `CANVAS_GAP_ERRORS` is empty, the
+  game's JS-off score row is 1.0. New gap test: `fixture_scores.rs`
+  `the_racing_game_without_javascript_is_chromiums_screenshot` (every pixel
+  of the JS-off page within 2 levels of Chromium's screenshot).
+- Verdicts: items 1 to 6 and 8 met with listed departures (the edges of
+  curves in the canvas; 40 against 60 frames per second and 96 % against
+  30.5 % of a core in the GUI; glyph coverage one level off at fractional
+  positions and the system fonts; ten sample points on source pixel edges
+  at scales the game does not use; the listed Canvas 2D departures), 7
+  met, 9 met with an open point: swb's console on the other targets is not
+  compared with Chromium's (the tools record none for Chromium). No item
+  is missed.
+- Review: no must-fix; fixed: the guard of `EXCLUDED` counted only entries
+  on several lines, the departures of items 5 and 6 named in full, the
+  Ars Technica test's need of the local fixture stated, counts and
+  wording.
+- Next: the owner plays the game in the GUI; then the M18 maintenance.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
