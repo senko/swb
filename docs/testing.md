@@ -1292,6 +1292,16 @@ temporary directory, loaded by navigation.
   `{"published name": "source path"}`; a relative source path is relative
   to the repository root (for example the fonts of `@font-face` rules:
   `tools/probes/web-fonts.json`).
+- `html_file` and `html_replace` (file and case, optional; M19 step 1b): the
+  document of the cases that have no `html`: the text of the file (a path
+  relative to the repository root) with the edits applied, each `[old, new]`
+  of `html_replace` with `old` occurring exactly once (else an error). A case's
+  `html_file` replaces the file's, and its edits follow the file's; `html` and
+  `html_file` in one case are an error. For a page of hundreds of KB that many
+  cases share: `tools/probes/rts-game.json` loads the strategy game's fixture
+  page, replaces its web font links by `@font-face` rules of the fixture's local
+  files and inserts the init script after `<body>`; the case file does not hold
+  the page 34 times.
 - `time_zone` (file and case, optional): the IANA name of the time zone of
   the page (`"Europe/Berlin"`), for the results of `Date`. Without it the
   page has the machine's zone, so a case that shows `Date` results must
@@ -1831,7 +1841,11 @@ N]` measures the CPU time of the Chromium processes (CDP
 `SystemInfo.getProcessInfo`, by process type, as a share of one core) over
 `N` seconds (default 10) after a 2 s wait, for the synthetic pages
 `idle`, `spinner` (the player's buffering spinner) and `marquee` (the
-page's) or for a fixture scrolled to `Y`.
+page's) or for a fixture scrolled to `Y`. `--steps FILE` (M19 step 1b) runs
+a JSON list of probe steps after the load (a game that must be started:
+`tools/probes/rts-cpu-steps.json`), and `--chromium-arg=ARG` (repeatable) adds a
+flag to Chromium's command line (`--chromium-arg=--js-flags=--jitless`); the
+result lists the flags.
 
 ### Probe SVG text, dashes and SMIL (M17 step 1)
 
@@ -2169,6 +2183,248 @@ a `file:` page with the font in `files` (the case page serves them). More tests:
 `canvas-text-*`, `canvas-fonts-load-in-a-loop` and `canvas-to-data-url-huge`. The AWS WAF script of Ars Technica
 runs without a console error (`CANVAS_GAP_ERRORS` in `ars_technica.rs` is empty; it needs `strokeText` and
 `stroke`, which draw nothing).
+
+### Probe strokes and the strategy game's interface (M19 step 1a)
+
+Target 13, the strategy game "Fogbound Frontier"
+(senko.net/vibecode-bench/2026/rts-opus-5.5.html), is one HTML file with one
+inline script, an HTML interface and two canvases. M19 step 1a implemented
+nothing: it made the fixtures and recorded what Chromium 148 does for the
+three things that steps 2 and 3 build (Canvas 2D strokes, CSS
+`radial-gradient()`, the `ch` unit). The JSON files are the source of the
+cases (scratch scripts wrote them once and are not kept); edit them by hand.
+
+Fixtures (the page is the owner's own, ground rules 2026-12-04; both are
+committed, `.gitignore` names `fixtures/js/senko-rts`; fonts in
+`THIRD_PARTY_NOTICES.md`):
+
+- `fixtures/pages/senko-rts` (JavaScript off; 6 responses, 0.63 MB with the
+  reference): the page, the Google Fonts style sheet and four WOFF2 files
+  (Alegreya Sans 400, 700 and 800, IM Fell English SC). A row in
+  `fixtures/scores.json`: geometry 0.9827, pixels 0.9655 (the overlay's
+  `radial-gradient()` and the `ch` boxes, see below).
+- `fixtures/js/senko-rts` (JavaScript on; 7 responses, 0.34 MB): the same plus
+  Alegreya Sans 500. Captured with `just capture --js --force --no-writes
+  --steps tools/probes/rts-capture-steps.json
+  https://senko.net/vibecode-bench/2026/rts-opus-5.5.html senko-rts`: the
+  steps wait on the title screen, open and close the help screen, start the
+  game, wait 6 s, and load the five faces with `document.fonts.load` (the
+  weight 500 is not used by the page; the capture loads it on request, so
+  that the fixture holds every weight that the style sheet offers).
+  `reference --js senko-rts` writes `out/js-reference/senko-rts/`.
+
+| File (cases) | What it measures |
+|---|---|
+| `tools/probes/canvas-strokes.json` (29) | Canvas 2D strokes, 1,371 keys, each a whole small canvas (16 x 16 to 80 x 72) read with `getImageData` as the run-length coded `rrggbbaa` words of `canvas-2d.json` (`D`, `A`, `H`), made by `S(w, h, fn, bg, color)` (a new canvas, an optional opaque background, a stroke colour, the drawing). Cases: `stroke-state-defaults` (the getters' defaults, 23 `lineWidth`, 14 `miterLimit`, 13 `lineDashOffset`, 13 `lineCap` and 10 `lineJoin` values with the value that stays, 32 `setLineDash` arguments, `save`/`restore`, the reset by `width`, `height` and `reset()`), `stroke-style-getter`, `stroke-line-horizontal`, `-vertical`, `-diagonal`, `-shallow` (widths 0.5 to 16 at whole and half coordinates, reversed, fractional ends), `stroke-caps` (3 caps x widths 1, 3, 9, 16 x 5 placements), `stroke-joins-miter`, `-round`, `-bevel` (angles 170, 90, 45, 15, 5 degrees, widths 2, 6, 10, miter limits 10, 1, 2, a rotated wedge, half-pixel vertex), `stroke-miter-cutoff` (limits 1 to 100 with the angle in steps of 0.25 degrees around `2 asin(1 / limit)`: the x of the tip and the pixel count), `stroke-subpaths` (open and closed, `closePath`, several subpaths, self-crossing and overlapping paths with a translucent colour, the path after `stroke()`), `stroke-zero-length` (16 kinds of empty subpaths x 3 caps x widths 1, 4, 9 x whole and half position), `stroke-rect` (17 rectangles x 5 widths, negative and zero sizes, joins and caps, the path after `strokeRect`, dashes, non-finite arguments), `stroke-arcs` (radii 9 to 30, widths 0.6 to 9), `stroke-ellipses` (the selection ellipse `ry = 0.48 rx`), `stroke-curves` (the game's `rrect` by `arcTo`, quadratic and cubic curves), `stroke-dash-patterns`, `-offset`, `-shapes`, `-degenerate`, `stroke-transforms` (`scale(2, 2)`, `(2, 1)`, `(1, 0.48)`, `(-1, 1)`, `rotate`, skew, singular matrices, the transform at path time against stroke time), `stroke-hairlines` (widths 0.01 to 1.5 on lines, circles and polygons, the threshold at a device width of 1 for lines under `scale(2, 1)` and others), `stroke-styles` (alpha, `globalAlpha`, linear and radial gradients), `stroke-opaque` (strokes on white, brown and green), `stroke-vs-fill` (a stroke and the fill of its outline, with a `same` flag), `stroke-clip-composite` (clips, 15 composite operations, shadows) and `stroke-extremes` (huge and tiny widths, dashes, miter limits and coordinates, paths of 100,000 segments: the number of covered pixels and the hash), `stroke-canvas-element`. |
+| `tools/probes/css-radial-gradient.json` (28) | `pixels` rows (about 140 points per box) of `radial-gradient()` and `repeating-radial-gradient()`: the shapes and the default size; the four size keywords for a circle and an ellipse, with `at 30% 40%`, with the keyword in either order, at a corner and outside the box; explicit sizes (lengths, `em`, percentages, zero, negative: invalid ones paint nothing); 19 positions; 19 stop lists (hints, equal positions, decreasing positions, stops past 100 %, a single stop, premature stops); 14 translucent pairs over white, brown and dark pages (the page's `rgba(8,10,14,0.35)` to `rgba(8,10,14,0.86)`); 15 repeating forms; 20 `background-size`, `-repeat`, `-position`, `-origin` and `-clip` forms and layers; text over a gradient, gradient over gradient, `opacity`, `border-radius`, a transform; boxes from 1 x 1 to 600 x 30; the overlay form on a `position: fixed; inset: 0` box over six pages at 1280 x 800 and one at 375 x 667; a dither case; 22 syntax and invalid forms (`in oklab`, `in hsl longer hue`, trailing commas, two hints in a row). |
+| `tools/probes/css-ch-unit.json` (5) | `ch` and `ex` boxes in the page's fonts (`files`: the fixture's WOFF2 files): the five faces, fallback stacks, `ch` in `calc()`, `max-width`, padding and margin, with `letter-spacing`, `font-size-adjust`, `zoom`; the lede and the selection paragraph in their real form (`boxes`, `rects`, `style`); `text-wrap: balance` (`rects` of the lines, `ink`). |
+| `tools/probes/rts-interface.json` (6) | The other CSS of the interface, with `pixels` rows: `filter: grayscale(0.85) brightness(0.55)` on an icon and `brightness(1.07)`; the inset shadow of `#view::after`; the card's three-layer `box-shadow`; `box-shadow` blur 10 to 100; the same shadow on nine variants of a box (`rts-card-shadow-bisect`); the text shadow of the hotkeys and the wood background. |
+| `tools/probes/rts-capture-steps.json` | The step groups of the JS-on capture. |
+
+Answers (compact): `crates/engine/tests/data/canvas-strokes.json` (1.0 MB),
+`css-radial-gradient.json` (0.75 MB), `css-ch-unit.json` and
+`rts-interface.json`. Regenerate with
+
+```
+uv run --project tools swbtools probe --json --compact tools/probes/NAME.json > crates/engine/tests/data/NAME.json
+```
+
+Run-to-run variation: none. Three runs of each of the four files, started at
+the same time, gave byte-identical output. No timing is in the answers (the
+cases of `stroke-extremes` report pixel counts and a hash); the times of
+Chromium for those cases are in the roadmap ("Step 1a results"): the longest
+was 250 ms (100,000 arcs).
+
+**The conventions of the stroke cases.** A case returns an object `R` of keys,
+each a canvas. Keys that name a `*_h`, `*_v` or `*_d` placement draw at whole
+coordinates; `y0.5`, `half` and `frac` keys at half or fractional ones. A
+canvas is transparent (the bytes are the alpha coverage of the stroke colour)
+unless `bg` is given (`stroke-opaque`, `stroke-hairlines` and `stroke-vs-fill`
+keys named `opaque_`). `stroke-extremes` keys are `{r, n, h}`: `r` is `ok` or
+`ERR name`, `n` is `[pixels with alpha above 0, pixels with alpha 255]`, `h`
+the FNV-1a hash of the canvas. `stroke-state-defaults` keys are lists of
+`type:value->what the getter returns` strings.
+
+**Baseline in swb a1eb351e** (this tree, release build): the 29 cases of
+`canvas-strokes.json` parse and run with `--with-swb`; 17 throw (`strokeRect`,
+`getLineDash` or a line property that does not exist: `R is not defined`), 12
+return canvases with no stroke (`stroke()` warns and draws nothing).
+`css-radial-gradient.json`: 34,750 of 37,010 points differ from Chromium's
+(more than 2 levels in a channel; swb paints no gradient; the rest are
+points of a clamp or an invalid value that paint nothing in both).
+`css-ch-unit.json`: 25 of 32 boxes differ by more than 1 px (every `ch` and
+`ex` is half an `em` in swb). `compare senko-rts` (JS off): geometry 0.9827,
+pixels 0.9655; `compare --js senko-rts`: geometry 0.7067, pixels 0.8424, 17
+elements missing (the script stops at `c.strokeRect is not a function`; the
+panels and the canvases are not built). `rts-interface.json`: the filter, the
+inset shadow and the wood background equal Chromium (within 2 levels); a
+`box-shadow` on a box with a translucent background loses its blur beyond about
+10 px (`rts-card-box-shadow`, `#d` and `#f` of `rts-card-shadow-bisect`: the
+page's card); the blur of 10 and 20 px is up to 5 levels off, and the text
+shadow of the hotkey is 3 levels off with 7 % more ink.
+
+### Probe the strategy game (M19 step 1b)
+
+Step 1b implemented nothing in swb. It recorded what Chromium 148 does in the
+strategy game of target 13 ("Fogbound Frontier", the fixtures of step 1a), so that
+steps 4 and 6 test against it, and it measured what the game costs in swb today. The
+JSON files are the source of the cases (a scratch script wrote them once and is not
+kept); edit them by hand.
+
+| File | What it is |
+|---|---|
+| `tools/probes/rts-init.js` | The init script of the method (below). The same file in both browsers. |
+| `tools/probes/rts-game.json` (35 cases) | The cases. The page of every case but one is the fixture's page (`html_file` and `html_replace` of the file: the web font links replaced by `@font-face` rules of the fixture's WOFF2 files, so that no case reaches the network, and the init script inserted after `<body>`; the five font files and the init script are the `files` of each case). |
+| `crates/engine/tests/data/rts-game.json` | Chromium's answers (compact, 0.71 MB, 223 snapshots). |
+| `tools/probes/rts-frames.json` | Two cases that measure Chromium's real frame times (no init script, the page in real time): the title screen of the default map until every chunk is ready, and 30 s of play. Their numbers change from run to run and are not answers. |
+| `tools/probes/rts-cpu-steps.json` | The steps for `animation-cpu` (start the game, send the workers to the mine). |
+
+Regenerate the answers with
+
+```
+uv run --project tools swbtools probe --json --compact tools/probes/rts-game.json > crates/engine/tests/data/rts-game.json
+```
+
+Run-to-run variation: none, with the method below. Three runs started together gave byte-identical
+output (the `pixels` rows too). Without the hover step after "Begin expedition" (below) the camera
+differed between runs: Chromium sends the page a mouse move at the old pointer position some time after
+the overlay under the pointer hides, and when that position is near the edge of the map view, the
+game scrolls.
+
+**The init script** (`rts-init.js`). The game advances by `requestAnimationFrame`, in fixed steps of
+1/60 s; it renders its terrain (16 x 16 tile chunks of 512 x 512 pixels, painted pixel by pixel)
+while `performance.now()` is less than 6 ms past the start of its loop, and the chunks that the screen
+shows at once; the title's seed comes from `Math.random()`, which units, particles and damage use too;
+`performance.now()` times the water glints, the double click (380 ms) and the double digit of a
+control group (400 ms); the messages fade by `setTimeout` (3.8 s, 4.5 s). The init script makes the
+state a function of the input and the frame count:
+
+- `requestAnimationFrame` callbacks run only inside `await __go(n)`, at times that are exact multiples
+  of 1/60 s, each frame a task of its own (a native `setTimeout(0)` between the frames);
+- `performance.now()` is the time of the frame plus 3.5 ms for each call (the counter restarts at each
+  frame). The chunk loop calls it once to start and once per test, so it renders **one chunk per frame**
+  (the tests read 3.5 and 7 ms against 6); 3.5 does not divide 6, so no frame is a rounding case, and the
+  first frame's `dt` leaves the game's accumulator at 0.013 s, far from the step;
+- the page's `setTimeout` runs at virtual times: due at the frame time of its creation plus the delay,
+  run at the first frame at or after that, before the frame's callbacks (the messages fade after 228
+  frames and go after 270); `clearTimeout` works; the native `setTimeout` stays the init's own;
+- `Math.random` is a seeded generator (mulberry32), `localStorage` is empty, `fetch` rejects at once,
+  `indexedDB` and the audio contexts are `undefined`;
+- `__state(full)` is the game's state as one object: the frame, the cursor, the canvas sizes, the
+  overlays' `hidden` flags, the title's seed and buttons, the top bar's texts, the hint, the tooltip, the
+  selection panel (the class of its first child and its text), the command card (for each slot `[index,
+  icon, hotkey, 'off', 'on']`), the messages (text and class), the focused element; and, from `__fogbound.G`,
+  the map size, seed and wildlife, the game time, the speed, `[started, paused, menuPaused, won, lost]`, gold
+  and wood, food used and provided, the explored count, the number of ready and queued chunks, the
+  selection, the control groups, the camera, the mode and command menu, the statistics and the entities
+  (units: id, kind, type, owner, x, y, hp, order and stage, cargo, hidden, facing; buildings: tile,
+  hp, built, progress, the training queue, the rally point). Positions are rounded to 0.1 px. Without
+  `full` only the player's entities are listed and `others` is the count and the FNV-1a of the text of
+  the others (creeps, mines, chests);
+- `__hash(id)`, `__grid(id, step)` and `__blocks(id, step)` read the canvas `game` or `minimap` (the
+  FNV-1a of its bytes; the RGB of the point at the middle of each square of 32 px, 8 for the minimap; the
+  mean RGB of each square of twice that), as `race-init.js`;
+- `__snap(label, level)` pushes one entry to `window.__snaps`: level 0 the state, 1 also the two hashes,
+  2 the full state, the hashes, the grids and the block means. A step is `{"eval": "__snap('a', 1)"}`; a
+  case ends with the query `__snaps` (the probe tool's steps cannot record values between them);
+- `__ff(s)`: the fast mode (below); `__frame()` the frame counter; `__frameMs` the real time of each frame in
+  ms (not in any answer; for the cost measurements).
+
+**Fast forward** (`__ff(seconds)`). The same frames as `__go`, but the draw calls of the two canvases are
+empty functions (`fill`, `stroke`, `fillRect`, `strokeRect`, `fillText`, `drawImage` on the context objects)
+and the chunk loop renders nothing (the step of `performance.now()` is 100 ms), for all but the last 7 frames
+(the game redraws the minimap every 0.1 s: 6 or 7 frames). The game's own `frame` runs, so the accumulator,
+the effects, the timers and the interface are those of `__go`. The cases `ff-frames` and `ff-fast` prove it: after a
+gather order and 20 s, 1,201 frames by `__go` and `__ff(20)` plus one frame give the same state in every field
+(the entities, the resources, the messages, the panel, the card) and the same hash of both canvases. The long waits
+of the cases use it (the farm, the barracks, the training). In swb a fast frame takes 1 ms against 14 ms.
+
+**The cases** (all at 800 x 640, a canvas of 800 x 368 at (0, 74), the console at y 442 to 640; 800 is above
+the page's mobile layout (760 px). With seed 5 on the small map (64 x 64) the hall is at the bottom left, the
+camera at (0, 1536), so that the screen shows one row of chunks (2 chunks, not 4: the first frame of a case
+renders them at once, and a chunk costs swb 0.7 s); the home mine is 7 tiles to the right of the hall and 14
+trees are in view; the title cases and `start-first-frames` begin at the title screen):
+
+| Group (cases) | What the cases show |
+|---|---|
+| contract (1) | `init-script-contract`: the init script alone, on a page without the game (`Math.random`, `performance.now`, the frame times, `cancelAnimationFrame`, the timers at 6, 228 and 270 frames, `__ff` and `fetch`). swb gives Chromium's value for all six queries. |
+| title (4) | `title-default-96` (the default map of 96 x 96 with the init's seed 896794: frame 1 with the 4 chunks of the screen and frame 9 with the full state, grids and block means; pixel rows of the top bar under the overlay), `title-seed-field` (the seed 5 and 13 typed with Enter, 1234567 with Tab; 0 and `abc` leave the old seed), `title-size-wildlife` (Small, Large, Peaceful, Medium, Hostile, New seed: the map size, the seed, the camera and the hashes after each), `title-help-back` (Controls, Back, Controls and Escape; pixel rows of the help card). |
+| start (1) | `start-first-frames`: Begin expedition, frames 1 to 278: the message, the top bar, the clock, the survey, the message's fade at frame 230 and its removal at 278; pixel rows of the top bar, the selection panel and the card. |
+| selection (5) | `select-click-unit-building` (a worker, the Town Hall, the mine, open ground), `select-shift-add-remove`, `select-box-drag` (a box over four workers, two, a tiny drag, a reversed box; a frame in the middle of the drag), `select-double-click` (all workers on the screen; two slow clicks select one), `select-escape-clears` (the build menu, then the selection). After each: the selection, the panel and the command card (`on`, `off`). |
+| gather (3) | `gather-gold` (four workers to the mine, 851 frames: walking, mining, the gold arrives at frame 371 and every 240 frames), `gather-wood` (two workers to a tree, 1,151 frames), `gather-target-command` (`G` then a click on open ground: the message; then on the mine). |
+| build (4) | `build-place-cancel` (Build, `F`, the ghost over free ground and over a tree, Escape and right-click cancel, a click on a tree: "Can't build there."), `build-requirements` (the Build button by click, tower and workshop need a Lumber Mill, place modes), `build-farm` (the Farm is built after 25 s and the food limit goes from 6 to 12), `build-barracks` (built after 39 s). |
+| train (2) | `train-worker-queue-rally` (`W` twice, the third refused for food, a right-click sets the rally point, `X` cancels the last, the workers appear after 12 s and 24 s), `train-footman-barracks` (the Barracks, then a Footman after 17 s). |
+| camera (5) | `camera-arrow-keys` (an arrow held for 30 frames moves 450 px, the diagonal, the clamps), `camera-middle-drag`, `camera-minimap` (clicks and a drag on the minimap, the corners), `camera-minimap-rightclick` (four workers ordered across the map; the Town Hall selected: a rally point), `camera-edge-scroll` (the pointer in the 8 px at the four edges). |
+| keys (6) | `keys-control-groups` (`Control+1`, `Alt+2`, a building group, an empty group, the double press within 400 ms that jumps and the one after 40 frames that does not), `keys-idle-and-center` (`.`, the Idle button, Space), `keys-pause` (`P` twice, the pause tag, the clock stops), `keys-menu` (F10, the speed buttons, Resume, the Menu button, Escape, Controls in the menu), `keys-help` (F1, `?`, Escape, Back; pixel rows of the card), `keys-command-hotkeys` (`M` then a click, `S`, `R` off without cargo, `E`, no hold and no attack hotkey effects). |
+| hover (2) | `hover-cursor` (`default`, `pointer` over a worker, the hall, the mine, a tree with a worker selected; `crosshair` in placement mode), `hover-tooltip` (the tooltip of a command button on hover: Build, Move, Guard Tower with "Requires a Lumber Mill.", Barracks, Train Worker with its cost, Set Rally Point; hidden when the pointer leaves; pixel rows of the tooltip and the card). |
+| fast forward (2) | `ff-frames` and `ff-fast`: 20 s of gathering by 1,201 frames and by `__ff(20)` plus one frame. |
+
+**What a case does not do.** Chromium's `key` steps send modifiers (`Control+1`, `Alt+2`, shift for `click`);
+swb does not send the events of the modifier keys themselves. The input steps are real (`click`, `dblclick`,
+`rightclick`, `hover`, `mousedown`, `mouseup`, `key`, `keydown`, `keyup`, `type`); the synthetic ones are the
+`eval` of the seed field's `select()` (the field's text is selected by script; a double click on it would
+select the number in Chromium but swb's selection by double click is not what the cases test) and the
+frames. After a click on a button that hides its overlay (Begin expedition, Resume, Back) the pointer is
+moved over open ground (`hover`) before any frame, so that the post-layout mouse move that Chromium sends
+at the old position (see "Run-to-run variation") is harmless. The camera and placement cases need the
+chunks of the screen's neighbourhood to be ready; they wait for the 16 chunks of the small map first.
+
+**What swb costs** (a1eb351e with the stub of the baseline; 800 x 640; times are release / test profile; the
+test profile is the dev profile, 1.25 times slower here):
+
+- The page loads and boots in 0.36 s / 0.41 s.
+- The first frame after a map change renders every chunk that the screen shows at once, 0.65 s each: 1.3 s /
+  1.6 s for 2 chunks (seed 5), 2.7 s / 3.2 s for 4 (`title-default-96`), 3.8 s / 4.65 s for 6 (the first version
+  of the title case at 1280 x 800; it was dropped because the limit of a task is 5 s).
+- A frame in which the loop renders one queued chunk: 0.69 s / 0.82 s. Every other frame: 14 ms / 24 to 32 ms. A
+  fast frame of `__ff`: 1 ms. `__snap`: 131 ms (level 1), 229 ms (level 2).
+- A whole case takes 10 to 30 s in the release build (`gather-gold`: 851 frames, 28.6 s; `camera-minimap`
+  12.3 s).
+- The cost is the chunk's pixel loop (262,144 pixels, about ten noise lookups each) in the interpreter.
+  Chromium takes 25 ms for a chunk, and Chromium with `--jitless` 330 ms, half of swb's time.
+
+Two more limits decide the case design:
+
+- **The tasks of 50 ms or more of one document add up to 30 s, and then its scripts stop** (ADR 0028, the
+  budget of long tasks). The 96 map's 36 chunks (24 s) and the first frame come to 28 s in the release build and
+  stop the scripts in the test profile (30.1 s). So no case waits for the 36 chunks of the default map (the small
+  map's 16 chunks cost 11 s).
+- An `eval` step waits at most 30 s of real time for its promise. So the long waits are split into steps of
+  150 frames (`__ff`: 2 s).
+
+**Chromium's frame times and CPU** (headless, the machine not quiet: load 4 to 13; `rts-frames.json`, three runs
+of each, and `animation-cpu`, one run each):
+
+- The title screen of the default 96 map at 1280 x 800 until the 36 chunks are ready: with the JIT 22 to 23
+  frames and 0.54 to 0.59 s after the query starts (1.0 s after the navigation), frames of 16.7 or 33.3 ms, no
+  task over 50 ms; with `--js-flags=--jitless` 26 frames and 8.4 to 8.6 s (12 s after the navigation), each
+  frame about 330 ms (25 long tasks of 250 to 350 ms).
+- Thirty seconds of play (four workers gathering): 1,801 frames of 16.7 ms (the largest 16.8 ms), no long
+  task, with the JIT and without.
+- The CPU of a core over 30 s (`swbtools animation-cpu senko-rts --js --seconds 30 [--steps
+  tools/probes/rts-cpu-steps.json] [--chromium-arg=--js-flags=--jitless]`): the title screen with all chunks
+  74 % (renderer 67 %, GPU 7 %), jitless 66 %; play 54 % (renderer 47 %), jitless 61 %.
+
+**Baseline** (swb a1eb351e, release build, `probe --with-swb`):
+
+- Without the stub (`rts-game.json` as it is): 4 of the 35 cases stop at a failed step (the command card has
+  no buttons) and the others run. No state equals Chromium's: the game's script stops at `c.strokeRect is not a
+  function` while it draws its sprites. `init-script-contract` equals Chromium in all six queries.
+- With a scratch copy that adds the stub of the planning session (empty `strokeRect`, `setLineDash`,
+  `getLineDash`, ..., inserted after the init script): in the 32 game cases that run, every state of every
+  snapshot equals Chromium's (entities, resources, messages, panels, cards, cursors, the camera, the clock)
+  except the field `focus` (after the Begin button hides, Chromium focuses `BODY`, swb keeps `startBtn`).
+- `keys-menu` and `keys-help` stop at the first key: swb's `key` step does not know `F10` and `F1`.
+- 1 of 110 canvas hashes equals Chromium's (no strokes yet, and the dither and text edges), and 33 of the 34
+  `pixels` rows are outside 2 levels.
+- The fast mode runs in swb and gives the states of `__go` (`ff-fast`, 17.8 s).
+
+The scratch generator is not kept. To run the stub, add `<script src="stub.js">` after the init script in
+`html_replace`, and the stub's three methods as a file.
+
+**Left out.** The victory and defeat screens (a case cannot chart the map or lose every unit), the `Pause` key (swb has
+no key step for it), touch input, combat and the large map. Chromium's run-to-run variation is none; before the `hover`
+step after Begin expedition one run scrolled the camera by 5 frames.
 
 ### Media: test files, real files and probes (M14)
 

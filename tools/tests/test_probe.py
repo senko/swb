@@ -120,6 +120,89 @@ def test_files_resolve_against_the_repository():
     assert parse_cases(case_json())[0].files == ()
 
 
+def test_html_file_and_edits_make_the_document(tmp_path):
+    page = tmp_path / "page.html"
+    page.write_text("<body><p>a</p><p>b</p></body>", encoding="utf-8")
+    measure = [{"js": "1"}]
+    text = json.dumps(
+        {
+            "html_file": str(page),
+            "html_replace": [["<body>", "<body><i>"]],
+            "cases": [
+                {"name": "file", "measure": measure},
+                {"name": "more", "html_replace": [["<p>a", "<p>A"]], "measure": measure},
+                {"name": "other", "html": "<u>", "measure": measure},
+            ],
+        }
+    )
+    file, more, other = parse_cases(text)
+    assert file.html == "<body><i><p>a</p><p>b</p></body>"
+    assert more.html == "<body><i><p>A</p><p>b</p></body>"
+    assert other.html == "<u>"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"html_replace": [["x", "y"]]}, "html_replace needs an html_file"),
+        ({"html": "<p>", "html_file": "x.html"}, "cannot be used together"),
+        ({"html_file": 3}, "html_file must be a path"),
+        ({"html_replace": [["", "y"]]}, "html_replace must be a list"),
+        ({"html_replace": [["a"]]}, "html_replace must be a list"),
+    ],
+)
+def test_bad_html_file_keys(tmp_path, overrides, message):
+    page = tmp_path / "page.html"
+    page.write_text("<p>a</p><p>b</p>", encoding="utf-8")
+    case = {"name": "a", "measure": [{"js": "1"}]}
+    case.update(overrides)
+    data = {"cases": [case]}
+    if overrides.get("html_file") == "x.html":
+        data["html_file"] = str(page)
+    with pytest.raises(ProbeError, match=message):
+        parse_cases(json.dumps(data))
+
+
+def test_html_replace_text_must_occur_once(tmp_path):
+    page = tmp_path / "page.html"
+    page.write_text("<p>a</p><p>b</p>", encoding="utf-8")
+    for old, count in (("<p>", 2), ("<u>", 0)):
+        data = {
+            "html_file": str(page),
+            "html_replace": [[old, "x"]],
+            "cases": [{"name": "a", "measure": [{"js": "1"}]}],
+        }
+        with pytest.raises(ProbeError, match=f"occurs {count} times"):
+            parse_cases(json.dumps(data))
+    data = {
+        "html_file": str(tmp_path / "missing.html"),
+        "cases": [{"name": "a", "measure": [{"js": "1"}]}],
+    }
+    with pytest.raises(ProbeError, match="cannot read"):
+        parse_cases(json.dumps(data))
+
+
+def test_html_file_must_be_utf8(tmp_path):
+    page = tmp_path / "page.html"
+    page.write_bytes(b"<p>\xff\xfe</p>")
+    data = {"html_file": str(page), "cases": [{"name": "a", "measure": [{"js": "1"}]}]}
+    with pytest.raises(ProbeError, match="is not UTF-8"):
+        parse_cases(json.dumps(data))
+
+
+def test_file_page_is_checked_when_every_case_has_html(tmp_path):
+    page = tmp_path / "page.html"
+    page.write_text("<p>a</p>", encoding="utf-8")
+    case = {"name": "a", "html": "<u>", "measure": [{"js": "1"}]}
+    data = {"html_file": str(page), "html_replace": [["<b>", "x"]], "cases": [case]}
+    with pytest.raises(ProbeError, match="file: html_replace text '<b>' occurs 0 times"):
+        parse_cases(json.dumps(data))
+    data["html_file"] = str(tmp_path / "missing.html")
+    data["html_replace"] = []
+    with pytest.raises(ProbeError, match="cannot read"):
+        parse_cases(json.dumps(data))
+
+
 def test_ink_of_a_screenshot():
     image = Image.new("RGB", (6, 4), "white")
     image.putpixel((1, 2), (0, 0, 0))
@@ -491,6 +574,46 @@ def test_animation_probe_files_parse(name):
     assert len(cases) >= 6
     if name != "css-videojs-static":
         assert all(case.javascript and case.animations for case in cases)
+
+
+def test_the_strategy_game_probe_files_parse():
+    """M19 step 1b: the cases load the fixture's page with the web font links replaced and
+    the init script inserted, and every file that they publish exists."""
+    probes = paths.repo_root() / "tools" / "probes"
+    game = read_cases(probes / "rts-game.json")
+    assert len(game) >= 30
+    assert game[0].name == "init-script-contract"
+    for case in game:
+        assert case.javascript
+        assert all(source.is_file() for _, source in case.files), case.name
+        assert dict(case.files)["rts-init.js"] == probes / "rts-init.js"
+    page = game[1]
+    assert 'src="rts-init.js"' in page.html
+    assert "fonts.googleapis.com" not in page.html
+    assert (
+        "@font-face{font-family:'Alegreya Sans';font-weight:400;src:url(as400.woff2)" in page.html
+    )
+    assert "window.__fogbound" in page.html
+    frames = read_cases(probes / "rts-frames.json")
+    assert [case.name for case in frames] == ["title-until-chunks-ready", "play-30s"]
+    assert "rts-init.js" not in frames[0].html
+
+
+@pytest.mark.usefixtures("chromium")
+def test_the_init_script_contract_of_the_strategy_game_in_chromium():
+    """The init script alone (the first case of rts-game.json) gives the values that the answers
+    file records: the virtual clock, the frame times, the timers and the fast mode."""
+    probes = paths.repo_root() / "tools" / "probes"
+    (case,) = [c for c in read_cases(probes / "rts-game.json") if c.name == "init-script-contract"]
+    (result,) = asyncio.run(
+        in_chromium(lambda page, directory: _probe_all([case], None, 1.0, page, directory))
+    )
+    answers = json.loads(
+        (paths.repo_root() / "crates/engine/tests/data/rts-game.json").read_text(encoding="utf-8")
+    )
+    (recorded,) = [c for c in answers["cases"] if c["name"] == "init-script-contract"]
+    assert [row.data["value"] for row in result.rows] == [r["value"] for r in recorded["results"]]
+    assert result.rows[3].data["value"] == [["b", 1], ["a", 6], ["c", 228], ["d", 270, "x", "y"]]
 
 
 @pytest.mark.usefixtures("chromium")

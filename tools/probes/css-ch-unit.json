@@ -1,0 +1,35 @@
+{
+ "viewport": [1280, 800],
+ "cases": [
+  {
+   "name": "ch-web-font-weights",
+   "files": {"as400.woff2": "fixtures/js/senko-rts/files/b2a5a35a2563a2f9.woff2", "as500.woff2": "fixtures/js/senko-rts/files/55b61d22cc7afd0b.woff2", "as700.woff2": "fixtures/js/senko-rts/files/5acd19a588614d23.woff2", "as800.woff2": "fixtures/js/senko-rts/files/93e1e6c3b5ee009a.woff2", "fell.woff2": "fixtures/js/senko-rts/files/f0f85c4edd2c3dc6.woff2"},
+   "html": "<!DOCTYPE html><meta charset=utf-8><style>@font-face{font-family:AS;font-weight:400;src:url(as400.woff2)}@font-face{font-family:AS;font-weight:500;src:url(as500.woff2)}@font-face{font-family:AS;font-weight:700;src:url(as700.woff2)}@font-face{font-family:AS;font-weight:800;src:url(as800.woff2)}@font-face{font-family:Fell;src:url(fell.woff2)}body{margin:0}div{height:10px;background:#ccc;margin:2px}#a{font:400 17px AS;width:10ch}#b{font:500 17px AS;width:10ch}#c{font:700 17px AS;width:10ch}#d{font:800 17px AS;width:10ch}#e{font:400 100px AS;width:1ch}#f{font:400 17px Fell;width:10ch}#g{font:400 17px AS;width:1ex}#h{font:400 100px AS;width:1em}</style><div id=a></div><div id=b></div><div id=c></div><div id=d></div><div id=e></div><div id=f></div><div id=g></div><div id=h></div>",
+   "measure": [{"boxes": "div"}]
+  },
+  {
+   "name": "ch-web-font-with-fallback-stack",
+   "files": {"as400.woff2": "fixtures/js/senko-rts/files/b2a5a35a2563a2f9.woff2"},
+   "html": "<!DOCTYPE html><meta charset=utf-8><style>@font-face{font-family:AS;font-weight:400;src:url(as400.woff2)}body{margin:0}div{height:10px;background:#ccc;margin:2px}#a{font:400 17px AS,'Trebuchet MS','Segoe UI',system-ui,sans-serif;width:10ch}#b{font:400 17px 'Trebuchet MS',sans-serif;width:10ch}#c{font:400 17px sans-serif;width:10ch}#d{font:400 17px serif;width:10ch}#e{font:400 17px monospace;width:10ch}#f{font:400 17px nosuchfamily;width:10ch}#g{font:400 17px AS;width:10ch;font-variant-numeric:tabular-nums}</style><div id=a></div><div id=b></div><div id=c></div><div id=d></div><div id=e></div><div id=f></div><div id=g></div>",
+   "measure": [{"boxes": "div"}]
+  },
+  {
+   "name": "ch-lede-form",
+   "files": {"as400.woff2": "fixtures/js/senko-rts/files/b2a5a35a2563a2f9.woff2", "as700.woff2": "fixtures/js/senko-rts/files/5acd19a588614d23.woff2"},
+   "html": "<!DOCTYPE html><meta charset=utf-8><style>@font-face{font-family:AS;font-weight:400;src:url(as400.woff2)}@font-face{font-family:AS;font-weight:700;src:url(as700.woff2)}*{box-sizing:border-box}body{margin:0;font-size:15px;font-family:AS,'Trebuchet MS',sans-serif;background:#222;color:#eee}.card{width:min(600px,100%);padding:28px 30px 26px;margin:20px}.lede{font-size:17px;line-height:1.45;margin:0 0 20px;max-width:52ch}.sel{font-size:15px;max-width:62ch}</style><div class=card><p class=lede id=l1>Found a settlement at the edge of the known world. Mine gold, cut timber, train soldiers, launch scout balloons — and chart every last tile of the map.</p><p class=sel id=l2>Found a settlement at the edge of the known world. Mine gold, cut timber, train soldiers, launch scout balloons — and chart every last tile of the map. Found a settlement at the edge of the known world.</p></div>",
+   "measure": [{"boxes": "p"}, {"rects": "p"}, {"style": ".lede", "props": ["max-width", "width", "font-size"]}]
+  },
+  {
+   "name": "ch-units-and-contexts",
+   "files": {"as400.woff2": "fixtures/js/senko-rts/files/b2a5a35a2563a2f9.woff2"},
+   "html": "<!DOCTYPE html><meta charset=utf-8><style>@font-face{font-family:AS;font-weight:400;src:url(as400.woff2)}body{margin:0;font:400 20px AS}div{height:10px;background:#ccc;margin:2px}#a{width:10ch}#b{font-size:10px;width:10ch}#c{font-size:2em;width:10ch}#d{width:calc(5ch + 3px)}#e{max-width:10ch;width:100%}#f{min-width:30ch;width:1px}#g{padding-left:2ch;margin-left:3ch;width:4ch}#h{font-size:20px;letter-spacing:5px;width:10ch}#i{font-size:20px;word-spacing:9px;width:10ch}#j{font-size:20px;font-stretch:condensed;width:10ch}#k{font-size:20px;font-size-adjust:0.5;width:10ch}#l{font-size:20px;zoom:2;width:10ch}</style><div id=a></div><div id=b></div><div id=c></div><div id=d></div><div id=e></div><div id=f></div><div id=g></div><div id=h></div><div id=i></div><div id=j></div><div id=k></div><div id=l></div>",
+   "measure": [{"boxes": "div"}]
+  },
+  {
+   "name": "ch-text-wrap-balance",
+   "files": {"as400.woff2": "fixtures/js/senko-rts/files/b2a5a35a2563a2f9.woff2", "fell.woff2": "fixtures/js/senko-rts/files/f0f85c4edd2c3dc6.woff2"},
+   "html": "<!DOCTYPE html><meta charset=utf-8><style>@font-face{font-family:AS;font-weight:400;src:url(as400.woff2)}@font-face{font-family:Fell;src:url(fell.woff2)}body{margin:0;font:400 20px AS;background:#fff}h2{font:400 40px Fell;margin:0 0 8px;width:540px;line-height:1}#b{text-wrap:balance}#c{text-wrap:wrap}</style><h2 id=a><span>The map is charted and the settlement stands</span></h2><h2 id=b><span>The map is charted and the settlement stands</span></h2><h2 id=c><span>The map is charted and the settlement stands</span></h2>",
+   "measure": [{"boxes": "h2"}, {"rects": "h2 span"}, {"ink": "h2"}]
+  }
+ ]
+}

@@ -1,0 +1,67 @@
+{
+ "viewport": [800, 600],
+ "cases": [
+  {
+   "name": "rts-filter-grayscale-brightness-icon",
+   "html": "<!DOCTYPE html><meta charset=utf-8><style>body{margin:0;background:#1a130e}.ic{width:48px;height:48px;float:left;margin:4px;background:linear-gradient(135deg,#e2b742 0 40%,#3f7fd0 40% 70%,#d9533f 70%)}.off{filter:grayscale(0.85) brightness(0.55)}.on{filter:none}.hov{filter:brightness(1.07)}</style><div class=ic id=a></div><div class='ic off' id=b></div><div class='ic hov' id=c></div>",
+   "measure": [
+    {"pixels": "#a", "points": [[5, 5], [24, 24], [40, 40], [10, 40], [40, 10]]},
+    {"pixels": "#b", "points": [[5, 5], [24, 24], [40, 40], [10, 40], [40, 10]]},
+    {"pixels": "#c", "points": [[5, 5], [24, 24], [40, 40], [10, 40], [40, 10]]}
+   ]
+  },
+  {
+   "name": "rts-inset-shadow-view-after",
+   "html": "<!DOCTYPE html><meta charset=utf-8><style>body{margin:0;background:#0a0d11}#v{position:relative;width:760px;height:400px;margin:20px;background:#3a7a2a}#v::after{content:'';position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 70px rgba(0,0,0,0.45)}</style><div id=v></div>",
+   "measure": [
+    {"pixels": "#v", "points": [[0, 0], [1, 1], [10, 10], [30, 30], [60, 60], [100, 100], [380, 200], [380, 0], [380, 10], [380, 35], [380, 70], [0, 200], [10, 200], [35, 200], [70, 200], [759, 399], [750, 390], [720, 360], [380, 399], [380, 390]]}
+   ]
+  },
+  {
+   "name": "rts-card-box-shadow",
+   "html": "<!DOCTYPE html><meta charset=utf-8><style>body{margin:0;background:#8c6a3e}.card{width:600px;height:300px;margin:100px 100px;border-radius:6px;background:linear-gradient(180deg,rgba(45,34,26,0.97),rgba(22,16,12,0.97));border:1px solid #7a5f33;box-shadow:0 0 0 4px rgba(0,0,0,0.35),0 24px 70px rgba(0,0,0,0.65),inset 0 1px 0 rgba(236,208,142,0.16)}</style><div class=card id=c></div>",
+   "measure": [
+    {"pixels": "#c", "points": [[300, -2], [300, -5], [300, -30], [300, -60], [300, 150], [300, 301], [300, 304], [300, 310], [300, 330], [300, 360], [300, 380], [-2, 150], [-6, 150], [-30, 150], [-60, 150], [602, 150], [606, 150], [630, 150], [660, 150], [-2, 301], [-30, 330], [-60, 360], [10, 2], [10, 3], [300, 1], [300, 2]]}
+   ]
+  },
+  {
+   "name": "rts-box-shadow-blur-sizes",
+   "viewport": [800, 1800],
+   "html": "<!DOCTYPE html><meta charset=utf-8><style>body{margin:0;background:#8c6a3e}.b{width:100px;height:100px;margin:150px 300px;background:#222}#b10{box-shadow:0 0 10px #000}#b20{box-shadow:0 0 20px #000}#b30{box-shadow:0 0 30px #000}#b40{box-shadow:0 0 40px #000}#b50{box-shadow:0 0 50px #000}#b70{box-shadow:0 0 70px #000}#b100{box-shadow:0 0 100px #000}</style><div class=b id=b10></div><div class=b id=b20></div><div class=b id=b30></div><div class=b id=b40></div><div class=b id=b50></div><div class=b id=b70></div><div class=b id=b100></div>",
+   "measure": [
+    {"pixels": "#b10", "points": [[-1, 50], [-3, 50], [-5, 50], [-8, 50], [-10, 50], [-14, 50], [-20, 50]]},
+    {"pixels": "#b20", "points": [[-1, 50], [-5, 50], [-10, 50], [-15, 50], [-20, 50], [-30, 50], [-40, 50]]},
+    {"pixels": "#b30", "points": [[-1, 50], [-5, 50], [-10, 50], [-20, 50], [-30, 50], [-45, 50], [-60, 50]]},
+    {"pixels": "#b40", "points": [[-1, 50], [-10, 50], [-20, 50], [-30, 50], [-40, 50], [-60, 50], [-80, 50]]},
+    {"pixels": "#b50", "points": [[-1, 50], [-10, 50], [-25, 50], [-40, 50], [-50, 50], [-75, 50], [-100, 50]]},
+    {"pixels": "#b70", "points": [[-1, 50], [-10, 50], [-20, 50], [-35, 50], [-50, 50], [-70, 50], [-100, 50]]},
+    {"pixels": "#b100", "points": [[-1, 50], [-10, 50], [-25, 50], [-50, 50], [-75, 50], [-100, 50], [-140, 50]]}
+   ]
+  },
+  {
+   "name": "rts-card-shadow-bisect",
+   "viewport": [800, 2400],
+   "html": "<!DOCTYPE html><meta charset=utf-8><style>body{margin:0;background:#8c6a3e}.b{width:300px;height:150px;margin:120px 250px;background:#222}#a{box-shadow:0 24px 70px rgba(0,0,0,0.65)}#b{box-shadow:0 0 0 4px rgba(0,0,0,0.35),0 24px 70px rgba(0,0,0,0.65)}#c{border-radius:6px;box-shadow:0 24px 70px rgba(0,0,0,0.65)}#d{background:linear-gradient(180deg,rgba(45,34,26,0.97),rgba(22,16,12,0.97));box-shadow:0 24px 70px rgba(0,0,0,0.65)}#e{box-shadow:0 24px 70px rgba(0,0,0,0.65),inset 0 1px 0 rgba(236,208,142,0.16)}#f{background:rgba(34,34,34,0.97);box-shadow:0 24px 70px rgba(0,0,0,0.65)}#g{border:1px solid #7a5f33;box-shadow:0 24px 70px rgba(0,0,0,0.65)}#h{box-shadow:0 24px 70px #000}#i{box-shadow:0 24px 70px rgba(0,0,0,0.65),0 0 0 4px rgba(0,0,0,0.35)}</style><div class=b id=a></div><div class=b id=b></div><div class=b id=c></div><div class=b id=d></div><div class=b id=e></div><div class=b id=f></div><div class=b id=g></div><div class=b id=h></div><div class=b id=i></div>",
+   "measure": [
+    {"pixels": "#a", "points": [[150, -5], [150, -30], [150, 160], [150, 180], [150, 220], [-5, 75], [-30, 75], [305, 75], [330, 75]]},
+    {"pixels": "#b", "points": [[150, -5], [150, -30], [150, 160], [150, 180], [150, 220], [-5, 75], [-30, 75], [305, 75], [330, 75]]},
+    {"pixels": "#c", "points": [[150, -5], [150, -30], [150, 160], [150, 180], [150, 220], [-5, 75], [-30, 75], [305, 75], [330, 75]]},
+    {"pixels": "#d", "points": [[150, -5], [150, -30], [150, 160], [150, 180], [150, 220], [-5, 75], [-30, 75], [305, 75], [330, 75]]},
+    {"pixels": "#e", "points": [[150, -5], [150, -30], [150, 160], [150, 180], [150, 220], [-5, 75], [-30, 75], [305, 75], [330, 75]]},
+    {"pixels": "#f", "points": [[150, -5], [150, -30], [150, 160], [150, 180], [150, 220], [-5, 75], [-30, 75], [305, 75], [330, 75]]},
+    {"pixels": "#g", "points": [[150, -5], [150, -30], [150, 160], [150, 180], [150, 220], [-5, 75], [-30, 75], [305, 75], [330, 75]]},
+    {"pixels": "#h", "points": [[150, -5], [150, -30], [150, 160], [150, 180], [150, 220], [-5, 75], [-30, 75], [305, 75], [330, 75]]},
+    {"pixels": "#i", "points": [[150, -5], [150, -30], [150, 160], [150, 180], [150, 220], [-5, 75], [-30, 75], [305, 75], [330, 75]]}
+   ]
+  },
+  {
+   "name": "rts-text-shadow-and-wood",
+   "html": "<!DOCTYPE html><meta charset=utf-8><style>body{margin:0;background:#2b2019;font:800 12px sans-serif}.w{width:200px;height:60px;background:repeating-linear-gradient(91deg,rgba(255,255,255,0.022) 0 2px,transparent 2px 9px),repeating-linear-gradient(89deg,rgba(0,0,0,0.13) 0 1px,transparent 1px 17px),linear-gradient(180deg,#3b2c21,#2b2019 45%,#1d1612)}.k{position:absolute;left:40px;top:80px;color:#ecd08e;text-shadow:0 1px 1px #000,0 0 3px #000;font-size:24px}</style><div class=w id=w></div><div class=k id=k>Q</div>",
+   "measure": [
+    {"pixels": "#w", "points": [[0, 0], [1, 5], [2, 10], [3, 20], [9, 30], [10, 40], [17, 50], [18, 59], [100, 0], [100, 30], [100, 59], [199, 59], [150, 20], [151, 21]]},
+    {"ink": "#k"},
+    {"pixels": "#k", "points": [[0, 0], [3, 8], [6, 12], [8, 14], [10, 16], [-2, 10], [-4, 10], [12, 28]]}
+   ]
+  }
+ ]
+}

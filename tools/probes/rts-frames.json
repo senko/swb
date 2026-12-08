@@ -1,0 +1,80 @@
+{
+ "viewport": [
+  1280,
+  800
+ ],
+ "javascript": true,
+ "html_file": "fixtures/js/senko-rts/files/1e66d49f53f26ca3.html",
+ "html_replace": [
+  [
+   "<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n",
+   ""
+  ],
+  [
+   "<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n",
+   ""
+  ],
+  [
+   "<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700;800&family=IM+Fell+English+SC&display=swap\">",
+   "<style>@font-face{font-family:'Alegreya Sans';font-weight:400;src:url(as400.woff2) format('woff2')}@font-face{font-family:'Alegreya Sans';font-weight:500;src:url(as500.woff2) format('woff2')}@font-face{font-family:'Alegreya Sans';font-weight:700;src:url(as700.woff2) format('woff2')}@font-face{font-family:'Alegreya Sans';font-weight:800;src:url(as800.woff2) format('woff2')}@font-face{font-family:'IM Fell English SC';font-weight:400;src:url(fell.woff2) format('woff2')}</style>"
+  ]
+ ],
+ "cases": [
+  {
+   "name": "title-until-chunks-ready",
+   "viewport": [
+    1280,
+    800
+   ],
+   "steps": [
+    {
+     "wait": 100
+    }
+   ],
+   "files": {
+    "as400.woff2": "fixtures/js/senko-rts/files/b2a5a35a2563a2f9.woff2",
+    "as500.woff2": "fixtures/js/senko-rts/files/55b61d22cc7afd0b.woff2",
+    "as700.woff2": "fixtures/js/senko-rts/files/5acd19a588614d23.woff2",
+    "as800.woff2": "fixtures/js/senko-rts/files/93e1e6c3b5ee009a.woff2",
+    "fell.woff2": "fixtures/js/senko-rts/files/f0f85c4edd2c3dc6.woff2"
+   },
+   "js_timeout_s": 90,
+   "measure": [
+    {
+     "js": "(() => { const stats = (iv) => { const s = iv.slice().sort((a, b) => a - b); const q = (p) => Math.round(s[Math.min(s.length - 1, Math.floor(p * s.length))] * 10) / 10;\n  return { frames: iv.length, mean: Math.round(iv.reduce((a, b) => a + b, 0) / Math.max(1, iv.length) * 10) / 10, median: q(0.5), p95: q(0.95), p99: q(0.99), max: q(1), over20: iv.filter(v => v > 20).length, over50: iv.filter(v => v > 50).length, over100: iv.filter(v => v > 100).length }; };\nreturn new Promise((resolve) => {\n  const t0 = performance.now(); const G0 = __fogbound.G; const atStart = G0.chunks.filter(Boolean).length; const total = G0.chunks.length;\n  const iv = []; let last = t0; const longtasks = [];\n  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) longtasks.push(Math.round(e.duration)); }).observe({ entryTypes: ['longtask'] }); } catch (e) {}\n  const f = (now) => {\n    iv.push(now - last); last = now;\n    const G = __fogbound.G;\n    if (G.chunkQueue.length === 0 && G.chunks.every(Boolean)) resolve({ chunksAtStart: atStart, chunks: total, msSinceQueryStart: Math.round(performance.now() - t0), msSinceNavigation: Math.round(performance.now()), longtasks, ...stats(iv) });\n    else requestAnimationFrame(f);\n  };\n  requestAnimationFrame(f);\n}); })()"
+    }
+   ]
+  },
+  {
+   "name": "play-30s",
+   "viewport": [
+    1280,
+    800
+   ],
+   "steps": [
+    {
+     "wait": 100
+    },
+    {
+     "click": "#startBtn"
+    },
+    {
+     "wait": 8000
+    }
+   ],
+   "files": {
+    "as400.woff2": "fixtures/js/senko-rts/files/b2a5a35a2563a2f9.woff2",
+    "as500.woff2": "fixtures/js/senko-rts/files/55b61d22cc7afd0b.woff2",
+    "as700.woff2": "fixtures/js/senko-rts/files/5acd19a588614d23.woff2",
+    "as800.woff2": "fixtures/js/senko-rts/files/93e1e6c3b5ee009a.woff2",
+    "fell.woff2": "fixtures/js/senko-rts/files/f0f85c4edd2c3dc6.woff2"
+   },
+   "js_timeout_s": 90,
+   "measure": [
+    {
+     "js": "(() => { const stats = (iv) => { const s = iv.slice().sort((a, b) => a - b); const q = (p) => Math.round(s[Math.min(s.length - 1, Math.floor(p * s.length))] * 10) / 10;\n  return { frames: iv.length, mean: Math.round(iv.reduce((a, b) => a + b, 0) / Math.max(1, iv.length) * 10) / 10, median: q(0.5), p95: q(0.95), p99: q(0.99), max: q(1), over20: iv.filter(v => v > 20).length, over50: iv.filter(v => v > 50).length, over100: iv.filter(v => v > 100).length }; };\nconst F = __fogbound, G = F.G; const mine = G.ents.find(e => e.kind === 'mine' && e.discovered); const ws = G.ents.filter(e => e.type === 'worker');\nF.orderGather(ws, { kind: 'mine', id: mine.id }); F.select(ws);\nreturn new Promise((resolve) => {\n  const t0 = performance.now(); const iv = []; let last = t0; const longtasks = [];\n  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) longtasks.push(Math.round(e.duration)); }).observe({ entryTypes: ['longtask'] }); } catch (e) {}\n  const f = (now) => { iv.push(now - last); last = now; if (now - t0 >= 30000) resolve({ seconds: 30, chunksReady: F.G.chunks.filter(Boolean).length, gold: F.G.res.gold, gameTime: Math.round(F.G.time * 10) / 10, longtasks: longtasks.length, longestTask: Math.max(0, ...longtasks), ...stats(iv) }); else requestAnimationFrame(f); };\n  requestAnimationFrame(f);\n}); })()"
+    }
+   ]
+  }
+ ]
+}

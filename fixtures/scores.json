@@ -47,6 +47,12 @@
     "relative": 1.0,
     "size": 1.0
   },
+  "senko-rts": {
+    "geometry": 0.9827,
+    "pixels": 0.9655,
+    "relative": 0.9827,
+    "size": 0.9827
+  },
   "super-on-and-off-road": {
     "geometry": 1.0,
     "pixels": 1.0,

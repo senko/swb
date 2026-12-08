@@ -1,0 +1,5 @@
+[
+  {"name": "title screen", "steps": [{"wait": 6000}]},
+  {"name": "help screen", "steps": [{"click": "#titleHelp"}, {"wait": 1500}, {"click": "#helpClose"}, {"wait": 500}]},
+  {"name": "game", "steps": [{"click": "#startBtn"}, {"wait": 6000}, {"eval": "Promise.all(['400','500','700','800'].map(w => document.fonts.load(w + ' 14px \"Alegreya Sans\"'))).then(() => document.fonts.load('16px \"IM Fell English SC\"'))"}, {"wait": 1500}]}
+]

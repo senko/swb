@@ -1,11 +1,14 @@
 """Tests of `swbtools animation-survey` and `animation-cpu` (M13 feature 1)."""
 
 import asyncio
+from pathlib import Path
 
 import pytest
 
-from swbtools import browser
+from swbtools import animation_survey, browser
 from swbtools.animation_survey import SYNTHETIC_PAGES, measure_cpu, summarize, survey_page
+from swbtools.cli import build_parser
+from swbtools.probe_cases import ProbeError
 
 PAGE = """<!DOCTYPE html><style>
 body{margin:0}
@@ -66,3 +69,56 @@ def test_measure_cpu_of_the_synthetic_pages():
     idle = asyncio.run(measure_cpu("idle", False, 0, 1.0, (400, 300)))
     assert idle["running_animations"] == 0
     assert idle["cpu_total"] < 50
+
+
+START_ANIMATION = (
+    "document.body.insertAdjacentHTML('beforeend', '<style>@keyframes k{to{opacity:.5}}</style>"
+    '<div style="animation:k 1s linear infinite">x</div>\')'
+)
+
+
+@pytest.mark.usefixtures("chromium")
+def test_measure_cpu_runs_steps_and_passes_chromium_arguments():
+    """M19 step 1b: a game must be started before its CPU use is measured."""
+    result = asyncio.run(
+        measure_cpu(
+            "idle",
+            False,
+            0,
+            1.0,
+            (400, 300),
+            steps=({"eval": START_ANIMATION}, {"wait": 50}),
+            extra_args=("--js-flags=--jitless",),
+        )
+    )
+    assert result["running_animations"] == 1
+    assert result["chromium_args"] == ["--js-flags=--jitless"]
+
+
+def test_animation_cpu_command_takes_steps_and_chromium_arguments():
+    args = build_parser().parse_args(
+        ["animation-cpu", "senko-rts", "--steps", "s.json", "--chromium-arg=--js-flags=--jitless"]
+    )
+    assert args.steps == Path("s.json")
+    assert args.chromium_arg == ["--js-flags=--jitless"]
+    plain = build_parser().parse_args(["animation-cpu", "idle"])
+    assert plain.steps is None
+    assert plain.chromium_arg == []
+
+
+def test_animation_cpu_command_refuses_bad_steps(tmp_path):
+    bad = tmp_path / "steps.json"
+    bad.write_text('[{"nope": 1}]', encoding="utf-8")
+    args = build_parser().parse_args(["animation-cpu", "idle", "--steps", str(bad)])
+    assert args.func(args) == 2
+    args = build_parser().parse_args(["animation-cpu", "idle", "--steps", str(tmp_path / "none")])
+    assert args.func(args) == 2
+
+
+def test_animation_cpu_reports_a_step_that_fails(tmp_path, monkeypatch, caplog):
+    async def failing(*_args, **_kwargs):
+        raise ProbeError("step failed: no element")
+
+    monkeypatch.setattr(animation_survey, "measure_cpu", failing)
+    assert animation_survey.animation_cpu(["idle"], False, 0, 1.0, tmp_path) == 1
+    assert "step failed: no element" in caplog.text

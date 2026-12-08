@@ -9896,6 +9896,293 @@ change: the snapshot of all fixtures and layout tests equals 93634fd7's,
 the 29 canvas hostile cases pass, the help texts of the tools are equal,
 and the exact tests of the canvas and the game pass.
 
+## M19: The strategy game (senko.net/vibecode-bench/2026/rts-opus-5.5.html) — in progress
+
+Owner decisions (2026-12-04, ground rules): start the game, build a few
+buildings and units. The page is the owner's: its fixture with JavaScript
+on may be committed, scripts included. The rules of M9 apply.
+
+### M19 plan
+
+What the page does (page source, and runs in swb a1eb351e and in
+Chromium on 2026-12-08):
+
+- "Fogbound Frontier": one HTML file (179 KB) with one inline script
+  (about 3,000 lines in a strict function) and two Google Fonts, "Alegreya
+  Sans" (400 to 800) and "IM Fell English SC". The interface is HTML and
+  CSS: a grid with a top bar (gold, wood, food, the surveyed share, the
+  idle-worker button, the clock, Menu), the map view (`<canvas id="game">`
+  over the whole view, under the inset `box-shadow` of `#view::after`, with
+  messages, a hint and a tooltip over it) and a console (the minimap
+  canvas, the selection panel, a 3 × 3 card of command buttons). Four
+  overlays (title, menu, help, end) cover the window with a
+  `radial-gradient()` background and a card.
+- Boot: the sprites (trees, buildings, figures; at scale 2) are drawn into
+  canvases; about 30 icons are drawn into 96 × 96 canvases and become
+  `toDataURL()` PNGs in a `<style>` element (`.ic-NAME { background-image:
+  url(data:...) }`); `resize()` sizes the canvases by
+  `getBoundingClientRect()` and `devicePixelRatio` (again on
+  `ResizeObserver` and `resize`); `newGame` makes the map from a seed
+  (`Math.random()` picks it; the title card has a seed field); then a
+  `requestAnimationFrame` loop. The title card lies over a live preview of
+  the map.
+- The terrain: the script paints the ground pixel by pixel (noise, water,
+  dirt) into chunk canvases of 512 × 512 (`createImageData`,
+  `putImageData`) and decorates them with short strokes, small arcs and
+  ellipses. All chunks of the map are queued at the start (36 for the
+  default map of 96 × 96 tiles; 16 small, 64 large); each frame renders
+  queued chunks until `performance.now()` is 6 ms past the start of the
+  loop (at least one); a visible chunk that is not ready renders at once.
+- A frame: the logic runs in fixed steps of 1/60 s (at most 8 per frame);
+  the map canvas is drawn whole: the visible chunks (`drawImage`), water
+  glints (their phase comes from `performance.now()`), sprites (`drawImage`
+  under `save`, `translate`, `scale(-1, 1)`), selection ellipses (stroked,
+  dashed for hover), health bars, buildings under construction (`clip`,
+  lines), floating text (`fillText`, `800 14px "Alegreya Sans"`), the fog (an
+  N × N canvas updated by `putImageData`, drawn scaled with smoothing). The
+  minimap, every 0.1 s: an N × N base canvas (`putImageData` with a dirty
+  rectangle of one tile per change) drawn scaled, unit dots, the view's
+  rectangle (`strokeRect`). The top bar changes text only when a value
+  changes; the panels are rebuilt every 0.12 s (`innerHTML`).
+- Canvas 2D that M18 did not implement: `stroke()` with `lineWidth` (0.6 to
+  16), `lineCap` (`butt`, `round`) and the default miter joins,
+  `setLineDash` (`[3, 3]`, `[4, 4]`, `[5, 5]`, `[]`), `strokeRect`; the
+  game strokes lines, polygons, rounded rectangles (`arcTo`), arcs and
+  ellipses, also under `scale`. The rest (fills, paths, `arcTo`,
+  `quadraticCurveTo`, gradients, `drawImage`, `putImageData` with a dirty
+  rectangle, `fillText`, `toDataURL`) exists since M18. Not used: shadows,
+  filters, patterns, `measureText`, composite operations other than
+  `source-over`.
+- Input: pointer events on the map canvas: button 0 (a click or Shift+click
+  selects; a second click on the same unit within 380 ms selects all of its
+  type on the screen; a drag of more than 5 px draws a selection box),
+  button 2 (the context command: move, gather, attack, build, repair;
+  `contextmenu` and `auxclick` are prevented), button 1 (a drag scrolls),
+  `setPointerCapture`, a long press for touch; the screen edge scrolls
+  while `document.hasFocus()`; the script sets `canvas.style.cursor`
+  (`crosshair`, `pointer`). The minimap: a click and a drag move the view,
+  a right-click orders. The keyboard, by `key`: the arrows scroll, the
+  letters of the command card, Ctrl or Alt + digit saves a control group,
+  a digit recalls it (twice to jump to it), `.`, Space, P, F10, Escape. The
+  command buttons: `click`, tooltips on `mouseenter` and `focus`.
+- `window.__fogbound` exposes the state and functions (`newGame`,
+  `startGame`, the orders, `update`): tests can read the game's state
+  through it.
+
+At the start (a1eb351e):
+
+- The script throws in the sprite build ("c.strokeRect is not a
+  function"), so the canvases stay empty and the icons do not exist. The
+  HTML interface renders with JavaScript on and off, but the darkening of
+  the overlays is missing (CSS `radial-gradient()` paints nothing: backlog
+  of M8, "Paint (found in feature 12c)"), and the text of the boxes with a
+  `max-width` in `ch` (`52ch`, `62ch`) breaks at another word than in
+  Chromium. Step 1 lists the other differences.
+- With an init script that adds empty `strokeRect`, `setLineDash` and
+  `getLineDash` (for this survey only), the game runs in swb: the title
+  screen and the game at a fixed seed look like Chromium's, except that all
+  strokes are missing (grass blades, outlines, the selection ellipses, the
+  minimap's view rectangle). `lineCap`, `lineJoin`, `miterLimit` and
+  `lineDashOffset` do not exist.
+- Speed (release build, real time, the default map): `newGame` 0.24 s; 600
+  logic steps (10 s of game) 0.17 s; a terrain chunk about 0.4 s (7 chunks
+  in the first 3 s). So the title screen draws a frame about every 0.4 s
+  for about 15 s, until all 36 chunks are ready. Chromium without JIT: 0.3 s
+  frames for 5.5 s (survey of 2026-12-04); with JIT the chunks are not
+  visible as slow frames.
+- Virtual time (headless tests, `compare --js`): `performance.now()` stands
+  still inside a task, so the first frame renders all 36 chunks (about
+  15 s, past the 5 s task limit). The M18 backlog item "Virtual time"
+  blocks the comparison of the JS-on fixture.
+
+What "works" means at the end of M19 (confirmed by the owner on
+2026-12-08, with the rule of M18 for speed: slow frames are acceptable,
+and the interpreter is not tuned for the game):
+
+1. The interface: with JavaScript off and on, the page renders as in
+   Chromium: the top bar, the console, the title card over the darkened
+   map (CSS `radial-gradient()`), the help screen; the text of the `ch`
+   boxes breaks at Chromium's words.
+2. Boot and title: no script error that Chromium does not have; the icons
+   (the canvases as data URLs in CSS), the sprites and the map preview
+   behind the title card at fixed seeds render as in Chromium: the canvas
+   pixels at fixed frames equal Chromium's, draws of whole pixels exactly,
+   anti-aliased edges, strokes and gradients within a small tolerance.
+3. Strokes: Canvas 2D `stroke`, `strokeRect`, `lineWidth`, `lineCap`,
+   `lineJoin`, `miterLimit`, `setLineDash`, `getLineDash` and
+   `lineDashOffset` behave as in Chromium in the probe cases (the game's
+   forms: lines, rectangles, arcs, ellipses and polygons, widths 0.6 to 16,
+   round caps, dashes of 3 to 5 px, under scale transforms; and their
+   neighbours), within the tolerance of the M18 fills at curved edges.
+4. Start and play with the mouse: "Begin expedition" starts the game;
+   click, Shift+click, a box drag and a double click select; a right-click
+   on the gold mine and on trees sends the workers to gather, and they
+   carry gold and wood to the Town Hall; the Build menu places a Farm and a
+   Barracks (placement, cancel with Escape or a right-click); the Town Hall
+   trains workers and the Barracks footmen (the queue, the rally point); a
+   middle-button drag scrolls. A fixed sequence of inputs in virtual time
+   gives Chromium's game state (resources, units, buildings, positions, the
+   selection) and the same frames.
+5. The minimap and the panels: a click and a drag on the minimap move the
+   view, a right-click on it orders the selected units; the selection
+   panel, the command card (hotkey letters, tooltips) and the top bar
+   (resources, food, surveyed share, idle workers, clock) show what
+   Chromium shows after the same inputs.
+6. The keyboard: the command hotkeys, the arrows, control groups (Ctrl or
+   Alt + digit, digit, twice to jump), `.`, Space, P, F10 and Escape (the
+   menu, cancel) behave as in Chromium.
+7. In the GUI the owner can start the game, build a few buildings and
+   train units with the mouse and the keyboard: the right-click over the
+   map shows no swb menu, the cursor follows the game's `cursor`, the
+   screen edge scrolls the view. No frame-rate number (owner): slow frames
+   are acceptable, also the frames of the terrain phase; the frame rate and
+   the CPU are measured against Chromium for the record.
+8. Hostile pages with strokes (huge widths, long dash lists and tiny
+   dashes, `NaN` and infinite arguments, huge miter limits, paths with
+   millions of segments) do not crash or hang swb. The other targets keep
+   their scores with JavaScript on and off; no script error that Chromium
+   does not have.
+
+At the end the owner plays the game in the GUI.
+
+Not in M19: touch input (the long press, the drag), the end of a game
+(surveying all of the map takes long; the end screen renders like the
+other overlays), `strokeText` (stays a stub that draws nothing),
+`isPointInStroke`, `Path2D`, `roundRect`, `measureText`, `createPattern`,
+`conic-gradient()` in CSS (unless step 3 gets it at no cost), and the
+Canvas 2D departures of the M18 backlog.
+
+Steps:
+
+1. Fixtures and measurements (`implementer`: the files are fixtures,
+   probe files and docs): the JS-off fixture `fixtures/pages/senko-rts` and the JS-on fixture
+   `fixtures/js/senko-rts` (committed: the owner's page; the OFL texts of
+   the two fonts); Chromium probe cases for strokes
+   (`tools/probes/canvas-strokes.json`: widths, caps, joins, the miter
+   limit, dashes and their offset, `strokeRect`, open and closed subpaths,
+   arcs and ellipses, transforms with a non-uniform scale, `globalAlpha`, a
+   gradient as `strokeStyle`, zero-length and degenerate paths, the getters
+   and the invalid values), for CSS `radial-gradient()` (shapes, sizes,
+   positions, translucent stops, the overlay's form) and the `ch` boxes,
+   and for the game's states (`tools/probes/rts-game.json` with an init
+   script as `race-init.js`: frames on request, a virtual
+   `performance.now()`, a seeded `Math.random`; the title at fixed seeds,
+   the start, selections, gather, build, train, the minimap, the keys);
+   the other differences of the interface; Chromium's frame times and CPU
+   in the game.
+2. Strokes (`implementer-hard`, ADR 0052): the outline of a stroke (caps,
+   joins, the miter limit, dashes, under the transform) as a path that the
+   M18 filler fills, and the API (`stroke`, `strokeRect`, the line state in
+   the save stack, `setLineDash`, `getLineDash`, `lineDashOffset`), with the
+   work budget of the canvas. The SVG strokes of `swb-paint` use
+   tiny-skia's stroker through its public API; the ADR decides from the
+   probe data whether the canvas uses it too or a stroker of its own.
+3. The interface (`implementer`): CSS `radial-gradient()` and
+   `repeating-radial-gradient()`, the `ch` boxes, and the other
+   differences that step 1 lists.
+4. The game in swb (`implementer`): items 2 and 4 to 6 against Chromium's
+   states, with real input through swb's own input path (buttons 0, 1 and
+   2, drags, double clicks, keys with modifiers); the virtual
+   `performance.now()` advances inside a task (M18 backlog "Virtual time"),
+   so that `compare --js` and the tests can run the game; the cost of a
+   chunk and of a frame (the bindings and the raster, no interpreter
+   tuning).
+5. The GUI (`implementer`): the game in the window with the mouse and the
+   keyboard (no swb menu on a right-click that the page prevents, the
+   middle-button drag, the cursor, the screen edge and
+   `document.hasFocus()`, F10 and Ctrl or Alt + digits reach the page);
+   frame rate and CPU against Chromium.
+6. The exit test of the works items, hostile cases, the other targets.
+
+Then the maintenance of M19.
+
+#### Step 1 results (2026-12-08; Chromium 148; method and cases in docs/testing.md, "Probe strokes and the strategy game's interface" and "Probe the strategy game")
+
+Fixtures: `fixtures/pages/senko-rts` (JavaScript off: 6 responses; row in
+`fixtures/scores.json`) and `fixtures/js/senko-rts` (JavaScript on: 7
+responses, 345 KB, named in `.gitignore`); both committed (the owner's
+page; the fonts under the OFL in `THIRD_PARTY_NOTICES.md`). The capture
+steps (`tools/probes/rts-capture-steps.json`) open the help screen, start
+the game and load the font weights that the canvas text needs.
+
+Probe files (three or more byte-identical Chromium runs each; answers in
+`crates/engine/tests/data`):
+
+| File | Cases | What |
+|---|---|---|
+| `canvas-strokes.json` | 29 (1,371 canvases) | widths, caps, joins, the miter limit, dashes, `strokeRect`, arcs, ellipses, curves, transforms, hairlines, styles, the state, clip and composite, extremes |
+| `css-radial-gradient.json` | 28 (about 37,000 points) | shapes, sizes, positions, stops, hints, repeating, invalid forms, the overlay |
+| `css-ch-unit.json` | 5 | `ch` and `ex` in the page's fonts |
+| `rts-interface.json` | 6 | the card's shadow, blur sizes, filters, `#view::after` |
+| `rts-game.json` | 35 (223 snapshots) | title, start, selection, gather, build, train, camera, keys, hover, a fast-forward pair |
+
+`tools/probes/rts-init.js` (the same file in both browsers): frames run
+only on request at exact multiples of 1/60 s; `performance.now()` is
+virtual and advances 3.5 ms per call, so that the chunk loop renders one
+chunk per frame; the page's timers run at virtual times; `Math.random` is
+seeded; no network. `__state()` gives the game's state as compact JSON,
+`__hash` and `__grid` read the canvases, `__snap` records states between
+steps, and `__ff(s)` runs the game's frames without drawing (equal to
+frames in state and canvas hashes: the pair `ff-frames` / `ff-fast`). The
+probe tool gained `html_file` and `html_replace` (a case loads the 180 KB
+page from a file) and `animation-cpu --steps` and `--chromium-arg`.
+
+Findings that steps 2 to 6 follow (the full lists are in
+`out/m19-patches/notes/step1a-notes.md` and `step1b-notes.md`):
+
+- Strokes: a stroke whose device width is at most 1 is a hairline (an
+  anti-aliased line whose alpha is the width); above 1, the anti-aliased
+  outline, whose coverage just above 1 differs from the exact area; a
+  stroke of width 3 or more equals the fill of its outline byte for byte.
+  One `stroke()` is one fill (no double alpha at crossings). The miter
+  cutoff is `1 / sin(theta / 2) <= miterLimit`. Zero-length subpaths draw
+  dots with round and square caps, except closed ones. The transform at
+  `stroke()` time maps the pen and the dashes; the dash pattern restarts
+  per subpath; `setLineDash` ignores the whole call for a negative or
+  non-finite element; odd lists repeat; dashes below about 1e-6 draw
+  nothing. The line values are stored as float32. Chromium draws 1,000,000
+  segments in 0.36 s.
+- CSS: swb resolves `ch` and `ex` as 0.5 em for every font
+  (`crates/style/src/values/length.rs`, `crates/css/src/media.rs`,
+  `container.rs`); Chromium uses the advance of "0" (Alegreya Sans 400:
+  0.5279 em), so the lede (`52ch`) breaks one word early. CSS gradients
+  are dithered and interpolate translucent stops premultiplied. A
+  `box-shadow` on a box with a translucent background loses its blur
+  beyond about 10 px in swb (the title card). The other parts of the
+  interface (the card, buttons, the seed field, filters, the inset shadow
+  of `#view::after`, `text-wrap: balance`) equal Chromium's.
+- The game: with empty stubs for the stroke calls, every state of the 32
+  game cases equals Chromium's except `focus`: after "Begin expedition"
+  Chromium's `document.activeElement` is `BODY`, swb keeps the hidden
+  button. swb's `key` step has no F1, F10 and Pause, so `keys-menu` and
+  `keys-help` stop at the first key. 1 of 110 canvas hashes is equal (no
+  strokes).
+- Costs in swb (release build, with the stubs): a terrain chunk 0.65 s
+  (Chromium 25 ms, without JIT 330 ms); the first frame after a map change
+  renders the chunks on the screen at once (1.3 s for 2, 3.8 s for 6 at
+  1280 × 800); other frames 14 ms. Two limits decide the cases: the 5 s
+  task limit and the 30 s budget of a document's long tasks (ADR 0028),
+  which the 36 chunks of the default map almost use up. So the play cases
+  use the small map at 800 × 640, and no case waits for all 36 chunks.
+- Chromium, for the record (works item 7; headless, the machine not
+  quiet): all 36 chunks ready in 0.54 to 0.59 s (without JIT 8.4 to 8.6 s,
+  frames of 330 ms); in play 1,801 frames of 16.7 ms in 30 s; the CPU of
+  one core 54 % in play (without JIT 61 %), 74 % on the title screen.
+
+Baseline (a1eb351e): JS off, `compare senko-rts` geometry 0.9827, pixels
+0.9655 (the overlays' gradient, the `ch` boxes, the card's shadow); JS
+on, `compare --js` geometry 0.7067, pixels 0.8424, one console error
+(`c.strokeRect is not a function`). `probe --with-swb`: `canvas-strokes`
+17 of 29 cases throw; `css-radial-gradient` 34,750 of 37,010 points
+differ; `css-ch-unit` 25 of 32 boxes differ; `rts-game` without the stubs
+no state is equal.
+
+Work for the next steps: step 2 the strokes; step 3 `radial-gradient()`,
+`ch` and `ex` from the font, the shadow of the translucent box; step 4
+the speed of the chunk loop (the cases cannot grow without it), `focus`
+after a click on a button that the click hides, the F-keys in the `key`
+step.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -14215,7 +14502,8 @@ not repeated here; the open items of each spike session are in M6 step
   alone and with `--test-threads=1`. The 13b session saw
   `long_strings_to_parse` in `date_hostile.rs`
   (`Date.parse('x'.repeat(100_000_000))`) reach its deadline while
-  test262 ran on all CPUs.
+  test262 ran on all CPUs. Again in the full check of M19 step 1b
+  (2026-12-08); it passed alone at once.
 - Dependencies (2026-10-18): `ttf-parser` is unmaintained
   (RUSTSEC-2026-0192, informational; no known vulnerability). swb does
   not use it; winit's Wayland title bar (`sctk-adwaita`, through

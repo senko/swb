@@ -738,6 +738,18 @@ Fonts in the fixtures:
   copies of the WOFF2 subsets that the site serves under these names.
   License: SIL Open Font License 1.1, text in
   `fixtures/LICENSE-OFL-1.1.txt`.
+- `senko-rts` (the strategy game; the page is the owner's own, ground
+  rules 2026-12-04, so the page and its script are committed in both
+  fixtures): Alegreya Sans (400, 500, 700 and 800: Copyright 2013 The
+  Alegreya Sans Project Authors, https://github.com/huertatipografica/Alegreya-Sans)
+  and IM Fell English SC (© 2007 Igino Marini, www.iginomarini.com, with
+  Reserved Font Name IM FELL English SC), unchanged copies of the latin
+  WOFF2 subsets that Google Fonts serves for the page. License: SIL Open
+  Font License 1.1, text in `fixtures/LICENSE-OFL-1.1.txt`. The JS-off
+  fixture (`fixtures/pages/senko-rts`) has the weights 400, 700 and 800
+  that the title screen uses; the JS-on fixture (`fixtures/js/senko-rts`)
+  also has 500, which the capture steps load on request (the page asks
+  for 400, 700 and 800 only).
 - `bbc`: the site's fonts are replaced with DejaVu Sans and DejaVu Sans
   Bold, converted to WOFF2 (a format change; the glyph data and the
   `name` table with the copyright and license are not changed). License:

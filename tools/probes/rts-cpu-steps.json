@@ -1,0 +1,11 @@
+[
+ {
+  "click": "#startBtn"
+ },
+ {
+  "eval": "(() => { const F = __fogbound, G = F.G; const mine = G.ents.find(e => e.kind === 'mine' && e.discovered); const ws = G.ents.filter(e => e.type === 'worker'); F.orderGather(ws, { kind: 'mine', id: mine.id }); F.select(ws); })()"
+ },
+ {
+  "wait": 8000
+ }
+]

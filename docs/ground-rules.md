@@ -304,3 +304,11 @@ Measurements of the target pages are in the roadmap (M17, "Survey of
   at the owner's request.
 - The owner played the game in the GUI after M18 step 7 and accepted
   target 12.
+
+## Decisions from 2026-12-08: the strategy game (M19)
+
+- The owner confirmed the works list of M19 (roadmap, "M19 plan").
+- The rule of M18 applies to speed: slow frames are acceptable, also the
+  frames while the page paints its terrain in scripts (about 15 s on the
+  default map), and the interpreter is not tuned for the game. The frame
+  rate and the CPU are measured against Chromium for the record.

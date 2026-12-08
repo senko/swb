@@ -14,6 +14,7 @@ scores of the targets (docs/videojs-diagnosis.md, section 4).
 import asyncio
 import json
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,8 @@ from playwright.async_api import Page
 from swbtools import browser, paths
 from swbtools.manifest import Fixture
 from swbtools.pages import list_fixtures, list_js_fixtures, read_meta
+from swbtools.probe import run_steps
+from swbtools.probe_cases import ProbeError
 from swbtools.reference import JS_IDLE_TIMEOUT_MS, JS_SETTLE_MS, parse_captured
 from swbtools.routing import Replayer
 
@@ -237,15 +240,22 @@ async def measure_cpu(
     seconds: float,
     viewport: tuple[int, int],
     query: str = "",
+    steps: Sequence[dict[str, Any]] = (),
+    extra_args: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Loads the target (a name of `SYNTHETIC_PAGES`, or a fixture of
     `fixtures/js`, or of `fixtures/pages` without `javascript`; the page
-    runs scripts in all cases), scrolls to `scroll_y`, waits 2 s and measures
-    the CPU time of the Chromium processes over `seconds`. Returns the CPU
-    use as a share of one core per process type and the number of running
-    animations. The page has no `requestAnimationFrame` loop of its own: such
-    a loop makes Chromium draw 60 frames per second."""
-    async with browser.session(viewport, False, javascript=True, offline=True) as (
+    runs scripts in all cases), runs the input `steps` (the steps of the probe
+    tool: a game that must be started; M19 step 1b), scrolls to `scroll_y`,
+    waits 2 s and measures the CPU time of the Chromium processes over
+    `seconds`. `extra_args` are added to Chromium's command line
+    (`--js-flags=--jitless`). Returns the CPU use as a share of one core per
+    process type and the number of running animations. The page has no
+    `requestAnimationFrame` loop of its own: such a loop makes Chromium draw 60
+    frames per second."""
+    async with browser.session(
+        viewport, False, javascript=True, offline=True, extra_args=extra_args
+    ) as (
         chromium,
         context,
         page,
@@ -260,6 +270,14 @@ async def measure_cpu(
             await browser.wait_for_network_idle(page, JS_IDLE_TIMEOUT_MS)
             await page.wait_for_timeout(JS_SETTLE_MS)
         await browser.wait_for_fonts(page)
+        if steps:
+            try:
+                await run_steps(page, steps)
+            except ProbeError:
+                raise
+            except Exception as error:
+                message = str(error).strip().splitlines()[0] if str(error).strip() else "failed"
+                raise ProbeError(f"step failed: {message}") from error
         await page.evaluate(f"window.scrollTo(0, {scroll_y})")
         await page.wait_for_timeout(2000)
         cdp = await chromium.new_browser_cdp_session()
@@ -274,6 +292,7 @@ async def measure_cpu(
         "target": target,
         "scroll_y": scroll_y,
         "seconds": seconds,
+        "chromium_args": list(extra_args),
         "cpu_percent_of_one_core": cpu,
         "cpu_total": round(sum(cpu.values()), 1),
         "running_animations": running,
@@ -287,6 +306,8 @@ def animation_cpu(
     seconds: float,
     out: Path,
     query: str = "",
+    steps: Sequence[dict[str, Any]] = (),
+    extra_args: Sequence[str] = (),
 ) -> int:
     """Measures the CPU use of Chromium for each target (see `measure_cpu`),
     prints a table and writes `OUT/cpu.json`."""
@@ -295,10 +316,15 @@ def animation_cpu(
     for target in targets:
         try:
             result = asyncio.run(
-                measure_cpu(target, javascript, scroll_y, seconds, (1280, 800), query)
+                measure_cpu(
+                    target, javascript, scroll_y, seconds, (1280, 800), query, steps, extra_args
+                )
             )
         except FileNotFoundError:
             log.error("%s: not a synthetic page and no fixture.json of a fixture", target)
+            return 1
+        except ProbeError as error:
+            log.error("%s: --steps: %s", target, error)
             return 1
         results.append(result)
         print(

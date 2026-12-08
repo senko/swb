@@ -6,6 +6,7 @@ import logging
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 from swbtools import paths, pw_private, swb
 from swbtools.animation_survey import animation_cpu, animation_survey
@@ -43,7 +44,7 @@ from swbtools.perf import perf
 from swbtools.pixels import DEFAULT_THRESHOLD
 from swbtools.probe import DEFAULT_TOLERANCE as PROBE_TOLERANCE
 from swbtools.probe import probe
-from swbtools.probe_cases import query_problem
+from swbtools.probe_cases import ProbeError, parse_steps, query_problem
 from swbtools.reference import reference, reference_js
 from swbtools.replay import DEFAULT_PAUSE_MS, replay_command
 from swbtools.scoring import DEFAULT_TOLERANCE, Scores
@@ -260,8 +261,22 @@ def cmd_animation_survey(args: argparse.Namespace) -> int:
 
 
 def cmd_animation_cpu(args: argparse.Namespace) -> int:
+    steps: tuple[dict[str, Any], ...] = ()
+    if args.steps is not None:
+        try:
+            steps = parse_steps(json.loads(args.steps.read_text(encoding="utf-8")), str(args.steps))
+        except (OSError, ValueError, ProbeError) as error:
+            log.error("--steps: %s", error)
+            return 2
     return animation_cpu(
-        args.targets, args.js, args.scroll, args.seconds, Path(args.out), args.query
+        args.targets,
+        args.js,
+        args.scroll,
+        args.seconds,
+        Path(args.out),
+        args.query,
+        steps,
+        args.chromium_arg,
     )
 
 
@@ -921,6 +936,22 @@ def _add_animation_cpu(commands: Commands) -> None:
         type=query_argument,
         default="",
         help="added to a fixture's URL, for example '?demo' (the racing game)",
+    )
+    p.add_argument(
+        "--steps",
+        type=Path,
+        metavar="FILE",
+        help='a JSON list of probe steps (docs/testing.md, "Probe Chromium behaviour") to run '
+        "after the load, before the scroll and the 2 s wait: a game that must be started "
+        "(M19 step 1b)",
+    )
+    p.add_argument(
+        "--chromium-arg",
+        action="append",
+        default=[],
+        metavar="ARG",
+        help="add a flag to Chromium's launch (repeatable; write --chromium-arg=--flag), "
+        "for example --chromium-arg=--js-flags=--jitless",
     )
     p.set_defaults(func=cmd_animation_cpu)
 

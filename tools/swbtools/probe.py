@@ -45,6 +45,13 @@ A case file is JSON (committed ones are in `tools/probes/`):
   values follow, with `!` when a channel differs by more than
   `PIXEL_TOLERANCE`. The page background should be set (the screenshot has
   no alpha).
+- `html_file` and `html_replace` (file and case, optional; M19 step 1b): the
+  document of the cases that have no `html`: the text of the file (a path
+  relative to the repository root) with the edits applied, each `[old, new]`
+  of `html_replace` with `old` occurring exactly once. A case's `html_file`
+  replaces the file's, and its edits follow the file's. Use it for a page of
+  hundreds of KB (a fixture's page with an init script inserted and its web
+  font link replaced) that many cases share.
 - `files` (case, optional): files to put next to the page, as
   `{"published name": "source path"}`; a relative source path is relative
   to the repository root. Use it for fonts (`@font-face`) and images.

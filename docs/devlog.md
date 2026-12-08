@@ -4,6 +4,24 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-08: M19 plan and step 1, fixtures and Chromium's answers
+
+- The owner started M19 (target 13, the strategy game) and confirmed the
+  works list with the speed rule of M18 (slow frames acceptable, no
+  interpreter tuning).
+- Step 1 (two implementer sessions, 1a and 1b; nothing in swb changed):
+  the JS-off and JS-on fixtures of the page, probe files with Chromium's
+  answers for strokes, CSS `radial-gradient()`, the `ch` unit, the
+  interface, and 35 cases of the game's states with an init script of
+  virtual frames, time, timers and random numbers.
+- Learned: Chromium draws strokes up to 1 device pixel wide as hairlines
+  and wider ones as the fill of their outline; swb's `ch` is 0.5 em for
+  every font. With empty stubs for the stroke calls, swb's game states
+  already equal Chromium's except the focus after a click that hides the
+  button. A terrain chunk costs 0.65 s in swb (Chromium 25 ms, without
+  JIT 330 ms): the 30 s long-task budget of a document limits the cases.
+- Next: step 2, the Canvas 2D strokes (ADR 0052).
+
 ## 2026-12-08: M18 maintenance; end of M18
 
 - The owner played the racing game in the GUI and accepted target 12.

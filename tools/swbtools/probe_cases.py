@@ -260,6 +260,63 @@ def _parse_javascript(value: Any, where: str) -> bool:
     return _parse_flag(value, where, "javascript")
 
 
+@dataclass(frozen=True)
+class Page:
+    """The document of a file or a case that is not given as `html` (M19 step 1b): the text of
+    a file with edits, so that cases do not repeat a page of 180 KB."""
+
+    source: Path | None = None
+    """The file (relative to the repository root), or `None`."""
+    replace: tuple[tuple[str, str], ...] = ()
+    """The edits: each text occurs exactly once and is replaced by the other."""
+
+
+def _parse_page(item: dict[str, Any], where: str, base: Page | None = None) -> Page | None:
+    """The `html_file` and `html_replace` keys of a file or a case. A case's edits come after
+    the file's; its `html_file` replaces the file's."""
+    if "html_file" not in item and "html_replace" not in item:
+        return base
+    source = base.source if base else None
+    replace = base.replace if base else ()
+    if "html_file" in item:
+        name = item["html_file"]
+        if not isinstance(name, str) or not name:
+            raise ProbeError(f"{where}: html_file must be a path")
+        path = Path(name)
+        source = path if path.is_absolute() else paths.repo_root() / path
+    edits = item.get("html_replace", [])
+    ok = isinstance(edits, list) and all(
+        isinstance(e, list) and len(e) == 2 and all(isinstance(t, str) for t in e) and e[0] != ""
+        for e in edits
+    )
+    if not ok:
+        raise ProbeError(
+            f"{where}: html_replace must be a list of [old, new] texts (old not empty)"
+        )
+    return Page(source, replace + tuple((e[0], e[1]) for e in edits))
+
+
+def page_text(page: Page, where: str) -> str:
+    """The text of a `Page`: the file with the edits applied. Raises `ProbeError` if there is no
+    file, it cannot be read, or an edit's text does not occur exactly once."""
+    if page.source is None:
+        raise ProbeError(f"{where}: html_replace needs an html_file")
+    try:
+        text = page.source.read_text(encoding="utf-8")
+    except OSError as error:
+        raise ProbeError(
+            f"{where}: cannot read {page.source}: {error.strerror or error}"
+        ) from error
+    except UnicodeDecodeError as error:
+        raise ProbeError(f"{where}: {page.source} is not UTF-8: {error}") from error
+    for old, new in page.replace:
+        count = text.count(old)
+        if count != 1:
+            raise ProbeError(f"{where}: html_replace text {old[:60]!r} occurs {count} times, not 1")
+        text = text.replace(old, new)
+    return text
+
+
 def _parse_case(
     item: Any,
     number: int,
@@ -269,6 +326,7 @@ def _parse_case(
     default_animations: bool = False,
     default_now: datetime | None = None,
     default_now_frozen: bool = False,
+    default_page: Page | None = None,
 ) -> Case:
     if not isinstance(item, dict):
         raise ProbeError(f"case {number}: must be an object")
@@ -277,6 +335,10 @@ def _parse_case(
         raise ProbeError(f"case {number}: missing name")
     where = f"case {name!r}"
     html = item.get("html")
+    if "html" not in item and (page := _parse_page(item, where, default_page)) is not None:
+        html = page_text(page, where)
+    elif "html" in item and ("html_file" in item or "html_replace" in item):
+        raise ProbeError(f"{where}: html and html_file cannot be used together")
     if not isinstance(html, str):
         raise ProbeError(f"{where}: html must be a string")
     viewport = _parse_viewport(item["viewport"], where) if "viewport" in item else default_viewport
@@ -645,8 +707,12 @@ def _parse_data(data: Any) -> list[Case]:
     animations = _parse_flag(data.get("animations", False), "file", "animations")
     now = _parse_now(data.get("now"), "file")
     now_frozen = _parse_flag(data.get("now_frozen", False), "file", "now_frozen")
+    page = _parse_page(data, "file")
+    if page is not None and page.source is not None:
+        # Check the file's own page even when every case has its own `html`.
+        page_text(page, "file")
     cases = [
-        _parse_case(item, i, viewport, zone, javascript, animations, now, now_frozen)
+        _parse_case(item, i, viewport, zone, javascript, animations, now, now_frozen, page)
         for i, item in enumerate(data["cases"], 1)
     ]
     seen: set[str] = set()
