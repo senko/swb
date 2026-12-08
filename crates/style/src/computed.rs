@@ -17,14 +17,14 @@ use crate::values::{
     ContainerType, Content, ContentVisibility, CornerRadius, CounterList, Cursor, Direction,
     Display, DominantBaseline, EmptyCells, FieldSizing, FillRule, Filter, FlexBasis, FlexDirection,
     FlexWrap, Float, FontFamily, FontSizeOrigin, FontStyle, FontVariantCaps, Gap, GenericFamily,
-    GridAutoFlow, GridLine, GridTemplateAreas, Hyphens, Image, LengthContext, LengthPercentage,
-    LengthPercentageOrAuto, LineHeight, ListStylePosition, ListStyleType, MaskClip, MaskImage,
-    MaskMode, MaxSize, MixBlendMode, ObjectFit, OutlineStyle, Overflow, OverflowWrap, Overlay,
-    PointerEvents, Position, PositionComponent, Resize, Rgba, ScrollbarWidth, ShapeRendering, Size,
-    StrokeLinecap, StrokeLinejoin, SvgPaint, TableLayout, TextAlign, TextAnchor,
-    TextDecorationLine, TextDecorationStyle, TextOverflow, TextTransform, TextWrapStyle,
-    TrackBreadth, TrackList, TrackSize, UnicodeBidi, UserSelect, VectorEffect, VerticalAlign,
-    Visibility, WhiteSpace, WordBreak, ZIndex,
+    GridAutoFlow, GridLine, GridTemplateAreas, Hyphens, Image, ImageRendering, LengthContext,
+    LengthPercentage, LengthPercentageOrAuto, LineHeight, ListStylePosition, ListStyleType,
+    MaskClip, MaskImage, MaskMode, MaxSize, MixBlendMode, ObjectFit, OutlineStyle, Overflow,
+    OverflowWrap, Overlay, PointerEvents, Position, PositionComponent, Resize, Rgba,
+    ScrollbarWidth, ShapeRendering, Size, StrokeLinecap, StrokeLinejoin, SvgPaint, TableLayout,
+    TextAlign, TextAnchor, TextDecorationLine, TextDecorationStyle, TextOverflow, TextTransform,
+    TextWrapStyle, TrackBreadth, TrackList, TrackSize, UnicodeBidi, UserSelect, VectorEffect,
+    VerticalAlign, Visibility, WhiteSpace, WordBreak, ZIndex,
 };
 use crate::values::{
     BoxOrient, BoxShadow, ClipRect, CornerShape, FontSmoothing, FontVariantLigatures,
@@ -134,6 +134,8 @@ pub struct ComputedStyle {
     pub clip_rule: FillRule,
     /// `shape-rendering` (SVG).
     pub shape_rendering: ShapeRendering,
+    /// `image-rendering`: how images and canvases scale.
+    pub image_rendering: ImageRendering,
     /// `text-anchor` (SVG text).
     pub text_anchor: TextAnchor,
     /// `clip-path`: `none` or a reference to a `clipPath` element.
@@ -460,6 +462,7 @@ impl ComputedStyle {
             fill_rule: FillRule::NonZero,
             clip_rule: FillRule::NonZero,
             shape_rendering: ShapeRendering::Auto,
+            image_rendering: ImageRendering::Auto,
             text_anchor: TextAnchor::Start,
             clip_path: ClipPath::None,
             filter: Filter::NONE,

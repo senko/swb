@@ -17,6 +17,7 @@ getrandom.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+swb-canvas.workspace = true
 swb-css.workspace = true
 swb-dom.workspace = true
 swb-js.workspace = true

@@ -2695,6 +2695,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "swb-canvas"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "serde_json",
+ "tiny-skia 0.12.0",
+]
+
+[[package]]
 name = "swb-css"
 version = "0.1.0"
 dependencies = [
@@ -2722,6 +2731,7 @@ dependencies = [
  "log",
  "serde_json",
  "similar",
+ "swb-canvas",
  "swb-css",
  "swb-dom",
  "swb-js-regexp",
@@ -2892,6 +2902,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "swb-canvas",
  "swb-css",
  "swb-dom",
  "swb-js",

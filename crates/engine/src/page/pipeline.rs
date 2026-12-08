@@ -60,6 +60,7 @@ impl Page {
     fn render_frame(&mut self, target: &mut Pixmap, kept: bool) -> FrameDamage {
         self.catch_up_animations();
         self.sync_media_frames();
+        self.sync_canvas_frames();
         let damage = match self.parts() {
             None => {
                 swb_paint::fill(target, swb_style::Rgba::WHITE);
@@ -87,6 +88,7 @@ impl Page {
     pub fn render_regions(&mut self, target: &mut Pixmap, rects: &[swb_paint::PixelRect]) {
         self.catch_up_animations();
         self.sync_media_frames();
+        self.sync_canvas_frames();
         let Some((doc, fonts)) = self.parts() else {
             return;
         };
@@ -153,7 +155,48 @@ impl Page {
         let Some(drawn) = &self.drawn else {
             return true;
         };
-        *drawn != self.frame_record() || self.render_pending() || self.media_frame_due()
+        *drawn != self.frame_record()
+            || self.render_pending()
+            || self.media_frame_due()
+            || self.canvas_drawn()
+    }
+
+    /// The bytes of the canvas bitmaps of the top-level document (tests).
+    #[doc(hidden)]
+    pub fn canvas_bytes(&self) -> u64 {
+        self.doc.as_deref().map_or(0, DocumentState::canvas_bytes)
+    }
+
+    /// True if a script drew on a canvas of a document of the page since the
+    /// last render (ADR 0051 section 6).
+    fn canvas_drawn(&self) -> bool {
+        self.doc.as_deref().is_some_and(|d| d.canvases.drawn())
+            || self.frames.count() > 0
+                && self
+                    .frames
+                    .tree_order()
+                    .into_iter()
+                    .skip(1)
+                    .any(|id| self.doc_of(id).is_some_and(|d| d.canvases.drawn()))
+    }
+
+    /// Gives the images of the page's documents the bitmaps of their
+    /// canvases that changed (ADR 0051 section 6). Nothing in a task (the
+    /// document is lent).
+    fn sync_canvas_frames(&mut self) {
+        if self.lent {
+            return;
+        }
+        if let Some(doc) = self.doc.as_deref_mut() {
+            doc.sync_canvas_images();
+        }
+        if self.frames.count() > 0 {
+            for id in self.frames.tree_order().into_iter().skip(1) {
+                if let Some(doc) = self.doc_of_mut(id) {
+                    doc.sync_canvas_images();
+                }
+            }
+        }
     }
 
     /// The inputs of a render now.
@@ -203,6 +246,7 @@ impl Page {
     fn render_in_strips(&mut self, target: &mut Pixmap, strip_rows: u32, what: Rendering) {
         self.catch_up_animations();
         self.sync_media_frames();
+        self.sync_canvas_frames();
         let Some((doc, fonts)) = self.parts() else {
             swb_paint::fill(target, swb_style::Rgba::WHITE);
             return;

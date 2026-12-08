@@ -248,6 +248,7 @@ pub(crate) fn set_attribute(
         crate::html::focus::hidden_set(rt, element)?;
     }
     popover_attribute_changed(rt, element, name)?;
+    crate::canvas_2d::size_attribute_changed(rt, element, name)?;
     Ok(crate::scripts::attribute_changed(
         rt,
         element,
@@ -320,6 +321,7 @@ pub(crate) fn remove_attribute(
         if let Err(Exception::Js(error)) = popover_attribute_changed(rt, element, name) {
             return Err(error);
         }
+        crate::canvas_2d::size_attribute_changed(rt, element, name)?;
     }
     Ok(old)
 }

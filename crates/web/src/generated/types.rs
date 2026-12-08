@@ -7,6 +7,86 @@
 
 use crate::bindings as b;
 
+/// The dictionary `CanvasToneMapping`.
+#[derive(Clone, Debug)]
+pub struct CanvasToneMapping {
+    /// `mode`.
+    pub mode: CanvasToneMappingMode,
+}
+
+impl CanvasToneMapping {
+    /// Converts a JavaScript value (Web IDL §3.2.17).
+    pub fn from_js(rt: &mut swb_js::Runtime, _realm: u32, value: swb_js::Value) -> b::Result<CanvasToneMapping> {
+        let object = b::convert::dictionary_object(value, "CanvasToneMapping")?;
+        let v = b::convert::member(rt, object, "mode")?;
+        let mode = if v.is_undefined() { CanvasToneMappingMode::Standard } else { CanvasToneMappingMode::from_js(rt, v).map_err(|e| e.member("mode", "CanvasToneMapping"))? };
+        Ok(CanvasToneMapping { mode })
+    }
+
+    /// Converts to a JavaScript object (Web IDL §3.2.17).
+    pub fn to_js<H: b::Host>(&self, rt: &mut swb_js::Runtime, realm: u32) -> swb_js::VmResult<swb_js::Value> {
+        let object = rt.new_plain_object(realm)?;
+        let value = b::to_js::string(rt, (self.mode).as_str())?;
+        b::to_js::dictionary_member(rt, object, "mode", value)?;
+        Ok(object.into())
+    }
+}
+
+/// The dictionary `CanvasRenderingContext2DSettings`.
+#[derive(Clone, Debug)]
+pub struct CanvasRenderingContext2DSettings {
+    /// `alpha`.
+    pub alpha: bool,
+    /// `colorSpace`.
+    pub color_space: PredefinedColorSpace,
+    /// `colorType`.
+    pub color_type: CanvasColorType,
+    /// `desynchronized`.
+    pub desynchronized: bool,
+    /// `toneMapping`.
+    pub tone_mapping: CanvasToneMapping,
+    /// `willReadFrequently`.
+    pub will_read_frequently: bool,
+}
+
+impl CanvasRenderingContext2DSettings {
+    /// Converts a JavaScript value (Web IDL §3.2.17).
+    pub fn from_js(rt: &mut swb_js::Runtime, realm: u32, value: swb_js::Value) -> b::Result<CanvasRenderingContext2DSettings> {
+        let object = b::convert::dictionary_object(value, "CanvasRenderingContext2DSettings")?;
+        let v = b::convert::member(rt, object, "alpha")?;
+        let alpha = if v.is_undefined() { true } else { b::convert::boolean(rt, v).map_err(|e| e.member("alpha", "CanvasRenderingContext2DSettings"))? };
+        let v = b::convert::member(rt, object, "colorSpace")?;
+        let color_space = if v.is_undefined() { PredefinedColorSpace::Srgb } else { PredefinedColorSpace::from_js(rt, v).map_err(|e| e.member("colorSpace", "CanvasRenderingContext2DSettings"))? };
+        let v = b::convert::member(rt, object, "colorType")?;
+        let color_type = if v.is_undefined() { CanvasColorType::Unorm8 } else { CanvasColorType::from_js(rt, v).map_err(|e| e.member("colorType", "CanvasRenderingContext2DSettings"))? };
+        let v = b::convert::member(rt, object, "desynchronized")?;
+        let desynchronized = if v.is_undefined() { false } else { b::convert::boolean(rt, v).map_err(|e| e.member("desynchronized", "CanvasRenderingContext2DSettings"))? };
+        let v = b::convert::member(rt, object, "toneMapping")?;
+        let tone_mapping = if v.is_undefined() { CanvasToneMapping::from_js(rt, realm, swb_js::Value::Undefined)? } else { CanvasToneMapping::from_js(rt, realm, v).map_err(|e| e.member("toneMapping", "CanvasRenderingContext2DSettings"))? };
+        let v = b::convert::member(rt, object, "willReadFrequently")?;
+        let will_read_frequently = if v.is_undefined() { false } else { b::convert::boolean(rt, v).map_err(|e| e.member("willReadFrequently", "CanvasRenderingContext2DSettings"))? };
+        Ok(CanvasRenderingContext2DSettings { alpha, color_space, color_type, desynchronized, tone_mapping, will_read_frequently })
+    }
+
+    /// Converts to a JavaScript object (Web IDL §3.2.17).
+    pub fn to_js<H: b::Host>(&self, rt: &mut swb_js::Runtime, realm: u32) -> swb_js::VmResult<swb_js::Value> {
+        let object = rt.new_plain_object(realm)?;
+        let value = swb_js::VmResult::Ok(swb_js::Value::Bool(self.alpha))?;
+        b::to_js::dictionary_member(rt, object, "alpha", value)?;
+        let value = b::to_js::string(rt, (self.color_space).as_str())?;
+        b::to_js::dictionary_member(rt, object, "colorSpace", value)?;
+        let value = b::to_js::string(rt, (self.color_type).as_str())?;
+        b::to_js::dictionary_member(rt, object, "colorType", value)?;
+        let value = swb_js::VmResult::Ok(swb_js::Value::Bool(self.desynchronized))?;
+        b::to_js::dictionary_member(rt, object, "desynchronized", value)?;
+        let value = (self.tone_mapping.clone()).to_js::<H>(rt, realm)?;
+        b::to_js::dictionary_member(rt, object, "toneMapping", value)?;
+        let value = swb_js::VmResult::Ok(swb_js::Value::Bool(self.will_read_frequently))?;
+        b::to_js::dictionary_member(rt, object, "willReadFrequently", value)?;
+        Ok(object.into())
+    }
+}
+
 /// The dictionary `ImageDataSettings`.
 #[derive(Clone, Debug)]
 pub struct ImageDataSettings {
@@ -4454,6 +4534,103 @@ impl PredefinedColorSpace {
         Ok(match index {
             0 => PredefinedColorSpace::Srgb,
             _ => PredefinedColorSpace::DisplayP3,
+        })
+    }
+}
+
+/// The enumeration `CanvasColorType`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanvasColorType {
+    /// `"unorm8"`.
+    Unorm8,
+    /// `"float16"`.
+    Float16,
+}
+
+impl CanvasColorType {
+    /// The values in order.
+    pub const VALUES: [&'static str; 2] = ["unorm8", "float16"];
+
+    /// The value as a string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CanvasColorType::Unorm8 => "unorm8",
+            CanvasColorType::Float16 => "float16",
+        }
+    }
+
+    /// Converts a JavaScript value (Web IDL §3.2.18).
+    pub fn from_js(rt: &mut swb_js::Runtime, value: swb_js::Value) -> b::Result<CanvasColorType> {
+        let index = b::convert::enumeration(rt, value, &CanvasColorType::VALUES, "CanvasColorType")?;
+        Ok(match index {
+            0 => CanvasColorType::Unorm8,
+            _ => CanvasColorType::Float16,
+        })
+    }
+}
+
+/// The enumeration `CanvasToneMappingMode`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CanvasToneMappingMode {
+    /// `"standard"`.
+    Standard,
+    /// `"extended"`.
+    Extended,
+}
+
+impl CanvasToneMappingMode {
+    /// The values in order.
+    pub const VALUES: [&'static str; 2] = ["standard", "extended"];
+
+    /// The value as a string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CanvasToneMappingMode::Standard => "standard",
+            CanvasToneMappingMode::Extended => "extended",
+        }
+    }
+
+    /// Converts a JavaScript value (Web IDL §3.2.18).
+    pub fn from_js(rt: &mut swb_js::Runtime, value: swb_js::Value) -> b::Result<CanvasToneMappingMode> {
+        let index = b::convert::enumeration(rt, value, &CanvasToneMappingMode::VALUES, "CanvasToneMappingMode")?;
+        Ok(match index {
+            0 => CanvasToneMappingMode::Standard,
+            _ => CanvasToneMappingMode::Extended,
+        })
+    }
+}
+
+/// The enumeration `ImageSmoothingQuality`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageSmoothingQuality {
+    /// `"low"`.
+    Low,
+    /// `"medium"`.
+    Medium,
+    /// `"high"`.
+    High,
+}
+
+impl ImageSmoothingQuality {
+    /// The values in order.
+    pub const VALUES: [&'static str; 3] = ["low", "medium", "high"];
+
+    /// The value as a string.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ImageSmoothingQuality::Low => "low",
+            ImageSmoothingQuality::Medium => "medium",
+            ImageSmoothingQuality::High => "high",
+        }
+    }
+
+    /// Converts a JavaScript value (Web IDL §3.2.18).
+    pub fn from_js(rt: &mut swb_js::Runtime, value: swb_js::Value) -> b::Result<ImageSmoothingQuality> {
+        let index = b::convert::enumeration(rt, value, &ImageSmoothingQuality::VALUES, "ImageSmoothingQuality")?;
+        Ok(match index {
+            0 => ImageSmoothingQuality::Low,
+            1 => ImageSmoothingQuality::Medium,
+            _ => ImageSmoothingQuality::High,
         })
     }
 }

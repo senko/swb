@@ -400,6 +400,10 @@ struct Rasterizer<'a> {
     /// a blend group of one image draws directly (see
     /// [`Rasterizer::blend_image_group`]); `None` otherwise.
     image_blend: Option<(tiny_skia::BlendMode, f32)>,
+    /// True while an image with `image-rendering: pixelated` (or
+    /// `crisp-edges`) draws: [`Rasterizer::image`] samples the nearest
+    /// pixel and uses no reduced level.
+    nearest_images: bool,
 }
 
 /// The nesting of frames at a point of the drawing: all the rasterizers of
@@ -542,14 +546,17 @@ impl Rasterizer<'_> {
                 rect,
                 tile,
                 clip,
+                pixelated,
             } => {
                 if let Some(decoded) = images.image(image) {
+                    self.nearest_images = *pixelated;
                     self.decoded_image(
                         decoded,
                         images.vector_cache(),
                         (*rect, *tile, *clip),
                         images.rounds_size(image),
                     );
+                    self.nearest_images = false;
                 }
             }
             DisplayItem::LinearGradient {
@@ -1231,6 +1238,9 @@ impl Rasterizer<'_> {
         // A large reduction is drawn from an averaged level: bilinear
         // sampling of the original skips most source pixels and aliases
         // (thin lines drop out).
+        // Nearest-pixel scaling (`image-rendering: pixelated`) samples the
+        // original.
+        let levels = levels.filter(|_| !self.nearest_images);
         let reduced = levels.and_then(|levels| {
             levels.level(
                 pixmap,
@@ -1242,7 +1252,8 @@ impl Rasterizer<'_> {
         let pixmap = reduced.as_deref().unwrap_or(pixmap);
         let sx = tile.width / pixmap.width() as f32;
         let sy = tile.height / pixmap.height() as f32;
-        let quality = if (sx - 1.0).abs() < 0.01 && (sy - 1.0).abs() < 0.01 {
+        let quality = if self.nearest_images || ((sx - 1.0).abs() < 0.01 && (sy - 1.0).abs() < 0.01)
+        {
             FilterQuality::Nearest
         } else {
             FilterQuality::Bilinear
@@ -1264,13 +1275,23 @@ impl Rasterizer<'_> {
         } else {
             (tiny_skia::BlendMode::SourceOver, 1.0)
         });
+        // Nearest-pixel scaling samples the source under the center of each
+        // device pixel; a center exactly on the edge between two source
+        // pixels takes the upper-left one in Chromium (measured: scale 2.5,
+        // device pixel 2 shows source pixel 0, case `canvas-css-fit-1280x800`),
+        // so the samples move by 1/1024 of a source pixel to the upper left.
+        let (nudge_x, nudge_y) = if self.nearest_images {
+            (sx / 1024.0, sy / 1024.0)
+        } else {
+            (0.0, 0.0)
+        };
         let paint = Paint {
             shader: Pattern::new(
                 pixmap.as_ref(),
                 spread,
                 quality,
                 opacity,
-                Transform::from_row(sx, 0.0, 0.0, sy, tile.x, tile.y),
+                Transform::from_row(sx, 0.0, 0.0, sy, tile.x + nudge_x, tile.y + nudge_y),
             ),
             blend_mode,
             anti_alias: false,

@@ -90,6 +90,10 @@ pub enum DisplayItem {
         tile: Rect,
         /// Clip.
         clip: Rect,
+        /// `image-rendering: pixelated` or `crisp-edges`: scaled by the
+        /// nearest pixel (the source pixel under the center of each device
+        /// pixel), not bilinear.
+        pixelated: bool,
     },
     /// Fill the part of `rect` inside `clip` with a linear gradient. Each
     /// tile contains the whole gradient; the rasterizer repeats it over

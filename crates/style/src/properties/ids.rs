@@ -33,14 +33,14 @@ use crate::values::{
     CornerShape, CounterList, Cursor, Direction, Display, DominantBaseline, EmptyCells,
     FieldSizing, FillRule, FlexDirection, FlexWrap, Float, FontFamily, FontSmoothing, FontStyle,
     FontVariantCaps, FontVariantLigatures, FontVariantNumeric, GridAutoFlow, GridLine,
-    GridTemplateAreas, Hyphens, InterpolateSize, Isolation, LineBreak, ListStylePosition,
-    ListStyleType, MaskClip, MaskMode, MixBlendMode, ObjectFit, OutlineStyle, Overflow,
-    OverflowAnchor, OverflowWrap, Overlay, OverscrollBehavior, PointerEvents, Position, Resize,
-    Rotate, Scale, ScrollbarWidth, ShapeRendering, SpaceCollapse, SpecifiedLengthPercentage as Lp,
-    SpecifiedTrackList, SpecifiedTrackSize, StrokeLinecap, StrokeLinejoin, SvgPaint, TableLayout,
-    TextAnchor, TextDecorationLine, TextDecorationStyle, TextOverflow, TextSizeAdjust,
-    TextTransform, TextWrapStyle, UnicodeBidi, UserSelect, VectorEffect, Visibility, WordBreak,
-    ZIndex,
+    GridTemplateAreas, Hyphens, ImageRendering, InterpolateSize, Isolation, LineBreak,
+    ListStylePosition, ListStyleType, MaskClip, MaskMode, MixBlendMode, ObjectFit, OutlineStyle,
+    Overflow, OverflowAnchor, OverflowWrap, Overlay, OverscrollBehavior, PointerEvents, Position,
+    Resize, Rotate, Scale, ScrollbarWidth, ShapeRendering, SpaceCollapse,
+    SpecifiedLengthPercentage as Lp, SpecifiedTrackList, SpecifiedTrackSize, StrokeLinecap,
+    StrokeLinejoin, SvgPaint, TableLayout, TextAnchor, TextDecorationLine, TextDecorationStyle,
+    TextOverflow, TextSizeAdjust, TextTransform, TextWrapStyle, UnicodeBidi, UserSelect,
+    VectorEffect, Visibility, WordBreak, ZIndex,
 };
 
 /// The computed value of one longhand alone ([`LonghandId::value_of`]):
@@ -321,6 +321,7 @@ longhands! {
     FillRule "fill-rule" inherited fill_rule: FillRule;
     ClipRule "clip-rule" inherited clip_rule: FillRule;
     ShapeRendering "shape-rendering" inherited shape_rendering: ShapeRendering;
+    ImageRendering "image-rendering" inherited image_rendering: ImageRendering;
     TextAnchor "text-anchor" inherited text_anchor: TextAnchor;
     FillOpacity "fill-opacity" inherited fill_opacity: f32;
     Stroke "stroke" inherited stroke: SvgPaint;

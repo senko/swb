@@ -170,8 +170,6 @@ pub(crate) struct Replaced {
     pub(crate) media: Option<Media>,
     /// The content of an inline `<svg>` element.
     pub(crate) svg: Option<Arc<SvgContent>>,
-    /// True for a `<canvas>` (it paints nothing yet).
-    pub(crate) canvas: bool,
     /// True for an `<iframe>`: its content box shows the frame's document.
     pub(crate) frame: bool,
 }
@@ -636,7 +634,6 @@ fn replaced(
             natural_size: Some(natural_size),
             media: None,
             svg: Some(Arc::new(content)),
-            canvas: false,
             frame: false,
         });
     }
@@ -655,7 +652,6 @@ fn replaced(
             ),
             media: None,
             svg: None,
-            canvas: false,
             frame: true,
         });
     }
@@ -663,8 +659,8 @@ fn replaced(
         if !ctx.doc.scripting() {
             return None;
         }
-        // The natural size is the size of the bitmap; the canvas has no
-        // other content, so it paints nothing (HTML "the canvas element").
+        // The natural size is the size of the bitmap, which paints as the
+        // image of the node (ADR 0051).
         let (width, height) = crate::canvas::size(element);
         let natural_size = if style.contain.size || style.container_type == ContainerType::Size {
             contained_natural_size(style)
@@ -676,7 +672,6 @@ fn replaced(
             natural_size: Some(natural_size),
             media: None,
             svg: None,
-            canvas: true,
             frame: false,
         });
     }
@@ -706,7 +701,6 @@ fn replaced(
         },
         media,
         svg: None,
-        canvas: false,
         frame: false,
     })
 }

@@ -1,0 +1,20 @@
+[package]
+name = "swb-canvas"
+description = "Canvas 2D without JavaScript: the bitmap, the drawing state and the drawing operations of a 2D context (ADR 0051)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+log.workspace = true
+tiny-skia.workspace = true
+
+[dev-dependencies]
+# The unit tests read Chromium's answers of the probe file.
+serde_json.workspace = true

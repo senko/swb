@@ -1403,6 +1403,26 @@ pub trait EngineHost: Any {
         }
     }
 
+    /// The canvas of the `<canvas>` element `node` for its 2D context, made
+    /// with a bitmap of `size` (the element's `width` and `height`) and
+    /// opaque for `{alpha: false}` (ADR 0051 section 6). The engine keeps it
+    /// to paint the element. The default has no canvases: `getContext('2d')`
+    /// returns `null`.
+    fn new_canvas(
+        &mut self,
+        node: NodeId,
+        size: (u32, u32),
+        opaque: bool,
+    ) -> Option<std::rc::Rc<std::cell::RefCell<swb_canvas::Canvas>>> {
+        let _ = (node, size, opaque);
+        None
+    }
+
+    /// A task of the script runtime starts in this document: the work
+    /// budget of its canvases is full again (ADR 0051 section 7). The
+    /// default does nothing.
+    fn begin_task(&mut self) {}
+
     /// The state of the `video` or `audio` element `node` (M14 feature 6a).
     /// The engine processes the DOM changes first, so an assignment to
     /// `src` shows at once. The default is an element that never loads.

@@ -170,6 +170,7 @@ pub(crate) fn apply(value: &LonghandValue, cx: &ComputeContext<'_>, s: &mut Comp
         V::FillRule(v) => s.fill_rule = *v,
         V::ClipRule(v) => s.clip_rule = *v,
         V::ShapeRendering(v) => s.shape_rendering = *v,
+        V::ImageRendering(v) => s.image_rendering = *v,
         V::TextAnchor(v) => s.text_anchor = *v,
         V::DominantBaseline(v) => s.dominant_baseline = *v,
         V::VectorEffect(v) => s.vector_effect = *v,

@@ -41,8 +41,8 @@ const SWB_VALUES: &[(&str, usize, &str, &str, &str)] = &[
         "canvas-2d-context",
         0,
         "",
-        r#"{"size": [300, 150], "fn": "function", "names": "constructor,getContext,height,width", "ctx": null, "same": true, "canvas": null, "none": null, "noarg": "TypeError: Failed to execute 'getContext' on 'HTMLCanvasElement': 1 argument required, but only 0 present."}"#,
-        "owner decision of M12: swb has no Canvas 2D, getContext returns null for every context type; the prototype has only getContext (no captureStream, toBlob, toDataURL, transferControlToOffscreen)",
+        r#""error: TypeError: x.measureText is not a function""#,
+        "the query calls measureText and toDataURL, which are not in M18 step 2a (ADR 0051: measureText and toDataURL are not in M18); the prototype of the canvas element has only getContext (no captureStream, toBlob, toDataURL, transferControlToOffscreen); the 2D context itself is tested in crates/engine/tests/canvas_2d.rs",
     ),
     (
         "offscreen-canvas-and-image-bitmap",

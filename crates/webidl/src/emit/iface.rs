@@ -648,6 +648,21 @@ impl Gen<'_> {
                 );
             }
             let _ = writeln!(glue, "        match call.argc().min({max_args}) {{");
+            // A run of counts without an overload, merged into one arm (a
+            // range for more than one count).
+            let mut failing: Vec<String> = Vec::new();
+            let flush = |failing: &mut Vec<String>, glue: &mut String| {
+                let pattern = match failing.as_slice() {
+                    [] => return,
+                    [one] => one.clone(),
+                    [first, .., last] => format!("{first}..={last}"),
+                };
+                let _ = writeln!(
+                    glue,
+                    "            {pattern} => Err(b::Exception::type_error(\"Overload resolution failed.\")),"
+                );
+                failing.clear();
+            };
             for count in min_required..=max_args {
                 let entries: Vec<Entry<'_>> = group
                     .overloads
@@ -661,13 +676,12 @@ impl Gen<'_> {
                 } else {
                     count.to_string()
                 };
+                if entries.is_empty() {
+                    failing.push(arm);
+                    continue;
+                }
+                flush(&mut failing, glue);
                 match entries.as_slice() {
-                    [] => {
-                        let _ = writeln!(
-                            glue,
-                            "            {arm} => Err(b::Exception::type_error(\"Overload resolution failed.\")),"
-                        );
-                    }
                     [entry] => {
                         let body = self.overload_call(
                             iface,
@@ -716,6 +730,7 @@ impl Gen<'_> {
                     }
                 }
             }
+            flush(&mut failing, glue);
             glue.push_str("        }\n");
         }
         glue.push_str("    })\n}\n\n");

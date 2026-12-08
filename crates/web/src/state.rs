@@ -83,6 +83,8 @@ pub(crate) enum Slot {
     StyleSheets,
     /// `textTracks` of a media element (`TextTrackList`).
     TextTracks,
+    /// The 2D context of a `canvas` element (`getContext('2d')`, ADR 0051).
+    Canvas2d,
 }
 
 /// The parsed tokens of token lists by element and attribute name.

@@ -898,6 +898,9 @@ impl ScriptRuntime {
             return Err(STOPPED);
         }
         self.shared.port_hub.next_task();
+        if let Ok(host) = crate::state::engine_mut(&mut self.rt) {
+            host.begin_task();
+        }
         let started = Instant::now();
         let collections = self.rt.heap().stats().collections;
         let remaining = self.script_budget.saturating_sub(self.long_task_time) + LONG_TASK;

@@ -23,7 +23,9 @@ use swb_js::{Gc, GenericData, Object, Runtime, Tracer, Value, VmResult};
 
 use crate::bindings::{self as b, Cx, Exception, Platform};
 use crate::generated as g;
-use crate::generated::types::{DOMMatrixInit, DOMPointInit, DomStringOrUnrestrictedDoubleSequence};
+use crate::generated::types::{
+    DOMMatrix2DInit, DOMMatrixInit, DOMPointInit, DomStringOrUnrestrictedDoubleSequence,
+};
 use crate::matrix::{Matrix, ParseError};
 use crate::state::WebState;
 use crate::text_codec::byte_range;
@@ -56,6 +58,40 @@ impl GenericData for PointData {
 fn new_matrix(rt: &mut Runtime, realm: u32, matrix: Matrix) -> VmResult<Gc<Object>> {
     let data = rt.alloc_host_data(MatrixData(matrix))?;
     rt.new_host_object(realm, g::DOM_MATRIX, data)
+}
+
+/// A new 2D `DOMMatrix` of `realm` with the values `[a, b, c, d, e, f]`
+/// (`CanvasRenderingContext2D.getTransform()`).
+pub(crate) fn new_matrix_2d(
+    rt: &mut Runtime,
+    realm: u32,
+    values: [f64; 6],
+) -> VmResult<Gc<Object>> {
+    new_matrix(rt, realm, Matrix::from_2d(values))
+}
+
+/// The values `[a, b, c, d, e, f]` of "create a `DOMMatrix` from the 2D
+/// dictionary" (`setTransform(init)`): a member and its `m` alias must
+/// agree; missing values are the identity's.
+pub(crate) fn values_of_2d_init(init: &DOMMatrix2DInit) -> b::Result<[f64; 6]> {
+    let pick = |short: Option<f64>, long: Option<f64>, default: f64| -> b::Result<f64> {
+        match (short, long) {
+            (Some(a), Some(m)) if a == m || (a.is_nan() && m.is_nan()) => Ok(m),
+            (Some(_), Some(_)) => Err(Exception::type_error(
+                "Property mismatch on matrix initialization.",
+            )),
+            (Some(v), None) | (None, Some(v)) => Ok(v),
+            (None, None) => Ok(default),
+        }
+    };
+    Ok([
+        pick(init.a, init.m11, 1.0)?,
+        pick(init.b, init.m12, 0.0)?,
+        pick(init.c, init.m21, 0.0)?,
+        pick(init.d, init.m22, 1.0)?,
+        pick(init.e, init.m41, 0.0)?,
+        pick(init.f, init.m42, 0.0)?,
+    ])
 }
 
 /// A new `DOMPoint` of `realm`.

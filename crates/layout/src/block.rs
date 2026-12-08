@@ -1497,8 +1497,8 @@ pub(crate) fn layout_sized(
             (None, Some(svg)) => {
                 BoxContent::Svg(crate::svg::SvgContent::with_text_shaped(svg, ctx.fonts))
             }
-            // A canvas paints nothing (no script draws on it yet).
-            (None, None) if r.canvas => BoxContent::None,
+            // A canvas paints its bitmap as the image of its node (ADR
+            // 0051): nothing while it has no context.
             (None, None) if r.frame => BoxContent::Frame(r.node),
             (None, None) => BoxContent::Image(r.node),
         };

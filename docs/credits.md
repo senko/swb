@@ -24,7 +24,11 @@ Format: source, license (for code), what it influenced.
   reflection rules of content attributes, the form control, select and
   table algorithms, the event handler, focusing, activation and form
   submission algorithms, and the navigation to a `javascript:` URL, of
-  `swb-web` and `swb-engine`.
+  `swb-web` and `swb-engine`. The IDL of `CanvasRenderingContext2D` and
+  `ImageData` in `crates/web/idl/canvas.idl` (BSD-3-Clause, as above), and
+  the 2D context's algorithms (the state, the transform, `fillRect`,
+  `clearRect`, the pixel transfers) of `swb-canvas` and `swb-web` (ADR
+  0051).
 - WHATWG Web IDL Standard — https://webidl.spec.whatwg.org/ — the
   conversions of `swb-web` (§3.2), overload resolution (§3.6), the
   interface objects and members (§3.7), exceptions and `DOMException`
@@ -42,6 +46,10 @@ Format: source, license (for code), what it influenced.
   (`events/`); the traversal and the pre-removing steps of `NodeIterator`
   (§6, M9 feature 15; `swb_dom::iterator`, `node_iterator.rs`) and Web
   IDL's "call a user object's operation" for the filter.
+- W3C Compositing and Blending Level 1 — https://www.w3.org/TR/compositing-1/
+  — the Porter-Duff operators and the blend modes (`Lum`, `Sat`,
+  `SetLum`, `SetSat`, `ClipColor`, soft-light) in premultiplied form in
+  `crates/canvas/src/composite.rs` (ADR 0051).
 - W3C High Resolution Time — https://w3c.github.io/hr-time/ — the
   typedef `DOMHighResTimeStamp` in `crates/web/idl/hr-time.idl` (W3C
   Software and Document License 2023; see THIRD_PARTY_NOTICES.md).

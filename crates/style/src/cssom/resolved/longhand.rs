@@ -611,6 +611,7 @@ fn computed(name: &str, r: &Resolver<'_>) -> String {
         "fill-rule" => s.fill_rule.as_str().to_owned(),
         "clip-rule" => s.clip_rule.as_str().to_owned(),
         "shape-rendering" => s.shape_rendering.as_str().to_owned(),
+        "image-rendering" => s.image_rendering.as_str().to_owned(),
         "text-anchor" => s.text_anchor.as_str().to_owned(),
         "dominant-baseline" => s.dominant_baseline.as_str().to_owned(),
         "vector-effect" => s.vector_effect.as_str().to_owned(),

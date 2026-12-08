@@ -4,6 +4,23 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-08: M18 step 2a, the core of Canvas 2D
+
+- A new crate `swb-canvas` holds a canvas's bitmap (premultiplied 8 bit,
+  copied on write after a frame took a snapshot) and its drawing state; the
+  web bindings call it, and the renderer shows the bitmap as the canvas's
+  replaced content. A draw damages the canvas's box only and lays nothing
+  out (ADR 0051).
+- `getContext('2d')`, the state and the transforms, `fillRect`,
+  `clearRect`, the composite operations and the ImageData transfers, with
+  Chromium's arithmetic fitted to the step 1 answers (the composite tables,
+  the premultiplied round trips, the coverage of fractional rectangles). The
+  CSS property `image-rendering` (nearest pixel for `pixelated` and
+  `crisp-edges`).
+- A `fillStyle` set and a `fillRect` cost 0.22 µs in a release build; the
+  game's load (3.4 million of them) about 0.75 s.
+- Next: step 2b, `drawImage`.
+
 ## 2026-12-07: M18 step 1, the racing game's fixtures and Chromium probes
 
 - Fixtures of the game with JavaScript off and on, both committed with the

@@ -152,7 +152,13 @@ pub(crate) fn run_probe_file_with(
             if want.as_str() == Some(SKIP_QUERY) {
                 continue;
             }
-            let got = value(&mut page, source);
+            // A query that throws gives `error: MESSAGE`, so that a departure
+            // can name it.
+            let got = match page.evaluate(source, JsonForm::Strict) {
+                Some(Evaluation::Error(text)) => Value::String(format!("error: {text}")),
+                Some(Evaluation::Value(text)) => serde_json::from_str(&text).unwrap(),
+                other => panic!("{source}: {other:?}"),
+            };
             if !same(&want, &got) {
                 failures.push(format!(
                     "{name} #{index}: {source}

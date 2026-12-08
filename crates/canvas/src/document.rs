@@ -1,0 +1,129 @@
+//! What the canvases of one document share (ADR 0051 sections 6 and 7): the
+//! budget of their bitmaps' memory, the budget of their work in one task, and
+//! the flag that a bitmap changed since the last frame.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// The memory of the bitmaps of all canvases of a document: 512 MiB (the
+/// racing game of M18 holds about 954 canvases, most of them sprites).
+pub const DOCUMENT_BYTES: u64 = 512 << 20;
+
+/// The work that the draws of a document may do in one task, in pixels
+/// touched: 2^28 (the racing game does about 2.4 million per frame and 3.4
+/// million in its load task; a loop that exceeds the budget runs for about
+/// three seconds at most). Past it the draws of the task do nothing.
+pub const TASK_PIXELS: u64 = 1 << 28;
+
+/// The state that the canvases of a document share. Clones share it.
+#[derive(Clone, Debug)]
+pub struct DocumentCanvasState(Rc<Inner>);
+
+#[derive(Debug)]
+struct Inner {
+    used: Cell<u64>,
+    limit: u64,
+    changed: Cell<bool>,
+    /// The pixels touched since the last [`DocumentCanvasState::begin_task`].
+    work: Cell<u64>,
+    work_limit: u64,
+    warned: Cell<bool>,
+}
+
+impl Default for DocumentCanvasState {
+    fn default() -> DocumentCanvasState {
+        DocumentCanvasState::new(DOCUMENT_BYTES)
+    }
+}
+
+impl DocumentCanvasState {
+    /// A memory budget of `limit` bytes and the work budget [`TASK_PIXELS`].
+    pub fn new(limit: u64) -> DocumentCanvasState {
+        DocumentCanvasState::with_limits(limit, TASK_PIXELS)
+    }
+
+    /// A memory budget of `limit` bytes and a work budget of `work_limit`
+    /// pixels per task.
+    pub fn with_limits(limit: u64, work_limit: u64) -> DocumentCanvasState {
+        DocumentCanvasState(Rc::new(Inner {
+            used: Cell::new(0),
+            limit,
+            changed: Cell::new(false),
+            work: Cell::new(0),
+            work_limit,
+            warned: Cell::new(false),
+        }))
+    }
+
+    /// The bytes that the bitmaps hold now.
+    pub fn used(&self) -> u64 {
+        self.0.used.get()
+    }
+
+    /// Takes `bytes` from the budget; false (and nothing taken) if they do
+    /// not fit.
+    pub(crate) fn reserve(&self, bytes: u64) -> bool {
+        let used = self.0.used.get();
+        match used.checked_add(bytes) {
+            Some(total) if total <= self.0.limit => {
+                self.0.used.set(total);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Gives `bytes` back.
+    pub(crate) fn release(&self, bytes: u64) {
+        self.0.used.set(self.0.used.get().saturating_sub(bytes));
+    }
+
+    /// A new task (or frame) starts: the work budget is full again.
+    pub fn begin_task(&self) {
+        self.0.work.set(0);
+    }
+
+    /// True if the work of this task is used up: the draws do nothing until
+    /// the next [`DocumentCanvasState::begin_task`]. Logs a warning the
+    /// first time for the document.
+    pub(crate) fn exhausted(&self) -> bool {
+        if self.0.work.get() < self.0.work_limit {
+            return false;
+        }
+        if !self.0.warned.replace(true) {
+            log::warn!(
+                "the canvases of the document did more than {} pixels of work in one task: \
+                 their draws do nothing until the next task",
+                self.0.work_limit
+            );
+        }
+        true
+    }
+
+    /// Counts `pixels` of work; false (and nothing counted) if the budget is
+    /// used up already. The call that crosses the limit still runs, so one
+    /// draw (at most one bitmap) can go past it.
+    pub(crate) fn spend(&self, pixels: u64) -> bool {
+        if self.exhausted() {
+            return false;
+        }
+        self.0.work.set(self.0.work.get().saturating_add(pixels));
+        true
+    }
+
+    /// True if a bitmap changed since [`DocumentCanvasState::take_changed`]
+    /// last ran.
+    pub fn changed(&self) -> bool {
+        self.0.changed.get()
+    }
+
+    /// Clears the flag and returns its value.
+    pub fn take_changed(&self) -> bool {
+        self.0.changed.replace(false)
+    }
+
+    /// Sets the flag.
+    pub(crate) fn note_change(&self) {
+        self.0.changed.set(true);
+    }
+}

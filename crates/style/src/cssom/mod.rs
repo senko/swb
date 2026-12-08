@@ -45,6 +45,7 @@ use crate::parse::{ParserContext, is_custom_property_name};
 use crate::properties::{CssWideKeyword, has_references, is_supported, parse_declaration};
 use props::{Property, TABLE};
 
+pub(crate) use value::format_alpha;
 pub(crate) use value::format_number;
 pub(crate) use value::{Style as ValueStyle, serialize as serialize_value, split_commas};
 

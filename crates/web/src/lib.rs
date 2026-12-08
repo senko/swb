@@ -100,6 +100,7 @@ mod animation_frames;
 mod animations;
 mod base64;
 pub mod bindings;
+mod canvas_2d;
 mod clipboard;
 mod clock;
 mod cookie;

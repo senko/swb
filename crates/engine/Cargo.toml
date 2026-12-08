@@ -21,6 +21,7 @@ media = ["swb-media/ffmpeg", "swb-media/net", "swb-media/pipewire"]
 [dependencies]
 encoding_rs.workspace = true
 log.workspace = true
+swb-canvas.workspace = true
 swb-css.workspace = true
 swb-dom.workspace = true
 swb-js-regexp.workspace = true

@@ -393,6 +393,53 @@ fn a_new_content_generation_of_an_image() {
     });
 }
 
+/// A canvas whose bitmap changes (ADR 0051 section 6): a script draws in
+/// animation frames, with a pixelated CSS scale and a second canvas outside
+/// the document. Each draw makes the frame outdated, the damage covers the
+/// canvas's box only, and a frame without a draw has no damage.
+#[test]
+fn a_canvas_that_changes() {
+    on_page_thread(|| {
+        let html = "<!DOCTYPE html><style>body{margin:0}#c{position:absolute;left:50px;\
+            top:40px;width:240px;height:150px;image-rendering:pixelated}</style><p>text</p>\
+            <canvas id=c width=48 height=30></canvas><canvas id=d width=20 height=20></canvas>\
+            <script>const ctx=document.getElementById('c').getContext('2d');\
+            const off=document.createElement('canvas').getContext('2d');let n=0;\
+            function draw(){ctx.fillStyle=['#f00','#0f0','rgba(0,0,255,0.5)'][n%3];\
+            ctx.globalCompositeOperation=n%4?'source-over':'lighter';\
+            ctx.fillRect(n%40,(n*3)%24,7.5,5.25);off.fillRect(0,0,5,5);n++;}</script>";
+        let mut page = open(html, true);
+        let mut oracle = DamageOracle::default();
+        oracle.step(&mut page, "canvas: first");
+        oracle.step(&mut page, "canvas: again");
+        assert!(!page.frame_outdated());
+        for i in 0..12 {
+            assert!(common::answer(&mut page, "draw(), n").is_number());
+            assert!(page.frame_outdated(), "a draw needs a frame");
+            oracle.step(&mut page, &format!("canvas: draw {i}"));
+            let damage = oracle.last.clone().unwrap();
+            assert!(!damage.full, "a draw is no full frame: {damage:?}");
+            // The box with the margin of one pixel that the damage of an
+            // item has.
+            let inside = damage
+                .rects
+                .iter()
+                .all(|r| r.x >= 49 && r.y >= 39 && r.right() <= 291 && r.bottom() <= 191);
+            assert!(inside, "the damage {damage:?} is outside the canvas");
+            assert!(!page.frame_outdated());
+        }
+        // A draw on the canvas outside the document makes no frame.
+        assert!(common::answer(&mut page, "off.fillRect(0,0,9,9), 1").is_number());
+        oracle.step(&mut page, "canvas: offscreen draw");
+        // `width` resets the bitmap: a frame with the cleared canvas.
+        assert!(
+            common::answer(&mut page, "document.getElementById('c').width = 48, 1").is_number()
+        );
+        oracle.step(&mut page, "canvas: width reset");
+        eprintln!("{}", oracle.summary());
+    });
+}
+
 /// Elements that paint outside their boxes or under unusual transforms
 /// (from the review of feature 4b): glyph overhang, shadows, decorations,
 /// outlines with offset, SVG strokes with markers, a border wider than its

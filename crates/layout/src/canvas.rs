@@ -47,7 +47,7 @@ mod tests {
     }
 
     #[test]
-    fn replaced_with_scripting_and_painting_nothing() {
+    fn replaced_with_scripting_and_painting_its_image() {
         let html = "<!DOCTYPE html><body style='margin:0;font:16px/20px sans-serif'>\
             <div id=d style='width:200px'><canvas id=c width=100 height=50 style='width:50%'>\
             fallback <b id=b>text</b></canvas></div>";
@@ -64,7 +64,8 @@ mod tests {
             if let FragmentRef::Box(b) = f
                 && b.node == Some(on.node("c"))
             {
-                assert_eq!(b.content, BoxContent::None);
+                // The bitmap paints as the image of the node (ADR 0051).
+                assert_eq!(b.content, BoxContent::Image(on.node("c")));
                 contents += 1;
             }
         });

@@ -312,6 +312,7 @@ fn a_new_generation_of_an_image_is_damage() {
         rect: Rect::new(40.0, 30.0, 64.0, 48.0),
         tile: Rect::new(40.0, 30.0, 64.0, 48.0),
         clip: Rect::new(40.0, 30.0, 64.0, 48.0),
+        pixelated: false,
     };
     let items = list(vec![rect(0.0, 0.0, 200.0, 150.0, Rgba::WHITE), image]);
     let mut fonts = FontContext::for_tests();

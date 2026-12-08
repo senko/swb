@@ -89,14 +89,16 @@ impl PartialEq for DisplayItem {
                     rect,
                     tile,
                     clip,
+                    pixelated,
                 },
                 D::Image {
                     image: i2,
                     rect: r2,
                     tile: t2,
                     clip: c2,
+                    pixelated: p2,
                 },
-            ) => image == i2 && rect == r2 && tile == t2 && clip == c2,
+            ) => image == i2 && rect == r2 && tile == t2 && clip == c2 && pixelated == p2,
             (
                 D::LinearGradient {
                     rect,

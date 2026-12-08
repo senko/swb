@@ -110,11 +110,13 @@ impl Rasterizer<'_> {
             rect,
             tile,
             clip,
+            pixelated,
         } = items.get(image_at)?
         else {
             return None;
         };
         self.image_blend = Some((blend_mode(*blend), opacity.min(1.0)));
+        self.nearest_images = *pixelated;
         if let Some(decoded) = images.image(image) {
             self.decoded_image(
                 decoded,
@@ -123,6 +125,7 @@ impl Rasterizer<'_> {
                 images.rounds_size(image),
             );
         }
+        self.nearest_images = false;
         self.image_blend = None;
         Some(pop_at + 1)
     }

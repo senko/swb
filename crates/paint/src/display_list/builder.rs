@@ -898,6 +898,7 @@ impl Builder<'_> {
             rect,
             tile: rect,
             clip: content,
+            pixelated: style.image_rendering.nearest(),
         });
     }
 
@@ -1204,6 +1205,7 @@ impl Builder<'_> {
             rect: area,
             tile,
             clip,
+            pixelated: style.image_rendering.nearest(),
         })
     }
 

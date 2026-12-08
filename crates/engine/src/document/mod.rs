@@ -33,6 +33,7 @@
 mod adopted_sheets;
 mod animations;
 mod api_fetches;
+mod canvases;
 mod changes;
 mod cssom;
 mod derived;
@@ -289,6 +290,8 @@ pub struct DocumentState {
     /// The `video` and `audio` elements that load or have loaded (M14
     /// feature 6a).
     pub(crate) media: crate::media::Media,
+    /// The `<canvas>` elements with a 2D context (ADR 0051).
+    pub(crate) canvases: canvases::Canvases,
     /// True while the journal drain processes a step of the parser: the
     /// style sheets that it finds block scripts.
     parser_drain: bool,
@@ -566,6 +569,7 @@ impl DocumentState {
             api_fetches: ApiFetches::default(),
             element_events: element_events::ElementEvents::default(),
             media: crate::media::Media::new(init.media),
+            canvases: canvases::Canvases::default(),
             parser_drain: false,
             parser_links: Vec::new(),
             base_url: Derived::new(base_fallback.clone()),
@@ -1032,6 +1036,19 @@ impl swb_web::EngineHost for DocumentState {
 
     fn media_state(&mut self, node: NodeId) -> swb_web::MediaInfo {
         self.media_info(node)
+    }
+
+    fn new_canvas(
+        &mut self,
+        node: NodeId,
+        size: (u32, u32),
+        opaque: bool,
+    ) -> Option<Rc<RefCell<swb_canvas::Canvas>>> {
+        Some(self.canvases.create(node, size, opaque))
+    }
+
+    fn begin_task(&mut self) {
+        self.begin_canvas_task();
     }
 
     fn media_command(&mut self, node: NodeId, command: swb_web::MediaCommand) {

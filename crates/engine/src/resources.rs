@@ -594,6 +594,9 @@ pub(crate) struct Images {
     /// made for (M14 feature 9). The display list builder reads them; a
     /// change drops the list, not the layout.
     controls: HashMap<NodeId, (ControlsKey, Arc<swb_layout::MediaControlsView>)>,
+    /// The bitmap of each `<canvas>` with a context, as the last frame took
+    /// it (ADR 0051 section 6; [`Images::set_canvas`]).
+    canvases: HashMap<NodeId, Arc<DecodedImage>>,
 }
 
 /// What a `<video>` element shows (ADR 0047 section 9).
@@ -783,6 +786,11 @@ impl Images {
     fn get(&self, image: &ImageRef) -> Option<&Arc<DecodedImage>> {
         let url = match image {
             ImageRef::Node(node) => {
+                if !self.canvases.is_empty()
+                    && let Some(canvas) = self.canvases.get(node)
+                {
+                    return Some(canvas);
+                }
                 if let Some(video) = self.videos.get(node)
                     && !video.poster_mode
                 {
@@ -840,6 +848,23 @@ impl Images {
         // The layout reads the size and whether a frame shows (the default
         // poster).
         size_before != size_after || frame_before != self.shows_frame(node)
+    }
+
+    /// Shows `pixels` as the bitmap of the `<canvas>` element `node` (`None`:
+    /// transparent, a canvas without a bitmap). The content generation of
+    /// the node's image goes up, so the damage of the next frame covers the
+    /// canvas; the display list and the layout stay (ADR 0051 section 6).
+    pub(crate) fn set_canvas(&mut self, node: NodeId, pixels: Option<Arc<swb_paint::Pixmap>>) {
+        match pixels {
+            Some(pixels) => {
+                let image = Arc::new(DecodedImage::from_shared_pixmap(pixels));
+                self.canvases.insert(node, image);
+            }
+            None => {
+                self.canvases.remove(&node);
+            }
+        }
+        self.bump_generation(ImageRef::Node(node));
     }
 
     /// Forgets the video `node` (its media state is gone). True if the layout
@@ -946,6 +971,11 @@ impl ImageSizes for Images {
     /// and the poster is loaded, else the size of the stream (the display
     /// size, `videoWidth` by `videoHeight`), else none.
     fn size(&self, image: &ImageRef) -> Option<NaturalSize> {
+        if let ImageRef::Node(node) = image
+            && let Some(canvas) = self.canvases.get(node)
+        {
+            return Some(canvas.natural_size());
+        }
         if let ImageRef::Node(node) = image
             && let Some(video) = self.videos.get(node)
         {

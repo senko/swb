@@ -2083,6 +2083,21 @@ levels).
 **Capture options** (M18): `capture --no-writes` as above. The probe key
 `query`, with a test in `tools/tests/test_probe.py`.
 
+**The test of the Canvas 2D cases** (M18 step 2a, ADR 0051):
+`crates/engine/tests/canvas_2d.rs` runs the 105 cases of `canvas-2d.json` in swb
+and compares the result object `R` of each case key by key with Chromium's
+answers (numbers within 1e-6; the pixel lists of `D()` exactly, or, for the
+keys of fills under a rotation, per premultiplied channel within 40), the
+`boxes` rows within 0.5 px and the `pixels` rows within 2 levels. The probe
+tool rounds the corner of a `pixels` area half to even (Python's `round`),
+and so does the test. The members of later steps are departures by key or by
+case with their step (`DEPARTURES`); a few statements that call them are
+taken out of in-scope cases before they run (`STRIPPED`), and points of
+`pixels` rows can depart too (`PIXEL_DEPARTURES`). A departure that is equal
+to Chromium now fails the test: remove it when a step implements its
+member. The composite tables also run without JavaScript in the unit tests
+of `swb-canvas` (`composite/tests.rs`, reading the same answers file).
+
 ### Media: test files, real files and probes (M14)
 
 **Test media** (`fixtures/media/`, committed, about 4.7 MB, 77 files; the two live streams of M16 step 1b,
@@ -3925,6 +3940,17 @@ same. The step also marked the M14 case `media-controls-click-flood` `media_only
   printed; 2.6 s, 110 MiB). `fullscreen-removed-in-handler` (200 clicks, each makes an element, requests
   fullscreen and removes it in its `fullscreenchange` handler: 400 events; the page checks no element left, 20
   clicks at least and at most two requests that never settled; 5.1 s, 80 MiB).
+
+**The cases of M18 step 2a** (ADR 0051 section 7; module `hostile_cases/canvas.py`; all with `--js`; each page
+reports its end with `console.warn('canvas done ...')`). `canvas-huge` (canvases of 100,000 x 100,000, 32,768 x 1
+and 20,000 x 20,000 px get no bitmap; expects the warning `larger than swb allows`), `canvas-many` (2,000 canvases
+of 1,024 x 1,024 px against the document's 512 MiB; expects `hold too much memory`; 0.1 s, 333 MiB),
+`canvas-huge-get-image-data` (`RangeError` before any allocation for 50,000 x 50,000 and 2^31 - 1 x 2),
+`canvas-million-fill-rects` (a million `fillStyle` sets and `fillRect` calls; 0.3 s), `canvas-deep-save-stack`
+(1,000,000 `save()` calls past the stack of 262,144), `canvas-nan-and-infinite-arguments` (NaN, infinities and
+1e308 in every call), `canvas-width-in-a-loop` (100,000 size resets with fills; 1.1 s) and `canvas-big-redrawn` (a
+4,096 x 4,096 canvas scaled pixelated to the window, 20 rotated fills with composite operations in animation
+frames, `--frame-loop-ms 5000`; 5.1 s, 240 MiB).
 
 The limits depend on the machine, so the set is not part of `just check`.
 Implementers run `just hostile` after a change to layout, style, paint or

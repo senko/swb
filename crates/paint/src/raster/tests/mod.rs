@@ -192,6 +192,7 @@ fn scaled_image_does_not_bleed_at_its_edges() {
         rect,
         tile: rect,
         clip: rect,
+        pixelated: false,
     };
     let p = render_with(
         vec![item],
@@ -261,6 +262,7 @@ fn a_video_frame_draws_the_same_pixels_as_an_opaque_image() {
                 rect,
                 tile: rect,
                 clip,
+                pixelated: false,
             },
         ];
         let image = DecodedImage::from_pixmap(frame.clone());
@@ -292,6 +294,7 @@ fn render_video_and_plain(
         rect,
         tile: rect,
         clip,
+        pixelated: false,
     });
     if wrap.is_some() {
         items.push(DisplayItem::PopClip);
@@ -419,6 +422,7 @@ fn image_item(tile: Rect, area: Rect) -> DisplayItem {
         rect: area,
         tile,
         clip: area,
+        pixelated: false,
     }
 }
 
@@ -820,6 +824,7 @@ fn rasterizer<'a>(
         frames: FrameNesting::default(),
         sticky: StickyCache::default(),
         image_blend: None,
+        nearest_images: false,
     }
 }
 

@@ -192,11 +192,13 @@ fn clipped_to(item: &DisplayItem, only: &Rect) -> Option<DisplayItem> {
             rect,
             tile,
             clip,
+            pixelated,
         } => DisplayItem::Image {
             image: image.clone(),
             rect: *rect,
             tile: *tile,
             clip: clip.intersection(only)?,
+            pixelated: *pixelated,
         },
         DisplayItem::LinearGradient {
             rect,

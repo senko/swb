@@ -9456,7 +9456,18 @@ without it), IndexedDB (the sprite cache and replays), gamepads, touch,
 the wake lock, sending records and ghost laps (tests serve the fixture's
 recorded answers), WebGL, `OffscreenCanvas`, `createImageBitmap`, and the
 parts of Canvas 2D that the game does not use (strokes, shadows, filters,
-patterns, `measureText`, `toDataURL`: M19 needs some of them).
+patterns, `measureText`: M19 needs some of them), except what other
+targets need (below).
+
+Change of plan (2026-12-08, found by the full check of step 2a): Ars
+Technica's AWS WAF challenge script fingerprints the browser with a 2D
+context. Before step 2a `getContext('2d')` was `null` and the script took a
+path without a canvas; now it calls `rect` (step 3) and throws in a promise,
+a console error that Chromium does not have (works item 9). Such
+fingerprints also use text and `toDataURL`, usually `isPointInPath` too.
+`isPointInPath` joins step 3 and `toDataURL` (PNG) step 4, as far as the
+script needs them; until then `ars_technica.rs` allows that one error
+(`CANVAS_GAP_ERRORS`), and the list is empty at the end of M18.
 
 Steps:
 
@@ -9485,11 +9496,13 @@ Steps:
    the limits for memory and work.
 3. Paths, `clip` and gradients (`implementer`): `beginPath`, `moveTo`,
    `lineTo`, `rect`, `arc`, `ellipse`, `closePath`, `fill`, `clip`, linear
-   and radial gradients.
+   and radial gradients; `isPointInPath` (for the WAF script of Ars
+   Technica).
 4. Text (`implementer`): `font`, `textAlign`, `textBaseline`, `fillText`
    with swb's text stack and the document's web fonts; `document.fonts`
    (`FontFaceSet` with `load`, `check` and `ready`) as far as the game and
-   the probes need it.
+   the probes need it; `toDataURL` (PNG) and whatever else Ars Technica's
+   WAF script needs, so that `CANVAS_GAP_ERRORS` is empty.
 5. The game in swb (`implementer`): items 1 to 4 and 6 against Chromium's
    states; cases with real keys through swb's own input path (the step 1
    cases send synthetic key events, except `menu-real-keys-to-race`); the
@@ -9577,6 +9590,48 @@ API is in the step's notes, `out/m18-patches/notes/step1-notes.md`):
   `probe --with-swb` 126 of 133 Canvas 2D queries and 206 of 211 game
   queries differ (the 5 equal ones are `init-script-contract`).
 
+#### Step 2a results (2026-12-08; ADR 0051; test `crates/engine/tests/canvas_2d.rs`)
+
+- The core of Canvas 2D: a new crate `swb-canvas` (the bitmap, a
+  premultiplied tiny-skia `Pixmap` behind an `Arc`, copied on the first draw
+  after a frame took a snapshot; the state and its save stack; `fillRect`
+  with Chromium's coverage of fractional edges and a fast path for whole
+  opaque pixels; `clearRect`; the transforms; 26 composite operations and
+  `clear`; `getImageData`, `putImageData`, `createImageData`; limits: 512
+  MiB of canvases per document). The engine keeps each document's canvases
+  (`document/canvases.rs`) and gives the changed ones to the renderer
+  before a render: the damage is the canvas's box, with no layout. The
+  bindings: `CanvasRenderingContext2D` cut to the step (`drawImage` checks
+  its arguments and draws nothing until 2b); `getContext('2d')` returns the
+  same object on each call; setting `width` or `height` (by the property,
+  `setAttribute` or `removeAttribute`) resets the canvas. The CSS property
+  `image-rendering`: `pixelated` and `crisp-edges` sample the nearest pixel
+  for canvases, images and backgrounds.
+- Chromium's arithmetic, fitted to the step 1 answers: all 26 composite
+  tables of fills but one cell of `color-dodge`, the premultiplied round
+  trip of every alpha, the coverage of every fractional `fillRect`.
+  `canvas-2d.json`: the groups of the step match (38 of 105 cases in full;
+  the others are departures by step and reason, and a listed departure that
+  matches fails the test).
+- Cost (release build): a `fillStyle` set and a `fillRect` take 0.22 µs
+  together, of which 0.12 µs is the interpreter's loop; the game's 3.4
+  million pairs at load cost about 0.75 s. The game now draws its first
+  fill and stops at `fillText` (step 4).
+- 8 hostile cases (module `canvas`), all ok. An OpenStreetMap probe query
+  (`canvas-2d-context`) now gets a 2D context and stops at `measureText`
+  (its departure in `osm_gaps` names it). Ars Technica's AWS WAF script now
+  gets a 2D context and throws at `rect` (a console error in a promise;
+  change of plan above; `ars_technica.rs` allows it until step 4).
+- Review: one must-fix (a transform whose product overflows to infinity
+  made a `fillRect` fill the whole bitmap; such a matrix now draws
+  nothing). Fix round: the operations not bounded by the source clear
+  outside the shape's bounds with a plain fill (0.49 s per call on an 8192
+  x 8192 canvas before); a work budget of 2^28 pixels per task and per frame
+  (past it, draws do nothing and `getImageData` reads zeros; the game uses
+  about 1 % of it); the worst case of memory is stated (512 MiB of canvases
+  plus as much of copies that frames hold, plus `getImageData` buffers in
+  the script heap); 3 more hostile cases (11 in all, ok).
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -9584,6 +9639,35 @@ API is in the step's notes, `out/m18-patches/notes/step1-notes.md`):
   sizing; sticky offsets; two float helpers), Skia data and Servo
   (`collapsed_margin.rs`, MPL-2.0); kept with attribution for now
   (ADR 0021).
+
+## Backlog from M18
+
+- Canvas 2D (M18 step 2a, ADR 0051 "Departures"): rotated fills use the
+  exact area as coverage, Chromium supersamples (up to 38 levels at an edge
+  pixel); one cell of `color-dodge` (Chromium's approximate reciprocal);
+  nearest-pixel scaling at a device pixel whose centre is exactly on a
+  source pixel edge (Chromium's float rounding takes the other pixel at a
+  few points, 10 in the probes); `image-rendering: auto` scales a canvas up
+  bilinear, Chromium with another filter (175 where bilinear gives 170);
+  `-webkit-optimize-contrast` draws as `auto` (not measured); the system
+  color `Highlight` in `fillStyle` (swb's CSS value #b5d5ff, Chromium's
+  canvas value rgba(0, 65, 198, 0.8)); partial coverage under the
+  operations other than `source-over` is a linear mix (not measured);
+  `{alpha: false}` canvases are forced opaque only at the start and by
+  `clearRect`; `getImageData` with `colorSpace: 'display-p3'` labels sRGB
+  pixels without a conversion.
+- Canvas 2D (M18 step 2a): canvases live as long as their document (nodes
+  are never freed), so a page that makes canvases in a loop reaches the
+  budget of 512 MiB, and later canvases get no bitmap; Chromium collects
+  them. A page that really draws more than 2^28 pixels in one task gets
+  nothing drawn and zeros from `getImageData` after that point (the work
+  budget of the fix round). The reset of a canvas by `width` or `height`
+  (a new bitmap, black for `{alpha: false}`) is not counted in the budget.
+  A transform whose product overflows draws nothing in swb; Chromium's
+  result and its `getTransform()` then are not measured (add a probe case).
+- Tests (M18 step 2a): `common/probe_rows.rs` `pixels_row` rounds the corner
+  of an area half away from zero, the probe tool (Python) half to even;
+  `canvas_2d.rs` rounds before the call; the helper should round as the tool.
 
 ## Backlog from M17
 

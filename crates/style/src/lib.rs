@@ -39,6 +39,7 @@
 
 pub mod animation;
 mod bloom;
+mod canvas_color;
 mod cascade;
 mod color_scheme;
 mod computed;
@@ -69,6 +70,7 @@ mod svg_attributes;
 mod transform_list;
 mod values;
 
+pub use canvas_color::{canvas_color_parts, canvas_color_text, parse_canvas_color};
 pub use cascade::targeted::{
     FullReason, PaintChanges, Restyle, RestyleInputs, StylePair, restyle_animated, restyle_states,
     restyle_targeted,

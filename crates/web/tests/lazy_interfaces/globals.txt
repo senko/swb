@@ -60,6 +60,7 @@ FinalizationRegistry:dwc
 JSON:dwc
 console:dwc
 Promise:dwc
+CanvasRenderingContext2D:dwc
 ImageData:dwc
 Screen:dwc
 CSSStyleDeclaration:dwc

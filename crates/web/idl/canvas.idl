@@ -1,7 +1,9 @@
 // Source: HTML Living Standard, https://html.spec.whatwg.org/multipage/
 // (the `ImageData` interface of
-// imagebitmap-and-animations.html#imagedata; the canvas element's
-// `getContext` is in html.idl), copied on 2026-11-18 (M12 feature 2).
+// imagebitmap-and-animations.html#imagedata, copied on 2026-11-18, M12
+// feature 2; the 2D context of canvas.html#2dcontext, copied on
+// 2026-12-07, M18 step 2a; the canvas element's `getContext` is in
+// html.idl).
 //
 // Copyright © WHATWG (Apple, Google, Mozilla, Microsoft). The standard is
 // licensed under the Creative Commons Attribution 4.0 International
@@ -10,15 +12,129 @@
 // 3-Clause License instead" (WHATWG IPR Policy 7.1.1). See
 // THIRD_PARTY_NOTICES.md for the license text.
 //
-// swb cut this file to `ImageData` with its settings and the two enums that
-// it needs. swb has no Canvas 2D and no WebGL (M12 owner decision), so
-// `HTMLCanvasElement.getContext` (in html.idl) returns null for every type.
+// swb cut this file to `ImageData` with its settings, and to the members of
+// `CanvasRenderingContext2D` that M18 step 2a implements (ADR 0051): the
+// canvas, the settings, the state, the transform, compositing, image
+// smoothing, `fillStyle` for colors, `clearRect` and `fillRect`, and the
+// pixel transfers. The later steps add their members: a member that is not
+// here does not exist for scripts. One member of the next step is here
+// already: `drawImage` (step 2b) checks its argument count and draws
+// nothing yet, so that a script that draws images runs on.
+//
+// swb's own lines: `fillStyle` has the type DOMString and is `[SwbCustom]`
+// (the standard's type is `(DOMString or CanvasGradient or CanvasPattern)`;
+// gradients and patterns come in step 3; the setter caches the parse of a
+// repeated string), `drawImage` is one `[SwbCustom]` operation with the
+// arguments of its first overload (its three forms are told apart by hand in
+// step 2b), and `CanvasToneMapping` with the member `toneMapping` of the
+// settings are Chromium's (its `getContextAttributes()` returns them; from
+// the HDR canvas proposal, not the standard).
+//
 // The IDL of the standard says `PredefinedColorSpace` is part of the Canvas
 // 2D section; Chromium 148 has `pixelFormat` on `ImageData` and
 // `ImageDataSettings`, and so does this file (the pixel format
 // "rgba-float16" is not implemented: it throws a `NotSupportedError`).
 
 enum PredefinedColorSpace { "srgb", "display-p3" };
+
+enum CanvasColorType { "unorm8", "float16" };
+
+enum CanvasToneMappingMode { "standard", "extended" };
+
+dictionary CanvasToneMapping {
+  CanvasToneMappingMode mode = "standard";
+};
+
+dictionary CanvasRenderingContext2DSettings {
+  boolean alpha = true;
+  PredefinedColorSpace colorSpace = "srgb";
+  CanvasColorType colorType = "unorm8";
+  boolean desynchronized = false;
+  CanvasToneMapping toneMapping = {};
+  boolean willReadFrequently = false;
+};
+
+enum ImageSmoothingQuality { "low", "medium", "high" };
+
+[Exposed=Window]
+interface CanvasRenderingContext2D {
+  // back-reference to the canvas
+  readonly attribute HTMLCanvasElement canvas;
+};
+CanvasRenderingContext2D includes CanvasSettings;
+CanvasRenderingContext2D includes CanvasState;
+CanvasRenderingContext2D includes CanvasTransform;
+CanvasRenderingContext2D includes CanvasCompositing;
+CanvasRenderingContext2D includes CanvasImageSmoothing;
+CanvasRenderingContext2D includes CanvasFillStrokeStyles;
+CanvasRenderingContext2D includes CanvasRect;
+CanvasRenderingContext2D includes CanvasDrawImage;
+CanvasRenderingContext2D includes CanvasImageData;
+
+interface mixin CanvasSettings {
+  // settings
+  CanvasRenderingContext2DSettings getContextAttributes();
+};
+
+interface mixin CanvasState {
+  // state
+  undefined save(); // push state on state stack
+  undefined restore(); // pop state stack and restore state
+  undefined reset(); // reset the rendering context to its default state
+  boolean isContextLost(); // return whether context is lost
+};
+
+interface mixin CanvasTransform {
+  // transformations (default transform is the identity matrix)
+  undefined scale(unrestricted double x, unrestricted double y);
+  undefined rotate(unrestricted double angle);
+  undefined translate(unrestricted double x, unrestricted double y);
+  undefined transform(unrestricted double a, unrestricted double b, unrestricted double c, unrestricted double d, unrestricted double e, unrestricted double f);
+
+  [NewObject] DOMMatrix getTransform();
+  undefined setTransform(unrestricted double a, unrestricted double b, unrestricted double c, unrestricted double d, unrestricted double e, unrestricted double f);
+  undefined setTransform(optional DOMMatrix2DInit transform = {});
+  undefined resetTransform();
+
+};
+
+interface mixin CanvasCompositing {
+  // compositing
+  attribute unrestricted double globalAlpha; // (default 1.0)
+  attribute DOMString globalCompositeOperation; // (default "source-over")
+};
+
+interface mixin CanvasImageSmoothing {
+  // image smoothing
+  attribute boolean imageSmoothingEnabled; // (default true)
+  attribute ImageSmoothingQuality imageSmoothingQuality; // (default low)
+
+};
+
+interface mixin CanvasFillStrokeStyles {
+  // colors and styles (see also the CanvasPathDrawingStyles and CanvasTextDrawingStyles interfaces)
+  [SwbCustom] attribute DOMString fillStyle; // (default black)
+};
+
+interface mixin CanvasRect {
+  // rects
+  undefined clearRect(unrestricted double x, unrestricted double y, unrestricted double w, unrestricted double h);
+  undefined fillRect(unrestricted double x, unrestricted double y, unrestricted double w, unrestricted double h);
+};
+
+interface mixin CanvasDrawImage {
+  // drawing images
+  [SwbCustom] undefined drawImage(any image, unrestricted double dx, unrestricted double dy);
+};
+
+interface mixin CanvasImageData {
+  // pixel manipulation
+  ImageData createImageData([EnforceRange] long sw, [EnforceRange] long sh, optional ImageDataSettings settings = {});
+  ImageData createImageData(ImageData imageData);
+  ImageData getImageData([EnforceRange] long sx, [EnforceRange] long sy, [EnforceRange] long sw, [EnforceRange] long sh, optional ImageDataSettings settings = {});
+  undefined putImageData(ImageData imageData, [EnforceRange] long dx, [EnforceRange] long dy);
+  undefined putImageData(ImageData imageData, [EnforceRange] long dx, [EnforceRange] long dy, [EnforceRange] long dirtyX, [EnforceRange] long dirtyY, [EnforceRange] long dirtyWidth, [EnforceRange] long dirtyHeight);
+};
 
 enum ImageDataPixelFormat { "rgba-unorm8", "rgba-float16" };
 

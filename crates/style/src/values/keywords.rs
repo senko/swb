@@ -827,6 +827,30 @@ keyword_enum! {
 }
 
 keyword_enum! {
+    /// The `image-rendering` property (CSS Images 3 §7.6) with the values
+    /// that Chromium 148 accepts (measured, case
+    /// `canvas-css-image-rendering-values`: `smooth`, `high-quality` and the
+    /// SVG names are invalid there). `pixelated` and `crisp-edges` scale
+    /// images by the nearest pixel; `-webkit-optimize-contrast` is kept and
+    /// scales as `auto` (not measured).
+    ImageRendering {
+        Auto = "auto",
+        Pixelated = "pixelated",
+        CrispEdges = "crisp-edges",
+        WebkitOptimizeContrast = "-webkit-optimize-contrast",
+    }
+    default Auto
+}
+
+impl ImageRendering {
+    /// True if images scale by the nearest pixel (the sample at the center
+    /// of each device pixel).
+    pub fn nearest(self) -> bool {
+        matches!(self, ImageRendering::Pixelated | ImageRendering::CrispEdges)
+    }
+}
+
+keyword_enum! {
     /// The `scrollbar-width` property (CSS Scrollbars 1 §3). `thin` draws
     /// as `auto` in swb's overlay indicators; `none` hides them.
     ScrollbarWidth {
