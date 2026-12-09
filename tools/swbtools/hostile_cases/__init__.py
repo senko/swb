@@ -60,6 +60,7 @@ MODULES = (
     "text_tracks",
     "fullscreen",
     "canvas",
+    "virtual_time",
 )
 for _module in MODULES:
     importlib.import_module(f"{__name__}.{_module}")

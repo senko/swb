@@ -68,6 +68,10 @@ pub(crate) enum Task {
     },
     /// Let the parser go on after a wait (`document_load.rs`).
     ParserResume,
+    /// The HTML "focus fixup rule" after a task that read the layout: the
+    /// focused element that the page no longer shows loses the focus
+    /// (`html/focus.rs`, `ScriptRuntime::fix_up_focus`).
+    FocusFixup,
     /// Fire the waiting `select` and `selectionchange` events of text
     /// controls.
     SelectionEvents,
@@ -206,6 +210,14 @@ impl TaskQueue {
         key
     }
 
+    /// Queues `task` at a place that [`TaskQueue::take_seq`] reserved earlier, with the due
+    /// time `due` of then: the task goes before the tasks that were queued after the
+    /// reservation (the focus fixup task: it runs before the timers that the task that
+    /// caused it queued).
+    pub(crate) fn push_reserved(&mut self, due: f64, seq: u64, task: Task) {
+        self.queue.insert((Due(due), seq), (self.document, task));
+    }
+
     /// Queues `task` of the document `document` at the place that the due time `due` and
     /// the number `seq` ([`TaskQueue::take_seq`]) give.
     pub(crate) fn push_for(&mut self, document: DocKey, due: f64, seq: u64, task: Task) {
@@ -269,6 +281,8 @@ pub(crate) struct EventLoop {
     pub(crate) notify_queued: bool,
     /// True while a [`Task::FinalizationCleanup`] waits in the queue.
     pub(crate) cleanup_queued: bool,
+    /// True while a [`Task::FocusFixup`] waits in the queue.
+    pub(crate) focus_fixup_queued: bool,
     /// The promises of evaluations that wait for their settlement.
     pub(crate) evaluations: Vec<(u64, Value)>,
     pub(crate) next_evaluation: u64,

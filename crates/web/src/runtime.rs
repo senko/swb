@@ -286,6 +286,9 @@ impl ScriptRuntime {
         crate::scripts::install_module_hooks(&mut rt);
         let wall = clock.clone();
         rt.set_clock(Box::new(move || wall.wall_now()));
+        // In virtual time the work of the scripts moves the page time on
+        // (`PageClock::now`, ADR 0028 section 7).
+        rt.set_work_meter(clock.work_meter());
         if let Some(zone) = clock.time_zone() {
             rt.set_time_zone(zone);
         }
@@ -735,6 +738,7 @@ impl ScriptRuntime {
                 self.resume_parser();
                 Ok(())
             }
+            Task::FocusFixup => self.focus_fixup_task(),
             Task::SelectionEvents => self.task("selection events", |rt| {
                 set_listener_checkpoints(rt, true);
                 let result = crate::html::selection_events::deliver(rt);
@@ -901,6 +905,12 @@ impl ScriptRuntime {
         if let Ok(host) = crate::state::engine_mut(&mut self.rt) {
             host.begin_task();
         }
+        // The place in the queue of the focus fixup task that this task may cause: before
+        // the tasks that it queues (Chromium posts it at the layout, before a timer that
+        // the task makes after it).
+        let fixup_seq =
+            state_mut(&mut self.rt).map_or(0, |state| state.event_loop.tasks.take_seq());
+        let fixup_due = self.clock.now();
         let started = Instant::now();
         let collections = self.rt.heap().stats().collections;
         let remaining = self.script_budget.saturating_sub(self.long_task_time) + LONG_TASK;
@@ -967,7 +977,49 @@ impl ScriptRuntime {
             );
         }
         self.count_time(elapsed);
+        self.fix_up_focus(fixup_due, fixup_seq);
         result
+    }
+
+    /// The HTML "focus fixup rule" after a task that read the layout
+    /// ([`EngineHost::focus_fixup_due`]): queues a task of its own
+    /// ([`Task::FocusFixup`]), as Chromium does (measured: the next timer
+    /// task sees the focus gone, also a timer that the causing task made after
+    /// the layout; an input event that is already on its way comes first). The
+    /// task goes to the place that the causing task reserved at its start
+    /// (`due` and `seq`). Not for a stopped document, and one task waits at
+    /// most.
+    fn fix_up_focus(&mut self, due: f64, seq: u64) {
+        if self.stopped {
+            return;
+        }
+        let queued = crate::state::state(&self.rt).is_ok_and(|s| s.event_loop.focus_fixup_queued);
+        if queued || !crate::state::engine_mut(&mut self.rt).is_ok_and(EngineHost::focus_fixup_due)
+        {
+            return;
+        }
+        if let Ok(state) = state_mut(&mut self.rt) {
+            state.event_loop.focus_fixup_queued = true;
+            state
+                .event_loop
+                .tasks
+                .push_reserved(due, seq, Task::FocusFixup);
+        }
+    }
+
+    /// The task [`Task::FocusFixup`]: the focused element is checked again
+    /// against the layout of now, and loses the focus (`blur` and `focusout`,
+    /// no `relatedTarget`) if the page no longer shows it.
+    fn focus_fixup_task(&mut self) -> Result<(), ScriptError> {
+        if let Ok(state) = state_mut(&mut self.rt) {
+            state.event_loop.focus_fixup_queued = false;
+        }
+        self.task("the focus fixup", |rt| {
+            if crate::state::engine_mut(rt).is_ok_and(EngineHost::focus_lost_now) {
+                crate::html::focus::user_focus(rt, None, false).map_err(task_error)?;
+            }
+            Ok(())
+        })
     }
 
     /// The safepoint at the end of a task, when no handle scope is open:

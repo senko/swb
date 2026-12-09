@@ -1,0 +1,80 @@
+{
+ "viewport": [400, 300],
+ "javascript": true,
+ "cases": [
+  {
+   "name": "fixup-when",
+   "html": "<!DOCTYPE html><body><div id=host></div><script>\nvar log = [];\nvar nm = function (e) { return e ? (e.id || e.nodeName) : '-'; };\n['blur', 'focusout', 'focus', 'focusin'].forEach(function (t) { document.addEventListener(t, function (e) { log.push(e.type + '@' + nm(e.target) + '<' + nm(e.relatedTarget)); }, true); });\nfunction setup() { document.getElementById('host').innerHTML = '<div id=wrap><button id=b>b</button></div><input id=i>'; log.length = 0; var b = document.getElementById('b'); b.focus(); log.length = 0; return b; }\nfunction snap() { var b = document.getElementById('b'); return nm(document.activeElement) + ' focus=' + (b ? b.matches(':focus') : 'gone') + ' q=' + nm(document.querySelector(':focus')) + ' [' + log.join(',') + ']'; }\nvar MUT = {\n  display: function (b) { b.style.display = 'none'; },\n  wrapdisplay: function (b) { b.parentNode.style.display = 'none'; },\n  hidden: function (b) { b.parentNode.hidden = true; },\n  remove: function (b) { b.remove(); },\n  removewrap: function (b) { b.parentNode.remove(); },\n  disabled: function (b) { b.disabled = true; },\n  inert: function (b) { b.parentNode.inert = true; },\n  visibility: function (b) { b.style.visibility = 'hidden'; },\n  tabindex: function (b) { b.setAttribute('tabindex', '-1'); },\n  opacity: function (b) { b.style.opacity = '0'; },\n  contentvisibility: function (b) { b.parentNode.style.contentVisibility = 'hidden'; }\n};\nasync function exp(kind) {\n  var b = setup();\n  var out = {};\n  MUT[kind](b);\n  out.sync = snap();\n  void document.body.offsetWidth;\n  out.layout = snap();\n  void getComputedStyle(document.body).display;\n  out.style = snap();\n  await Promise.resolve();\n  out.microtask = snap();\n  await new Promise(function (r) { requestAnimationFrame(function () { r(); }); });\n  out.raf1 = snap();\n  await new Promise(function (r) { requestAnimationFrame(function () { r(); }); });\n  out.raf2 = snap();\n  await new Promise(function (r) { setTimeout(r, 0); });\n  out.timeout = snap();\n  return JSON.stringify(out);\n}\n</script>",
+   "measure": [
+    {"js": "(async () => { await new Promise(function (r) { setTimeout(r, 300); }); for (var i = 0; i < 3; i++) await new Promise(function (r) { requestAnimationFrame(function () { r(); }); }); return 'warm'; })()"},
+    {"js": "exp('display')"},
+    {"js": "exp('wrapdisplay')"},
+    {"js": "exp('hidden')"},
+    {"js": "exp('remove')"},
+    {"js": "exp('removewrap')"},
+    {"js": "exp('disabled')"},
+    {"js": "exp('inert')"},
+    {"js": "exp('visibility')"},
+    {"js": "exp('tabindex')"},
+    {"js": "exp('opacity')"},
+    {"js": "exp('contentvisibility')"}
+   ]
+  },
+  {
+   "name": "fixup-inside-frame",
+   "html": "<!DOCTYPE html><body><div id=host></div><script>\nvar log = [];\nvar nm = function (e) { return e ? (e.id || e.nodeName) : '-'; };\n['blur', 'focusout', 'focus', 'focusin'].forEach(function (t) { document.addEventListener(t, function (e) { log.push(e.type + '@' + nm(e.target)); }, true); });\nfunction snap() { return nm(document.activeElement) + ' [' + log.join(',') + ']'; }\nasync function exp(tag, kind, wait) {\n  document.getElementById('host').innerHTML = '<div id=wrap><' + tag + ' id=b tabindex=0>b</' + tag + '></div>';\n  var b = document.getElementById('b'); b.focus(); log.length = 0;\n  if (kind === 'wrap') b.parentNode.hidden = true; else b.style.display = 'none';\n  var out = { sync: snap() };\n  await new Promise(function (r) { requestAnimationFrame(function () { out.insideRaf1 = snap(); requestAnimationFrame(function () { out.insideRaf2 = snap(); r(); }); }); });\n  out.afterRaf2 = snap();\n  if (wait) { await new Promise(function (r) { setTimeout(r, wait); }); out.later = snap(); }\n  return JSON.stringify(out);\n}\n</script>",
+   "measure": [
+    {"js": "exp('button', 'self', 0)"},
+    {"js": "exp('input', 'self', 100)"},
+    {"js": "exp('input', 'wrap', 100)"},
+    {"js": "exp('div', 'self', 0)"},
+    {"js": "exp('textarea', 'self', 0)"},
+    {"js": "exp('a', 'self', 0)"}
+   ]
+  },
+  {
+   "name": "fixup-after-read",
+   "html": "<!DOCTYPE html><body><div id=host></div><script>\nvar log = [];\nvar nm = function (e) { return e ? (e.id || e.nodeName) : '-'; };\n['blur', 'focusout', 'focus', 'focusin'].forEach(function (t) { document.addEventListener(t, function (e) { log.push(e.type + '@' + nm(e.target)); }, true); });\nfunction snap() { return nm(document.activeElement) + ' [' + log.join(',') + ']'; }\nvar READ = {\n  none: function () {},\n  offset: function (b) { void b.offsetWidth; },\n  rect: function (b) { b.getBoundingClientRect(); },\n  computed: function (b) { getComputedStyle(b).display; },\n  bodyoffset: function () { void document.body.offsetWidth; },\n  scrollintoview: function (b) { document.body.scrollTop; },\n  hit: function () { document.elementFromPoint(5, 5); },\n  hits: function () { document.elementsFromPoint(5, 5); },\n  rects: function (b) { b.getClientRects(); },\n  client: function () { void document.body.clientWidth; },\n  text: function () { void document.body.innerText; },\n  width: function (b) { void getComputedStyle(document.body).width; },\n  otherfocus: function () { document.getElementById('i').focus(); }\n};\nasync function exp(read, twice) {\n  document.getElementById('host').innerHTML = '<div id=wrap><button id=b>b</button></div><input id=i>';\n  var b = document.getElementById('b'); b.focus(); log.length = 0;\n  b.style.display = 'none';\n  READ[read](b);\n  var out = { sync: snap() };\n  await Promise.resolve();\n  out.micro = snap();\n  await new Promise(function (r) { setTimeout(r, 0); });\n  out.timeout0 = snap();\n  await new Promise(function (r) { requestAnimationFrame(function () { out.insideRaf = snap(); r(); }); });\n  out.afterRaf = snap();\n  return JSON.stringify(out);\n}\nasync function expLater(read) {\n  document.getElementById('host').innerHTML = '<div id=wrap><button id=b>b</button></div><input id=i>';\n  var b = document.getElementById('b'); b.focus(); log.length = 0;\n  b.style.display = 'none';\n  var out = { sync: snap() };\n  await new Promise(function (r) { setTimeout(r, 0); });\n  out.timeout0 = snap();\n  READ[read](b);\n  out.afterRead = snap();\n  await new Promise(function (r) { setTimeout(r, 0); });\n  out.timeout0b = snap();\n  await new Promise(function (r) { requestAnimationFrame(function () { out.insideRaf = snap(); r(); }); });\n  out.afterRaf = snap();\n  return JSON.stringify(out);\n}\n</script>",
+   "measure": [
+    {"js": "exp('none')"},
+    {"js": "exp('offset')"},
+    {"js": "exp('rect')"},
+    {"js": "exp('computed')"},
+    {"js": "expLater('none')"},
+    {"js": "expLater('offset')"},
+    {"js": "exp('hit')"},
+    {"js": "exp('hits')"},
+    {"js": "exp('rects')"},
+    {"js": "exp('client')"},
+    {"js": "exp('width')"},
+    {"js": "exp('otherfocus')"}
+   ]
+  },
+  {
+   "name": "fixup-click-hides-overlay",
+   "html": "<!DOCTYPE html><style>body{margin:0}[hidden]{display:none!important}.ov{position:fixed;inset:0;background:#ccc}button{margin:20px}</style><body><div class=ov id=ov><button id=start>Begin</button></div><button id=other>other</button><script>\nvar log = [];\nvar nm = function (e) { return e ? (e.id || e.nodeName) : '-'; };\n['blur', 'focusout', 'focus', 'focusin'].forEach(function (t) { document.addEventListener(t, function (e) { log.push(e.type + '@' + nm(e.target) + '<' + nm(e.relatedTarget)); }, true); });\nvar atClick = '';\ndocument.getElementById('start').addEventListener('click', function () { document.getElementById('ov').hidden = true; atClick = nm(document.activeElement); });\nfunction snap() { return nm(document.activeElement) + ' click=' + atClick + ' [' + log.join(',') + ']'; }\n</script>",
+   "steps": [{"click": "#start"}],
+   "measure": [
+    {"js": "(async () => { await new Promise(r => requestAnimationFrame(() => r())); await new Promise(r => requestAnimationFrame(() => r())); return snap(); })()"},
+    {"js": "document.hasFocus()"}
+   ]
+  },
+  {
+   "name": "fixup-input-and-key",
+   "html": "<!DOCTYPE html><style>[hidden]{display:none!important}</style><body><div id=wrap><input id=i></div><button id=b>b</button><script>\nvar log = [];\nvar nm = function (e) { return e ? (e.id || e.nodeName) : '-'; };\n['blur', 'focusout', 'focus', 'focusin', 'keydown', 'keyup'].forEach(function (t) { document.addEventListener(t, function (e) { log.push(e.type + '@' + nm(e.target) + (e.relatedTarget ? '<' + nm(e.relatedTarget) : '')); }, true); });\ndocument.getElementById('i').addEventListener('keydown', function (e) { if (e.key === 'x') document.getElementById('wrap').hidden = true; });\nfunction snap() { return nm(document.activeElement) + ' [' + log.join(',') + ']'; }\n</script>",
+   "steps": [{"click": "#i"}, {"key": "x"}, {"wait": 100}, {"key": "a"}],
+   "measure": [
+    {"js": "snap()"},
+    {"js": "(async () => { await new Promise(r => requestAnimationFrame(() => r())); return snap(); })()"}
+   ]
+  },
+  {
+   "name": "fixup-repeat-100",
+   "html": "<!DOCTYPE html><body><div id=host></div><script>\nvar blurs = 0, focuses = 0;\ndocument.addEventListener('blur', function () { blurs++; }, true);\ndocument.addEventListener('focus', function () { focuses++; }, true);\nfunction run() { var host = document.getElementById('host'); for (var i = 0; i < 100; i++) { host.innerHTML = '<button id=b>b</button>'; var b = document.getElementById('b'); b.focus(); b.style.display = 'none'; void document.body.offsetWidth; } return [document.activeElement.nodeName, blurs, focuses].join(); }\n</script>",
+   "measure": [
+    {"js": "run()"},
+    {"js": "(async () => { await new Promise(r => requestAnimationFrame(() => r())); return [document.activeElement.nodeName, blurs, focuses].join(); })()"}
+   ]
+  }
+ ]
+}

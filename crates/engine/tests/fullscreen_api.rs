@@ -319,48 +319,11 @@ const PROBE_FRAMES: &str = "tools/probes/fullscreen-frames.json";
 const ANSWERS_FRAMES: &str = include_str!("data/fullscreen-frames.json");
 
 /// What swb answers where it departs from Chromium's row (the same shape as
-/// [`departures`]).
+/// [`departures`]). None since M19 step 4a: the focus fixup rule blurs the
+/// focused element of a dialog that closes (`dialog-in-fullscreen`: `blur dbtn`
+/// after `dialog close`, the body is the `activeElement`), as Chromium does.
 fn frames_departures() -> Vec<Departure> {
-    vec![
-        // The dialog that held the focus closes (Escape): Chromium's focus
-        // fixup blurs the focused element that stops being rendered (a
-        // `blur dbtn` event after `dialog close`, and the body is the
-        // `activeElement`). swb's fixup only clears the focus of an element
-        // that left the document, so `dbtn` stays focused in the closed
-        // dialog, with no `blur` (not specific to fullscreen: the same for
-        // a dialog outside it; backlog "focus fixup of an element that
-        // stops being rendered"). The row's value is swb's whole log.
-        Departure::new(
-            "dialog-in-fullscreen",
-            0,
-            "",
-            json!([
-                "focus btn",
-                "click target=btn",
-                "blur btn",
-                "fullscreenchange fs=box active=BODY",
-                "focus dbtn",
-                "after showModal: fs=box active=dbtn open=true hit=dlg",
-                "blur dbtn",
-                "click target=dlg",
-                "after click outside the dialog: fs=box active=dlg open=true hit=dlg",
-                "click target=dlg",
-                "after click on inner: fs=box active=dlg open=true hit=dlg",
-                "after focus() on field: fs=box active=dlg open=true hit=dlg",
-                "keydown Tab target=dlg fs=box open=true",
-                "focus dbtn",
-                "after Tab: fs=box active=dbtn open=true hit=dlg",
-                "click target=dbtn",
-                "after click on the dialog button: fs=box active=dbtn open=true hit=dlg",
-                "keydown Escape target=dbtn fs=box open=true",
-                "dialog cancel",
-                "dialog close",
-                "after Escape 1: fs=box active=dbtn open=false hit=box",
-                "keydown Escape target=dbtn fs=box open=false",
-                "after Escape 2: fs=box active=dbtn open=false hit=box"
-            ]),
-        ),
-    ]
+    Vec::new()
 }
 
 /// Runs one case of `tools/probes/fullscreen-frames.json` against a simulated

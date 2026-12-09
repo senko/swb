@@ -4,6 +4,28 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-09: M19 step 4a, the strategy game's states in swb
+
+- Step 4 is split: 4a (states, focus, keys, virtual time) and 4b (costs,
+  the long-task budget, the first frame after a map change).
+- `rts_game.rs` runs the 35 game cases: all 223 states equal Chromium's,
+  `focus` included; the canvases differ within listed rules.
+- The HTML focus fixup rule, timed as measured in Chromium (after a
+  layout; a task of its own after a script read of the layout). F1 to
+  F12, Pause, Insert and the lock keys reach the page.
+- Virtual time moves inside a task with the work of the scripts (5 ns per
+  interpreter step, ADR 0028 section 7): `compare --js
+  super-on-and-off-road` pixels 0.5143 to 0.986, `senko-rts` geometry
+  0.72 to 1.0.
+- The review found one hostile case that the new clock changed (an
+  endless animation frame callback needs a longer settle to reach the
+  third termination).
+- Learned: a step of 20 ns made the racing game's loading end after the
+  comparison's settle time; the step needs a check against both games.
+- Next: step 4b. The 30 s long-task budget stops the game's scripts in
+  the GUI during the terrain phase (about 24 s of chunks on the title,
+  24 s more after "Begin expedition").
+
 ## 2026-12-09: M19 step 3, the strategy game's interface
 
 - CSS `radial-gradient()` and `repeating-radial-gradient()` paint (3a):

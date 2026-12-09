@@ -119,6 +119,9 @@ impl Vm {
         let steps = u32::try_from(steps).unwrap_or(u32::MAX);
         let countdown = self.countdown.get();
         if steps >= countdown {
+            // The check counts the steps that the countdown shows; this
+            // charge comes on top.
+            self.work.fetch_add(u64::from(steps), Ordering::Relaxed);
             return self.check_time();
         }
         self.countdown.set(countdown - steps);
@@ -142,6 +145,12 @@ impl Vm {
             self.countdown.set(1);
             return Err(termination);
         }
+        // The work meter: the steps used since the countdown was last set.
+        // (A countdown that a host call forced to 1 counts the whole
+        // interval: at most one interval too much, and only when it ends a
+        // script.)
+        let used = TIME_CHECK_INTERVAL.saturating_sub(self.countdown.get());
+        self.work.fetch_add(u64::from(used), Ordering::Relaxed);
         self.countdown.set(TIME_CHECK_INTERVAL);
         if self.termination.take() {
             return Err(Termination::HostRequest);

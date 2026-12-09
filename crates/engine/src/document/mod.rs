@@ -471,6 +471,10 @@ pub struct DocumentState {
     /// Counts the layouts: a cache of data derived from the fragments is
     /// valid while this stays the same.
     pub(crate) layout_serial: u64,
+    /// A script read the layout since a task last took this flag
+    /// (`DocumentState::script_focus_fixup_due`): the focus fixup rule
+    /// follows such a read.
+    pub(crate) script_layout: bool,
     pub(crate) display_list: Option<Arc<DisplayList>>,
     /// The serial of `display_list` (`paint_stamp.rs`).
     list_serial: u64,
@@ -634,6 +638,7 @@ impl DocumentState {
             fragments: None,
             paint_refreshed: false,
             layout_serial: 0,
+            script_layout: false,
             display_list: None,
             list_serial: 0,
             last_frame: None,
@@ -1058,6 +1063,14 @@ impl swb_web::EngineHost for DocumentState {
 
     fn begin_task(&mut self) {
         self.canvases.begin_task();
+    }
+
+    fn focus_fixup_due(&mut self) -> bool {
+        self.script_focus_fixup_due()
+    }
+
+    fn focus_lost_now(&mut self) -> bool {
+        self.states.focus.is_some() && self.script_layout_flush() && self.focus_lost_in_layout()
     }
 
     fn with_canvas_fonts(&mut self, f: &mut dyn FnMut(&mut swb_text::FontContext)) -> bool {

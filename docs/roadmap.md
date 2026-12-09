@@ -10086,7 +10086,10 @@ Steps:
    `performance.now()` advances inside a task (M18 backlog "Virtual time"),
    so that `compare --js` and the tests can run the game; the cost of a
    chunk and of a frame (the bindings and the raster, no interpreter
-   tuning).
+   tuning). Split (2026-12-09) in 4a (the states, the focus fixup, the
+   keys, the virtual time) and 4b (the costs, the long-task budget of ADR
+   0028, which stops the game's scripts in the terrain phase, and the
+   first frame after a map change against the 5 s task limit).
 5. The GUI (`implementer`): the game in the window with the mouse and the
    keyboard (no swb menu on a right-click that the page prevents, the
    middle-button drag, the cursor, the screen edge and
@@ -10276,6 +10279,58 @@ a radial gradient) unchanged. Style cost on `ars-technica` (no `ch`):
 100,000 stops, periods below a pixel, 60,000 tiled boxes; fonts without a
 "0" or an x-height, 1,500 families), all within 6.2 s and 190 MiB.
 
+#### Step 4a results (2026-12-09; ADR 0028 section 7; tests `crates/automation/tests/rts_game.rs`, `focus_fixup.rs`)
+
+One `implementer` session, one review, and the review's fixes (a
+hostile case, the order of two checks):
+
+- The game's states: `rts_game.rs` runs the 35 cases of `rts-game.json`
+  through swb's own input path. The state of all 223 snapshots equals
+  Chromium's, `focus` included. The canvases differ within one
+  `DEPARTURES` rule per case (a rule that is out of date fails): the hash
+  in all cases (strokes, ADR 0052), grid points by up to 11 levels, block
+  means by 1, the `pixels` rows of the interface by up to 49 (glyph
+  edges; panels 17 to 38, the top bar and the cards up to 8). The test
+  waits 17 ms after each input step, as Playwright's round trip in which
+  Chromium runs a frame. Ten cases (one per works item) run in `just
+  check` (48 s in the test profile); all 35 in an ignored test (170 s).
+  The slowest cases (32 to 38 s) wait for terrain chunks (step 4b).
+- The focus fixup rule (HTML; measured in `tools/probes/focus-fixup.json`):
+  Chromium runs it after a layout. With no layout read, the element keeps
+  the focus through the callbacks of the next rendering update; after a
+  script read of the layout (`offsetWidth`, `getBoundingClientRect()`,
+  `elementFromPoint()`, ...) it runs as a task of its own, before a timer
+  that the task made later and after an input event already on its way.
+  `blur` and `focusout` fire at the element with no `relatedTarget`. swb
+  runs it in the rendering update and as a queued task after a task that
+  read the layout (at most one queued). After "Begin expedition" the focus
+  moves to the body, as in Chromium; the departure of `fullscreen_api.rs`
+  (the button of a closed dialog kept the focus) is gone.
+- Keys: F1 to F12, Pause, Insert, CapsLock, NumLock, ScrollLock and
+  PrintScreen with Chromium's `key`, `code`, `keyCode` and `which`
+  (`tools/probes/function-keys.json`), in the key steps and in the GUI
+  (not F5: the reload key).
+- Virtual time inside a task: the interpreter counts the steps of its
+  time countdown in a meter that the page clock owns; in virtual time each
+  step moves the page time by 5 ns (a model of a faster engine, chosen
+  with `compare --js` of the two games; 20 ns made the racing game load
+  too late). `performance.now()`, `Date.now()`, `event.timeStamp`, the
+  due time of new timers and idle deadlines see the work. The time is the
+  same in every run (only the runtimes on the page's thread share the
+  meter). Real time does not read the meter.
+
+Scores: `compare` of the 12 pages unchanged; `snapshot` unchanged and
+deterministic. `compare --js`: `super-on-and-off-road` pixels 0.5143 to
+0.986; `senko-rts` geometry 0.72 to 1.0, pixels 0.875 to 0.997 or 0.755
+(the map comes from `Math.random()` in both browsers: the score depends
+on the map); `senko-clock` unchanged. Without the init script, the game's
+chunks now appear over the frames (36 of 36 after 1.5 s of page time)
+instead of in one task past the 5 s limit. Hostile: 3 new cases (an
+endless wait on `performance.now()` ends at the 5 s limit; 100,000 focus
+changes: 2.1 s, 189 MiB); `raf-endless-callback-js-on` needs 30 s of
+settle now (each callback moves the page time by about 2 s). Full
+hostile set: no other change.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -10350,6 +10405,28 @@ The interface (step 3):
 - Shadows: the blur of a 10 px box shadow is up to 5 levels off; the
   text shadow of the hotkeys has 7 % more ink (step 1a item 4).
 
+The game in swb (step 4a):
+
+- Focus: swb has no `inert` attribute in `focus()`, Tab and clicks (the
+  fixup checks it); the fixup runs only in the top-level document and
+  only on pages with scripts (a page without scripts has no rendering
+  update); `innerText` is no layout read for the rule (Chromium: it is).
+  `bbc.rs` still skips `active` in the case "banner agree" (the departure
+  that the fixup now covers): remove the skip if the case passes.
+- GUI keys: F5 reloads without a `keydown` to the page (Chromium sends
+  it first, and `preventDefault` stops the reload); F11 goes to the page
+  (Chromium toggles fullscreen). `ContextMenu` (Chromium fires
+  `contextmenu`) is not in the key table.
+- Virtual time: 5 ns per countdown step is a model; a page that loads too
+  slowly or too fast in `compare --js` may need another scan (ADR 0028
+  section 7). The long-task budget still counts real time, also in
+  virtual time. `compare --js senko-rts` depends on the random map
+  (pixels 0.755 to 0.998): a fixed seed for the comparison would make it
+  a measure.
+- `rts_game.rs` retries a case that reached a script limit (3 times at
+  most, as `race_game.rs`); the `page` reasons of its `DEPARTURES` come
+  from the largest points, not from every row.
+
 ## Backlog from M18
 
 - Canvas 2D (M18 step 2a, ADR 0051 "Departures"): rotated fills use the
@@ -10416,14 +10493,6 @@ The interface (step 3):
 - Tests (M18 step 2a): `common/probe_rows.rs` `pixels_row` rounds the corner
   of an area half away from zero, the probe tool (Python) half to even;
   `canvas_2d.rs` rounds before the call; the helper should round as the tool.
-- Virtual time (M18 step 5): under `--virtual-time` (`compare`, `snapshot`,
-  headless tests) `performance.now()` does not advance inside a task, so a
-  page loop that runs "until N ms have passed" never ends its slice and runs
-  until the 5 s task limit (the racing game's sprite builds: `compare --js
-  super-on-and-off-road` pixels 0.5145, the loading in the screenshot).
-  Proposal: advance the virtual `performance.now()` by a small step per
-  call, as the probe's init script does in both browsers; check that the
-  other targets keep their scores.
 - Canvas 2D gradient dither (M18 step 5): the pattern is anchored at the
   canvas's device pixel (0, 0) and measured only for fills at the origin;
   a fill at an offset that is not a multiple of 8, with `globalAlpha` or
@@ -10555,7 +10624,7 @@ The interface (step 3):
   clock's ink is 1.0 % to 1.3 % above. When this is fixed, lower
   `INK_TOLERANCE` of `crates/engine/tests/smil.rs` (1.5 %) to about 1 %:
   now it leaves almost no margin above the bias.
-- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone (again in the full check of step 3a in main, and of M18 step 1 in main; passed alone 3 of 3). `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone; again in the full check of M18 step 3 in main (passed alone 3 of 3). Its sister test `osm_zagreb_matches_chromium_without_webgl` failed the same way (the two markers in the other order, and one sample pixel on a marker) in the full check of M18 step 6 in main and passed alone 3 of 3.
+- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone (again in the full check of step 3a in main, and of M18 step 1 in main; passed alone 3 of 3). `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone; again in the full check of M18 step 3 in main (passed alone 3 of 3). Its sister test `osm_zagreb_matches_chromium_without_webgl` failed the same way (the two markers in the other order, and one sample pixel on a marker) in the full check of M18 step 6 in main and passed alone 3 of 3. `rts_game.rs` (M19 step 4a) retries a case that reached a script limit: one case did so once under load in the implementer's check.
 - `layout` (M17 step 2, ADR 0050): SVG text departures, in the order of
   the likely need: the text API of `SVGTextContentElement`
   (`getComputedTextLength`, `getNumberOfChars`, `getStartPositionOfChar`,
@@ -10941,11 +11010,6 @@ The interface (step 3):
 - M15 step 5: a frame that entered fullscreen through
   `webkitRequestFullscreen` and then navigates: the parent's change event
   has the standard name; Chromium's name is not measured.
-- M15 step 5 review: the focus fixup clears only the focus of a node that
-  left the document. Chromium also blurs an element that stops being
-  rendered (the focused button of a dialog that closes; probe
-  `fullscreen-frames.json` case `dialog-in-fullscreen`). Not specific to
-  fullscreen.
 - M15 step 5: `(display-mode: fullscreen)` in a shadow tree's style sheet
   does not restyle on entry (only the document's stylist is asked
   `uses_display_mode`).
@@ -13110,13 +13174,8 @@ The interface (step 3):
   values in `tools/probes/web-bbc-gaps.json` (no adjustment at scroll
   offset 0, none for changes below or inside the viewport, none with
   `overflow-anchor: none` on `html` or `body`).
-- Focus fixup rule (found in feature 8): when a style or attribute
-  change makes the focused element not rendered (`display: none`,
-  `hidden`, `visibility: hidden` on it or an ancestor), Chromium moves
-  the focus to the body after the next frame (`blur`, `focusout`); swb
-  keeps it (BBC's "Yes, I agree"; `bbc.rs` skips `active` there).
-  `opacity: 0` keeps the focus. Probe cases `focus-fixup-*` in
-  `web-bbc-gaps.json`.
+- Focus fixup rule (found in feature 8): done in M19 step 4a; `bbc.rs`
+  still skips `active` in "banner agree" (see "Backlog from M19").
 
 ## Backlog from M8
 

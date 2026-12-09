@@ -1,0 +1,186 @@
+{
+  "cases": [
+    {
+      "name": "key-f1",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "log.join('|')",
+          "value": "keydown key=\"F1\" code=F1 kc=112 w=112 cc=0 loc=0 rep=false c=true|keyup key=\"F1\" code=F1 kc=112 w=112 cc=0 loc=0 rep=false c=true"
+        }
+      ]
+    },
+    {
+      "name": "key-f10",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "log.join('|')",
+          "value": "keydown key=\"F10\" code=F10 kc=121 w=121 cc=0 loc=0 rep=false c=true|keyup key=\"F10\" code=F10 kc=121 w=121 cc=0 loc=0 rep=false c=true"
+        }
+      ]
+    },
+    {
+      "name": "key-f12",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "log.join('|')",
+          "value": "keydown key=\"F12\" code=F12 kc=123 w=123 cc=0 loc=0 rep=false c=true|keyup key=\"F12\" code=F12 kc=123 w=123 cc=0 loc=0 rep=false c=true"
+        }
+      ]
+    },
+    {
+      "name": "key-f2-to-f9-f11",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "log.join('|')",
+          "value": "F2/F2/113|F3/F3/114|F4/F4/115|F6/F6/117|F7/F7/118|F8/F8/119|F9/F9/120|F11/F11/122"
+        }
+      ]
+    },
+    {
+      "name": "key-pause",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "log.join('|')",
+          "value": "keydown key=\"Pause\" code=Pause kc=19 w=19 cc=0 loc=0 rep=false c=true|keyup key=\"Pause\" code=Pause kc=19 w=19 cc=0 loc=0 rep=false c=true"
+        }
+      ]
+    },
+    {
+      "name": "key-insert",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "log.join('|')",
+          "value": "keydown key=\"Insert\" code=Insert kc=45 w=45 cc=0 loc=0 rep=false c=true|keyup key=\"Insert\" code=Insert kc=45 w=45 cc=0 loc=0 rep=false c=true"
+        }
+      ]
+    },
+    {
+      "name": "key-capslock",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "log.join('|')",
+          "value": "keydown key=\"CapsLock\" code=CapsLock kc=20 w=20 cc=0 loc=0 rep=false c=true|keyup key=\"CapsLock\" code=CapsLock kc=20 w=20 cc=0 loc=0 rep=false c=true"
+        }
+      ]
+    },
+    {
+      "name": "key-numlock",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "log.join('|')",
+          "value": "keydown key=\"NumLock\" code=NumLock kc=144 w=144 cc=0 loc=0 rep=false c=true|keyup key=\"NumLock\" code=NumLock kc=144 w=144 cc=0 loc=0 rep=false c=true"
+        }
+      ]
+    },
+    {
+      "name": "key-scrolllock",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "log.join('|')",
+          "value": "keydown key=\"ScrollLock\" code=ScrollLock kc=145 w=145 cc=0 loc=0 rep=false c=true|keyup key=\"ScrollLock\" code=ScrollLock kc=145 w=145 cc=0 loc=0 rep=false c=true"
+        }
+      ]
+    },
+    {
+      "name": "key-printscreen",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "log.join('|')",
+          "value": "keydown key=\"PrintScreen\" code=PrintScreen kc=44 w=44 cc=0 loc=0 rep=false c=true|keyup key=\"PrintScreen\" code=PrintScreen kc=44 w=44 cc=0 loc=0 rep=false c=true"
+        }
+      ]
+    },
+    {
+      "name": "key-contextmenu",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "log.join('|')",
+          "value": "keydown key=\"ContextMenu\" code=ContextMenu kc=93 w=93 cc=0 loc=0 rep=false c=true|contextmenu|keyup key=\"ContextMenu\" code=ContextMenu kc=93 w=93 cc=0 loc=0 rep=false c=true"
+        }
+      ]
+    },
+    {
+      "name": "key-f-with-modifiers",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "log.join('|')",
+          "value": "F1/F1/112 s=true c=false a=false d=false|F10/F10/121 s=false c=true a=false d=false"
+        }
+      ]
+    },
+    {
+      "name": "key-f-prevent-default-held",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "log.join('|')",
+          "value": "F10 held rep=false|F10 held rep=true|F10 up"
+        }
+      ]
+    }
+  ]
+}

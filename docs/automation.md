@@ -95,8 +95,10 @@ There are no events yet; use `page.waitForLoad` to wait for a load.
   `Meta`.
 - Keys are DOM `KeyboardEvent.key` values: one character (`"a"`, `" "`), or
   `Tab`, `Enter`, `Escape`, `Backspace`, `Delete`, `ArrowUp`, `ArrowDown`,
-  `ArrowLeft`, `ArrowRight`, `PageUp`, `PageDown`, `Home`, `End`. `Space` is
-  accepted for `" "`.
+  `ArrowLeft`, `ArrowRight`, `PageUp`, `PageDown`, `Home`, `End`, `Insert`,
+  `Pause`, `CapsLock`, `NumLock`, `ScrollLock`, `PrintScreen`, `F1` to `F12`
+  (M19 step 4a; their `code`, `keyCode` and `which` are Chromium's, and they
+  make no `keypress`). `Space` is accepted for `" "`.
 
 ## Methods
 

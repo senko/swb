@@ -154,7 +154,10 @@ fn an_endless_timer_and_microtask_chain_end_at_the_time_limit() {
 #[test]
 fn long_tasks_use_the_budget_of_the_document() {
     on_big_stack(|| {
-        let page = "<!DOCTYPE html><script>window.ran = 0; for (let i = 0; i < 20; i++) setTimeout(() => { ran++; const t = Date.now(); const end = performance.now() + 1e9; let k = 0; while (k < 2e7) k++; }, i);</script>";
+        // The timers are a second apart: the work of a task (2e7 steps, 100 ms of virtual page
+        // time) moves the clock, so timers 1 ms apart would all be due when the first ends,
+        // and `load_in` would run them before the test sets the budget.
+        let page = "<!DOCTYPE html><script>window.ran = 0; for (let i = 0; i < 20; i++) setTimeout(() => { ran++; const t = Date.now(); const end = performance.now() + 1e9; let k = 0; while (k < 2e7) k++; }, 1000 * i);</script>";
         let mut rt = load_in(page, false, ClockMode::Virtual);
         // Each task takes well over 50 ms; the budget stops the document
         // after a few, before the time limit acts.

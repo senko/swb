@@ -41,6 +41,7 @@ strategy and its reasons are in [ADR 0005](adr/0005-testing-strategy.md).
 | Canvas 2D tests        | M18, ADR 0051. `crates/engine/tests/canvas_2d.rs`: the 108 cases of `tools/probes/canvas-2d.json` against Chromium's answers (below, "The test of the Canvas 2D cases"); `canvas_taint.rs` (the origin-clean flag of `drawImage` by response, redirects and opaque origins); `canvas_text.rs` (missing font files, `document.fonts`, text that starts a face load, `toDataURL`, `stroke`); unit tests in `crates/canvas` | no |
 | Canvas 2D strokes      | M19 steps 2 and 2b, ADR 0052. `crates/engine/tests/canvas_strokes.rs`: every key of the 30 cases of `tools/probes/canvas-strokes.json` against Chromium's answers in `tests/data/canvas-strokes.json`; a key's pixel lists may differ by its measured bound in `tests/data/canvas-strokes-tolerances.tsv` (the largest channel difference and the number of pixels that differ; `SWB_STROKE_REPORT=<file>` writes the measurement: keep the lines with four fields whose third is not `other`, `awk -F'\t' 'NF==4 && $3!="other"'`), the reason of each key (by pattern, else by case) and the other departures in `tests/canvas_strokes/tables.rs`; `SWB_STROKE_DUMP=<file>` writes swb's results. `tools/probes/canvas-stroke-geometry.json` (2 cases: where `isPointInStroke` finds the end of a dash on circles and ellipses, and the edges of stroked circles; answers in `tests/data/canvas-stroke-geometry.json`, three equal runs) holds the measurements of ADR 0052's curve rules; no test reads it. Unit tests in `crates/canvas/src/stroke/tests.rs`, `hairline.rs`, `path.rs`. Hostile cases `canvas-stroke-*` (7) | no |
 | Racing game tests      | M18 steps 5 and 6, ADR 0051 sections 14 and 15. `crates/automation/tests/race_game.rs`: the 54 cases of `tools/probes/race-game.json` (about 6 minutes; two slow cases in an ignored release test; `SWB_RACE_CASES=a,b`, `SWB_RACE_REPORT=1`); `crates/engine/tests/race_frames.rs` (frames, damage, held keys, nearest-sampling scale; 5 tests, about 30 s); `damage_oracle.rs` `a_canvas_that_changes`; `fixture_scores.rs` (the JavaScript-off game page); `crates/automation/tests/real_input.rs` (the `keydown` and `keyup` steps hold a key until `keyup`) | no |
+| Strategy game tests    | M19 step 4a, ADR 0028 section 7 (virtual time inside a task). `crates/automation/tests/rts_game.rs`: the 35 cases of `tools/probes/rts-game.json` against Chromium's answers: the game's state exact in all 223 snapshots, canvas hashes, grids and block means and `pixels` rows within the `DEPARTURES` rules (`just check` runs ten cases in about a minute; all 35 take about 3 minutes in the ignored test; `SWB_RTS_CASES=a,b`, `SWB_RTS_REPORT=1`, `SWB_RTS_WORKERS=n`); `crates/automation/tests/focus_fixup.rs`: the cases of `tools/probes/focus-fixup.json` (the focus fixup rule) and `function-keys.json` (F1 to F12, Pause and the lock keys) and 100,000 focus changes; unit tests in `crates/engine/src/input.rs` (the key table) and `crates/web/src/clock.rs` (the work of the scripts moves the virtual time); hostile cases `virtual-time-*` and `focus-fixup-100000-changes`. See "The strategy game test, the focus fixup and the function keys (M19 step 4a)" | no |
 | Inline SVG tests       | `crates/engine/tests/inline_svg.rs` (sizes, the box dump of the `<svg>` and its descendants, painting at other scales, page styles, `<style>` in the SVG, the content-box clip, the baseline, links, `clipPath`, `use`, `shape-rendering`, hit testing of shapes); `tests/layout/inline-svg-boxes.html` (the boxes of `g`, shapes and `use` against Chromium) | no |
 | Scrolling tests        | `crates/engine/tests/scrolling.rs` (scroll containers: wheel, keys, scroll into view, paint, hit testing) | no |
 | Positioning tests      | `crates/engine/tests/positioning.rs` (fixed and sticky boxes while scrolling, clips, z-index order, transforms, `clip`; hit testing and pixels) | no |
@@ -2442,6 +2443,69 @@ The scratch generator is not kept. To run the stub, add `<script src="stub.js">`
 no key step for it), touch input, combat and the large map. Chromium's run-to-run variation is none; before the `hover`
 step after Begin expedition one run scrolled the camera by 5 frames.
 
+### The strategy game test, the focus fixup and the function keys (M19 step 4a)
+
+`crates/automation/tests/rts_game.rs` runs the 35 cases of `rts-game.json` in swb (the page is the fixture's
+with the edits of the probe file, served over `file:` with the fonts and the `data:` URLs of the icons, in virtual
+time, through `swb_automation::run_steps`) against `crates/engine/tests/data/rts-game.json`. It compares the `__snaps`
+row snapshot by snapshot: the state of every snapshot **exactly** (all 223 snapshots of all 35 cases, `focus`
+included), the two canvas hashes, the grids and block means of the level 2 snapshots, and the `pixels` rows
+(`#topbar`, `#selPanel`, `#cmdCard`, `#messages`, `#hint`, `#tooltip`, the cards). The test gives a frame's time
+(`{"wait": 17}`) after each input step: Playwright's input calls return after a round trip in which Chromium runs a
+rendering update (the focus fixup after a click that hides the focused button; the hover state), and in virtual time
+nothing passes between two steps. The state does not depend on it: the game's frames are the init script's.
+
+The rules of `DEPARTURES` name for each case the largest difference of a channel at the canvas grid points (`grid`),
+in the block means (`blocks`) and at the points of its `pixels` rows (`page`), and whether the hash differs. They
+are the measured maxima: the test fails when a row differs more, and when no row of the rule still reaches its
+numbers (the rule is out of date). Results: the hash of the canvases differs in all cases (swb's coverage of strokes
+and arcs: ADR 0052 "Departures"); `grid` 0 to 11 (4 in most cases; 11 in `keys-control-groups`, the selection
+ellipses; 7 in `build-farm`); `blocks` 1 (all but `init-script-contract`); `page` 0 to 49 (glyph edges of the
+messages 49; the panels 17 to 38; the top bar, the title card and the cards 8 or less: dither and icon edges).
+`SWB_RTS_REPORT=1` prints every row (and for a `pixels` row the number of points that differ, by more than 2 and by
+more than 16, and the five largest); `SWB_RTS_CASES=a,b` runs some cases; `SWB_RTS_WORKERS=n` sets the number of
+cases that run at once (4).
+
+Time (test profile, 4 threads, nothing else running): all 35 cases about 3 minutes (the ignored test
+`every_case_of_the_strategy_game_matches_chromium_but_the_departures`: `cargo test -p swb-automation --test rts_game
+-- --ignored`); `just check` runs the ten cases of `SUBSET` (the contract, the title, the start, a selection box, the
+gold, the farm, the training queue, the minimap, the menu and the command hotkeys: one for each works item) in 48 s. The slowest cases: `ff-frames` 38 s (1,201 frames), `gather-wood` 38 s, `gather-gold` 32 s, `build-barracks`
+23 s, `title-size-wildlife` 23 s (the others 9 to 22 s). What limits them: the terrain. The first frame after a map
+change renders the chunks of the screen at once (2 to 4 chunks of 0.65 s each) and each later frame one queued chunk
+(0.65 s; the 64 x 64 map has 16 chunks, 11 s), and a frame of play takes 14 to 30 ms. Step 4b measures the chunk.
+
+`crates/automation/tests/focus_fixup.rs` runs the cases of `tools/probes/focus-fixup.json` (the focused element
+hidden by `display: none` on it or on its parent, by `hidden`, `inert`, `visibility`, `content-visibility`, removed,
+disabled, with `tabindex` or `opacity` changed: when `document.activeElement` changes after the change, in the same task,
+after a layout read, after a style read, after a frame, in a later task; which events fire; `:focus`; a click that
+hides the overlay of the focused button; a key that hides the focused input; 100 changes in a loop) and of
+`tools/probes/function-keys.json` (`key`, `code`, `keyCode`, `which`, `location` and the events of F1 to F12, Pause,
+Insert, CapsLock, NumLock, ScrollLock and PrintScreen; with Shift and Control; a held F10) against Chromium's answers
+(`crates/engine/tests/data/focus-fixup.json` and `function-keys.json`, three equal runs). Two cases do not run:
+`ContextMenu` is not a key of swb (Chromium fires `contextmenu`), and the held F10 (swb's second `keydown` of a held key
+has no `repeat`: the backlog item "Automation (M18 step 5)"). What Chromium does (measured): the rule runs after a layout, as a task of its
+own: after the layout of a rendering update (after the animation frame callbacks of that update: the callbacks and
+their microtasks see the old element) and after a layout that a script read (`offsetWidth`, `getBoundingClientRect()`;
+a style read such as `getComputedStyle()` does not do it), so that the next task sees it; `blur` and `focusout` fire at
+the element with no `relatedTarget` and `focus` is not moved to another element; a removed or a disabled element loses
+the focus in the task that changes it, with the same events (swb did already); `tabindex` and `opacity` changes keep
+it. After a layout read the fixup is a task of its own that goes before a timer that the same task made later, but
+after an input event that is already on its way (`fullscreen-frames.json`, `dialog-in-fullscreen`: the second Escape
+still targets the hidden button). swb: `Page::run_focus_fixup` in the rendering update (`page/rendering_update.rs`),
+and `ScriptRuntime::fix_up_focus` at the end of a task that read the layout (`EngineHost::focus_fixup_due`), which
+queues `Task::FocusFixup` in the place that the task reserved at its start. The `fullscreen_api.rs` departure for
+`dialog-in-fullscreen` (swb kept the focus on the closed dialog's button) is gone. Departures: only the top-level
+document's focus; a page without scripts has no rendering update, so its focus stays on a hidden element; `inert` is
+checked here only (swb has no `inert` attribute: `focus()` and Tab still reach inert elements); `innerText` does not
+count as a layout read in swb (its flush is a style flush); right after a page has been idle, Chromium's first
+animation frame can run before the fixup task of a layout read (seen once in the first query of a case, with no
+frame in the page before it: the probe warms up before it); swb's fixup task goes first.
+
+Virtual time inside a task (ADR 0028 section 7, "Virtual time inside a task"): the unit tests are in
+`crates/web/src/clock.rs` (`virtual_time_moves_with_the_work_of_the_scripts`); `compare --js` of the games and the
+hostile cases `virtual-time-endless-wait`, `virtual-time-many-reads` and `focus-fixup-100000-changes`
+(`hostile_cases/virtual_time.py`).
+
 ### Media: test files, real files and probes (M14)
 
 **Test media** (`fixtures/media/`, committed, about 4.7 MB, 77 files; the two live streams of M16 step 1b,
@@ -4304,6 +4368,14 @@ same. The step also marked the M14 case `media-controls-click-flood` `media_only
   printed; 2.6 s, 110 MiB). `fullscreen-removed-in-handler` (200 clicks, each makes an element, requests
   fullscreen and removes it in its `fullscreenchange` handler: 400 events; the page checks no element left, 20
   clicks at least and at most two requests that never settled; 5.1 s, 80 MiB).
+
+**Virtual time inside a task and the focus fixup (M19 step 4a; module `hostile_cases/virtual_time.py`, 3 cases, `--js
+--virtual-time`; ADR 0028 section 7).** `virtual-time-endless-wait` (`while (performance.now() < 1e12) {}`: the work
+of the loop moves the page time, 1e12 ms are out of reach, the task ends at the 5 s limit, the next script reports a
+finite, positive time; expects `time limit`; 5.1 s, 79 MiB), `virtual-time-many-reads` (3 million calls of
+`performance.now()`, `Date.now()` and `new Date()`: no step back, finite; 0.6 s, 130 MiB) and
+`focus-fixup-100000-changes` (100,000 rounds of a new button, `focus()`, `display: none` and every 1,000th a layout
+read: the loop ends in 2.1 s, 190 MiB, and the focus is on the body after two frames).
 
 **Canvas 2D (M18; module `hostile_cases/canvas.py`, 28 cases, all with `--js`; `canvas-huge-sizes-js-on` of
 `inline_svg.py` is the 29th canvas case; each page reports its end with `console.warn('canvas done ...')`).**

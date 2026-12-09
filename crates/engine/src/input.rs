@@ -76,10 +76,27 @@ pub enum Key {
     Home,
     /// `End`.
     End,
+    /// `Insert`.
+    Insert,
+    /// `Pause`.
+    Pause,
+    /// `CapsLock`.
+    CapsLock,
+    /// `NumLock`.
+    NumLock,
+    /// `ScrollLock`.
+    ScrollLock,
+    /// `PrintScreen`.
+    PrintScreen,
+    /// A function key `F1` to `F12` (the number).
+    Function(u8),
 }
 
+/// The function keys `F1` to `F12`.
+const FUNCTION_KEYS: std::ops::RangeInclusive<u8> = 1..=12;
+
 /// Named keys and their DOM names.
-const NAMED_KEYS: [(Key, &str); 13] = [
+const NAMED_KEYS: [(Key, &str); 19] = [
     (Key::Tab, "Tab"),
     (Key::Enter, "Enter"),
     (Key::Escape, "Escape"),
@@ -93,6 +110,12 @@ const NAMED_KEYS: [(Key, &str); 13] = [
     (Key::PageDown, "PageDown"),
     (Key::Home, "Home"),
     (Key::End, "End"),
+    (Key::Insert, "Insert"),
+    (Key::Pause, "Pause"),
+    (Key::CapsLock, "CapsLock"),
+    (Key::NumLock, "NumLock"),
+    (Key::ScrollLock, "ScrollLock"),
+    (Key::PrintScreen, "PrintScreen"),
 ];
 
 impl Key {
@@ -104,6 +127,14 @@ impl Key {
         }
         if let Some((key, _)) = NAMED_KEYS.iter().find(|(_, name)| *name == value) {
             return Some(key.clone());
+        }
+        if let Some(number) = value
+            .strip_prefix('F')
+            .filter(|digits| !digits.starts_with('0') && digits.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|digits| digits.parse::<u8>().ok())
+            .filter(|number| FUNCTION_KEYS.contains(number))
+        {
+            return Some(Key::Function(number));
         }
         let mut chars = value.chars();
         match (chars.next(), chars.next()) {
@@ -218,6 +249,14 @@ impl Key {
             Key::PageDown => named("PageDown", 34, false),
             Key::Home => named("Home", 36, false),
             Key::End => named("End", 35, false),
+            Key::Insert => named("Insert", 45, false),
+            Key::Pause => named("Pause", 19, false),
+            Key::CapsLock => named("CapsLock", 20, false),
+            Key::NumLock => named("NumLock", 144, false),
+            Key::ScrollLock => named("ScrollLock", 145, false),
+            Key::PrintScreen => named("PrintScreen", 44, false),
+            // F1 is 112 (measured with `tools/probes/function-keys.json`).
+            Key::Function(n) => named(&format!("F{n}"), 111 + i32::from(*n), false),
             Key::Character(text) => {
                 let c = text.chars().next().unwrap_or(' ');
                 let layout = us_layout(c);
@@ -264,6 +303,36 @@ mod tests {
         );
         assert!(!Key::Tab.info().keypress);
         assert!(!Key::Character("\u{e9}".to_owned()).info().on_layout);
+    }
+
+    #[test]
+    fn function_keys_and_pause_match_chromium() {
+        // Measured with `tools/probes/function-keys.json` (Chromium 148): key and code are
+        // the name, keyCode = which, no keypress event.
+        for (name, key_code) in [
+            ("F1", 112),
+            ("F9", 120),
+            ("F10", 121),
+            ("F11", 122),
+            ("F12", 123),
+            ("Pause", 19),
+            ("Insert", 45),
+            ("CapsLock", 20),
+            ("NumLock", 144),
+            ("ScrollLock", 145),
+            ("PrintScreen", 44),
+        ] {
+            let key = Key::from_dom(name).unwrap();
+            let info = key.info();
+            assert_eq!((info.key.as_str(), info.code.as_str()), (name, name));
+            assert_eq!(info.key_code, key_code, "{name}");
+            assert!(!info.keypress && info.on_layout && info.char_code == 0);
+        }
+        for bad in ["F0", "F13", "F01", "F1 ", "f1", "F+1", "F256"] {
+            assert_eq!(Key::from_dom(bad), None, "{bad}");
+        }
+        // One character is the key of that character: `F` is the letter.
+        assert_eq!(Key::from_dom("F"), Some(Key::Character("F".to_owned())));
     }
 
     #[test]

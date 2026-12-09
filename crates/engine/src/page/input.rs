@@ -98,6 +98,9 @@ pub(super) struct InputState {
     /// last hit test of the rendering update: the next frame hit-tests and
     /// fires the boundary events (`Page::refresh_hover`).
     pub(super) hover_stale: bool,
+    /// A task changed the DOM while an element had the focus: the next
+    /// rendering update runs the focus fixup rule (`Page::run_focus_fixup`).
+    pub(super) focus_stale: bool,
     /// The page time at which the next idle period can start (the end of
     /// the last one; `idle.rs`).
     pub(super) idle_next: f64,
@@ -1079,7 +1082,7 @@ impl Page {
     }
 
     /// True if the element has a box and is visible.
-    fn is_rendered(&mut self, node: NodeId) -> bool {
+    pub(super) fn is_rendered(&mut self, node: NodeId) -> bool {
         self.parts()
             .is_some_and(|(doc, fonts)| doc.is_rendered(node, fonts))
     }

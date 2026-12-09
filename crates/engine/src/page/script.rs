@@ -813,6 +813,8 @@ impl Page {
             }
             // The content under the pointer may have changed.
             self.note_hover_stale();
+            // The focused element may have stopped being focusable.
+            self.note_focus_stale();
         }
         if self.doc.as_deref().is_some_and(|d| d.styles_stale) {
             // A script changed the focus: the `:focus` and `:focus-visible`

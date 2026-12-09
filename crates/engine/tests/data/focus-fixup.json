@@ -1,0 +1,238 @@
+{
+  "cases": [
+    {
+      "name": "fixup-when",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => { await new Promise(function (r) { setTimeout(r, 300); }); for (var i = 0; i < 3; i++) await new Promise(function (r) { requestAnimationFrame(function () { r(); }); }); return 'warm'; })()",
+          "value": "warm"
+        },
+        {
+          "kind": "js",
+          "label": "exp('display')",
+          "value": "{\"sync\":\"b focus=true q=b []\",\"layout\":\"b focus=true q=b []\",\"style\":\"b focus=true q=b []\",\"microtask\":\"b focus=true q=b []\",\"raf1\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"raf2\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"timeout\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('wrapdisplay')",
+          "value": "{\"sync\":\"b focus=true q=b []\",\"layout\":\"b focus=true q=b []\",\"style\":\"b focus=true q=b []\",\"microtask\":\"b focus=true q=b []\",\"raf1\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"raf2\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"timeout\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('hidden')",
+          "value": "{\"sync\":\"b focus=true q=b []\",\"layout\":\"b focus=true q=b []\",\"style\":\"b focus=true q=b []\",\"microtask\":\"b focus=true q=b []\",\"raf1\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"raf2\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"timeout\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('remove')",
+          "value": "{\"sync\":\"BODY focus=gone q=- [blur@b<-,focusout@b<-]\",\"layout\":\"BODY focus=gone q=- [blur@b<-,focusout@b<-]\",\"style\":\"BODY focus=gone q=- [blur@b<-,focusout@b<-]\",\"microtask\":\"BODY focus=gone q=- [blur@b<-,focusout@b<-]\",\"raf1\":\"BODY focus=gone q=- [blur@b<-,focusout@b<-]\",\"raf2\":\"BODY focus=gone q=- [blur@b<-,focusout@b<-]\",\"timeout\":\"BODY focus=gone q=- [blur@b<-,focusout@b<-]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('removewrap')",
+          "value": "{\"sync\":\"BODY focus=gone q=- [blur@b<-,focusout@b<-]\",\"layout\":\"BODY focus=gone q=- [blur@b<-,focusout@b<-]\",\"style\":\"BODY focus=gone q=- [blur@b<-,focusout@b<-]\",\"microtask\":\"BODY focus=gone q=- [blur@b<-,focusout@b<-]\",\"raf1\":\"BODY focus=gone q=- [blur@b<-,focusout@b<-]\",\"raf2\":\"BODY focus=gone q=- [blur@b<-,focusout@b<-]\",\"timeout\":\"BODY focus=gone q=- [blur@b<-,focusout@b<-]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('disabled')",
+          "value": "{\"sync\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"layout\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"style\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"microtask\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"raf1\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"raf2\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"timeout\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('inert')",
+          "value": "{\"sync\":\"b focus=true q=b []\",\"layout\":\"b focus=true q=b []\",\"style\":\"b focus=true q=b []\",\"microtask\":\"b focus=true q=b []\",\"raf1\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"raf2\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"timeout\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('visibility')",
+          "value": "{\"sync\":\"b focus=true q=b []\",\"layout\":\"b focus=true q=b []\",\"style\":\"b focus=true q=b []\",\"microtask\":\"b focus=true q=b []\",\"raf1\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"raf2\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"timeout\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('tabindex')",
+          "value": "{\"sync\":\"b focus=true q=b []\",\"layout\":\"b focus=true q=b []\",\"style\":\"b focus=true q=b []\",\"microtask\":\"b focus=true q=b []\",\"raf1\":\"b focus=true q=b []\",\"raf2\":\"b focus=true q=b []\",\"timeout\":\"b focus=true q=b []\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('opacity')",
+          "value": "{\"sync\":\"b focus=true q=b []\",\"layout\":\"b focus=true q=b []\",\"style\":\"b focus=true q=b []\",\"microtask\":\"b focus=true q=b []\",\"raf1\":\"b focus=true q=b []\",\"raf2\":\"b focus=true q=b []\",\"timeout\":\"b focus=true q=b []\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('contentvisibility')",
+          "value": "{\"sync\":\"b focus=true q=b []\",\"layout\":\"b focus=true q=b []\",\"style\":\"b focus=true q=b []\",\"microtask\":\"b focus=true q=b []\",\"raf1\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"raf2\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\",\"timeout\":\"BODY focus=false q=- [blur@b<-,focusout@b<-]\"}"
+        }
+      ]
+    },
+    {
+      "name": "fixup-inside-frame",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "exp('button', 'self', 0)",
+          "value": "{\"sync\":\"b []\",\"insideRaf1\":\"b []\",\"insideRaf2\":\"BODY [blur@b,focusout@b]\",\"afterRaf2\":\"BODY [blur@b,focusout@b]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('input', 'self', 100)",
+          "value": "{\"sync\":\"b []\",\"insideRaf1\":\"b []\",\"insideRaf2\":\"BODY [blur@b,focusout@b]\",\"afterRaf2\":\"BODY [blur@b,focusout@b]\",\"later\":\"BODY [blur@b,focusout@b]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('input', 'wrap', 100)",
+          "value": "{\"sync\":\"b []\",\"insideRaf1\":\"b []\",\"insideRaf2\":\"BODY [blur@b,focusout@b]\",\"afterRaf2\":\"BODY [blur@b,focusout@b]\",\"later\":\"BODY [blur@b,focusout@b]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('div', 'self', 0)",
+          "value": "{\"sync\":\"b []\",\"insideRaf1\":\"b []\",\"insideRaf2\":\"BODY [blur@b,focusout@b]\",\"afterRaf2\":\"BODY [blur@b,focusout@b]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('textarea', 'self', 0)",
+          "value": "{\"sync\":\"b []\",\"insideRaf1\":\"b []\",\"insideRaf2\":\"BODY [blur@b,focusout@b]\",\"afterRaf2\":\"BODY [blur@b,focusout@b]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('a', 'self', 0)",
+          "value": "{\"sync\":\"b []\",\"insideRaf1\":\"b []\",\"insideRaf2\":\"BODY [blur@b,focusout@b]\",\"afterRaf2\":\"BODY [blur@b,focusout@b]\"}"
+        }
+      ]
+    },
+    {
+      "name": "fixup-after-read",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "exp('none')",
+          "value": "{\"sync\":\"b []\",\"micro\":\"b []\",\"timeout0\":\"b []\",\"insideRaf\":\"b []\",\"afterRaf\":\"b []\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('offset')",
+          "value": "{\"sync\":\"b []\",\"micro\":\"b []\",\"timeout0\":\"BODY [blur@b,focusout@b]\",\"insideRaf\":\"BODY [blur@b,focusout@b]\",\"afterRaf\":\"BODY [blur@b,focusout@b]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('rect')",
+          "value": "{\"sync\":\"b []\",\"micro\":\"b []\",\"timeout0\":\"BODY [blur@b,focusout@b]\",\"insideRaf\":\"BODY [blur@b,focusout@b]\",\"afterRaf\":\"BODY [blur@b,focusout@b]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('computed')",
+          "value": "{\"sync\":\"b []\",\"micro\":\"b []\",\"timeout0\":\"b []\",\"insideRaf\":\"b []\",\"afterRaf\":\"b []\"}"
+        },
+        {
+          "kind": "js",
+          "label": "expLater('none')",
+          "value": "{\"sync\":\"b []\",\"timeout0\":\"b []\",\"afterRead\":\"b []\",\"timeout0b\":\"b []\",\"insideRaf\":\"b []\",\"afterRaf\":\"b []\"}"
+        },
+        {
+          "kind": "js",
+          "label": "expLater('offset')",
+          "value": "{\"sync\":\"b []\",\"timeout0\":\"b []\",\"afterRead\":\"b []\",\"timeout0b\":\"BODY [blur@b,focusout@b]\",\"insideRaf\":\"BODY [blur@b,focusout@b]\",\"afterRaf\":\"BODY [blur@b,focusout@b]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('hit')",
+          "value": "{\"sync\":\"b []\",\"micro\":\"b []\",\"timeout0\":\"BODY [blur@b,focusout@b]\",\"insideRaf\":\"BODY [blur@b,focusout@b]\",\"afterRaf\":\"BODY [blur@b,focusout@b]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('hits')",
+          "value": "{\"sync\":\"b []\",\"micro\":\"b []\",\"timeout0\":\"BODY [blur@b,focusout@b]\",\"insideRaf\":\"BODY [blur@b,focusout@b]\",\"afterRaf\":\"BODY [blur@b,focusout@b]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('rects')",
+          "value": "{\"sync\":\"b []\",\"micro\":\"b []\",\"timeout0\":\"BODY [blur@b,focusout@b]\",\"insideRaf\":\"BODY [blur@b,focusout@b]\",\"afterRaf\":\"BODY [blur@b,focusout@b]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('client')",
+          "value": "{\"sync\":\"b []\",\"micro\":\"b []\",\"timeout0\":\"BODY [blur@b,focusout@b]\",\"insideRaf\":\"BODY [blur@b,focusout@b]\",\"afterRaf\":\"BODY [blur@b,focusout@b]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('width')",
+          "value": "{\"sync\":\"b []\",\"micro\":\"b []\",\"timeout0\":\"BODY [blur@b,focusout@b]\",\"insideRaf\":\"BODY [blur@b,focusout@b]\",\"afterRaf\":\"BODY [blur@b,focusout@b]\"}"
+        },
+        {
+          "kind": "js",
+          "label": "exp('otherfocus')",
+          "value": "{\"sync\":\"i [blur@b,focusout@b,focus@i,focusin@i]\",\"micro\":\"i [blur@b,focusout@b,focus@i,focusin@i]\",\"timeout0\":\"i [blur@b,focusout@b,focus@i,focusin@i]\",\"insideRaf\":\"i [blur@b,focusout@b,focus@i,focusin@i]\",\"afterRaf\":\"i [blur@b,focusout@b,focus@i,focusin@i]\"}"
+        }
+      ]
+    },
+    {
+      "name": "fixup-click-hides-overlay",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => { await new Promise(r => requestAnimationFrame(() => r())); await new Promise(r => requestAnimationFrame(() => r())); return snap(); })()",
+          "value": "BODY click=start [focus@start<-,focusin@start<-,blur@start<-,focusout@start<-]"
+        },
+        {
+          "kind": "js",
+          "label": "document.hasFocus()",
+          "value": true
+        }
+      ]
+    },
+    {
+      "name": "fixup-input-and-key",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "snap()",
+          "value": "BODY [focus@i,focusin@i,keydown@i,keyup@i,blur@i,focusout@i,keydown@BODY,keyup@BODY]"
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { await new Promise(r => requestAnimationFrame(() => r())); return snap(); })()",
+          "value": "BODY [focus@i,focusin@i,keydown@i,keyup@i,blur@i,focusout@i,keydown@BODY,keyup@BODY]"
+        }
+      ]
+    },
+    {
+      "name": "fixup-repeat-100",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "run()",
+          "value": "BUTTON,99,100"
+        },
+        {
+          "kind": "js",
+          "label": "(async () => { await new Promise(r => requestAnimationFrame(() => r())); return [document.activeElement.nodeName, blurs, focuses].join(); })()",
+          "value": "BODY,100,100"
+        }
+      ]
+    }
+  ]
+}

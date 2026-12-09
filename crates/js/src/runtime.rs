@@ -246,6 +246,7 @@ impl Runtime {
             last_value: Value::Undefined,
             error_offset: None,
             countdown: std::cell::Cell::new(TIME_CHECK_INTERVAL),
+            work: std::sync::Arc::default(),
             deadline: None,
             termination: TerminationHandle::default(),
             join_stack: Vec::new(),
@@ -329,6 +330,17 @@ impl Runtime {
     /// the epoch. Without a call, the clock is the system clock.
     pub fn set_clock(&mut self, clock: crate::date::Clock) {
         self.vm.time.set_clock(clock);
+    }
+
+    /// Makes the runtime count its work in `meter`: the steps of the time
+    /// countdown that it used up (about 12 to 200 ns each, see
+    /// `TIME_CHECK_INTERVAL`), added at every time check, so the count is
+    /// exact to one interval. It depends only on the scripts and their
+    /// input, not on the speed of the machine. Several runtimes can share
+    /// one meter. The host uses it for a virtual clock that moves with the
+    /// work of the scripts (ADR 0028 section 7).
+    pub fn set_work_meter(&mut self, meter: std::sync::Arc<std::sync::atomic::AtomicU64>) {
+        self.vm.work = meter;
     }
 
     /// Writes a line to the console sink.

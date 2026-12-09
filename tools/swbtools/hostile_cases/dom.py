@@ -1123,8 +1123,10 @@ def raf_layout_loop_js_on() -> Page:
 @case(
     "A requestAnimationFrame callback that never returns and asks for the next frame first, "
     "with JavaScript on: each callback ends at the time limit of its task (5 s), and the "
-    "scripts of the document stop after the third (feature 7b2)",
-    swb_args=("--js", "--virtual-time", "--settle-ms", "1000"),
+    "scripts of the document stop after the third (feature 7b2). The work of each callback "
+    "moves the virtual time by about 2 s (ADR 0028 section 7), so the settle time covers more "
+    "than three",
+    swb_args=("--js", "--virtual-time", "--settle-ms", "30000"),
     time_limit_s=20,
     expect_log="the scripts of the document stop",
 )

@@ -56,7 +56,11 @@ impl DocumentState {
     /// arrived, or the state is not lent to a task.
     pub(crate) fn script_layout_flush(&mut self) -> bool {
         self.process_changes();
-        self.with_lent_fonts(DocumentState::query_layout);
+        // The focus fixup rule follows a layout that a script read (a flush with the
+        // fonts of a task: the page's own flushes, for a click, are not the script's).
+        if self.with_lent_fonts(DocumentState::query_layout).is_some() {
+            self.script_layout = true;
+        }
         self.fragments.is_some()
     }
 

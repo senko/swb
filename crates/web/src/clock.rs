@@ -52,6 +52,11 @@ struct ClockState {
     start: Instant,
     /// The page time in virtual mode.
     virtual_now: Cell<f64>,
+    /// The work of the scripts, in steps of the interpreter's countdown
+    /// (`swb_js::Runtime::set_work_meter`); all runtimes of the page add to it.
+    work: Arc<AtomicU64>,
+    /// The steps of `work` that `virtual_now` already includes.
+    work_seen: Cell<u64>,
     /// `virtual_now` as the bits of an `f64`, for other threads (the
     /// source of the cookie jar's time, [`PageClock::unix_source`]).
     virtual_shared: Arc<AtomicU64>,
@@ -59,6 +64,20 @@ struct ClockState {
     /// ([`PageClock::set_time_zone`]); else the system's zone.
     time_zone: RefCell<Option<swb_js::TimeZone>>,
 }
+
+/// The page time that one step of the interpreter's countdown takes in
+/// virtual time: 5 ns. A step of the fastest loop takes about 12 ns in swb's
+/// release build and a step of a loop that calls functions or fills arrays 50
+/// ns and more, so the model is of a faster engine, as Chromium's: with it a
+/// terrain chunk of the strategy game (2 million steps, 0.65 s in swb) takes
+/// 10 ms of page time, above the 6 ms that its loop allows for a frame, so
+/// one chunk a frame, as in Chromium. It is a model, not a measure: a script
+/// that waits "until N ms have passed" ends after about N / 5 ns steps in
+/// every run, whatever the machine. The value was chosen with `compare --js`
+/// of the two games (ADR 0028 section 7): with 10 ns the loading of the racing
+/// game ends inside the 1.5 s of page time that the comparison lets pass after
+/// the load, with 20 ns it does not.
+pub(crate) const WORK_STEP_MS: f64 = 5e-6;
 
 /// The largest time value of ECMAScript (§21.4.1.22, `TimeClip`), in
 /// milliseconds since the epoch.
@@ -75,6 +94,8 @@ impl PageClock {
             fixed_start: start.is_some(),
             start: Instant::now(),
             virtual_now: Cell::new(0.0),
+            work: Arc::default(),
+            work_seen: Cell::new(0),
             virtual_shared: Arc::new(AtomicU64::new(0.0_f64.to_bits())),
             time_zone: RefCell::new(None),
         }))
@@ -108,12 +129,45 @@ impl PageClock {
         self.0.mode == ClockMode::Virtual
     }
 
-    /// The page time in milliseconds.
+    /// The page time in milliseconds. In virtual time it includes the work
+    /// that the scripts did since the last call ([`WORK_STEP_MS`] per step).
     pub fn now(&self) -> f64 {
         match self.0.mode {
             ClockMode::Real => self.0.start.elapsed().as_secs_f64() * 1000.0,
-            ClockMode::Virtual => self.0.virtual_now.get(),
+            ClockMode::Virtual => {
+                self.take_work();
+                self.0.virtual_now.get()
+            }
         }
+    }
+
+    /// The meter that the scripts' runtimes add their work to
+    /// (`swb_js::Runtime::set_work_meter`). Only a virtual clock reads it.
+    pub fn work_meter(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.0.work)
+    }
+
+    /// Moves the virtual time on by the work that the meter counted since
+    /// the last call. The time stays finite and monotonic: the product of a
+    /// counter and a constant, added to a finite time, is capped at
+    /// [`MAX_TIME_MS`].
+    fn take_work(&self) {
+        let state = &self.0;
+        let total = state.work.load(Ordering::Relaxed);
+        let seen = state.work_seen.replace(total);
+        let steps = total.saturating_sub(seen);
+        if steps > 0 {
+            let moved = (state.virtual_now.get() + steps as f64 * WORK_STEP_MS).min(MAX_TIME_MS);
+            self.set_virtual(moved);
+        }
+    }
+
+    /// Sets the virtual time and publishes it to the other threads.
+    fn set_virtual(&self, time: f64) {
+        self.0.virtual_now.set(time);
+        self.0
+            .virtual_shared
+            .store(time.to_bits(), Ordering::Relaxed);
     }
 
     /// The wall time now, in milliseconds since the epoch (`Date.now()`).
@@ -132,11 +186,11 @@ impl PageClock {
     /// In virtual time, moves the page time forward to `time` (never
     /// back); in real time, does nothing.
     pub fn advance_to(&self, time: f64) {
-        if self.0.mode == ClockMode::Virtual && time > self.0.virtual_now.get() {
-            self.0.virtual_now.set(time);
-            self.0
-                .virtual_shared
-                .store(time.to_bits(), Ordering::Relaxed);
+        if self.0.mode == ClockMode::Virtual {
+            self.take_work();
+            if time > self.0.virtual_now.get() {
+                self.set_virtual(time);
+            }
         }
     }
 
@@ -258,6 +312,36 @@ mod tests {
         clock.advance_to(30.04);
         assert_eq!(document.now(), 4.5);
         assert_eq!(document.time_origin(), 1_000_025.5);
+    }
+
+    #[test]
+    fn virtual_time_moves_with_the_work_of_the_scripts() {
+        let clock = PageClock::new(ClockMode::Virtual, Some(0.0));
+        let meter = clock.work_meter();
+        assert_eq!(clock.now(), 0.0);
+        // 200,000 steps of 5 ns are 1 ms.
+        meter.fetch_add(200_000, Ordering::Relaxed);
+        assert!((clock.now() - 1.0).abs() < 1e-9);
+        // The time never goes back, and a jump to a later time still works.
+        clock.advance_to(0.5);
+        assert!((clock.now() - 1.0).abs() < 1e-9);
+        clock.advance_to(10.0);
+        assert_eq!(clock.now(), 10.0);
+        // Work adds to the time of the jump.
+        meter.fetch_add(20_000, Ordering::Relaxed);
+        assert!((clock.now() - 10.1).abs() < 1e-9);
+        // The work of a runaway script keeps the time within the dates' limit: a time
+        // near it, plus the work of 2^40 steps (5.5e6 ms), stays at it. Even the largest
+        // meter (2^64 steps, 9e13 ms) cannot pass it from 0, so the cap is for the jumps.
+        clock.advance_to(MAX_TIME_MS - 1.0);
+        meter.fetch_add(1 << 40, Ordering::Relaxed);
+        assert_eq!(clock.now(), MAX_TIME_MS);
+        meter.fetch_add(u64::MAX / 2, Ordering::Relaxed);
+        assert_eq!(clock.now(), MAX_TIME_MS);
+        // A real-time clock ignores the meter.
+        let real = PageClock::real();
+        real.work_meter().fetch_add(1 << 40, Ordering::Relaxed);
+        assert!(real.now() < 1e6);
     }
 
     #[test]

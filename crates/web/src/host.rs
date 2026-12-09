@@ -1497,6 +1497,22 @@ pub trait EngineHost: Any {
     /// default does nothing.
     fn begin_task(&mut self) {}
 
+    /// A task of the script runtime ended: true if the focused element is
+    /// no longer a focusable area that the page shows, after a layout that
+    /// the task read (the HTML "focus fixup rule", measured in Chromium 148:
+    /// it runs as a task of its own after such a layout). The runtime then
+    /// removes the focus with its events. The default says no.
+    fn focus_fixup_due(&mut self) -> bool {
+        false
+    }
+
+    /// The test of the focus fixup task: true if the focused element is no
+    /// longer a focusable area that the page shows, by the layout of now (a
+    /// layout flush first). The default says no.
+    fn focus_lost_now(&mut self) -> bool {
+        false
+    }
+
     /// Runs `f` with the page's font context and this document's web faces
     /// (ADR 0051 section 13): the text of a canvas is shaped with them, and
     /// the faces that it needs start to load afterwards. False (and `f`

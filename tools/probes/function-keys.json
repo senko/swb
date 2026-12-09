@@ -1,0 +1,84 @@
+{
+ "viewport": [400, 300],
+ "javascript": true,
+ "cases": [
+  {
+   "name": "key-f1",
+   "html": "<!DOCTYPE html><body><script>var log=[];function ek(e){return e.type+' key='+JSON.stringify(e.key)+' code='+e.code+' kc='+e.keyCode+' w='+e.which+' cc='+e.charCode+' loc='+e.location+' rep='+e.repeat+' c='+e.cancelable;}['keydown','keypress','keyup'].forEach(function(t){document.addEventListener(t,function(e){log.push(ek(e));});});</script>",
+   "steps": [{"key": "F1"}],
+   "measure": [{"js": "log.join('|')"}]
+  },
+  {
+   "name": "key-f10",
+   "html": "<!DOCTYPE html><body><script>var log=[];function ek(e){return e.type+' key='+JSON.stringify(e.key)+' code='+e.code+' kc='+e.keyCode+' w='+e.which+' cc='+e.charCode+' loc='+e.location+' rep='+e.repeat+' c='+e.cancelable;}['keydown','keypress','keyup'].forEach(function(t){document.addEventListener(t,function(e){log.push(ek(e));});});</script>",
+   "steps": [{"key": "F10"}],
+   "measure": [{"js": "log.join('|')"}]
+  },
+  {
+   "name": "key-f12",
+   "html": "<!DOCTYPE html><body><script>var log=[];function ek(e){return e.type+' key='+JSON.stringify(e.key)+' code='+e.code+' kc='+e.keyCode+' w='+e.which+' cc='+e.charCode+' loc='+e.location+' rep='+e.repeat+' c='+e.cancelable;}['keydown','keypress','keyup'].forEach(function(t){document.addEventListener(t,function(e){log.push(ek(e));});});</script>",
+   "steps": [{"key": "F12"}],
+   "measure": [{"js": "log.join('|')"}]
+  },
+  {
+   "name": "key-f2-to-f9-f11",
+   "html": "<!DOCTYPE html><body><script>var log=[];['keydown'].forEach(function(t){document.addEventListener(t,function(e){log.push(e.key+'/'+e.code+'/'+e.keyCode);});});</script>",
+   "steps": [{"key": "F2"}, {"key": "F3"}, {"key": "F4"}, {"key": "F6"}, {"key": "F7"}, {"key": "F8"}, {"key": "F9"}, {"key": "F11"}],
+   "measure": [{"js": "log.join('|')"}]
+  },
+  {
+   "name": "key-pause",
+   "html": "<!DOCTYPE html><body><script>var log=[];function ek(e){return e.type+' key='+JSON.stringify(e.key)+' code='+e.code+' kc='+e.keyCode+' w='+e.which+' cc='+e.charCode+' loc='+e.location+' rep='+e.repeat+' c='+e.cancelable;}['keydown','keypress','keyup'].forEach(function(t){document.addEventListener(t,function(e){log.push(ek(e));});});</script>",
+   "steps": [{"key": "Pause"}],
+   "measure": [{"js": "log.join('|')"}]
+  },
+  {
+   "name": "key-insert",
+   "html": "<!DOCTYPE html><body><script>var log=[];function ek(e){return e.type+' key='+JSON.stringify(e.key)+' code='+e.code+' kc='+e.keyCode+' w='+e.which+' cc='+e.charCode+' loc='+e.location+' rep='+e.repeat+' c='+e.cancelable;}['keydown','keypress','keyup'].forEach(function(t){document.addEventListener(t,function(e){log.push(ek(e));});});</script>",
+   "steps": [{"key": "Insert"}],
+   "measure": [{"js": "log.join('|')"}]
+  },
+  {
+   "name": "key-capslock",
+   "html": "<!DOCTYPE html><body><script>var log=[];function ek(e){return e.type+' key='+JSON.stringify(e.key)+' code='+e.code+' kc='+e.keyCode+' w='+e.which+' cc='+e.charCode+' loc='+e.location+' rep='+e.repeat+' c='+e.cancelable;}['keydown','keypress','keyup'].forEach(function(t){document.addEventListener(t,function(e){log.push(ek(e));});});</script>",
+   "steps": [{"key": "CapsLock"}],
+   "measure": [{"js": "log.join('|')"}]
+  },
+  {
+   "name": "key-numlock",
+   "html": "<!DOCTYPE html><body><script>var log=[];function ek(e){return e.type+' key='+JSON.stringify(e.key)+' code='+e.code+' kc='+e.keyCode+' w='+e.which+' cc='+e.charCode+' loc='+e.location+' rep='+e.repeat+' c='+e.cancelable;}['keydown','keypress','keyup'].forEach(function(t){document.addEventListener(t,function(e){log.push(ek(e));});});</script>",
+   "steps": [{"key": "NumLock"}],
+   "measure": [{"js": "log.join('|')"}]
+  },
+  {
+   "name": "key-scrolllock",
+   "html": "<!DOCTYPE html><body><script>var log=[];function ek(e){return e.type+' key='+JSON.stringify(e.key)+' code='+e.code+' kc='+e.keyCode+' w='+e.which+' cc='+e.charCode+' loc='+e.location+' rep='+e.repeat+' c='+e.cancelable;}['keydown','keypress','keyup'].forEach(function(t){document.addEventListener(t,function(e){log.push(ek(e));});});</script>",
+   "steps": [{"key": "ScrollLock"}],
+   "measure": [{"js": "log.join('|')"}]
+  },
+  {
+   "name": "key-printscreen",
+   "html": "<!DOCTYPE html><body><script>var log=[];function ek(e){return e.type+' key='+JSON.stringify(e.key)+' code='+e.code+' kc='+e.keyCode+' w='+e.which+' cc='+e.charCode+' loc='+e.location+' rep='+e.repeat+' c='+e.cancelable;}['keydown','keypress','keyup'].forEach(function(t){document.addEventListener(t,function(e){log.push(ek(e));});});</script>",
+   "steps": [{"key": "PrintScreen"}],
+   "measure": [{"js": "log.join('|')"}]
+  },
+  {
+   "name": "key-contextmenu",
+   "html": "<!DOCTYPE html><body><script>var log=[];function ek(e){return e.type+' key='+JSON.stringify(e.key)+' code='+e.code+' kc='+e.keyCode+' w='+e.which+' cc='+e.charCode+' loc='+e.location+' rep='+e.repeat+' c='+e.cancelable;}['keydown','keypress','keyup','contextmenu'].forEach(function(t){document.addEventListener(t,function(e){log.push(e.type==='contextmenu'?'contextmenu':ek(e));});});</script>",
+   "steps": [{"key": "ContextMenu"}],
+   "measure": [{"js": "log.join('|')"}]
+  },
+  {
+   "name": "key-f-with-modifiers",
+   "html": "<!DOCTYPE html><body><script>var log=[];['keydown'].forEach(function(t){document.addEventListener(t,function(e){if(/^(Control|Shift|Alt|Meta)$/.test(e.key))return;log.push(e.key+'/'+e.code+'/'+e.keyCode+' s='+e.shiftKey+' c='+e.ctrlKey+' a='+e.altKey+' d='+e.defaultPrevented);});});</script>",
+   "steps": [{"key": "Shift+F1"}, {"key": "Control+F10"}],
+   "measure": [{"js": "log.join('|')"}]
+  },
+  {
+   "name": "key-f-prevent-default-held",
+   "html": "<!DOCTYPE html><body><script>var log=[];document.addEventListener('keydown',function(e){log.push(e.key+' held rep='+e.repeat);e.preventDefault();});document.addEventListener('keyup',function(e){log.push(e.key+' up');});</script>",
+   "steps": [{"keydown": "F10"}, {"keydown": "F10"}, {"keyup": "F10"}],
+   "measure": [{"js": "log.join('|')"}]
+  }
+ ]
+}

@@ -2103,6 +2103,46 @@ works the same way), so a test does not wait for real timers and its
 results do not depend on the speed of the machine. The start time can
 be fixed (`--now`, as in the `swb-js` shell).
 
+*Virtual time inside a task (amendment, 2026-12-09, M19 step 4a).* Until
+then the virtual clock moved only between tasks (a jump to the next timer
+or frame, and 0.01 ms for each task), so `performance.now()` stood still
+inside a task: a page loop "until N ms have passed" ran to the 5 s limit of
+the task (the terrain of the strategy game, the sprite builds of the racing
+game). Now page time also advances with the work of the scripts. The
+interpreter counts the steps of its time countdown that it uses up
+(`swb_js::Runtime::set_work_meter`: backward jumps, function entries, the
+steps that built-in loops and big copies charge; added at each time check,
+so exact to 10,000 steps); the page's clock owns the meter and every runtime
+of the page adds to it. In virtual time `PageClock::now()` first moves the
+time forward by the new steps, `WORK_STEP_MS` = 5 ns each, and then reads it.
+So `performance.now()`, `Date.now()`, `event.timeStamp`, the due times of
+new timers and the idle deadlines all read one clock that includes the
+work; it stays monotonic (a jump to a timer or frame never goes back); a
+timer is never due before its time (it can run later than its time, as in a
+real browser that is busy); and `MAX_TIME_MS` caps the time. The value is
+deterministic: it depends on the scripts and their input, not on the
+machine, so two runs are equal (the same steps count in the release and
+the test profile). 5 ns is a model, not a measure: a step of the fastest
+loop takes about 12 ns in swb's release build, a step that calls functions
+or fills arrays 50 ns and more, so the page's clock runs as if the engine
+were faster than swb's, as Chromium's is. Chosen with `compare --js` of the
+two games (`SWB_JS_SETTLE_MS` is 1.5 s of page time after the load): with
+2, 5 or 10 ns the loading screen of the racing game ends and its menu is
+in the screenshot (pixels 0.984 to 0.986; 0.514 before), with 20 ns it
+does not end in time (black screen, pixels 0.46). A terrain chunk of the
+strategy game is about 2 million steps, 10 ms of page time at 5 ns, above the
+6 ms that its loop allows for a frame, so one chunk a frame, as in Chromium
+(the title screen of `compare --js senko-rts` has all 36 chunks after
+1.5 s; before, the first frame rendered all of them in one task of 15 s that
+the 5 s limit ended). A loop that waits for a time budget does a bounded
+amount of work per slice (6 ms are 1.2 million steps), so it gives up its
+slice as it would in a real browser. A loop that waits for a time that never
+comes (`while (performance.now() < 1e12) {}`) ends at the 5 s limit of the
+task. Real time and the GUI are unchanged: the meter is only read in
+virtual time. A script cannot tell the work of another script from its own,
+so a page's time depends on what its other scripts did first (a page with
+more scripts is "slower"): the same as in real time.
+
 *Network completions in virtual time (M12 feature 3c; implementation
 note, no new decision).* In real time a response comes some milliseconds
 after its request, so a rendering update can run between them. In virtual

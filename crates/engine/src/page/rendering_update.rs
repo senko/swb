@@ -131,6 +131,49 @@ impl Page {
         changed
     }
 
+    /// Notes that a task changed the DOM while an element of the page's
+    /// document has the focus: the next rendering update checks that the
+    /// element can still have it ([`Page::run_focus_fixup`]).
+    pub(super) fn note_focus_stale(&mut self) {
+        if self.active_frame == FrameId::TOP
+            && self.runs_rendering_updates()
+            && self.focused_element().is_some()
+        {
+            self.input.focus_stale = true;
+            self.request_frame();
+        }
+    }
+
+    /// HTML "focus fixup rule"
+    /// (<https://html.spec.whatwg.org/multipage/interaction.html#focus-fixup-rule>)
+    /// in the rendering update: the focused element that is no longer a
+    /// focusable area that the page shows loses the focus: the viewport has
+    /// it, `document.activeElement` is the body, and `blur` and `focusout`
+    /// fire at the element with no `relatedTarget`
+    /// ([`DocumentState::focus_lost_in_layout`] has the test). Measured in
+    /// Chromium 148 (`tools/probes/focus-fixup.json`): the rule runs after a
+    /// layout, as a task of its own. After the layout of a rendering update
+    /// that is after the animation frame callbacks: they and their microtasks
+    /// still see the element, the next task does not. After a layout that a
+    /// script read (`offsetWidth`, `getBoundingClientRect()`; not after a
+    /// style read such as `getComputedStyle()`) it is the next task:
+    /// `ScriptRuntime` queues that one as a task of its own at the end of the
+    /// task (before the timers that the task made). (A removed or
+    /// disabled element loses the focus in the task that changes it, with the
+    /// same events: that is the DOM's and the scripts', not this rule's.)
+    /// Returns true if the focus moved.
+    fn run_focus_fixup(&mut self) -> bool {
+        // A lent page keeps the flag for the next rendering update.
+        if self.lent || !std::mem::take(&mut self.input.focus_stale) {
+            return false;
+        }
+        let lost = self.parts().is_some_and(|(doc, fonts)| {
+            doc.update_layout(fonts);
+            doc.focus_lost_in_layout()
+        });
+        lost && self.scripted_focus(None, false)
+    }
+
     /// Notes that something may have scrolled (`element`: the scroll
     /// container that the caller scrolled, if it is one): the frame fires
     /// `scroll` events for what did, in the order it scrolled (CSSOM View
@@ -517,6 +560,8 @@ impl Page {
         for &id in &documents {
             ran |= self.frame_rendering_steps(id, due);
         }
+        // The focus fixup rule, after the callbacks and the layout.
+        ran |= self.run_focus_fixup();
         ran |= self.run_lazy_check();
         // The style step for animations: a style change of a task can
         // start or cancel animations (their events come in the next

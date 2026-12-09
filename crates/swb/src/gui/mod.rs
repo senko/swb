@@ -1069,6 +1069,24 @@ fn engine_key(key: &Key) -> Option<swb_engine::Key> {
             NamedKey::PageDown => K::PageDown,
             NamedKey::Home => K::Home,
             NamedKey::End => K::End,
+            NamedKey::Insert => K::Insert,
+            NamedKey::Pause => K::Pause,
+            NamedKey::CapsLock => K::CapsLock,
+            NamedKey::NumLock => K::NumLock,
+            NamedKey::ScrollLock => K::ScrollLock,
+            NamedKey::PrintScreen => K::PrintScreen,
+            NamedKey::F1 => K::Function(1),
+            NamedKey::F2 => K::Function(2),
+            NamedKey::F3 => K::Function(3),
+            NamedKey::F4 => K::Function(4),
+            // F5 reloads (a global shortcut): the page does not see it.
+            NamedKey::F6 => K::Function(6),
+            NamedKey::F7 => K::Function(7),
+            NamedKey::F8 => K::Function(8),
+            NamedKey::F9 => K::Function(9),
+            NamedKey::F10 => K::Function(10),
+            NamedKey::F11 => K::Function(11),
+            NamedKey::F12 => K::Function(12),
             _ => return None,
         },
         _ => return None,
@@ -1375,6 +1393,19 @@ mod tests {
         assert!(window_hidden((1280, 0), false, None), "no height");
         assert!(window_hidden((1280, 900), true, None), "occluded");
         assert!(window_hidden((1280, 900), false, Some(true)), "minimized");
+    }
+
+    #[test]
+    fn the_function_keys_pause_and_the_lock_keys_reach_the_page() {
+        let named = |key| engine_key(&Key::Named(key));
+        assert_eq!(named(NamedKey::F1), Some(swb_engine::Key::Function(1)));
+        assert_eq!(named(NamedKey::F10), Some(swb_engine::Key::Function(10)));
+        assert_eq!(named(NamedKey::F12), Some(swb_engine::Key::Function(12)));
+        assert_eq!(named(NamedKey::Pause), Some(swb_engine::Key::Pause));
+        assert_eq!(named(NamedKey::Insert), Some(swb_engine::Key::Insert));
+        assert_eq!(named(NamedKey::CapsLock), Some(swb_engine::Key::CapsLock));
+        // F5 reloads (a global shortcut): no key event for the page.
+        assert_eq!(named(NamedKey::F5), None);
     }
 
     #[test]

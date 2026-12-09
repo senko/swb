@@ -525,6 +525,41 @@ impl DocumentState {
         }
     }
 
+    /// True if the focused element is no longer a focusable area that the
+    /// current layout shows (HTML "focus fixup rule",
+    /// <https://html.spec.whatwg.org/multipage/interaction.html#focus-fixup-rule>):
+    /// it is not rendered (`display: none` on it or an ancestor,
+    /// `visibility: hidden`, `content-visibility: hidden` above it, the
+    /// content of a closed `details`), it is inert, or it cannot be focused
+    /// (swb's rules; a shown dialog takes the focus without being a focusable
+    /// area: `focus::click_target`). False without a layout.
+    pub(crate) fn focus_lost_in_layout(&self) -> bool {
+        let Some(node) = self.states.focus else {
+            return false;
+        };
+        let (Some(tree), Some(styles)) = (&self.fragments, &self.styles) else {
+            return false;
+        };
+        let inert = std::iter::once(node)
+            .chain(self.dom.shadow_including_ancestors(node))
+            .any(|n| self.dom.element(n).is_some_and(|e| e.has_attr("inert")));
+        let can_hold_focus =
+            crate::focus::is_focusable(&self.dom, node) || self.dom.is_shown_dialog(node);
+        inert || !can_hold_focus || !super::queries::is_rendered_in(&self.dom, tree, styles, node)
+    }
+
+    /// The end of a script task (`EngineHost::focus_fixup_due`): true if a
+    /// layout that the task read is current and the focused element is lost
+    /// in it ([`DocumentState::focus_lost_in_layout`]). The flag of the
+    /// layout read is cleared either way.
+    pub(crate) fn script_focus_fixup_due(&mut self) -> bool {
+        if !std::mem::take(&mut self.script_layout) || self.states.focus.is_none() {
+            return false;
+        }
+        self.process_changes();
+        self.focus_lost_in_layout()
+    }
+
     /// A layout flush for a query of a script: the runs count as forced.
     pub fn query_layout(&mut self, fonts: &mut FontContext) {
         let outer = std::mem::replace(&mut self.in_query, true);

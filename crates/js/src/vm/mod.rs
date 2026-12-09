@@ -413,6 +413,10 @@ pub(crate) struct Vm {
     /// behind a shared borrow (the text of a message) is charged too
     /// ([`Vm::charge_deferred`]).
     pub(crate) countdown: std::cell::Cell<u32>,
+    /// The steps of the countdown that the VM has used up, added at each
+    /// time check (`vm/time.rs`); the host can share it to count the work of
+    /// the scripts ([`crate::Runtime::set_work_meter`]).
+    pub(crate) work: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// The deadline of the running task (set by the host).
     pub(crate) deadline: Option<std::time::Instant>,
     /// The termination request of the host (another thread can set it).
