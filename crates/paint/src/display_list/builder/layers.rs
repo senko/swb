@@ -213,6 +213,19 @@ fn clipped_to(item: &DisplayItem, only: &Rect) -> Option<DisplayItem> {
             gradient: Arc::clone(gradient),
             current_color: *current_color,
         },
+        DisplayItem::RadialGradient {
+            rect,
+            tile,
+            clip,
+            gradient,
+            current_color,
+        } => DisplayItem::RadialGradient {
+            rect: *rect,
+            tile: *tile,
+            clip: clip.intersection(only)?,
+            gradient: Arc::clone(gradient),
+            current_color: *current_color,
+        },
         other => other.clone(),
     })
 }

@@ -221,12 +221,14 @@ fn close(item: &mut DisplayItem, areas: Areas, sticky: &mut StickyCache) -> Area
         // has no content fixed to the viewport). The bounds also hold the
         // hit regions inside the extent, which paint nothing when the box
         // has no background (hit testing skips a group that its bounds
-        // miss).
+        // miss). A filter inside the group grows the painted area and not
+        // the hit area (the blur of a translucent box's shadow, M19 step 3b),
+        // so the bounds are the union of both.
         DisplayItem::PushSvgClip { bounds, .. } => {
             let extent = *bounds;
             let shown = areas.paint.and_then(|p| p.intersection(&extent));
             let hit = areas.hit.and_then(|h| h.intersection(&extent));
-            *bounds = hit.or(shown).unwrap_or_default();
+            *bounds = union_areas(hit, shown).unwrap_or_default();
             Areas {
                 paint: shown,
                 hit,
@@ -337,6 +339,49 @@ mod tests {
             matches!(items[0], DisplayItem::PushTransform { bounds, hit_bounds, .. }
             if bounds == Rect::new(0.0, 0.0, 10.0, 510.0)
                 && hit_bounds == Rect::new(0.0, 0.0, 20.0, 520.0))
+        );
+    }
+
+    #[test]
+    fn clip_groups_hold_the_blur_of_a_filter_inside() {
+        // The outer shadow of a translucent box: a clip group around a blur
+        // group. The blur grows the painted area and not the hit area; the
+        // clip's bounds hold the blur inside its extent (M19 step 3b).
+        let filter: Arc<[swb_style::FilterFunction]> =
+            Arc::from(vec![swb_style::FilterFunction::Blur(10.0)]);
+        let extent = Rect::new(0.0, 0.0, 200.0, 90.0);
+        let mut items = vec![
+            DisplayItem::PushSvgClip {
+                clip: Arc::new(swb_layout::svg::ClipPath {
+                    shapes: Vec::new(),
+                    outer: None,
+                }),
+                transform: Matrix::IDENTITY,
+                bounds: extent,
+                rect_fallback: false,
+                backdrop_root: false,
+            },
+            DisplayItem::PushFilter {
+                filter: Arc::clone(&filter),
+                current_color: swb_style::Rgba::BLACK,
+                bounds: Rect::default(),
+                fixed_bounds: None,
+                escapes_clips: false,
+            },
+            rect(50.0, 50.0, 20.0, 20.0),
+            DisplayItem::PopFilter,
+            DisplayItem::PopSvgClip,
+        ];
+        finish_groups(&mut items);
+        let blurred = crate::filter::css_output(Rect::new(50.0, 50.0, 20.0, 20.0), &filter);
+        let want = blurred
+            .intersection(&extent)
+            .expect("the blur meets the extent");
+        assert!(want.width > 20.0 && want.height > 20.0, "{want:?}");
+        assert!(
+            matches!(items[0], DisplayItem::PushSvgClip { bounds, .. } if bounds == want),
+            "{:?}",
+            items[0]
         );
     }
 

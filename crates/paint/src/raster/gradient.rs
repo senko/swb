@@ -12,6 +12,16 @@ use tiny_skia::{
 
 use super::{solid_paint, to_skia_color};
 
+/// A gradient to draw: the shared drawing code (tiles, clips, masks) takes
+/// either kind.
+#[derive(Clone, Copy)]
+pub(super) enum GradientRef<'a> {
+    /// `linear-gradient()`: tiny-skia's shader.
+    Linear(&'a swb_style::LinearGradient),
+    /// `radial-gradient()`: the pixels of `radial.rs`.
+    Radial(&'a swb_style::RadialGradient),
+}
+
 /// The gradient line of a linear gradient whose box is `rect`: its start
 /// and end points and its length. The line goes through the center of
 /// `rect` at the gradient angle, with the length that CSS Images 3 §3.1.1

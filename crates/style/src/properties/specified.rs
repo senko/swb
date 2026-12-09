@@ -11,9 +11,9 @@ use super::compute::ComputeContext;
 use crate::parse::image::SpecifiedImage;
 use crate::values::{
     BackgroundSize, ContainIntrinsic, Content, ContentItem, FlexBasis, FontSizeKeyword,
-    FontSizeOrigin, LengthPercentage, LengthPercentageOrAuto, LineHeight, ListStyleType, MaxSize,
-    PositionComponent, Size, SpecifiedLengthPercentage as Lp, TextAlign, VerticalAlign,
-    VerticalAlignKeyword,
+    FontSizeOrigin, LengthContext, LengthPercentage, LengthPercentageOrAuto, LineHeight,
+    ListStyleType, MaxSize, PositionComponent, Size, SpecifiedLengthPercentage as Lp, TextAlign,
+    VerticalAlign, VerticalAlignKeyword,
 };
 
 /// The ratio between adjacent font sizes for `larger` and `smaller`.
@@ -266,8 +266,13 @@ impl SpecifiedPosition {
     }
 
     pub(crate) fn compute(&self, cx: &ComputeContext<'_>) -> PositionComponent {
+        self.compute_lengths(&cx.lengths)
+    }
+
+    /// [`SpecifiedPosition::compute`] with only the length context.
+    pub(crate) fn compute_lengths(&self, lengths: &LengthContext) -> PositionComponent {
         PositionComponent {
-            offset: self.offset.compute(&cx.lengths),
+            offset: self.offset.compute(lengths),
             from_end: self.from_end,
         }
     }

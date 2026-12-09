@@ -111,6 +111,21 @@ pub enum DisplayItem {
         /// The current color for `currentColor` stops.
         current_color: Rgba,
     },
+    /// [`DisplayItem::LinearGradient`] for a radial gradient: the shape,
+    /// the size and the center are resolved against `tile` by the
+    /// rasterizer.
+    RadialGradient {
+        /// The area to fill with tiles.
+        rect: Rect,
+        /// The size and origin of one tile (the box of the gradient).
+        tile: Rect,
+        /// The area to paint.
+        clip: Rect,
+        /// The gradient.
+        gradient: Arc<swb_style::RadialGradient>,
+        /// The current color for `currentColor` stops.
+        current_color: Rgba,
+    },
     /// Start clipping to a rectangle.
     PushClip(Rect),
     /// Start a clip that covers the whole target and replaces the
@@ -346,7 +361,8 @@ impl DisplayItem {
             | DisplayItem::BackdropFilter { rect, .. }
             | DisplayItem::Frame { rect, .. } => Some(*rect),
             DisplayItem::Image { rect, clip, .. }
-            | DisplayItem::LinearGradient { rect, clip, .. } => rect.intersection(clip),
+            | DisplayItem::LinearGradient { rect, clip, .. }
+            | DisplayItem::RadialGradient { rect, clip, .. } => rect.intersection(clip),
             DisplayItem::Text {
                 origin,
                 size,

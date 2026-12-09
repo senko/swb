@@ -50,6 +50,12 @@ const MAX_LAYOUT_PASSES: usize = 4;
 /// needs a page that makes both loop.
 pub(crate) const MAX_CONTAINER_PASSES: u32 = 4;
 
+/// The most style runs of one [`DocumentState::update_font_units`]: the
+/// measures depend on the font properties only, so the styles of the first
+/// run use the measures that the run needs; the second run is for a font
+/// that the new styles select.
+const MAX_FONT_UNIT_PASSES: usize = 2;
+
 /// The content boxes of the query containers of `fragments` whose box size
 /// containment applies to (ADR 0038): one walk of the fragment tree.
 fn container_sizes(
@@ -712,6 +718,7 @@ impl DocumentState {
             return;
         }
         self.update_web_font_faces(fonts);
+        self.update_font_units(fonts);
         let laid_out = self.lay_out_with_fonts(fonts);
         // Container queries (ADR 0038 section 4): a layout that gives the
         // query containers sizes that change a query result or a unit
@@ -778,13 +785,59 @@ impl DocumentState {
     fn lay_out_with_fonts(&mut self, fonts: &mut FontContext) -> bool {
         let mut laid_out = false;
         for _ in 0..MAX_LAYOUT_PASSES {
-            if self.fragments.is_some() || !self.run_layout(fonts) {
+            if self.fragments.is_some() {
+                break;
+            }
+            self.update_font_units(fonts);
+            if !self.run_layout(fonts) {
                 break;
             }
             laid_out = true;
             self.start_font_loads(fonts);
         }
         laid_out
+    }
+
+    /// Measures the fonts for `ex` and `ch` that the styles used and that
+    /// are not measured (or whose faces changed), and computes the styles
+    /// again, in full, if a measure differs from what they used (ADR 0053).
+    /// The layout goes then. Free when no style used the units.
+    pub(super) fn update_font_units(&mut self, fonts: &mut FontContext) {
+        for _ in 0..MAX_FONT_UNIT_PASSES {
+            // Without styles the pending fonts stay for the next pass.
+            if self.styles.is_none() {
+                return;
+            }
+            let units = self.container_sizes.font_units().clone();
+            let pending = units.take_pending();
+            if pending.is_empty() {
+                return;
+            }
+            let mut changed = false;
+            for key in pending {
+                let ratios = swb_layout::font_unit_ratios(fonts, &key);
+                changed |= units.set(key, ratios);
+            }
+            if !changed {
+                return;
+            }
+            let Some(old) = self.styles.take() else {
+                return;
+            };
+            // Not a style change event: the measure replaces a value that
+            // stood in for the font's (0.5 em, or the face before it
+            // loaded), so no transition starts from it.
+            self.compute_styles_with(Some(&old), false);
+            self.invalidate_layout();
+        }
+    }
+
+    /// The faces of web fonts changed: the fonts that styles measured for
+    /// `ex` and `ch` are measured again with the next layout, and the
+    /// layout goes (ADR 0053).
+    pub(super) fn font_faces_changed(&mut self) {
+        self.container_sizes.font_units().invalidate();
+        self.invalidate_layout();
     }
 
     /// Reads the content boxes of the query containers from the layout
@@ -798,7 +851,8 @@ impl DocumentState {
         if styles.container_log().is_empty() {
             return false;
         }
-        let sizes = container_sizes(fragments, styles);
+        let sizes = container_sizes(fragments, styles)
+            .with_font_units(self.container_sizes.font_units().clone());
         let changed = !styles.container_log().holds(&sizes);
         self.container_sizes = sizes;
         changed
@@ -1061,8 +1115,17 @@ impl DocumentState {
     }
 
     /// [`Self::compute_styles`] for a restyle: equal custom-property maps
-    /// of `previous` are reused (ADR 0007).
+    /// of `previous` are reused (ADR 0007). With `previous` (or styles that
+    /// scripts read), the pass is a style change event that starts
+    /// transitions (CSS Transitions 1 §3).
     fn compute_styles_from(&mut self, previous: Option<&swb_style::StyleMap>) {
+        self.compute_styles_with(previous, true);
+    }
+
+    /// [`Self::compute_styles_from`]; without `change_event` the pass
+    /// starts no transition and keeps the styles that scripts read for the
+    /// next style change event. Running transitions keep their values.
+    fn compute_styles_with(&mut self, previous: Option<&swb_style::StyleMap>, change_event: bool) {
         // A full computation is current for every change so far.
         self.stale_styles = None;
         self.kept_layout = None;
@@ -1089,14 +1152,16 @@ impl DocumentState {
             &self.container_sizes,
             previous,
             &self.animations,
-            (previous.is_some() || !self.queried_styles.is_empty()).then_some(
+            (change_event && (previous.is_some() || !self.queried_styles.is_empty())).then_some(
                 swb_style::TransitionInputs {
                     queried: Some(&self.queried_styles),
                     inherited_only: false,
                 },
             ),
         );
-        self.queried_styles.clear();
+        if change_event {
+            self.queried_styles.clear();
+        }
         self.timings.style = started.elapsed();
         self.flushes.style(self.timings.style, self.in_query);
         log::debug!("style: {:?}", self.timings.style);

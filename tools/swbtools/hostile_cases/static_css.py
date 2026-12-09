@@ -198,6 +198,110 @@ def gradient_tiles_in_60000_boxes() -> Page:
 
 
 @case(
+    "`radial-gradient()` with extreme numbers (M19 step 3a): radii, positions, stop positions "
+    "and sizes of 1e30 px and of 1e-30 px, `circle 0`, `ellipse 0 30px`, `calc()` that "
+    "overflows, boxes of 5,000 x 5,000 and of 10,000,000 x 10,000,000 px; the paint is one "
+    "pass over the visible pixels",
+    time_limit_s=30,
+)
+def radial_gradient_extreme_values() -> Page:
+    forms = [
+        "radial-gradient(circle 1e30px at 1e30px -1e30px, red 1e30px, blue 1e30%)",
+        "radial-gradient(ellipse 1e30px 1e-30px, red, blue 1e-30px)",
+        "radial-gradient(ellipse 1e-30px 1e30px at 50% 50%, red, blue)",
+        "radial-gradient(circle 0, red 0, blue 0, #0a0 1e-30px)",
+        "radial-gradient(ellipse 0 30px, red, blue)",
+        "radial-gradient(ellipse 30px 0, red, blue)",
+        "radial-gradient(closest-side at 1e30px 1e30px, red, blue)",
+        "radial-gradient(farthest-corner at calc(1e30px * 1e30) calc(-1e30px * 1e30), red, blue)",
+        "radial-gradient(circle at -1e9px 50%, red -1e30px, 1e-30px, blue 1e30px)",
+        "radial-gradient(circle 1e-30px, red, blue)",
+        "repeating-radial-gradient(circle, red 0 1e-30px, blue 1e-30px 2e-30px)",
+        "radial-gradient(red 1e30%, blue -1e30%, #0a0 1e30%)",
+    ]
+    boxes = "".join(
+        f"<div style='background:{f}'></div><div class=h style='background:{f}'></div>"
+        for f in forms
+    )
+    # All boxes start at the top left, so each paints the whole viewport.
+    css = (
+        "div{position:absolute;left:0;top:0;width:5000px;height:5000px}"
+        "div.h{width:10000000px;height:10000000px}"
+    )
+    return Page(doc(boxes, css))
+
+
+@case(
+    "A `radial-gradient()` with 100,000 stops, some translucent, on a box of 1,280 x 800 px, "
+    "and 20 of 5,000 stops (M19 step 3a): the stop list is searched by bisection per pixel",
+    time_limit_s=30,
+)
+def radial_gradient_many_stops() -> Page:
+    stops = ",".join(
+        f"rgba({i % 256},{(i * 7) % 256},0,{(i % 9) / 8}) {i}px" for i in range(100_000)
+    )
+    small = ",".join(f"rgba({i % 256},0,{(i * 3) % 256},.5) {i}px" for i in range(5_000))
+    css = (
+        "html,body{margin:0}#a{width:1280px;height:800px;"
+        f"background:radial-gradient(circle at 40% 60%,{stops})}}"
+        ".s{width:300px;height:200px;float:left;"
+        f"background:repeating-radial-gradient({small})}}"
+    )
+    return Page(doc("<div id=a></div>" + "<div class=s></div>" * 20, css))
+
+
+@case(
+    "`repeating-radial-gradient()` with periods below a pixel, tiles of 1 px and 200 boxes "
+    "of 5,000 x 5,000 px that all cover the viewport (M19 step 3a): a period of 0.001 px "
+    "aliases but costs the same as any other, and a tiled gradient is one item that the "
+    "rasterizer repeats",
+    time_limit_s=30,
+)
+def repeating_radial_gradient_tiny_periods() -> Page:
+    css = (
+        "div{position:absolute;left:0;top:0;width:5000px;height:5000px;"
+        "background:repeating-radial-gradient(circle,red 0,blue 0.001px) 0 0/1px 1px repeat,"
+        "repeating-radial-gradient(ellipse at 10% 20%,#0f0 0,rgba(0,0,255,.5) 1e-9px)"
+        " 3px 3px/2px 7px space,"
+        "repeating-radial-gradient(circle farthest-side,red 0,blue 0.5px)}"
+    )
+    return Page(doc("<div></div>" * 200, css))
+
+
+@case(
+    "Radial gradient masks (M19 step 3a): ten 10,000 x 10,000 px boxes with 32 tiled "
+    "`mask-image` radial gradient layers, 2 x 2 px visible, and 500 overlapping "
+    "viewport-sized boxes with a radial mask (the mask work budget stops the rest)",
+    expect_log="work budget",
+)
+def radial_gradient_masks() -> Page:
+    layers = ",".join("radial-gradient(circle,red,blue)" for _ in range(32))
+    tiled = (
+        "<div style='width:10000px;height:10000px;margin:-9998px 0 0;background:red;"
+        f"mask-image:{layers};mask-size:3px 3px'></div>"
+    )
+    mask = "mask-image:radial-gradient(#000,transparent)"
+    flat = f"<div style='position:absolute;inset:0;{mask};background:red'></div>" * 500
+    return Page(doc(tiled * 10 + flat))
+
+
+@case(
+    "60,000 boxes of 100 x 100 px with three radial gradient layers of 4, 5 and 6 px tiles "
+    "(M19 step 3a): each box renders three tiles of a few pixels, not 1,314 copies",
+    time_limit_s=30,
+    rss_limit_mib=1536,
+)
+def radial_gradient_tiles_in_60000_boxes() -> Page:
+    css = (
+        "div{width:100px;height:100px;"
+        "background:radial-gradient(red,blue) 0 0/4px 4px,"
+        "radial-gradient(blue,red) 0 0/5px 5px,"
+        "radial-gradient(#0f0,#00f) 0 0/6px 6px}"
+    )
+    return Page(doc("<div></div>" * 60000, css))
+
+
+@case(
     "`all: unset` in 20,000 rules on 20,000 elements (M13 feature 2b): `all` sets every "
     "longhand, so each rule holds about 270 declarations",
     time_limit_s=30,

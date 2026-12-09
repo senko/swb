@@ -7,6 +7,7 @@ use swb_text::FontContext;
 
 use crate::display_list::DisplayItem;
 
+use super::gradient::GradientRef;
 use super::{
     ImageSource, IntSize, Layer, LayerKind, LayerPixels, Mask, MaskLayer, MaskLayerImage, Pixmap,
     ROW_COST_PIXELS, Rasterizer, Rgba, mask,
@@ -107,7 +108,13 @@ impl Rasterizer<'_> {
                 current_color,
                 area,
                 tile,
-            } => self.gradient_tiles(gradient, *current_color, *area, *tile),
+            } => self.gradient_tiles(GradientRef::Linear(gradient), *current_color, *area, *tile),
+            MaskLayerImage::RadialGradient {
+                gradient,
+                current_color,
+                area,
+                tile,
+            } => self.gradient_tiles(GradientRef::Radial(gradient), *current_color, *area, *tile),
             MaskLayerImage::Content { items, .. } => {
                 for item in items.iter() {
                     self.item(item, fonts, images);
@@ -140,6 +147,11 @@ impl Rasterizer<'_> {
             .map(|layer| {
                 let tiles = match &layer.image {
                     MaskLayerImage::Gradient {
+                        area: layer_area,
+                        tile,
+                        ..
+                    }
+                    | MaskLayerImage::RadialGradient {
                         area: layer_area,
                         tile,
                         ..

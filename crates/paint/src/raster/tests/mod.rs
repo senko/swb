@@ -1448,5 +1448,6 @@ mod border;
 mod cache;
 mod frame;
 mod gradient;
+mod radial;
 mod region_cull;
 mod svg;

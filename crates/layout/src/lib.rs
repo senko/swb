@@ -75,6 +75,7 @@ use swb_text::FontContext;
 
 pub use box_tree::transform_text;
 pub use control::{Control, ControlKind, FormControls, MAX_SELECT_OPTIONS, NoFormControls};
+pub use fonts::font_unit_ratios;
 pub use fragment::{
     BoxContent, BoxFragment, CanvasBackground, Caret, CellPaint, CollapsedEdge, ControlContent,
     Fragment, FragmentRef, FragmentTree, MediaButton, MediaContent, MediaControlsView, MediaPart,

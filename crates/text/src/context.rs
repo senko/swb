@@ -189,6 +189,9 @@ pub struct FontContext {
     color_warned: HashSet<usize>,
     /// The web font faces of the document.
     pub(crate) web: WebFonts,
+    /// The `ex` and `ch` measures of the fonts that
+    /// [`FontContext::unit_ratios`] measured (a font id never changes).
+    pub(crate) unit_ratios: HashMap<FontId, crate::UnitRatios>,
 }
 
 impl FontContext {
@@ -212,6 +215,7 @@ impl FontContext {
             masks: MaskCache::new(MASK_CACHE_BUDGET),
             color_warned: HashSet::new(),
             web: WebFonts::default(),
+            unit_ratios: HashMap::new(),
         }
     }
 

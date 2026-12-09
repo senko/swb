@@ -31,7 +31,7 @@ use std::sync::Arc;
 use swb_layout::{BoxFragment, Matrix, NaturalSize, Point, Rect, StickyCache};
 use swb_style::{
     BackgroundBox, BorderStyle, CompositeOperator, ComputedStyle, Image, LinearGradient,
-    MAX_MASK_LAYERS, MaskClip, MaskImage, MaskMode, Rgba,
+    MAX_MASK_LAYERS, MaskClip, MaskImage, MaskMode, RadialGradient, Rgba,
 };
 
 use crate::background;
@@ -83,6 +83,17 @@ pub enum MaskLayerImage {
         /// The size and origin of one tile.
         tile: Rect,
     },
+    /// A radial gradient; each tile contains the whole gradient.
+    RadialGradient {
+        /// The gradient.
+        gradient: Arc<RadialGradient>,
+        /// The current color for `currentColor` stops.
+        current_color: Rgba,
+        /// The area the tiles cover, inside the mask painting area.
+        area: Rect,
+        /// The size and origin of one tile.
+        tile: Rect,
+    },
     /// Shapes that the rasterizer draws in opaque white, for
     /// `background-clip: text` (ADR 0046): the glyphs of the box's text,
     /// their strokes and decoration lines, as `Text`, `TextStroke` and
@@ -105,6 +116,7 @@ impl MaskLayer {
             MaskLayerImage::Opaque(area)
             | MaskLayerImage::Image { area, .. }
             | MaskLayerImage::Gradient { area, .. }
+            | MaskLayerImage::RadialGradient { area, .. }
             | MaskLayerImage::Content { area, .. } => *area,
         };
         (area.width > 0.0 && area.height > 0.0).then_some(area)
@@ -376,6 +388,16 @@ fn layer_image(
             let (tile, area) =
                 background::tile(&layer, positioning, painting, &NaturalSize::default());
             MaskLayerImage::Gradient {
+                gradient: Arc::clone(gradient),
+                current_color: style.color,
+                area,
+                tile,
+            }
+        }
+        MaskImage::Image(Image::RadialGradient(gradient)) => {
+            let (tile, area) =
+                background::tile(&layer, positioning, painting, &NaturalSize::default());
+            MaskLayerImage::RadialGradient {
                 gradient: Arc::clone(gradient),
                 current_color: style.color,
                 area,

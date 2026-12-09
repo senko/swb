@@ -1157,7 +1157,66 @@ pub(super) fn image(i: &Image) -> String {
             out.push(')');
             out
         }
+        Image::RadialGradient(g) => radial_gradient(g),
     }
+}
+
+/// A computed `radial-gradient()` as Chromium 148 serializes it
+/// (`tools/probes/css-radial-gradient-style.json`): `circle` unless the
+/// size is a radius, never `ellipse` (the default), the size as given, `at`
+/// and the position unless it is the center, then the stops with `rgb()`
+/// colors.
+fn radial_gradient(g: &crate::values::RadialGradient) -> String {
+    use crate::values::{GradientItem, RadialExtent, RadialShape, RadialSize};
+    let mut header = Vec::new();
+    if g.effective_shape() == RadialShape::Circle && !matches!(g.size, Some(RadialSize::Radius(_)))
+    {
+        header.push("circle".to_owned());
+    }
+    match &g.size {
+        Some(RadialSize::Extent(e)) => header.push(
+            match e {
+                RadialExtent::ClosestSide => "closest-side",
+                RadialExtent::ClosestCorner => "closest-corner",
+                RadialExtent::FarthestSide => "farthest-side",
+                RadialExtent::FarthestCorner => "farthest-corner",
+            }
+            .to_owned(),
+        ),
+        Some(RadialSize::Radius(r)) => header.push(lp(r)),
+        Some(RadialSize::Radii(x, y)) => header.push(format!("{} {}", lp(x), lp(y))),
+        None => {}
+    }
+    if let Some([x, y]) = &g.position
+        && !(*x == PositionComponent::CENTER && *y == PositionComponent::CENTER)
+    {
+        header.push(format!("at {} {}", position(x), position(y)));
+    }
+    let mut parts = Vec::new();
+    if !header.is_empty() {
+        parts.push(header.join(" "));
+    }
+    for item in &g.items {
+        parts.push(match item {
+            GradientItem::Stop(color, stop) => {
+                let color = match color {
+                    Color::Rgba(c) => rgba(*c),
+                    Color::Special(_) => color.computed_text(),
+                    Color::CurrentColor => "currentcolor".to_owned(),
+                };
+                match stop {
+                    Some(stop) => format!("{color} {}", lp(stop)),
+                    None => color,
+                }
+            }
+            GradientItem::Hint(position) => lp(position),
+        });
+    }
+    format!(
+        "{}radial-gradient({})",
+        if g.repeating { "repeating-" } else { "" },
+        parts.join(", ")
+    )
 }
 
 /// The computed `filter`: the functions with their computed amounts, a

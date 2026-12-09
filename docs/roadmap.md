@@ -10236,6 +10236,46 @@ the sampled canvas pixels differ at 83 of 3,660 points by at most 5
 levels; no canvas hash is equal (edge pixels). Cost (release build): a
 stroked circle of radius 12 37 µs, a frame of 200 strokes 2.7 ms.
 
+#### Step 3 results (2026-12-09; ADR 0053; tests `crates/engine/tests/css_radial_gradient.rs`, `css_ch_unit.rs`)
+
+Two `implementer` sessions (3a gradients, 3b units and the shadow), one
+review of both, and the review's fix (in main):
+
+- 3a: CSS `radial-gradient()` and `repeating-radial-gradient()` (the
+  shapes, the four size keywords, explicit sizes, `at <position>`, stops
+  with hints, premultiplied interpolation, degenerate sizes, repeating) in
+  `background-image` and `mask-image`, with `background-size`, `-repeat`,
+  `-position` and layers. The shading is per pixel in `swb-paint`
+  (`raster/radial.rs`, about 9 ns per pixel); the hints are straight
+  pieces fitted to the probe data. `linear-gradient(red)` and
+  `repeating-linear-gradient(90deg, red)` (one stop) are valid and paint
+  the color. `getComputedStyle` of 35 forms: 33 equal Chromium's.
+- 3b: `ch` and `ex` from the element's first available font
+  (`FontContext::unit_ratios`; the cascade reads a table of measures in
+  `ContainerSizes`; the engine measures the fonts that styles used before
+  each layout and restyles when a measure changed). A web font that loads
+  now restyles (before, it dropped only the layout). The second style
+  pass is no style change event (review: it started transitions from the
+  0.5 em stand-in). The shadow of a translucent box lost its blur: the
+  clip group of the shadow took the bounds of the unblurred hit area
+  (`group_bounds.rs`); now the union with the painted area.
+
+Probe tests: `css-radial-gradient.json`, 37,010 points, after 3a: 27,313
+equal, 8,571 within 2, 46 within 3 (no dither in swb), 1,080 in listed
+departures (the backlog below and `in <color space>`); the shadow fix of
+3b brought 31 of them within 3. `css-ch-unit.json`: every box
+within 0.02 px except `font-size-adjust` and `zoom`; `rts-interface.json`:
+the pixel rows within 3 levels (a 10 px blur within 5). `compare
+senko-rts` (JavaScript off): geometry 0.9827 to 1.0000, pixels 0.9655 to
+0.9997; with JavaScript (a local reference) geometry 0.7067 to 0.7200,
+pixels 0.8699 to 0.8697 (the script stops: step 4). `just snapshot`: only
+`senko-rts` and `videojs` (pixels, the shadow fix) changed; `compare
+videojs` 1.0000 / 0.9999 before and after; `github-swb` (the other page with
+a radial gradient) unchanged. Style cost on `ars-technica` (no `ch`):
+8.15 ms against 8.07 ms (noise). Hostile: 7 new cases (gradients with
+100,000 stops, periods below a pixel, 60,000 tiled boxes; fonts without a
+"0" or an x-height, 1,500 families), all within 6.2 s and 190 MiB.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -10274,6 +10314,41 @@ Canvas 2D strokes (step 2, ADR 0052 "Departures"):
   µs); the dash measure is not the cause (2c). Not profiled.
 - Not implemented: `isPointInStroke`, `strokeText` (draws nothing),
   `Path2D`, `roundRect`, shadows.
+
+The interface (step 3):
+
+- CSS gradients have no dither. Chromium's pattern is the canvas's
+  (`DITHER` in `crates/canvas/src/gradient.rs`): with it, 180 of 180
+  points of `rg-dither` `#a` and `#b` equal (132 and 130 with rounding).
+  One function for linear and radial gradients would make most of the
+  8,571 points "within 2" equal.
+- Backgrounds: `background-origin: content-box` is painted as
+  `padding-box` (`BackgroundAreas::area`), `background-repeat: space` and
+  `round` as `repeat`, for all images. `background-attachment: fixed`
+  boxes below the first screen of a full-page screenshot (Chromium paints
+  nothing there). The dash phase of dashed borders differs from
+  Chromium's.
+- Gradients: the linear gradient ignores transition hints, and its
+  computed value keeps no specified direction (`90deg` prints as `to
+  right`); `currentcolor` in a gradient stays `currentcolor` in
+  `getComputedStyle`; `in <color space>` (CSS Images 4) for linear and
+  radial gradients; `-webkit-radial-gradient()` and `conic-gradient()`
+  are valid and paint nothing (Chromium paints both).
+- Cost: the number of background layers has no raster work budget (1,000
+  full-viewport translucent layers: 14.7 s linear, 16.5 s radial in a
+  screenshot); a radial gradient is shaded again at each draw (no cache of
+  the rendered tile; `repeating-radial-gradient-tiny-periods` 6.2 s).
+- `ch` and `ex`: media and container queries keep 0.5 em;
+  `font-size-adjust` and `zoom` are not supported; a script that reads
+  `getComputedStyle` before the first layout sees 0.5 em for a font that
+  is not measured yet; the measure ignores `font-variation-settings`.
+  Whether Chromium starts a transition when a web font that loads changes
+  a `ch` value is not measured (swb starts none, ADR 0053).
+- A page that uses `ch` or `ex` computes its styles twice at the first
+  layout (a full restyle); a restyle of the elements that used the font
+  would be cheaper (not needed for the targets).
+- Shadows: the blur of a 10 px box shadow is up to 5 levels off; the
+  text shadow of the hotkeys has 7 % more ink (step 1a item 4).
 
 ## Backlog from M18
 
@@ -13080,10 +13155,9 @@ Canvas 2D strokes (step 2, ADR 0052 "Departures"):
   craigslist-posting` drops from 0.9804 to 0.6275. Measure the limit in
   the thread's CPU time, find out why the task needs 3.4 s, or make
   `compare` fail when the log has "time limit".
-- Paint (found in feature 12c): `radial-gradient()` and
-  `conic-gradient()` (also repeating) are accepted but paint nothing.
-  `repeating-linear-gradient(90deg, red)` (one stop) paints nothing;
-  Chromium paints the color.
+- Paint (found in feature 12c): `conic-gradient()` (also repeating) is
+  accepted but paints nothing. (`radial-gradient()` and the one-stop
+  `repeating-linear-gradient(90deg, red)`: done in M19 step 3.)
 - Paint (found in feature 12c): `filter` on shapes and groups inside
   inline SVG; SVG `filter` elements and `filter: url()`.
 - `style`/paint (found in feature 12b): `clip-path: shape()`;

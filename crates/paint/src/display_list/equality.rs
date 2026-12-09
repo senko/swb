@@ -117,6 +117,24 @@ impl PartialEq for DisplayItem {
             ) => {
                 rect == r2 && tile == t2 && clip == c2 && current_color == k2 && same(gradient, g2)
             }
+            (
+                D::RadialGradient {
+                    rect,
+                    tile,
+                    clip,
+                    gradient,
+                    current_color,
+                },
+                D::RadialGradient {
+                    rect: r2,
+                    tile: t2,
+                    clip: c2,
+                    gradient: g2,
+                    current_color: k2,
+                },
+            ) => {
+                rect == r2 && tile == t2 && clip == c2 && current_color == k2 && same(gradient, g2)
+            }
             (D::PushClip(a), D::PushClip(b)) => a == b,
             (
                 D::PushOpacity {

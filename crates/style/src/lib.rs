@@ -55,6 +55,7 @@ mod element_kinds;
 mod font_cycle;
 mod font_face;
 mod font_settings;
+mod font_units;
 mod hints;
 mod invalidation;
 mod layers;
@@ -95,6 +96,7 @@ pub use element::{
 pub use element_kinds::is_replaced_element;
 pub use font_face::{FontDisplay, FontFace, FontFaceSource, FontFaceStyle};
 pub use font_settings::{FontFeatureSettings, FontTag, FontVariationSettings, MAX_SETTINGS};
+pub use font_units::{FontUnitKey, FontUnitRatios, FontUnits};
 pub use paint::{PaintDelta, copy_inherited_paint_properties, copy_paint_properties, paint_change};
 pub use properties::inert::InertStyle;
 pub use query::{Matcher, parse_selectors};

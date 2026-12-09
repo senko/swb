@@ -969,9 +969,27 @@ mod tests {
             )
         );
         assert_eq!(s.background_clip[0], BackgroundBox::Text);
-        let s = style("background-image: radial-gradient(red, blue), image-set('a.png' 1x)");
+        let s = style("background-image: conic-gradient(red, blue), image-set('a.png' 1x)");
         assert_eq!(s.background_image[0], None);
         assert_eq!(s.background_image[1], Some(Image::Url("a.png".into())));
+    }
+
+    #[test]
+    fn radial_gradients_in_the_background_and_the_shorthand() {
+        let s = style("background-image: radial-gradient(red, blue)");
+        assert!(matches!(
+            s.background_image[0],
+            Some(Image::RadialGradient(_))
+        ));
+        let s = style("background: radial-gradient(circle at 10% 20%, red, blue) no-repeat #fff");
+        assert!(matches!(
+            s.background_image[0],
+            Some(Image::RadialGradient(_))
+        ));
+        assert_eq!(s.background_color, rgb(255, 255, 255));
+        // An invalid gradient drops the declaration: the initial value stays.
+        let s = style("background-image: radial-gradient(circle 40%, red, blue)");
+        assert_eq!(s.background_image[0], None);
     }
 
     #[test]

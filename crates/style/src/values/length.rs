@@ -6,6 +6,8 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
+use crate::font_units::{self, FontUnitRatios};
+
 thread_local! {
     /// Set when a container query unit is converted to px: the cascade
     /// computes an element with the viewport's sizes first and again with
@@ -41,9 +43,11 @@ pub enum LengthUnit {
     Lh,
     /// The line height of the root element (`rlh`).
     Rlh,
-    /// The x-height of the element's font (approximated as 0.5em).
+    /// The x-height of the element's first available font (0.5em without a
+    /// measure: [`crate::font_units`]).
     Ex,
-    /// The advance of "0" in the element's font (approximated as 0.5em).
+    /// The advance of "0" in the element's first available font (0.5em
+    /// without a measure: [`crate::font_units`]).
     Ch,
     /// 1% of the viewport width.
     Vw,
@@ -161,6 +165,10 @@ pub struct LengthContext {
     pub viewport_height: f32,
     /// The sizes of the container query units.
     pub container: ContainerBasis,
+    /// True if `ex` and `ch` use the font that the cascade of the element
+    /// set ([`crate::font_units`]); false for the fallback of 0.5em (a
+    /// context outside the cascade of an element).
+    pub font_units: bool,
 }
 
 impl LengthContext {
@@ -182,7 +190,17 @@ impl LengthContext {
             width: 800.0,
             height: 600.0,
         },
+        font_units: false,
     };
+
+    /// The measures of the current font for `ex` and `ch`.
+    fn font_unit_ratios(&self) -> FontUnitRatios {
+        if self.font_units {
+            font_units::current_ratios()
+        } else {
+            FontUnitRatios::FALLBACK
+        }
+    }
 }
 
 /// A specified length: a number and a unit.
@@ -231,7 +249,8 @@ impl Length {
             LengthUnit::Rem => v * ctx.root_font_size,
             LengthUnit::Lh => v * ctx.line_height,
             LengthUnit::Rlh => v * ctx.root_line_height,
-            LengthUnit::Ex | LengthUnit::Ch => v * ctx.font_size * 0.5,
+            LengthUnit::Ex => v * ctx.font_size * ctx.font_unit_ratios().ex,
+            LengthUnit::Ch => v * ctx.font_size * ctx.font_unit_ratios().ch,
             LengthUnit::Vw => v * ctx.viewport_width / 100.0,
             LengthUnit::Vh => v * ctx.viewport_height / 100.0,
             LengthUnit::Vmin => v * ctx.viewport_width.min(ctx.viewport_height) / 100.0,
@@ -611,6 +630,7 @@ mod tests {
                 width: 400.0,
                 height: 300.0,
             },
+            font_units: false,
         };
         let cq = |value: f32, unit: LengthUnit| Length { value, unit }.to_px(&ctx);
         assert_eq!(cq(10.0, LengthUnit::Cqw), 40.0);

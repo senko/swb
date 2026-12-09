@@ -64,6 +64,8 @@ mod container_tests;
 #[cfg(test)]
 mod dom_tests;
 #[cfg(test)]
+mod font_unit_tests;
+#[cfg(test)]
 mod fullscreen_tests;
 #[cfg(test)]
 mod kept_style_tests;
@@ -128,6 +130,15 @@ use crate::values::{
     ContainerBasis, Content, ContentItem, Display, Float, FontSizeOrigin, LengthContext,
     ListStylePosition, ListStyleType, Overflow, TextAlign, UserSelect, take_container_units_read,
 };
+
+/// The longhands besides `font-family` and `font-size` that select the
+/// font: they are computed before the other longhands, so that `ex` and `ch`
+/// read the element's own font (ADR 0053).
+const FONT_STYLE_LONGHANDS: [LonghandId; 3] = [
+    LonghandId::FontWeight,
+    LonghandId::FontStyle,
+    LonghandId::FontStretch,
+];
 
 /// The ratio of the default fixed (monospace) font size to the default
 /// font size: 13px / 16px.
@@ -580,6 +591,9 @@ struct Styler<'a> {
     /// True if a rule for a pseudo-element sets a `transition-*` longhand
     /// ([`Stylist::has_pseudo_transitions`]).
     pseudo_transitions: bool,
+    /// The table of the font measures for `ex` and `ch` that conversions
+    /// read while this styler lives (ADR 0053).
+    _font_units: crate::font_units::ScopeGuard,
 }
 
 impl<'a> Styler<'a> {
@@ -659,6 +673,7 @@ impl<'a> Styler<'a> {
             animations: None,
             change: None,
             pseudo_transitions: stylist.has_pseudo_transitions(),
+            _font_units: crate::font_units::enter(sizes.font_units()),
         }
     }
 
@@ -1920,6 +1935,7 @@ fn parent_lengths(
         viewport_width: env.viewport_width,
         viewport_height: env.viewport_height,
         container: units,
+        font_units: true,
     }
 }
 
@@ -1939,6 +1955,9 @@ fn compute(
 ) -> ComputedStyle {
     let mut style = ComputedStyle::inherit_from(parent);
     let lengths = parent_lengths(cx, parent, is_root, units);
+    // `ex` and `ch` in `font-size` and in registered custom properties
+    // use the parent's font.
+    crate::font_units::set_font(parent);
     let registry = cx.registry.as_ref();
     // The animated custom properties replace their winners (ADR 0044
     // section 3): `var()` in other declarations sees the animated values.
@@ -1985,6 +2004,12 @@ fn compute(
     apply_winner(LonghandId::FontFamily, &ccx, &mut style);
     apply_winner(LonghandId::FontSize, &ccx, &mut style);
     adjust_font_size_for_family(&mut style, parent, cx.quirks);
+    // The other properties that select the font: `ex` and `ch` in the
+    // other longhands use the element's own first available font (ADR 0053).
+    for id in FONT_STYLE_LONGHANDS {
+        apply_winner(id, &ccx, &mut style);
+    }
+    crate::font_units::set_font(&style);
     ccx.lengths.font_size = style.font_size;
     if is_root {
         ccx.lengths.root_font_size = style.font_size;
@@ -2029,10 +2054,11 @@ fn compute(
         set.union_with(&input.set);
     }
     for id in set.iter() {
-        if !matches!(
+        let early = matches!(
             id,
             LonghandId::FontFamily | LonghandId::FontSize | LonghandId::LineHeight
-        ) {
+        ) || FONT_STYLE_LONGHANDS.contains(&id);
+        if !early {
             apply_winner(id, &ccx, &mut style);
         }
     }

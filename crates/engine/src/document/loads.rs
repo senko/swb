@@ -414,7 +414,7 @@ impl DocumentState {
         self.web_fonts
             .release_faces(|id| fonts.web_font_sources(id).is_some());
         self.web_fonts.env = Some(env);
-        self.invalidate_layout();
+        self.font_faces_changed();
     }
 
     /// Starts loading the faces that the last layout requested.
@@ -468,7 +468,7 @@ impl DocumentState {
                     match fonts.web_font_local(id, &name) {
                         Ok(()) => {
                             self.web_fonts.dirty = true;
-                            self.invalidate_layout();
+                            self.font_faces_changed();
                             return;
                         }
                         Err(e) => log::debug!("font source local({name}): {e}"),
@@ -486,7 +486,7 @@ impl DocumentState {
                     match fonts.web_font_loaded(id, url.as_str(), &data) {
                         Ok(()) => {
                             self.web_fonts.dirty = true;
-                            self.invalidate_layout();
+                            self.font_faces_changed();
                             return;
                         }
                         Err(e) => log::warn!("{e}"),
@@ -508,7 +508,7 @@ impl DocumentState {
         }
         fonts.web_font_failed(id);
         self.web_fonts.dirty = true;
-        self.invalidate_layout();
+        self.font_faces_changed();
     }
 
     fn start_font_file(&mut self, url: Url, id: WebFaceId, index: usize) {
@@ -581,7 +581,7 @@ impl DocumentState {
             }
         }
         self.web_fonts.dirty = true;
-        self.invalidate_layout();
+        self.font_faces_changed();
     }
 
     /// Fails the faces whose files were still loading when loading was

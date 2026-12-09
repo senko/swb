@@ -4,6 +4,24 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-09: M19 step 3, the strategy game's interface
+
+- CSS `radial-gradient()` and `repeating-radial-gradient()` paint (3a):
+  the overlays darken the map as in Chromium. A gradient with one stop is
+  valid now.
+- `ch` and `ex` come from the element's first available font (3b, ADR
+  0053): the cascade reads a table of measures, and the engine measures
+  the fonts that styles used and restyles. A web font that loads late now
+  restyles too (before, only the layout ran again). The shadow of a
+  translucent box keeps its blur (a clip group's bounds missed the blur).
+- `compare senko-rts` (JavaScript off): geometry 0.9827 to 1.0000, pixels
+  0.9655 to 0.9997.
+- The review found that the second style pass started CSS transitions
+  from the 0.5 em stand-in at load; it is no style change event now.
+- Learned: Chromium's CSS gradients use the same dither as its canvas
+  gradients (180 of 180 points).
+- Next: step 4, the game in swb (virtual time inside a task, real input).
+
 ## 2026-12-08: M19 step 2, Canvas 2D strokes
 
 - swb's own stroker (ADR 0052): convex polygons filled once as a

@@ -326,6 +326,29 @@ fn stop_positions_follow_the_fixup_of_css_images() {
     assert_eq!(p, vec![-0.5, 1.5]);
 }
 
+#[test]
+fn a_gradient_of_one_stop_paints_its_color() {
+    // `repeating-linear-gradient(90deg, red)` and `linear-gradient(red)`
+    // (M19 step 3a: Chromium 148 paints the color; the parser used to drop
+    // them).
+    for repeating in [false, true] {
+        let area = Rect::new(10.0, 10.0, 40.0, 40.0);
+        let p = render(vec![DisplayItem::LinearGradient {
+            rect: area,
+            tile: area,
+            clip: area,
+            gradient: Arc::new(LinearGradient {
+                angle_deg: 90.0,
+                stops: vec![(Color::Rgba(Rgba::rgb(255, 0, 0)), None)],
+                repeating,
+            }),
+            current_color: Rgba::BLACK,
+        }]);
+        assert_eq!(rgb(&p, 30, 30), (255, 0, 0), "repeating: {repeating}");
+        assert_eq!(rgb(&p, 5, 30), (255, 255, 255));
+    }
+}
+
 /// A gradient item of `tile` over `rect`, black to white to the right.
 fn tiled_item(rect: Rect, tile: Rect) -> DisplayItem {
     DisplayItem::LinearGradient {

@@ -29,6 +29,7 @@ mod query;
 mod raster;
 mod shape;
 mod source;
+mod unit_ratios;
 mod web;
 
 pub use context::{FontContext, FontInfo, Synthesis};
@@ -40,6 +41,7 @@ pub use metrics::FontMetrics;
 pub use query::{FamilyName, FontQuery, FontStyle, GenericFamily, GenericFamilyMap};
 pub use raster::{GlyphMask, OutlineSegment};
 pub use shape::{Direction, Feature, ShapeOptions, ShapedGlyph, ShapedRun, context_around};
+pub use unit_ratios::UnitRatios;
 pub use web::{
     MAX_FACES_PER_FAMILY, WebFaceId, WebFaceStatus, WebFontFace, WebFontSet, WebFontStyle,
 };

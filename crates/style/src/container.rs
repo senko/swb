@@ -35,19 +35,36 @@ use swb_css::{ComponentValue, ContainerCondition, ContainerSize, MediaEnvironmen
 use swb_dom::NodeId;
 
 use crate::ComputedStyle;
+use crate::font_units::FontUnits;
 use crate::values::ContainerBasis;
 
-/// The content boxes of query containers from a layout: width and height
-/// in px, for the containers whose box size containment applies to.
+/// The inputs of the cascade that layout gives: the content boxes of query
+/// containers from a layout (width and height in px, for the containers
+/// whose box size containment applies to), and the measures of the fonts
+/// for `ex` and `ch` ([`FontUnits`], ADR 0053).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ContainerSizes {
     sizes: HashMap<NodeId, (f32, f32)>,
+    font_units: FontUnits,
 }
 
 impl ContainerSizes {
     /// No sizes (before the first layout).
     pub fn new() -> Self {
         ContainerSizes::default()
+    }
+
+    /// The same inputs with the sizes of `self` and the font measures of
+    /// `fonts` (the sizes of a new layout keep the document's table).
+    #[must_use]
+    pub fn with_font_units(mut self, fonts: FontUnits) -> Self {
+        self.font_units = fonts;
+        self
+    }
+
+    /// The table of the font measures for `ex` and `ch`.
+    pub fn font_units(&self) -> &FontUnits {
+        &self.font_units
     }
 
     /// Sets the content box size of the container `node`.

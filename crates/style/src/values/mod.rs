@@ -11,6 +11,7 @@ mod grid;
 mod keywords;
 mod length;
 mod mask;
+mod radial;
 mod shape;
 mod svg;
 mod transform;
@@ -36,6 +37,7 @@ pub use length::{
     take_container_units_read,
 };
 pub use mask::{CompositeOperator, MAX_MASK_LAYERS, MaskClip, MaskImage, MaskMode};
+pub use radial::{GradientItem, RadialExtent, RadialGradient, RadialShape, RadialSize};
 pub use shape::{
     BasicShape, GeometryBox, Inset, MAX_PATH_DATA_BYTES, MAX_RELATIVE_SHAPE_POINTS,
     MAX_SHAPE_POINTS, ShapeClip, ShapePosition, ShapeRadius,
@@ -163,6 +165,8 @@ pub enum Image {
     Url(Arc<str>),
     /// A linear gradient.
     LinearGradient(Arc<LinearGradient>),
+    /// A radial gradient.
+    RadialGradient(Arc<RadialGradient>),
 }
 
 /// A computed `linear-gradient()`.

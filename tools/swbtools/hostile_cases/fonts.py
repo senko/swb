@@ -283,3 +283,42 @@ def font_local_many_and_long() -> Page:
     spans = "".join(f"<span style='font-family:M{i}'>x{i} </span>" for i in range(5_000))
     spans += "".join(f"<span style='font-family:L{i}'>y{i} </span>" for i in range(1_000))
     return Page(doc(spans, long_rules + many_rules))
+
+
+# --- `ch` and `ex` from the font (M19 step 3b, ADR 0053) --------------------
+
+
+@case(
+    "`ch` and `ex` in a web font that has neither a `0` glyph nor an x-height, at font sizes up"
+    " to 1e30 px, in `font-size` nested 40 deep, in `calc()` and as huge counts (ADR 0053)",
+)
+def font_ch_ex_without_glyphs() -> Page:
+    rules = "@font-face{font-family:B;src:url(b.ttf)}"
+    sizes = ["16px", "1e9px", "1e30px", "0px", "1e-30px"]
+    body = "".join(
+        f"<div style='font:{size} B;width:100000ch;height:1e9ex;"
+        f"padding:calc(3ch + 2ex);margin:-1e30ch'>AB</div>"
+        for size in sizes
+    )
+    nested = "<div style='font:10px B'>" * 40 + "x" + "</div>" * 40
+    css = rules + "div div{font-size:100000ch}div div div{font-size:1e9ex}"
+    return Page(doc(body + nested, css), {"b.ttf": _composite_bomb_font(2, 10)})
+
+
+@case(
+    "1,500 web font families with `ch` and `ex` widths in 6 weights each, whose faces load one"
+    " after the other: the styles are measured again for each arrival (ADR 0053)",
+    time_limit_s=20,
+)
+def font_ch_ex_many_faces() -> Page:
+    rules = "".join(
+        f"@font-face{{font-family:F{i};src:url(f.ttf?{i});font-weight:100 900}}"
+        for i in range(1_500)
+    )
+    weights = (100, 300, 400, 500, 700, 900)
+    body = "".join(
+        f"<div style='font:{weights[i % 6]} 16px F{i},sans-serif;width:{i % 9 + 1}ch;"
+        f"height:{i % 5 + 1}ex'>x{i}</div>"
+        for i in range(1_500)
+    )
+    return Page(doc(body, rules), {"f.ttf": web_font()})

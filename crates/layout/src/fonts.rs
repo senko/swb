@@ -1,7 +1,7 @@
 //! Bridges computed font properties to the `text` crate, and computes the
 //! font metrics that line layout uses.
 
-use swb_style::{ComputedStyle, FontFamily, GenericFamily};
+use swb_style::{ComputedStyle, FontFamily, FontUnitKey, FontUnitRatios, GenericFamily};
 use swb_text::{FamilyName, FontContext, FontId, FontQuery, FontStyle as TextFontStyle};
 
 use crate::fragment::PositionedGlyph;
@@ -64,6 +64,31 @@ pub(crate) fn query<'a>(style: &'a ComputedStyle, families: &'a [FamilyName<'a>]
         stretch: style.font_stretch,
         variations: &style.font_variation_settings,
         language: None,
+    }
+}
+
+/// The `ex` and `ch` units of the first available font for the font
+/// properties of `key`, as fractions of the font size (ADR 0053). The
+/// engine calls it for the fonts that styles used; a web font that is not
+/// loaded is not available.
+pub fn font_unit_ratios(fonts: &mut FontContext, key: &FontUnitKey) -> FontUnitRatios {
+    let families = family_names(&key.families);
+    let query = FontQuery {
+        families: &families,
+        weight: key.weight,
+        style: match key.style {
+            swb_style::FontStyle::Normal => TextFontStyle::Normal,
+            swb_style::FontStyle::Italic => TextFontStyle::Italic,
+            swb_style::FontStyle::Oblique => TextFontStyle::Oblique,
+        },
+        stretch: key.stretch,
+        variations: &[],
+        language: None,
+    };
+    let ratios = fonts.unit_ratios(&query);
+    FontUnitRatios {
+        ex: ratios.ex,
+        ch: ratios.ch,
     }
 }
 

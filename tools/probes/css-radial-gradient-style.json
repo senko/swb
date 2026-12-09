@@ -1,0 +1,14 @@
+{
+  "viewport": [800, 600],
+  "cases": [
+    {
+      "name": "rgs-computed-style",
+      "html": "<!DOCTYPE html><meta charset=utf-8><div id=a></div>",
+      "measure": [
+        {
+          "js": "(() => { const forms = ['radial-gradient(red, blue)', 'radial-gradient(circle, red, blue)', 'radial-gradient(ellipse, red, blue)', 'radial-gradient(closest-side, red, blue)', 'radial-gradient(circle farthest-side, red, blue)', 'radial-gradient(farthest-side circle, red, blue)', 'radial-gradient(10px, red, blue)', 'radial-gradient(circle 10px, red, blue)', 'radial-gradient(10px 20px, red, blue)', 'radial-gradient(ellipse 10px 20%, red, blue)', 'radial-gradient(40% 50%, red, blue)', 'radial-gradient(at 30% 40%, red, blue)', 'radial-gradient(at center, red, blue)', 'radial-gradient(at left top, red, blue)', 'radial-gradient(at right, red, blue)', 'radial-gradient(at bottom, red, blue)', 'radial-gradient(at 10px 20px, red, blue)', 'radial-gradient(at right 10px bottom 20px, red, blue)', 'radial-gradient(at calc(50% + 10px) 25%, red, blue)', 'radial-gradient(circle closest-corner at 20% 30%, red, blue)', 'radial-gradient(ellipse 50% 50% at 50% 45%, rgba(8,10,14,0.35), rgba(8,10,14,0.86))', 'radial-gradient(red 10px, blue 50%)', 'radial-gradient(red, 30%, blue)', 'radial-gradient(red 0 50%, blue 50% 100%)', 'radial-gradient(red)', 'radial-gradient(#f00 5%, 10%, #00f 15%)', 'repeating-radial-gradient(red, blue 20px)', 'repeating-radial-gradient(circle at 30% 40%, red 0, blue 8px, green 16px)', 'radial-gradient(circle, currentcolor, transparent)', 'radial-gradient(circle 2em at 1em 3em, red, blue)', 'radial-gradient(circle -5px, red, blue)', 'radial-gradient(circle 40%, red, blue)', 'radial-gradient(red,,blue)', 'linear-gradient(red)', 'repeating-linear-gradient(90deg, red)']; const e = document.getElementById('a'); return forms.map(f => { e.style.backgroundImage = ''; e.style.backgroundImage = f; return f + ' => ' + getComputedStyle(e).backgroundImage; }); })()"
+        }
+      ]
+    }
+  ]
+}

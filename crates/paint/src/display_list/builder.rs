@@ -1169,7 +1169,24 @@ impl Builder<'_> {
             let item = match image {
                 Image::Url(url) => self.image_layer(style, i, url, positioning, clip_area),
                 Image::LinearGradient(gradient) => {
-                    Self::gradient_layer(style, areas, i, gradient, positioning, clip_area)
+                    let item = |rect: Rect, tile: Rect| DisplayItem::LinearGradient {
+                        rect,
+                        tile,
+                        clip: clip_area,
+                        gradient: Arc::clone(gradient),
+                        current_color: style.color,
+                    };
+                    Self::gradient_layer(style, areas, i, item, positioning, clip_area)
+                }
+                Image::RadialGradient(gradient) => {
+                    let item = |rect: Rect, tile: Rect| DisplayItem::RadialGradient {
+                        rect,
+                        tile,
+                        clip: clip_area,
+                        gradient: Arc::clone(gradient),
+                        current_color: style.color,
+                    };
+                    Self::gradient_layer(style, areas, i, item, positioning, clip_area)
                 }
             };
             if let Some(item) = item {
@@ -1219,17 +1236,10 @@ impl Builder<'_> {
         style: &ComputedStyle,
         areas: &BackgroundAreas,
         i: usize,
-        gradient: &Arc<swb_style::LinearGradient>,
+        item: impl Fn(Rect, Rect) -> DisplayItem,
         positioning: Rect,
         clip: Rect,
     ) -> Option<DisplayItem> {
-        let item = |rect: Rect, tile: Rect| DisplayItem::LinearGradient {
-            rect,
-            tile,
-            clip,
-            gradient: Arc::clone(gradient),
-            current_color: style.color,
-        };
         let rect = match areas.painting {
             PaintingArea::Own => clip.intersection(&positioning).unwrap_or(clip),
             PaintingArea::Canvas(_) => clip,

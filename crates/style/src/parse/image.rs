@@ -3,12 +3,18 @@
 //! <https://www.w3.org/TR/css-images-4/>
 //!
 //! Supported: `url()`, `linear-gradient()`, `repeating-linear-gradient()`
-//! and their legacy `-webkit-` forms, and `image-set()` /
+//! and their legacy `-webkit-` forms, `radial-gradient()` and
+//! `repeating-radial-gradient()`, and `image-set()` /
 //! `-webkit-image-set()` (the 1x candidate is chosen). Other gradients
-//! (radial, conic, `-webkit-gradient()`) and image functions
-//! (`cross-fade()`, `element()`, `paint()`) parse as valid values but
-//! produce no image. Gradient lines toward a corner (`to top right`) use a
-//! 45° multiple instead of the box-dependent angle.
+//! (conic, `-webkit-radial-gradient()`, `-webkit-gradient()`) and image
+//! functions (`cross-fade()`, `element()`, `paint()`) parse as valid values
+//! but produce no image. Gradient lines toward a corner (`to top right`)
+//! use a 45° multiple instead of the box-dependent angle. The color
+//! interpolation method (`in oklab`, ...) of CSS Images 4 is not supported:
+//! a gradient with it is invalid, as the linear gradient's.
+//!
+//! A gradient with a single color stop is valid (CSS Images 4; measured in
+//! Chromium 148: it paints that color, also when repeating).
 
 use std::sync::Arc;
 
@@ -17,7 +23,12 @@ use swb_css::{ComponentValue, ParseError, Parser};
 use super::color::parse_color;
 use super::length::{LengthOptions, parse_length_percentage};
 use super::{ParseResult, ParserContext, parse_angle};
-use crate::values::{Color, Image, LengthContext, LinearGradient, SpecifiedLengthPercentage};
+use crate::properties::longhand::parse_position;
+use crate::properties::specified::SpecifiedPosition;
+use crate::values::{
+    Color, GradientItem, Image, LengthContext, LinearGradient, RadialExtent, RadialGradient,
+    RadialShape, RadialSize, SpecifiedLengthPercentage,
+};
 
 /// A specified `<image>`.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,6 +37,38 @@ pub(crate) enum SpecifiedImage {
     Url(Arc<str>),
     /// A linear gradient.
     LinearGradient(Box<SpecifiedLinearGradient>),
+    /// A radial gradient.
+    RadialGradient(Box<SpecifiedRadialGradient>),
+}
+
+/// The specified size of a radial gradient.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum SpecifiedRadialSize {
+    /// A keyword.
+    Extent(RadialExtent),
+    /// The radius of a circle.
+    Radius(SpecifiedLengthPercentage),
+    /// The two radii of an ellipse.
+    Radii(SpecifiedLengthPercentage, SpecifiedLengthPercentage),
+}
+
+/// One item of a specified color stop list.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum SpecifiedItem {
+    /// A color stop with an optional position.
+    Stop(Color, Option<SpecifiedLengthPercentage>),
+    /// A transition hint.
+    Hint(SpecifiedLengthPercentage),
+}
+
+/// A specified radial gradient.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SpecifiedRadialGradient {
+    shape: Option<RadialShape>,
+    size: Option<SpecifiedRadialSize>,
+    position: Option<(SpecifiedPosition, SpecifiedPosition)>,
+    items: Vec<SpecifiedItem>,
+    repeating: bool,
 }
 
 /// A specified linear gradient.
@@ -53,7 +96,40 @@ impl SpecifiedImage {
                     .collect(),
                 repeating: g.repeating,
             })),
+            SpecifiedImage::RadialGradient(g) => g.compute(ctx),
         }
+    }
+}
+
+impl SpecifiedRadialGradient {
+    fn compute(&self, ctx: &LengthContext) -> Image {
+        let lp = |v: &SpecifiedLengthPercentage| v.compute(ctx);
+        let size = self.size.as_ref().map(|size| match size {
+            SpecifiedRadialSize::Extent(e) => RadialSize::Extent(*e),
+            SpecifiedRadialSize::Radius(r) => RadialSize::Radius(lp(r)),
+            SpecifiedRadialSize::Radii(x, y) => RadialSize::Radii(lp(x), lp(y)),
+        });
+        let position = self
+            .position
+            .as_ref()
+            .map(|(x, y)| [x.compute_lengths(ctx), y.compute_lengths(ctx)]);
+        let items = self
+            .items
+            .iter()
+            .map(|item| match item {
+                SpecifiedItem::Stop(color, position) => {
+                    GradientItem::Stop(*color, position.as_ref().map(lp))
+                }
+                SpecifiedItem::Hint(position) => GradientItem::Hint(lp(position)),
+            })
+            .collect();
+        Image::RadialGradient(Arc::new(RadialGradient {
+            shape: self.shape,
+            size,
+            position,
+            items,
+            repeating: self.repeating,
+        }))
     }
 }
 
@@ -82,9 +158,10 @@ pub(crate) fn parse_image(
                 .parse_entirely(|a| parse_linear_gradient(a, lower.contains("repeating"), true))
                 .map(|g| Some(SpecifiedImage::LinearGradient(Box::new(g)))),
             "image-set" | "-webkit-image-set" => parse_image_set(&mut args, cx),
-            "radial-gradient"
-            | "repeating-radial-gradient"
-            | "conic-gradient"
+            "radial-gradient" | "repeating-radial-gradient" => args
+                .parse_entirely(|a| parse_radial_gradient(a, lower.starts_with("repeating")))
+                .map(|g| Some(SpecifiedImage::RadialGradient(Box::new(g)))),
+            "conic-gradient"
             | "repeating-conic-gradient"
             | "-webkit-radial-gradient"
             | "-webkit-repeating-radial-gradient"
@@ -123,14 +200,37 @@ fn parse_linear_gradient(
         Ok::<_, ParseError>(angle)
     });
     let angle_deg = direction.unwrap_or(180.0).rem_euclid(360.0);
-    let mut stops = Vec::new();
-    let items = p.parse_comma_separated(|item| {
+    // The linear gradient ignores transition hints.
+    let stops = parse_color_stop_list(p)?
+        .into_iter()
+        .filter_map(|item| match item {
+            SpecifiedItem::Stop(color, position) => Some((color, position)),
+            SpecifiedItem::Hint(_) => None,
+        })
+        .collect();
+    Ok(SpecifiedLinearGradient {
+        angle_deg,
+        stops,
+        repeating,
+    })
+}
+
+/// `<color-stop-list>`: color stops with up to two positions each, and
+/// transition hints between two stops (never first, last or two in a row).
+/// A stop with two positions is two items. At least one stop is required
+/// (CSS Images 4; Chromium accepts a single stop).
+/// <https://www.w3.org/TR/css-images-4/#color-stop-syntax>
+fn parse_color_stop_list(p: &mut Parser<'_>) -> ParseResult<Vec<SpecifiedItem>> {
+    enum Entry {
+        Hint(SpecifiedLengthPercentage),
+        Stop(Color, Vec<SpecifiedLengthPercentage>),
+    }
+    let entries = p.parse_comma_separated(|item| {
         // A transition hint: a lone length-percentage.
-        if item
-            .parse_entirely(|i| parse_length_percentage(i, LengthOptions::LENGTH_PERCENTAGE))
-            .is_ok()
+        if let Ok(hint) =
+            item.parse_entirely(|i| parse_length_percentage(i, LengthOptions::LENGTH_PERCENTAGE))
         {
-            return Ok(GradientItem::Hint);
+            return Ok(Entry::Hint(hint));
         }
         // `<color> <length-percentage>{0,2}`.
         let color = parse_color(item)?;
@@ -141,43 +241,123 @@ fn parse_linear_gradient(
                 Err(_) => break,
             }
         }
-        Ok(GradientItem::Stop(color, positions))
+        Ok(Entry::Stop(color, positions))
     })?;
+    let mut items = Vec::new();
     let mut previous_was_stop = false;
-    for item in items {
-        match item {
-            GradientItem::Hint => {
-                // Hints must sit between two stops; they are ignored.
+    for entry in entries {
+        match entry {
+            Entry::Hint(position) => {
                 if !previous_was_stop {
                     return Err(ParseError::Invalid);
                 }
+                items.push(SpecifiedItem::Hint(position));
                 previous_was_stop = false;
             }
-            GradientItem::Stop(color, positions) => {
+            Entry::Stop(color, positions) => {
                 if positions.is_empty() {
-                    stops.push((color, None));
+                    items.push(SpecifiedItem::Stop(color, None));
                 }
-                for pos in positions {
-                    stops.push((color, Some(pos)));
+                for position in positions {
+                    items.push(SpecifiedItem::Stop(color, Some(position)));
                 }
                 previous_was_stop = true;
             }
         }
     }
-    if stops.len() < 2 || !previous_was_stop {
+    if !previous_was_stop {
         return Err(ParseError::Invalid);
     }
-    Ok(SpecifiedLinearGradient {
-        angle_deg,
-        stops,
+    Ok(items)
+}
+
+/// The arguments of a radial gradient:
+/// `[ <ending-shape> || <size> ]? [ at <position> ]?, <color-stop-list>`.
+/// <https://www.w3.org/TR/css-images-3/#radial-gradients>
+fn parse_radial_gradient(
+    p: &mut Parser<'_>,
+    repeating: bool,
+) -> ParseResult<SpecifiedRadialGradient> {
+    let header = p.try_parse(parse_radial_header);
+    let (shape, size, position) = header.unwrap_or((None, None, None));
+    let items = parse_color_stop_list(p)?;
+    Ok(SpecifiedRadialGradient {
+        shape,
+        size,
+        position,
+        items,
         repeating,
     })
 }
 
-enum GradientItem {
-    /// A transition hint (ignored).
-    Hint,
-    Stop(Color, Vec<SpecifiedLengthPercentage>),
+type RadialHeader = (
+    Option<RadialShape>,
+    Option<SpecifiedRadialSize>,
+    Option<(SpecifiedPosition, SpecifiedPosition)>,
+);
+
+/// The part of a radial gradient before the first comma. Fails if there is
+/// none; at least one of the shape, the size and the position is present.
+fn parse_radial_header(p: &mut Parser<'_>) -> ParseResult<RadialHeader> {
+    let mut shape = None;
+    let mut size = None;
+    for _ in 0..2 {
+        if shape.is_none()
+            && let Ok(s) = p.expect_one_of(&[
+                ("circle", RadialShape::Circle),
+                ("ellipse", RadialShape::Ellipse),
+            ])
+        {
+            shape = Some(s);
+        } else if size.is_none()
+            && let Ok(s) = p.try_parse(parse_radial_size)
+        {
+            size = Some(s);
+        } else {
+            break;
+        }
+    }
+    // A circle has a radius, not two radii; an ellipse two, not a radius.
+    match (shape, &size) {
+        (Some(RadialShape::Circle), Some(SpecifiedRadialSize::Radii(..)))
+        | (Some(RadialShape::Ellipse), Some(SpecifiedRadialSize::Radius(_))) => {
+            return Err(ParseError::Invalid);
+        }
+        _ => {}
+    }
+    let position = p
+        .try_parse(|p| {
+            p.expect_ident_matching("at")?;
+            parse_position(p)
+        })
+        .ok();
+    if shape.is_none() && size.is_none() && position.is_none() {
+        return Err(ParseError::Unexpected);
+    }
+    p.expect_comma()?;
+    Ok((shape, size, position))
+}
+
+/// `<size>` of a radial gradient: an extent keyword, a length (a circle) or
+/// two non-negative length-percentages (an ellipse).
+fn parse_radial_size(p: &mut Parser<'_>) -> ParseResult<SpecifiedRadialSize> {
+    if let Ok(extent) = p.expect_one_of(&[
+        ("closest-side", RadialExtent::ClosestSide),
+        ("closest-corner", RadialExtent::ClosestCorner),
+        ("farthest-side", RadialExtent::FarthestSide),
+        ("farthest-corner", RadialExtent::FarthestCorner),
+    ]) {
+        return Ok(SpecifiedRadialSize::Extent(extent));
+    }
+    let first = parse_length_percentage(p, LengthOptions::NON_NEGATIVE)?;
+    if let Ok(second) = parse_length_percentage(p, LengthOptions::NON_NEGATIVE) {
+        return Ok(SpecifiedRadialSize::Radii(first, second));
+    }
+    // One value is a circle's radius: a length, not a percentage.
+    match first {
+        SpecifiedLengthPercentage::Percentage(_) => Err(ParseError::Invalid),
+        _ => Ok(SpecifiedRadialSize::Radius(first)),
+    }
 }
 
 /// `<side-or-corner>`: one or two of `left`/`right` and `top`/`bottom`,
@@ -375,7 +555,13 @@ mod tests {
                 .len(),
             2
         );
-        assert_eq!(image("linear-gradient(red)"), None);
+        // A single stop is valid (CSS Images 4), also when repeating.
+        assert_eq!(gradient("linear-gradient(red)").stops, vec![(red, None)]);
+        assert_eq!(
+            gradient("repeating-linear-gradient(90deg, red)").stops,
+            vec![(red, None)]
+        );
+        assert_eq!(image("linear-gradient(red,)"), None);
         assert_eq!(image("linear-gradient(to middle, red, blue)"), None);
         assert_eq!(image("linear-gradient(red, 10%, 20%, blue)"), None);
         assert_eq!(image("linear-gradient(to top bottom, red, blue)"), None);
@@ -383,8 +569,101 @@ mod tests {
     }
 
     #[test]
+    fn radial_gradients() {
+        let radial = |css: &str| match image(css) {
+            Some(Some(Image::RadialGradient(g))) => g,
+            other => panic!("{css}: expected a radial gradient, got {other:?}"),
+        };
+        let g = radial("radial-gradient(red, blue)");
+        assert_eq!((g.shape, &g.size, &g.position), (None, &None, &None));
+        assert_eq!(g.effective_shape(), RadialShape::Ellipse);
+        assert_eq!(g.items.len(), 2);
+        assert!(!g.repeating);
+        let g = radial("repeating-radial-gradient(circle, red 10px, blue 20%)");
+        assert!(g.repeating);
+        assert_eq!(g.shape, Some(RadialShape::Circle));
+        // Shape and size in either order; a lone length is a circle.
+        let g = radial("radial-gradient(closest-side circle at 30% 40%, red, blue)");
+        assert_eq!(g.shape, Some(RadialShape::Circle));
+        assert_eq!(g.size, Some(RadialSize::Extent(RadialExtent::ClosestSide)));
+        assert!(g.position.is_some());
+        let g = radial("radial-gradient(10px circle, red, blue)");
+        assert_eq!(g.size, Some(RadialSize::Radius(LengthPercentage::Px(10.0))));
+        let g = radial("radial-gradient(10px, red, blue)");
+        assert_eq!(g.effective_shape(), RadialShape::Circle);
+        let g = radial("radial-gradient(10px 20%, red, blue)");
+        assert_eq!(
+            g.size,
+            Some(RadialSize::Radii(
+                LengthPercentage::Px(10.0),
+                LengthPercentage::Percent(0.2)
+            ))
+        );
+        assert_eq!(g.effective_shape(), RadialShape::Ellipse);
+        let g = radial("radial-gradient(ellipse 0 30px at right 10px bottom 20px, red, blue)");
+        assert!(g.size.is_some() && g.position.is_some());
+        let g = radial("radial-gradient(at top left, red, blue)");
+        assert_eq!(g.shape, None);
+        assert!(g.position.is_some());
+        // Hints, double positions, a single stop.
+        let g = radial("radial-gradient(red, 30%, blue 10px 20px)");
+        assert_eq!(g.items.len(), 4);
+        assert!(matches!(g.items[1], GradientItem::Hint(_)));
+        assert_eq!(radial("radial-gradient(red)").items.len(), 1);
+        assert_eq!(
+            radial("repeating-radial-gradient(circle 0, red)")
+                .items
+                .len(),
+            1
+        );
+        radial("radial-gradient(circle 0, red, blue)");
+        radial("radial-gradient(ellipse 0 30px, red, blue)");
+    }
+
+    /// The forms that Chromium 148 drops (`rg-syntax-and-invalid`,
+    /// `rg-explicit-sizes`).
+    #[test]
+    fn invalid_radial_gradients() {
+        for css in [
+            "circle 40%",
+            "circle -5px",
+            "circle 10px 20px",
+            "ellipse 10px",
+            "ellipse closest-side closest-corner",
+            "circle circle",
+            "circle at",
+            "ellipse -1px 5px",
+            "closest-side closest-corner",
+            "farthest-side 10px",
+            "at 10px 20px 30px 40px 50px",
+            "circle ellipse",
+            "40%",
+        ] {
+            assert_eq!(
+                image(&format!("radial-gradient({css}, red, blue)")),
+                None,
+                "{css}"
+            );
+        }
+        for css in [
+            "red,,blue",
+            "red, blue,",
+            "red,50%,50%,blue",
+            "red 10px 20px 30px",
+            "30%, red, blue",
+            "red, blue, 30%",
+            "",
+            "in oklab, red, blue",
+            "circle in srgb, red, blue",
+        ] {
+            assert_eq!(image(&format!("radial-gradient({css})")), None, "{css}");
+        }
+    }
+
+    #[test]
     fn unsupported_and_image_set() {
-        assert_eq!(image("radial-gradient(red, blue)"), Some(None));
+        assert_eq!(image("conic-gradient(red, blue)"), Some(None));
+        assert_eq!(image("-webkit-radial-gradient(red, blue)"), Some(None));
         assert_eq!(
             image("image-set('a.png' 1x, 'b.png' 2x)"),
             Some(Some(Image::Url("https://example.com/css/a.png".into())))
