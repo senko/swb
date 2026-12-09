@@ -976,8 +976,6 @@ mod item9_hostile {
 mod guards {
     //! The guards of the file (the module docs of the file).
 
-    use std::collections::BTreeSet;
-
     use serde_json::Value;
 
     use super::{
@@ -985,7 +983,7 @@ mod guards {
         item4_driving as i4, item5_gui as i5, item6_pixel_font as i6, item7_javascript_off as i7,
         item8_canvas_2d as i8, item9_hostile as i9,
     };
-    use crate::common::exit_guards::{defines, hostile_functions, probe_cases, read};
+    use crate::common::exit_guards::{check_probe_cases, defines, hostile_functions, read};
     use crate::common::repo_root;
 
     /// The tests and files of every map.
@@ -1063,60 +1061,12 @@ mod guards {
         );
     }
 
-    /// Checks that every case of `probe` has an answer with rows in `answer_file` and is in one
-    /// of the `lists` (`(label, cases)`), that there is no answer or listed name that is not a
-    /// case, and that the case count is `count`. Returns the problems.
-    fn check_cases(
-        probe: &str,
-        answer_file: &str,
-        count: usize,
-        lists: &[(&str, &[&str])],
-    ) -> Vec<String> {
-        let cases = probe_cases(probe);
-        let answers: Value = serde_json::from_str(&read(answer_file)).unwrap();
-        let answers = answers["cases"].as_array().unwrap();
-        let assigned: BTreeSet<&str> = lists.iter().flat_map(|(_, l)| l.iter().copied()).collect();
-        let mut problems = Vec::new();
-        if cases.len() != count {
-            problems.push(format!(
-                "{probe} has {} cases, the exit test expects {count}: update it",
-                cases.len()
-            ));
-        }
-        for name in &cases {
-            match answers.iter().find(|a| a["name"] == name.as_str()) {
-                None => problems.push(format!("{name} has no answer in {answer_file}")),
-                Some(a) if a["results"].as_array().is_none_or(Vec::is_empty) => {
-                    problems.push(format!("{name}: the answer has no rows"));
-                }
-                Some(_) => {}
-            }
-            if !assigned.contains(name.as_str()) {
-                problems.push(format!("{name} belongs to none of the items"));
-            }
-        }
-        for a in answers {
-            let name = a["name"].as_str().unwrap_or_default();
-            if !cases.iter().any(|c| c == name) {
-                problems.push(format!("{answer_file}: {name} is not a case of {probe}"));
-            }
-        }
-        for (label, list) in lists {
-            for name in *list {
-                if !cases.iter().any(|c| c == name) {
-                    problems.push(format!("{label} lists {name}, which is no probe case"));
-                }
-            }
-        }
-        problems
-    }
-
     /// Every case of `race-game.json` has Chromium's answer with rows and belongs to one of the
     /// items 1 to 4 and 6 (a case in two items is allowed); the test of `race_game.rs` runs each
     /// of them (the slow two in the ignored test).
     #[test]
     fn every_game_case_has_an_answer_and_an_item() {
-        let problems = check_cases(
+        let problems = check_probe_cases(
             "tools/probes/race-game.json",
             "crates/engine/tests/data/race-game.json",
             54,
@@ -1136,7 +1086,7 @@ mod guards {
     /// cases is made of cases of item 8.
     #[test]
     fn every_canvas_case_has_an_answer_and_an_item() {
-        let problems = check_cases(
+        let problems = check_probe_cases(
             "tools/probes/canvas-2d.json",
             "crates/engine/tests/data/canvas-2d.json",
             108,

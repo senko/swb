@@ -89,3 +89,49 @@ fn the_racing_game_without_javascript_is_chromiums_screenshot() {
         "pixels that differ from Chromium's by more than 2"
     );
 }
+
+/// M19 works item 1: the strategy game's page with JavaScript off renders as Chromium's
+/// screenshot of the fixture. The tool's pixel score (a pixel differs when a channel differs by
+/// more than 32) is 0.9997; the rest is glyph edges, the dither of gradients and the blur of the
+/// card's shadow, so the test bounds the count of such pixels (`MEASURED_DIFFERENT`: 344 of
+/// 1,024,000, the largest difference 102).
+#[test]
+fn the_strategy_game_without_javascript_is_close_to_chromiums_screenshot() {
+    /// Pixels that differ by more than 32 in a channel (the tool's threshold): measured.
+    const MEASURED_DIFFERENT: usize = 344;
+    /// The largest difference in a channel: measured.
+    const MEASURED_LARGEST: u8 = 102;
+    let mut page = common::load_fixture("senko-rts", false, Size::new(1280.0, 800.0), |_| {})
+        .expect("the committed fixture of the strategy game");
+    common::settle(&mut page);
+    let got = common::render_viewport(&mut page);
+    let want = swb_engine::Pixmap::decode_png(
+        &std::fs::read(
+            common::repo_root().join("fixtures/pages/senko-rts/reference/screenshot.png"),
+        )
+        .expect("the reference screenshot"),
+    )
+    .expect("a valid PNG");
+    assert_eq!((got.width(), got.height()), (want.width(), want.height()));
+    let (mut different, mut largest) = (0, 0);
+    for y in 0..got.height() {
+        for x in 0..got.width() {
+            let (a, b) = (common::rgb(&got, x, y), common::rgb(&want, x, y));
+            let d =
+                a.0.abs_diff(b.0)
+                    .max(a.1.abs_diff(b.1))
+                    .max(a.2.abs_diff(b.2));
+            largest = largest.max(d);
+            different += usize::from(d > 32);
+        }
+    }
+    eprintln!("senko-rts without JavaScript: {different} pixels over 32, largest {largest}");
+    assert!(
+        different <= MEASURED_DIFFERENT,
+        "{different} pixels differ from Chromium's by more than 32 (measured {MEASURED_DIFFERENT})"
+    );
+    assert!(
+        largest <= MEASURED_LARGEST,
+        "a pixel differs from Chromium's by {largest} (measured {MEASURED_LARGEST})"
+    );
+}

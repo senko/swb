@@ -284,6 +284,73 @@ nothing. `strokeText` stays a stub that draws nothing; `isPointInStroke`,
   dash list's memory in the budget.
 - `canvas_text.rs` `stroke_text_draws_nothing_and_stroke_draws`.
 
+### 7. The exit test of M19 (step 6)
+
+`crates/engine/tests/m19_exit.rs` has a module per works item of M19 (the
+strategy game, target 13): the map of the item's tests, probe cases and
+answer files, tool runs with their numbers, hostile cases, the departures and
+what no test checks. Its guards check that every test and file that a map
+names exists (a named test is a `#[test]` that runs; the one of all 35 game
+cases is `#[ignore]`), that the subset of game cases that `just check` runs
+has a case of each of the items 2, 4, 5 and 6, that every case of
+`rts-game.json` (35), `canvas-strokes.json` (30), `css-radial-gradient.json`
+(28), `css-ch-unit.json` (5) and `rts-interface.json` (6) has Chromium's
+answer and an item, that the hostile stroke cases of item 8 are the seven
+`canvas-stroke-*` cases of `hostile_cases/canvas.py` with their kinds, that
+`rts_game.rs` counts a console error of the page as a difference (the "no
+script error that Chromium does not have" of items 2 and 8), and that the
+game's JS-off row of `fixtures/scores.json` is not below its value after step
+3. The gap that the maps found, the pixels of the JS-off page, is
+`fixture_scores.rs`
+`the_strategy_game_without_javascript_is_close_to_chromiums_screenshot`.
+
+Verdicts (the runs are step 6a's, a release build of main at 76d899a5):
+
+1. The interface: met, with departures. JavaScript off: geometry 1.0000,
+   pixels 0.9997 (0.9827 and 0.9655 before step 3); the radial gradients, the
+   `ch` boxes and the shadows within the bounds of their probe tests. The
+   departures: no dither in CSS gradients (3 levels), glyph edges, the blur
+   of a 10 px shadow (5 levels), the properties and forms that the game does
+   not use (listed in the roadmap backlog of step 3).
+2. Boot and title: met, with departures. No script error in the cases; the
+   game's state is exact in every snapshot; the canvases within the
+   `DEPARTURES` rules (the hash differs because of the anti-aliased edges of
+   strokes and arcs; the grid points by at most 5 levels). The terrain phase
+   is slow in real time (33 s for the 36 chunks in the GUI; Chromium 0.6 s).
+3. Strokes: met, with departures. 687 of 1,457 keys equal, 736 within a
+   measured bound, 34 listed departures; 23 keys exceed 81 levels (the M18
+   bound for curved fills): closed hairlines with round or square caps, a
+   cubic loop, tiny dashes, the hairline corners of `strokeRect`, a ring and
+   a hairline dot. The game's own shapes are within 81 levels, except one
+   ring (93, in the fill part).
+4. Start and play with the mouse: met, with departures. The game's state is
+   exact in all 223 snapshots of the 35 cases; the canvases as in item 2.
+   The departures: the cases use a small map (a first frame after a map
+   change of 1,600 x 900 or more reaches the 5 s task limit; the owner kept
+   the limit), and no case plays long or to the end of a game.
+5. The minimap and the panels: met, with departures: the glyph edges of the
+   panels (up to 38 levels at the sampled points) and the missing dither of
+   the console's gradients.
+6. The keyboard: met, with departures: F11 goes to the page (Chromium
+   toggles fullscreen); `ContextMenu` is not in the key table.
+7. The GUI: met by the GUI runs of steps 5 and 5b (the game starts, plays
+   with the mouse and the keyboard, no swb menu, the cursor, the screen edge,
+   F10 and Ctrl or Alt + digits); the departures are the frame rate (28.8
+   a second in play, 17.9 on the title with all chunks, 1.8 in the terrain
+   phase; Chromium 60) and the CPU (one core; the owner accepts it). The
+   owner's own play in the GUI is still to come, after the maintenance; no
+   test covers the GUI's wiring of the buttons.
+8. Hostile pages and the other targets: met, with one open point. The hostile
+   set (736 cases): 702 ok, the known failure `nest-div-100000`, 33 skipped
+   (media only), none failed; the seven stroke cases within 4.6 s and 824
+   MiB. The other targets keep their scores: the 11 older JS-off rows equal
+   to M18 to 4 digits, the JS-on rows equal except Ars Technica (the random
+   headline test), `js-super-on-and-off-road` (0.5145 to 0.9865: the virtual
+   time inside a task) and the two videojs pages (0.0002 and 0.0001 lower).
+   Open: the console of the other targets with JavaScript on is not compared
+   with Chromium's (the tools keep no Chromium console; the same point as M18
+   item 9); the hostile set did not run with the media build in step 6.
+
 ### Departures
 
 Scores of the 1,457 keys (step 2b's run): 687 equal (one within the number

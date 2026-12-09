@@ -4,6 +4,20 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-09: M19 step 6, the exit test
+
+- The tool runs (release build): no target lost a score. The racing
+  game's JS-on pixels rose from 0.51 to 0.99 (step 4a's virtual time). The
+  hostile set passes (736 cases; one known failure). The 35 game cases
+  pass in 110 s.
+- `crates/engine/tests/m19_exit.rs` maps each of the 8 works items to its
+  tests and runs, with 8 guards. Items 1 to 6 and 8 are met with listed
+  departures; item 7 is met by the GUI runs of steps 5 and 5b.
+- Learned: a map's numbers need a source in the repository or in the
+  run's files; the review found one claim that only a log outside the run
+  directory showed.
+- Next: the M19 maintenance, then the owner plays the game in the GUI.
+
 ## 2026-12-09: M19 step 5b, a cache of filter results
 
 - The raster keeps the result of a filter group (the blur of a box

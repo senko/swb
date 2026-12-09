@@ -10118,7 +10118,7 @@ Probe files (three or more byte-identical Chromium runs each; answers in
 
 | File | Cases | What |
 |---|---|---|
-| `canvas-strokes.json` | 29 (1,371 canvases) | widths, caps, joins, the miter limit, dashes, `strokeRect`, arcs, ellipses, curves, transforms, hairlines, styles, the state, clip and composite, extremes |
+| `canvas-strokes.json` | 29 (1,371 canvases; 30 cases since step 2 added `stroke-close-degenerate`) | widths, caps, joins, the miter limit, dashes, `strokeRect`, arcs, ellipses, curves, transforms, hairlines, styles, the state, clip and composite, extremes |
 | `css-radial-gradient.json` | 28 (about 37,000 points) | shapes, sizes, positions, stops, hints, repeating, invalid forms, the overlay |
 | `css-ch-unit.json` | 5 | `ch` and `ex` in the page's fonts |
 | `rts-interface.json` | 6 | the card's shadow, blur sizes, filters, `#view::after` |
@@ -10450,6 +10450,46 @@ fixes by the orchestrator):
   that another raster thread kept is not kept twice, and the copy of a
   result is made outside the lock; a test that the layer size is in the
   key.
+
+#### Step 6 results (2026-12-09; ADR 0052 section 7; test `crates/engine/tests/m19_exit.rs`)
+
+- 6a (`measurer`, release build, main at 76d899a5; runs in `out/m19-s6a/`):
+  with JavaScript off the 11 older targets equal M18 step 7a to 4 digits,
+  and the game's page has geometry 1.0000, pixels 0.9997. With JavaScript
+  on all targets equal M18 except `js-ars-technica` (pixels 0.9990 against
+  0.9980: its random A/B headline test), `js-super-on-and-off-road`
+  (pixels 0.5145 → 0.9865: step 4a's virtual time inside a task ended the
+  M18 backlog problem) and the two videojs pages (0.0002 and 0.0001
+  lower). `js-senko-rts`: geometry 1.0000, pixels 0.9979, 0.9980, 0.9990
+  and 0.7516 in four runs (the random map: backlog). The player pages with
+  the media build equal M18. Hostile set (736 cases): 702 ok, the known
+  failure `nest-div-100000`, 33 skipped (media), none failed; the 23 cases
+  of M19 ok (the stroke cases at most 824 MiB and 4.6 s). The release runs
+  of the games: `rts_game` all 35 cases in 110.5 s, `race_game` 24.7 s.
+  Console errors with JavaScript on: only `js-craigslist-search` (four
+  scripts that are not in its fixture, as in M18).
+- 6b (`implementer`, one review with no must-fix; doc and test fixes by
+  the orchestrator): `m19_exit.rs` with a module per works item (its map:
+  tests, probe cases, tool runs and numbers, what no test checks) and 8
+  guards (every named test exists and runs; the ignored test of all 35
+  game cases stays ignored, and the `just check` subset has a case of each
+  of the items 2 and 4 to 6; every probe case has Chromium's answer and an
+  item; the hostile stroke cases are the 7 `canvas-stroke-*` cases, each
+  kind of item 8 named; the game test counts a console error as a
+  difference; the JS-off score row stays at its value after step 3). The
+  probe-case guard is shared with `m18_exit.rs`
+  (`common/exit_guards.rs`). New test `fixture_scores.rs`
+  `the_strategy_game_without_javascript_is_close_to_chromiums_screenshot`:
+  344 of 1,024,000 pixels differ by more than 32, the largest by 102 (both
+  bounds are ratchets).
+- Verdicts: items 1 to 6 met with listed departures (ADR 0052 section 7);
+  item 7 met by the GUI runs of steps 5 and 5b, with departures (28.8
+  frames a second in play against Chromium's 60; one busy core); the
+  owner's own play is still to come, after the maintenance. Item 8 met,
+  with one open point: the console of the other targets with JavaScript on
+  is not compared with Chromium's (the tools keep no Chromium console; the
+  same point as M18 item 9). The hostile set did not run with the media
+  build.
 
 ## Pending decisions
 

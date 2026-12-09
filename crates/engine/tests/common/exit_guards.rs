@@ -74,6 +74,55 @@ pub(crate) fn probe_cases(path: &str) -> Vec<String> {
         .collect()
 }
 
+/// Checks that every case of the probe file `probe` has an answer with rows in `answer_file` and
+/// is in one of the `lists` (`(label, cases)`), that there is no answer or listed name that is
+/// not a case, and that the case count is `count`. Returns the problems.
+pub(crate) fn check_probe_cases(
+    probe: &str,
+    answer_file: &str,
+    count: usize,
+    lists: &[(&str, &[&str])],
+) -> Vec<String> {
+    let cases = probe_cases(probe);
+    let answers: Value = serde_json::from_str(&read(answer_file)).expect("answers are JSON");
+    let answers = answers["cases"].as_array().expect("answers have cases");
+    let assigned: std::collections::BTreeSet<&str> =
+        lists.iter().flat_map(|(_, l)| l.iter().copied()).collect();
+    let mut problems = Vec::new();
+    if cases.len() != count {
+        problems.push(format!(
+            "{probe} has {} cases, the exit test expects {count}: update it",
+            cases.len()
+        ));
+    }
+    for name in &cases {
+        match answers.iter().find(|a| a["name"] == name.as_str()) {
+            None => problems.push(format!("{name} has no answer in {answer_file}")),
+            Some(a) if a["results"].as_array().is_none_or(Vec::is_empty) => {
+                problems.push(format!("{name}: the answer has no rows"));
+            }
+            Some(_) => {}
+        }
+        if !assigned.contains(name.as_str()) {
+            problems.push(format!("{name} belongs to none of the items"));
+        }
+    }
+    for a in answers {
+        let name = a["name"].as_str().unwrap_or_default();
+        if !cases.iter().any(|c| c == name) {
+            problems.push(format!("{answer_file}: {name} is not a case of {probe}"));
+        }
+    }
+    for (label, list) in lists {
+        for name in *list {
+            if !cases.iter().any(|c| c == name) {
+                problems.push(format!("{label} lists {name}, which is no probe case"));
+            }
+        }
+    }
+    problems
+}
+
 /// The names of the functions of a Python file of hostile cases that start with `prefix`
 /// (sorted), with the number of `@case(` decorators.
 pub(crate) fn hostile_functions(path: &str, prefix: &str) -> (Vec<String>, usize) {
