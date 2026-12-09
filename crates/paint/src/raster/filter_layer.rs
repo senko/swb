@@ -18,6 +18,8 @@ use swb_layout::Rect;
 use swb_style::{FilterFunction, Rgba};
 use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
+use super::cache::RasterCache;
+use super::composite;
 use super::region::Region;
 use super::{Layer, LayerKind, Rasterizer, snap_out};
 use crate::filter::{self, Margins, Op};
@@ -175,7 +177,12 @@ impl Rasterizer<'_> {
 
     /// Ends the filter group `layer`: applies the steps and draws the
     /// result into the surface below, inside the clips around the group.
-    pub(super) fn pop_filter(&mut self, mut layer: Layer, filter: FilterLayer) {
+    pub(super) fn pop_filter(
+        &mut self,
+        mut layer: Layer,
+        filter: FilterLayer,
+        cache: Option<&RasterCache>,
+    ) {
         let FilterLayer {
             ops,
             clips,
@@ -191,9 +198,7 @@ impl Rasterizer<'_> {
             return;
         };
         let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
-        let mut buffer = vec![0_u8; if scratch { width * height * 4 } else { 0 }];
-        filter::apply(pixmap.data_mut(), &mut buffer, width, height, &ops);
-        drop(buffer);
+        apply_cached(&mut pixmap, scratch, &ops, cache);
         let pixels = (width as u64) * (height as u64);
         self.release(&pixmap);
         if scratch {
@@ -230,16 +235,64 @@ impl Rasterizer<'_> {
         );
         let x = origin.0 - parent.x as i32;
         let y = origin.1 - parent.y as i32;
-        self.draw(device, |surface, _, mask| {
-            surface.draw_pixmap(
-                x,
-                y,
-                pixmap.as_ref(),
-                &PixmapPaint::default(),
-                Transform::identity(),
-                mask,
-            );
+        // The mask of a clip of whole pixels is 255 inside and 0 outside:
+        // the blend inside the clip rectangle gives the same pixels.
+        let clip = self.clips.last().copied().map(|c| {
+            let whole = |v: f32| v.fract() == 0.0 && v.abs() < 1.0e6;
+            let (cx, cy) = (c.x - parent.x, c.y - parent.y);
+            let all = [cx, cy, c.width, c.height].into_iter().all(whole);
+            all.then_some((
+                cx as i32,
+                cy as i32,
+                (cx + c.width) as i32,
+                (cy + c.height) as i32,
+            ))
         });
+        self.draw(device, |surface, _, mask| {
+            let limit = match (mask, clip) {
+                (None, _) => Some(None),
+                (Some(_), Some(Some(rect))) => Some(Some(rect)),
+                (Some(_), _) => None,
+            };
+            match limit {
+                Some(limit) => composite::blend_over(surface, (x, y), &pixmap, limit),
+                None => surface.draw_pixmap(
+                    x,
+                    y,
+                    pixmap.as_ref(),
+                    &PixmapPaint::default(),
+                    Transform::identity(),
+                    mask,
+                ),
+            }
+        });
+    }
+}
+
+/// Applies the steps `ops` to the pixels of `pixmap`: with the result that
+/// the cache kept for these pixels and steps if it has one (see
+/// `filter_cache.rs`), else by `filter::apply`, which the cache may keep.
+/// `scratch` is true if the budget holds the buffer that the steps need.
+fn apply_cached(pixmap: &mut Pixmap, scratch: bool, ops: &[Op], cache: Option<&RasterCache>) {
+    let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
+    let filters = cache.map(RasterCache::filters);
+    // Only the steps that need the buffer (blurs, shadows) are worth a
+    // lookup: a color pass costs about as much.
+    let key = filters
+        .filter(|_| scratch)
+        .and_then(|f| f.key(ops, pixmap.data(), width, height));
+    if let (Some(f), Some(key)) = (filters, &key)
+        && let Some(output) = f.find(key)
+        && output.len() == pixmap.data().len()
+    {
+        pixmap.data_mut().copy_from_slice(&output);
+        return;
+    }
+    let mut buffer = vec![0_u8; if scratch { width * height * 4 } else { 0 }];
+    filter::apply(pixmap.data_mut(), &mut buffer, width, height, ops);
+    drop(buffer);
+    if let (Some(f), Some(key)) = (filters, key) {
+        f.keep(key, pixmap.data());
     }
 }
 

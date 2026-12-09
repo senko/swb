@@ -1,7 +1,7 @@
 //! Blend groups: the modes against Chromium, a blend group in an isolated
 //! group, the blend group of one image that draws without a layer
 //! (`blend_image_group`) and a layer of opacity 1 that composites by rows
-//! (`composite::source_over`). The last two are compared with the general
+//! (`composite::blend_over`). The last two are compared with the general
 //! path, pixel by pixel.
 
 use super::*;

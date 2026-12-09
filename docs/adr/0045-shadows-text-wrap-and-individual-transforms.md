@@ -131,3 +131,74 @@ runs; tests in `crates/automation/tests/videojs_static.rs`,
   float, a flex item, and a float beside the paragraph (the plan does not
   apply with floats; the result equals Chromium's). Bidi text was not
   measured.
+
+## Amendment (2026-12-09, M19 step 5b): a cache of filter results
+
+Box shadows are blur filter groups (above), and a page that animates
+elsewhere draws the same shadows again in every frame. Measured in the
+strategy game in play (release, Xvfb, 1280 x 900, 15.5 frames a second,
+render 52.8 ms): of the 52 ms of the page raster, the blur of the layers
+took 27.4 ms, the composite of the four shadow layers 8.4 ms (tiny-skia's
+blend, 3.8 ns for each pixel), the even-odd fill of the inner shadow's
+shape 3.0 ms; the allocation of the layers 0.1 ms.
+
+**The cache** (`crates/paint/src/raster/filter_cache.rs`, in the
+`RasterCache` of ADR 0044 section 19) keeps the result of the steps of a
+filter group (`filter::apply`) for the next raster. The level is the filter
+group, not the box shadow: the key is the steps, the size of the layer and a
+128-bit hash of the layer's pixels after the group's content is drawn into
+it. Every input of the result is in the pixels (the shape, the radii, the
+blur, the spread, the color, the device scale, the offset against the pixel
+grid, the visible area, the part of a raster of parts), so a hit gives the
+bytes that the steps give, with no list of inputs that can fall out of
+step. The hash is four lanes of multiply and rotate over 8-byte words with
+a 64-bit seed that is random for each cache, so a page cannot plan a
+collision (the multipliers are the fractional parts of the square roots of
+the primes 103 to 127: numbers with no structure, derived for swb);
+the hashes of the four layers of the game (about 2.5 Mpx together) take 0.4
+ms, the blurs 27.4 ms. A hit still draws the content (a fill) and allocates the layer,
+so the budgets of the raster are charged as without the cache and a page
+that runs out of a budget draws the same pixels.
+
+**Bounds.** The filter results have their own limit, 48 MiB and 128
+entries (the least recently used goes first), beside the 48 MiB of the
+other entries; a result larger than 24 MiB is not kept; layers of fewer
+than 4,096 pixels and groups of color steps only do not use the cache. A
+result is kept on the second miss of its key (the last 256 misses, two for
+each entry, are remembered by a fingerprint of the pixels and the steps;
+another raster thread does not keep it a second time), so a shadow that
+changes in every frame (an animated `box-shadow`, 10,000 boxes with
+different shadows) keeps nothing and costs the hash of its layer (about 1.5 %
+of the blur) and the key. `set_enabled(false)` and `clear()` act on the
+filter results too (the oracles that compare a raster with and without the
+cache). The counts are in `CacheStats` (`filter_*`) and the `--bench`
+output.
+
+**The composite** of a layer onto its surface (`raster/composite.rs`,
+`blend_over`) is done in integers instead of by the blend pipeline: for
+each channel `d' = min(255, s + (d * (255 - sa) + 127) / 255)`. The test
+`blend_equals_draw_pixmap` compares it with `draw_pixmap` for every source
+channel at every alpha over every backdrop channel (16.7 million
+combinations, also with colors above the alpha), and
+`blend_equals_draw_pixmap_in_a_clip` for places and clip rectangles of whole
+pixels (which stand for the mask of 0 and 255 that the clip makes). It
+replaces the draw of a filter group's layer inside a clip and the
+composite of a plain layer (the gather of `source_over` is gone). A clip
+that is not a rectangle of whole pixels still draws with the mask.
+
+**Numbers** (strategy game in play, `rts-hold`: Begin expedition, then 30 s
+without input; release, `gui-latency` frame log, the last 15 s):
+
+| | before | cache | cache and composite |
+|---|---|---|---|
+| frames a second | 15.5 | 26.9 | 28.8 |
+| interval median / p90 | 64.8 / 66.1 ms | 37.2 / 38.0 ms | 34.7 / 35.6 ms |
+| render median | 52.6 ms | 26.1 ms | 20.9 ms |
+
+The title with all chunks: 10.1 to 17.9 frames a second (render 87.2 to
+44.5 ms). `rts-play`: 13.8 to 27.2 frames a second, input to the end of the
+batch 106 to 54 ms (moves, median). Without any `box-shadow` the render is
+14.7 ms (the step 5 measure), so 6 ms of the shadows are left: the fill of
+the shadow shapes (3 ms; a cache by the items of the group would skip it,
+but must charge the path work of the budgets), the allocation and copy of
+the layers, the clip layers of the outer shadows and the hash.

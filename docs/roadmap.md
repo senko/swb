@@ -10413,6 +10413,44 @@ One `implementer` session and one review (no must-fix):
   are box shadows (the 70 px inset shadow of `#view::after` over the map,
   the top bar, the console), painted again in each frame. Step 5b.
 
+#### Step 5b results (2026-12-09; ADR 0045 amendment; `crates/paint/src/raster/filter_cache.rs`)
+
+One `implementer` session and one review (no correctness bug; the review
+fixes by the orchestrator):
+
+- Profile of the play frame (52 ms of page raster): the blur of the four
+  shadow layers 27.4 ms, their composite 8.4 ms, the fill of the inset
+  shadow's shape 3.0 ms, the layer allocation 0.1 ms.
+- A cache of filter results in the `RasterCache`: key = the steps, the
+  layer size and a 128-bit seeded hash of the layer's pixels before the
+  steps, so every input of the result is in the key and a hit gives the
+  same bytes. 48 MiB and 128 entries (LRU), no result above 24 MiB, kept
+  on the second miss of its key, no cache for layers under 4,096 pixels.
+  A shadow that changes in every frame costs the hash (about 1.5 % of the
+  blur) and keeps nothing.
+- The composite of plain layers and of filter layers inside whole-pixel
+  clip rectangles is an integer source-over (`composite::blend_over`),
+  equal to tiny-skia's `draw_pixmap` for all 16.7 million combinations of
+  a source channel, a source alpha and a backdrop channel (exhaustive
+  test).
+- Release, GUI on a private Xvfb, 1280 × 900: play 15.5 → 28.8 frames a
+  second (interval median 64.8 → 34.7 ms, render 52.6 → 20.9 ms); the
+  title with all chunks 10.1 → 17.9; `rts-play` input to the end of the
+  batch 106 → 54 ms (moves, median). The goal of about 35 frames a second
+  is not reached: about 6 ms of shadows are left (the fill of the shapes,
+  the layer allocation and copy, the hash). Chromium: 60.
+- `just snapshot` (402 files) and `compare` of all 14 fixtures are equal
+  before and after. New hostile cases (`raster_cache.py`): many distinct
+  shadows, an animated shadow, a moving shadow, a huge shadow (20,000 px
+  box, 400 px blur; 8.2 → 3.3 s).
+- Review fixes: the hash multipliers are now numbers derived for swb (the
+  first version used constants of a published hash without a credit); the
+  window of remembered misses is two for each entry (256, was 64, so a
+  page with 65 to 128 distinct shadows in each frame keeps them); a result
+  that another raster thread kept is not kept twice, and the copy of a
+  result is made outside the lock; a test that the layer size is in the
+  key.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -10539,6 +10577,18 @@ The game in the GUI (step 5):
   a seed in the URL would make it exact. The frame rate at scale 2 is
   not measured. The game's own selection by double click and Shift+click
   was not checked on a unit in the window.
+
+The shadow cache (step 5b):
+
+- A cache of whole shadow groups by their display items would skip the
+  fill of the shape (3 ms of the game's 21 ms render), the layer
+  allocation and the hash. It must charge the path work and the layer
+  budgets of the group as a raster without the cache does.
+- The other composites of tiny-skia's blend pipeline (a layer with
+  opacity, mask groups) could use an integer formula of the same kind,
+  each pinned by an exhaustive test.
+- A page with more than 128 distinct filter layers in each frame keeps
+  few of them (the LRU limit) and pays the hash of each layer.
 
 ## Backlog from M18
 
@@ -10737,7 +10787,7 @@ The game in the GUI (step 5):
   clock's ink is 1.0 % to 1.3 % above. When this is fixed, lower
   `INK_TOLERANCE` of `crates/engine/tests/smil.rs` (1.5 %) to about 1 %:
   now it leaves almost no margin above the bias.
-- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone (again in the full check of step 3a in main, and of M18 step 1 in main; passed alone 3 of 3). `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone; again in the full check of M18 step 3 in main (passed alone 3 of 3). Its sister test `osm_zagreb_matches_chromium_without_webgl` failed the same way (the two markers in the other order, and one sample pixel on a marker) in the full check of M18 step 6 in main and passed alone 3 of 3. `rts_game.rs` (M19 step 4a) retries a case that reached a script limit: one case did so once under load in the implementer's check. `race_frames.rs` (M18 step 6) failed 3 of 5 tests in the full check of M19 step 4b in main (the race never started: no frame asked for, `Game.screen.race` undefined) and passed alone 3 of 3. Four copies of the binary at once fail the same 3 tests in about 14 s, at 60113797, 0aabd506 and with step 4b alike: older than M19 step 4. The probable cause is the game's boot tasks of 1 to 5 s reaching the 5 s task limit, as in `race_game.rs` (not verified); a retry as in `race_game.rs`, or a longer time limit for the test's page, would close it.
+- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone (again in the full check of step 3a in main, and of M18 step 1 in main; passed alone 3 of 3). `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone; again in the full check of M18 step 3 in main (passed alone 3 of 3). Its sister test `osm_zagreb_matches_chromium_without_webgl` failed the same way (the two markers in the other order, and one sample pixel on a marker) in the full check of M18 step 6 in main and passed alone 3 of 3. `rts_game.rs` (M19 step 4a) retries a case that reached a script limit: one case did so once under load in the implementer's check. `race_frames.rs` (M18 step 6) failed 3 of 5 tests in the full check of M19 step 4b in main (the race never started: no frame asked for, `Game.screen.race` undefined) and passed alone 3 of 3. Four copies of the binary at once fail the same 3 tests in about 14 s, at 60113797, 0aabd506 and with step 4b alike: older than M19 step 4. The probable cause is the game's boot tasks of 1 to 5 s reaching the 5 s task limit, as in `race_game.rs` (not verified); a retry as in `race_game.rs`, or a longer time limit for the test's page, would close it. `swb-net` `media::tests::a_failed_resource_still_serves_its_cache` failed once (an assertion on the bytes, `crates/net/src/media/tests.rs:862`) in the implementer's full check of M19 step 5b, which does not change `swb-net`, and passed alone 3 of 3.
 - `layout` (M17 step 2, ADR 0050): SVG text departures, in the order of
   the likely need: the text API of `SVGTextContentElement`
   (`getComputedTextLength`, `getNumberOfChars`, `getStartPositionOfChar`,

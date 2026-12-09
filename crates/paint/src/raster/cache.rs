@@ -25,6 +25,7 @@ use swb_layout::svg::ClipPath;
 use swb_layout::{Matrix, Rect};
 use tiny_skia::{IntSize, Mask, Pixmap};
 
+use super::filter_cache::FilterCache;
 use super::{Rasterizer, Skipped};
 use crate::display_list::DisplayItem;
 
@@ -249,6 +250,16 @@ pub struct CacheStats {
     pub hits: u64,
     /// Lookups that found none.
     pub misses: u64,
+    /// The bytes of the filter results now (not in `bytes`).
+    pub filter_bytes: usize,
+    /// The most bytes of filter results at one time.
+    pub filter_peak_bytes: usize,
+    /// The filter results now.
+    pub filter_entries: usize,
+    /// Lookups of filter results that found one.
+    pub filter_hits: u64,
+    /// Lookups of filter results that found none.
+    pub filter_misses: u64,
 }
 
 /// Pixels of rasters kept for the next raster of the same document (or of
@@ -265,6 +276,9 @@ pub struct RasterCache {
     /// next one of the same size: its pixels outside the parts do not
     /// matter, so it need not be cleared.
     scratch: Mutex<Option<Pixmap>>,
+    /// The results of filters (`raster/filter_cache.rs`), with limits of
+    /// their own.
+    filters: FilterCache,
     limit: usize,
     max_entries: usize,
 }
@@ -283,6 +297,7 @@ impl RasterCache {
             state: Mutex::new(State::default()),
             enabled: std::sync::atomic::AtomicBool::new(true),
             scratch: Mutex::new(None),
+            filters: FilterCache::default(),
             limit,
             max_entries,
         }
@@ -310,6 +325,12 @@ impl RasterCache {
     pub fn set_enabled(&self, enabled: bool) {
         self.enabled
             .store(enabled, std::sync::atomic::Ordering::Relaxed);
+        self.filters.set_enabled(enabled);
+    }
+
+    /// The cache of filter results.
+    pub(super) fn filters(&self) -> &FilterCache {
+        &self.filters
     }
 
     fn is_enabled(&self) -> bool {
@@ -319,6 +340,7 @@ impl RasterCache {
     /// Drops every entry (a new viewport or scale: no entry can match).
     pub fn clear(&self) {
         *self.scratch.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.filters.clear();
         let mut state = self.lock();
         state.entries.clear();
         state.misses.clear();
@@ -330,7 +352,15 @@ impl RasterCache {
 
     /// The counts of the cache.
     pub fn stats(&self) -> CacheStats {
-        self.lock().stats
+        let filters = self.filters.stats();
+        CacheStats {
+            filter_bytes: filters.bytes,
+            filter_peak_bytes: filters.peak_bytes,
+            filter_entries: filters.entries,
+            filter_hits: filters.hits,
+            filter_misses: filters.misses,
+            ..self.lock().stats
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {

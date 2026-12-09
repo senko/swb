@@ -87,3 +87,77 @@ def cache_layer_content_changes_every_frame() -> Page:
         "@keyframes c{from{color:red}to{color:blue}}"
     )
     return Page(doc("<div id=a>" + "<p>changing text</p>" * 6 + "</div>", css))
+
+
+@case(
+    "10,000 boxes with different box-shadows (M19 step 5b): each blur is another filter "
+    "result, so the cache of filter results keeps the last ones within its limits (128 "
+    "entries, 48 MiB) and misses on the others",
+    time_limit_s=30,
+    rss_limit_mib=1536,
+    swb_args=BENCH,
+    expect_log=CACHE,
+)
+def cache_many_distinct_shadows() -> Page:
+    css = "b{display:inline-block;width:34px;height:26px;margin:14px;background:#cde}"
+    boxes = "".join(
+        f"<b style='box-shadow:{i % 7}px {i % 5}px {8 + i % 31 + i % 3 * 0.37}px "
+        f"{i % 4}px rgba(0,0,{i % 256},.5)'></b>"
+        for i in range(10_000)
+    )
+    return Page(doc(boxes, css))
+
+
+@case(
+    "A box whose box-shadow blur changes in every frame (M19 step 5b): the filter result "
+    "misses in every frame, so it is not kept; the frames cost a hash of the layer more "
+    "than without the cache",
+    time_limit_s=30,
+    rss_limit_mib=1536,
+    swb_args=BENCH,
+    expect_log=CACHE,
+)
+def cache_animated_shadow() -> Page:
+    css = (
+        "#a{width:300px;height:200px;margin:80px;background:#eee;"
+        "animation:s 1.5s linear infinite alternate}"
+        "@keyframes s{from{box-shadow:0 0 4px 0 #000, inset 0 0 6px #00f}"
+        "to{box-shadow:0 20px 70px 10px #c00, inset 0 0 90px #0a0}}"
+    )
+    return Page(doc("<div id=a></div>", css))
+
+
+@case(
+    "A box with large shadows that moves by a fraction of a pixel in every frame (M19 "
+    "step 5b): the shadow's pixels differ with the offset against the pixel grid, so "
+    "each frame is another filter result",
+    time_limit_s=30,
+    rss_limit_mib=1536,
+    swb_args=BENCH,
+    expect_log=CACHE,
+)
+def cache_moving_shadow() -> Page:
+    css = (
+        "#a{width:500px;height:300px;margin:60px;background:#eee;"
+        "box-shadow:0 10px 60px rgba(0,0,0,.6), inset 0 0 70px #036;"
+        "animation:m 2s linear infinite alternate}"
+        "@keyframes m{from{margin-left:60px;margin-top:60px}"
+        "to{margin-left:60.9px;margin-top:62.3px}}"
+    )
+    return Page(doc("<div id=a></div>", css))
+
+
+@case(
+    "A box of 20,000 x 20,000 px with a 400 px box-shadow and an inset one (M19 step 5b): "
+    "the layers are larger than a result that the cache keeps (24 MiB), so nothing is kept",
+    time_limit_s=30,
+    rss_limit_mib=2048,
+    swb_args=BENCH,
+    expect_log=CACHE,
+)
+def cache_huge_shadow() -> Page:
+    css = (
+        "#a{width:20000px;height:20000px;background:#eee;"
+        "box-shadow:0 0 400px 50px rgba(0,0,0,.5), inset 0 0 400px #036}"
+    )
+    return Page(doc("<div id=a></div>", css))

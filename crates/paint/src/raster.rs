@@ -89,6 +89,7 @@ mod composite;
 mod composited;
 mod coverage;
 mod cull;
+mod filter_cache;
 mod filter_layer;
 mod frame;
 mod geometry;
@@ -952,7 +953,7 @@ impl Rasterizer<'_> {
             else {
                 return;
             };
-            self.pop_filter(layer, *filter);
+            self.pop_filter(layer, *filter, images.raster_cache());
             return;
         }
         let Some(mut pixmap) = layer.pixmap else {
@@ -1018,7 +1019,8 @@ impl Rasterizer<'_> {
         if let Some(mut surface) = self.surface_mut() {
             let plain = blend_mode == tiny_skia::BlendMode::SourceOver
                 && layer.opacity.to_bits() == 1.0f32.to_bits();
-            if plain && composite::source_over(&mut surface, (x, y), &pixmap) {
+            if plain {
+                composite::blend_over(&mut surface, (x, y), &pixmap, None);
                 return;
             }
             surface.draw_pixmap(x, y, pixmap.as_ref(), &paint, Transform::identity(), None);

@@ -1,106 +1,95 @@
-//! The composite of a group's layer onto its surface with source-over and
-//! opacity 1 (CSS Compositing and Blending 1 §5.1, "source over"), the common
-//! way that a layer ends.
+//! The composite of a layer onto its surface with source-over and opacity 1
+//! (CSS Compositing and Blending 1 §5.1, "source over"), the common way that
+//! a group's layer ends, and the way that a filter group's result is drawn.
 //!
-//! A pixel with alpha 255 replaces the surface's pixel, and a pixel with
-//! alpha 0 leaves it: both are exact for premultiplied source-over. Only
-//! the pixels between are blended, by tiny-skia: gathered into one row with
-//! the surface's pixels under them, blended in one draw, and put back (the
-//! blend is the same for each pixel, so the result equals a draw of the
-//! whole layer). A layer that is mostly opaque or empty (the isolating
-//! layer of a stacking context with a blended box, the tiles of a map, a
-//! clip's layer of text over a box) then costs one pass over its bytes
-//! instead of a blend pipeline run over every pixel.
+//! The blend is done in integers, row by row, instead of by the blend
+//! pipeline of tiny-skia, which costs about 4 ns for each pixel. It gives
+//! the same bytes: for each channel `d' = min(255, s + round(d * (255 - sa) /
+//! 255))` with the rounding `(v + 127) / 255` (measured; the test
+//! `blend_equals_draw_pixmap` compares every combination of a source
+//! channel, a source alpha and a backdrop channel with `draw_pixmap`). A
+//! pixel with alpha 255 replaces the surface's pixel and a pixel of 0 leaves
+//! it (both are the formula's results, and need no multiplication). A layer
+//! that is mostly opaque or empty (the isolating layer of a stacking
+//! context with a blended box, the tiles of a map, a clip's layer of text
+//! over a box) costs one pass over its bytes; one of blurred pixels
+//! (a shadow) about 1 ns for each pixel.
 
-use tiny_skia::{Pixmap, PixmapMut, PixmapPaint, Transform};
+use tiny_skia::{Pixmap, PixmapMut};
 
 /// Draws `src` over `dst` with its top-left pixel at `at`, with source-over
-/// and opacity 1, and no mask. Returns false, with `dst` changed only
-/// where `src` is opaque (the same pixels that a full draw gives), if the
-/// layer lies outside `dst`, or more than half of its pixels (or more than
-/// 1 Mi pixels) are translucent: the caller then draws the whole layer
-/// (one blend of every pixel costs less then than gathering them).
-pub(super) fn source_over(dst: &mut PixmapMut<'_>, at: (i32, i32), src: &Pixmap) -> bool {
-    let (sw, sh) = (src.width() as usize, src.height() as usize);
-    let dw = dst.width() as usize;
-    let (Ok(x), Ok(y)) = (usize::try_from(at.0), usize::try_from(at.1)) else {
-        return false;
-    };
-    if x + sw > dw || y + sh > dst.height() as usize {
-        return false;
-    }
-    // At most half of the pixels, and at most 1 Mi of them, so the gathered
-    // copy stays small for any layer.
-    let max_translucent = (sw * sh / 2).min(1 << 20);
-    // The translucent pixels: their index in `src` and in `dst`.
-    let mut places: Vec<(usize, usize)> = Vec::new();
-    let src_pixels = src.data().as_chunks::<4>().0;
-    let dst_data = dst.data_mut();
-    for row in 0..sh {
-        let at_row = (y + row) * dw + x;
-        let (Some(line), Some(out)) = (
-            src_pixels.get(row * sw..(row + 1) * sw),
-            dst_data.get_mut(at_row * 4..(at_row + sw) * 4),
-        ) else {
-            return false;
-        };
-        copy_opaque_row(line, out.as_chunks_mut::<4>().0, |column| {
-            places.push((row * sw + column, at_row + column));
-        });
-        if places.len() > max_translucent {
-            return false;
-        }
-    }
-    blend_gathered(src_pixels, dst_data, &places);
-    true
-}
-
-/// Copies the opaque pixels of a row of a layer (`line`) over `out`, and
-/// calls `translucent` with the column of each translucent pixel.
-fn copy_opaque_row(line: &[[u8; 4]], out: &mut [[u8; 4]], mut translucent: impl FnMut(usize)) {
-    for (column, (s, d)) in line.iter().zip(out.iter_mut()).enumerate() {
-        match s[3] {
-            255 => *d = *s,
-            0 => {}
-            _ => translucent(column),
-        }
-    }
-}
-
-/// Blends the pixels of `src` at `places` (index in `src`, index in `dst`)
-/// over those of `dst`, in one draw of a row of them.
-fn blend_gathered(src: &[[u8; 4]], dst: &mut [u8], places: &[(usize, usize)]) {
-    let Ok(count) = u32::try_from(places.len()) else {
-        return;
-    };
-    let (Some(mut over), Some(mut under)) = (Pixmap::new(count, 1), Pixmap::new(count, 1)) else {
-        return;
-    };
-    let dst = dst.as_chunks_mut::<4>().0;
-    for ((o, u), &(from, to)) in over
-        .data_mut()
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(under.data_mut().as_chunks_mut::<4>().0.iter_mut())
-        .zip(places)
-    {
-        if let (Some(s), Some(d)) = (src.get(from), dst.get(to)) {
-            *o = *s;
-            *u = *d;
-        }
-    }
-    under.draw_pixmap(
-        0,
-        0,
-        over.as_ref(),
-        &PixmapPaint::default(),
-        Transform::identity(),
-        None,
+/// and opacity 1, inside `limit` (`x0, y0, x1, y1` in px of `dst`; the clip
+/// rectangle of whole pixels, which a mask of 0 and 255 stands for): the
+/// pixels that `PixmapMut::draw_pixmap` gives with such a mask (or without
+/// one), bit for bit, for any pixels, also when the color of a pixel
+/// exceeds its alpha.
+pub(super) fn blend_over(
+    dst: &mut PixmapMut<'_>,
+    at: (i32, i32),
+    src: &Pixmap,
+    limit: Option<(i32, i32, i32, i32)>,
+) {
+    let (sw, sh) = (i64::from(src.width()), i64::from(src.height()));
+    let (dw, dh) = (i64::from(dst.width()), i64::from(dst.height()));
+    let (mut x0, mut y0) = (i64::from(at.0).max(0), i64::from(at.1).max(0));
+    let (mut x1, mut y1) = (
+        (i64::from(at.0) + sw).min(dw),
+        (i64::from(at.1) + sh).min(dh),
     );
-    for (u, &(_, to)) in under.data().as_chunks::<4>().0.iter().zip(places) {
-        if let Some(d) = dst.get_mut(to) {
-            *d = *u;
+    if let Some((lx0, ly0, lx1, ly1)) = limit {
+        x0 = x0.max(i64::from(lx0));
+        y0 = y0.max(i64::from(ly0));
+        x1 = x1.min(i64::from(lx1));
+        y1 = y1.min(i64::from(ly1));
+    }
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
+    let (Ok(sx), Ok(sy), Ok(width), Ok(rows)) = (
+        usize::try_from(x0 - i64::from(at.0)),
+        usize::try_from(y0 - i64::from(at.1)),
+        usize::try_from(x1 - x0),
+        usize::try_from(y1 - y0),
+    ) else {
+        return;
+    };
+    let (Ok(src_width), Ok(dst_width), Ok(dx), Ok(dy)) = (
+        usize::try_from(sw),
+        usize::try_from(dw),
+        usize::try_from(x0),
+        usize::try_from(y0),
+    ) else {
+        return;
+    };
+    let src_pixels = src.data().as_chunks::<4>().0;
+    let dst_pixels = dst.data_mut().as_chunks_mut::<4>().0;
+    for row in 0..rows {
+        let from = (sy + row) * src_width + sx;
+        let to = (dy + row) * dst_width + dx;
+        if let (Some(line), Some(out)) = (
+            src_pixels.get(from..from + width),
+            dst_pixels.get_mut(to..to + width),
+        ) {
+            blend_row(line, out);
+        }
+    }
+}
+
+/// Source-over of a row of premultiplied pixels (see [`blend_over`]).
+fn blend_row(line: &[[u8; 4]], out: &mut [[u8; 4]]) {
+    for (s, d) in line.iter().zip(out.iter_mut()) {
+        match *s {
+            // Transparent: `round(d * 255 / 255) = d`.
+            [0, 0, 0, 0] => {}
+            // Opaque: `round(d * 0 / 255) = 0`.
+            [_, _, _, 255] => *d = *s,
+            _ => {
+                let rest = u16::from(255 - s[3]);
+                for (d, s) in d.iter_mut().zip(s) {
+                    let kept = (u16::from(*d) * rest + 127) / 255;
+                    *d = u8::try_from((u16::from(*s) + kept).min(255)).unwrap_or(255);
+                }
+            }
         }
     }
 }
@@ -108,6 +97,7 @@ fn blend_gathered(src: &[[u8; 4]], dst: &mut [u8], places: &[(usize, usize)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tiny_skia::{PixmapPaint, Transform};
 
     /// A deterministic pixmap whose pixels are opaque, empty or translucent
     /// by `translucent_per_256` out of 256 (premultiplied).
@@ -135,70 +125,102 @@ mod tests {
         pixmap
     }
 
-    fn reference(dst: &mut Pixmap, at: (i32, i32), src: &Pixmap) {
-        dst.draw_pixmap(
-            at.0,
-            at.1,
-            src.as_ref(),
-            &PixmapPaint::default(),
-            Transform::identity(),
+    /// `blend_over` is the blend of tiny-skia's `draw_pixmap`: every source
+    /// channel (also above its alpha) over every backdrop channel at every
+    /// alpha, with an opaque backdrop and with a backdrop whose alpha is its
+    /// channel. This test pins the formula to the pinned version of
+    /// tiny-skia.
+    #[test]
+    fn blend_equals_draw_pixmap() {
+        let rows = 256 * 256;
+        for opaque_backdrop in [true, false] {
+            // Row `r`: source alpha `r / 256`, backdrop channel `r % 256`;
+            // column `c`: source channel `c`.
+            let mut src = Pixmap::new(256, rows).unwrap();
+            let mut dst = Pixmap::new(256, rows).unwrap();
+            let (s_rows, _) = src.data_mut().as_chunks_mut::<{ 256 * 4 }>();
+            let (d_rows, _) = dst.data_mut().as_chunks_mut::<{ 256 * 4 }>();
+            for (r, (s_row, d_row)) in s_rows.iter_mut().zip(d_rows.iter_mut()).enumerate() {
+                let (alpha, backdrop) = ((r / 256) as u8, (r % 256) as u8);
+                let (s_row, _) = s_row.as_chunks_mut::<4>();
+                let (d_row, _) = d_row.as_chunks_mut::<4>();
+                for (c, (s, d)) in s_row.iter_mut().zip(d_row.iter_mut()).enumerate() {
+                    // The three channels differ, to see mixed lanes.
+                    let c = c as u8;
+                    *s = [c, c.wrapping_mul(3), 255 - c, alpha];
+                    let da = if opaque_backdrop { 255 } else { backdrop };
+                    *d = [backdrop, backdrop.wrapping_add(c), c, da];
+                }
+            }
+            let mut want = dst.clone();
+            want.draw_pixmap(
+                0,
+                0,
+                src.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                None,
+            );
+            let mut got = dst;
+            blend_over(&mut got.as_mut(), (0, 0), &src, None);
+            assert!(
+                got.data() == want.data(),
+                "opaque backdrop {opaque_backdrop}"
+            );
+        }
+    }
+
+    /// At any place, with the clip of a mask (a rectangle of whole
+    /// pixels) or without.
+    #[test]
+    fn blend_equals_draw_pixmap_in_a_clip() {
+        use swb_layout::Rect;
+        let surface = Rect::new(0.0, 0.0, 70.0, 50.0);
+        let backdrop = noise(70, 50, 21, 0);
+        let clips = [
             None,
-        );
-    }
-
-    #[test]
-    fn rows_equal_a_full_draw() {
-        for (seed, translucent) in [(1, 0), (2, 6), (3, 40), (4, 120), (5, 255)] {
-            let src = noise(37, 23, seed, translucent);
-            let backdrop = noise(60, 50, seed + 100, 0);
-            let mut want = backdrop.clone();
-            reference(&mut want, (9, 11), &src);
-            let mut got = backdrop;
-            let mut view = got.as_mut();
-            if !source_over(&mut view, (9, 11), &src) {
-                reference(&mut got, (9, 11), &src);
+            Some(Rect::new(0.0, 0.0, 70.0, 50.0)),
+            Some(Rect::new(10.0, 5.0, 30.0, 20.0)),
+            Some(Rect::new(40.0, 30.0, 100.0, 100.0)),
+            Some(Rect::new(-20.0, -20.0, 5.0, 5.0)),
+            Some(Rect::new(12.0, 8.0, 0.0, 10.0)),
+        ];
+        let places = [
+            (0, 0),
+            (-10, -7),
+            (30, 25),
+            (60, 40),
+            (-60, 3),
+            (5, 80),
+            (20, -40),
+        ];
+        for (n, (seed, translucent)) in [(1, 0), (2, 40), (3, 255), (4, 120)]
+            .into_iter()
+            .enumerate()
+        {
+            let src = noise(45, 33, seed, translucent);
+            for at in places {
+                for clip in clips {
+                    let mask = clip.and_then(|c| super::super::geometry::clip_mask(c, surface));
+                    let mut want = backdrop.clone();
+                    want.draw_pixmap(
+                        at.0,
+                        at.1,
+                        src.as_ref(),
+                        &PixmapPaint::default(),
+                        Transform::identity(),
+                        mask.as_ref(),
+                    );
+                    let mut got = backdrop.clone();
+                    let limit =
+                        clip.map(|c| (c.x as i32, c.y as i32, c.right() as i32, c.bottom() as i32));
+                    blend_over(&mut got.as_mut(), at, &src, limit);
+                    assert!(
+                        got.data() == want.data(),
+                        "case {n} at {at:?} clip {clip:?}"
+                    );
+                }
             }
-            assert_eq!(got.data(), want.data(), "seed {seed}");
         }
-    }
-
-    #[test]
-    fn a_layer_with_many_runs_is_blended_in_one_draw() {
-        // Every other pixel translucent: text over a transparent layer.
-        let mut src = noise(40, 8, 7, 0);
-        for (i, px) in src.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            if i % 2 == 0 {
-                px.copy_from_slice(&[40, 40, 40, 128]);
-            }
-        }
-        let backdrop = noise(40, 8, 9, 0);
-        let mut got = backdrop.clone();
-        assert!(source_over(&mut got.as_mut(), (0, 0), &src));
-        let mut want = backdrop;
-        reference(&mut want, (0, 0), &src);
-        assert_eq!(got.data(), want.data());
-    }
-
-    #[test]
-    fn a_mostly_translucent_layer_falls_back_to_a_full_draw() {
-        // One run per row (under the run cap), but every pixel translucent.
-        let mut src = Pixmap::new(40, 8).unwrap();
-        src.fill(tiny_skia::Color::from_rgba8(80, 120, 160, 128));
-        let backdrop = noise(40, 8, 11, 0);
-        let mut got = backdrop.clone();
-        assert!(!source_over(&mut got.as_mut(), (0, 0), &src));
-        reference(&mut got, (0, 0), &src);
-        let mut want = backdrop;
-        reference(&mut want, (0, 0), &src);
-        assert_eq!(got.data(), want.data());
-    }
-
-    #[test]
-    fn a_layer_outside_the_surface_is_left_to_the_caller() {
-        let src = noise(10, 10, 5, 0);
-        let mut dst = Pixmap::new(12, 12).unwrap();
-        assert!(!source_over(&mut dst.as_mut(), (5, 0), &src));
-        assert!(!source_over(&mut dst.as_mut(), (-1, 0), &src));
-        assert!(dst.data().iter().all(|&b| b == 0));
     }
 }

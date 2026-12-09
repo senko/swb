@@ -319,3 +319,241 @@ fn a_layer_made_after_an_earlier_skip_is_not_kept() {
         "a later raster draws the whole content"
     );
 }
+
+// ----- The cache of filter results (`raster/filter_cache.rs`) -----
+
+/// A box at `(x, y)` of 36 x 30 with the shadows `shadows`, as the display
+/// list builder makes the items: the outer shadows, a background, the inner
+/// ones.
+fn shadow_items(
+    x: f32,
+    y: f32,
+    radius: f32,
+    shadows: &[swb_style::BoxShadow],
+    opaque: bool,
+) -> Vec<DisplayItem> {
+    let rect = Rect::new(x, y, 36.0, 30.0);
+    let radii = [(radius, radius); 4];
+    let mut items = crate::box_shadow::outer(shadows, Rgba::BLACK, rect, radii, opaque, None);
+    items.push(DisplayItem::Rect {
+        rect,
+        radii,
+        color: Rgba::rgb(240, 240, 200),
+    });
+    items.extend(crate::box_shadow::inner(shadows, Rgba::BLACK, rect, radii));
+    crate::group_bounds::finish_groups(&mut items);
+    items
+}
+
+fn shadow(
+    color: Rgba,
+    (x, y): (f32, f32),
+    blur: f32,
+    spread: f32,
+    inset: bool,
+) -> swb_style::BoxShadow {
+    swb_style::BoxShadow {
+        color: swb_style::Color::Rgba(color),
+        x,
+        y,
+        blur,
+        spread,
+        inset,
+    }
+}
+
+/// A box position, a radius, shadows, and whether the box is opaque.
+type ShadowCase = (f32, f32, f32, Vec<swb_style::BoxShadow>, bool);
+
+/// Shadows that differ in the shape, the blur, the spread, the offsets
+/// and whether they are inner.
+fn shadow_cases() -> Vec<ShadowCase> {
+    let black = Rgba::new(0, 0, 0, 160);
+    let blue = Rgba::new(20, 40, 200, 255);
+    vec![
+        (
+            30.0,
+            30.0,
+            0.0,
+            vec![shadow(black, (0.0, 4.0), 12.0, 0.0, false)],
+            false,
+        ),
+        (
+            30.25,
+            30.75,
+            6.0,
+            vec![shadow(black, (2.0, 3.0), 10.0, 2.0, false)],
+            true,
+        ),
+        (
+            30.5,
+            30.5,
+            8.0,
+            vec![shadow(black, (0.0, 0.0), 14.0, -2.0, false)],
+            false,
+        ),
+        (
+            31.0,
+            30.0,
+            6.0,
+            vec![shadow(blue, (0.0, 0.0), 16.0, 0.0, true)],
+            false,
+        ),
+        (
+            30.3,
+            30.6,
+            4.0,
+            vec![shadow(blue, (3.0, -2.0), 12.0, 3.0, true)],
+            false,
+        ),
+        (
+            30.0,
+            30.0,
+            5.0,
+            vec![
+                shadow(black, (0.0, 5.0), 14.0, 0.0, false),
+                shadow(blue, (0.0, 0.0), 12.0, 0.0, true),
+            ],
+            false,
+        ),
+    ]
+}
+
+#[test]
+fn a_kept_shadow_gives_the_pixels_of_a_raster_without_the_cache() {
+    for scale in [1.0, 2.0] {
+        for (n, (x, y, radius, shadows, opaque)) in shadow_cases().into_iter().enumerate() {
+            let items = || shadow_items(x, y, radius, &shadows, opaque);
+            let without = draw(items(), scale, &NoImages, None);
+            let cached = Cached::default();
+            for round in 0..4 {
+                let frame = draw(items(), scale, &cached, None);
+                assert!(
+                    frame.data() == without.data(),
+                    "case {n} scale {scale} round {round}"
+                );
+            }
+            let stats = cached.0.stats();
+            assert!(stats.filter_hits > 0, "case {n}: {stats:?}");
+            assert!(stats.filter_bytes > 0 && stats.filter_entries > 0);
+        }
+    }
+}
+
+#[test]
+fn a_shadow_that_moves_or_changes_between_frames_is_drawn_as_without_the_cache() {
+    let cached = Cached::default();
+    for frame in 0..24 {
+        let f = frame as f32;
+        // Frames repeat the one before, or change the offset, the color
+        // or the blur.
+        let (dx, alpha, blur) = match frame % 6 {
+            0 | 1 => (0.0, 200, 12.0),
+            2 | 3 => (0.5 * f.min(3.0), 120, 12.0),
+            _ => (0.25, 200, 12.0 + f * 0.1),
+        };
+        let list = [shadow(
+            Rgba::new(0, 0, 0, alpha),
+            (dx, 4.0),
+            blur,
+            0.0,
+            false,
+        )];
+        let items = || shadow_items(30.0 + dx, 30.0, 4.0, &list, false);
+        for scale in [1.0, 1.5] {
+            let got = draw(items(), scale, &cached, None);
+            let want = draw(items(), scale, &NoImages, None);
+            assert!(got.data() == want.data(), "frame {frame} scale {scale}");
+        }
+    }
+    assert!(cached.0.stats().filter_hits > 0);
+}
+
+#[test]
+fn a_kept_shadow_in_a_raster_of_parts_gives_the_pixels_of_a_full_raster() {
+    let parts = [
+        PixelRect::from_edges(10, 10, 55, 40),
+        PixelRect::from_edges(40, 50, 90, 95),
+    ];
+    for (n, (x, y, radius, shadows, opaque)) in shadow_cases().into_iter().enumerate() {
+        let items = || shadow_items(x, y, radius, &shadows, opaque);
+        let without = draw(items(), 1.0, &NoImages, None);
+        let cached = Cached::default();
+        // A full raster and a raster of parts, in turn: each is kept by
+        // its own pixels.
+        for round in 0..6 {
+            if round % 2 == 1 {
+                let full = draw(items(), 1.0, &cached, None);
+                assert!(full.data() == without.data(), "case {n} round {round}");
+                continue;
+            }
+            let region = draw(items(), 1.0, &cached, Some(&parts));
+            for part in parts {
+                for py in part.y..part.bottom() {
+                    for px in part.x..part.right() {
+                        assert_eq!(
+                            region.pixel(px, py),
+                            without.pixel(px, py),
+                            "case {n} round {round} ({px}, {py})"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(cached.0.stats().filter_hits > 0, "case {n}");
+    }
+}
+
+#[test]
+fn the_filter_cache_stays_within_its_limits() {
+    let cached = Cached::default();
+    // 300 boxes with different blurs: each is drawn twice, so that its
+    // result is kept; the cache holds at most its entries.
+    for n in 0..300 {
+        let list = [shadow(
+            Rgba::BLACK,
+            (0.0, 2.0),
+            8.0 + n as f32 * 0.01,
+            0.0,
+            false,
+        )];
+        for _ in 0..2 {
+            draw(
+                shadow_items(30.0, 30.0, 4.0, &list, false),
+                1.0,
+                &cached,
+                None,
+            );
+        }
+    }
+    let stats = cached.0.stats();
+    assert!(stats.filter_entries <= 128, "{stats:?}");
+    assert!(stats.filter_bytes <= 48 * 1024 * 1024, "{stats:?}");
+}
+
+/// Shadows that change in every frame keep nothing.
+#[test]
+fn a_shadow_that_changes_in_every_frame_keeps_nothing() {
+    let cached = Cached::default();
+    for n in 0..20 {
+        let list = [shadow(
+            Rgba::BLACK,
+            (0.0, 2.0),
+            8.0 + n as f32 * 0.5,
+            0.0,
+            false,
+        )];
+        draw(
+            shadow_items(30.0, 30.0, 4.0, &list, false),
+            1.0,
+            &cached,
+            None,
+        );
+    }
+    let stats = cached.0.stats();
+    assert_eq!(
+        (stats.filter_hits, stats.filter_entries),
+        (0, 0),
+        "{stats:?}"
+    );
+}

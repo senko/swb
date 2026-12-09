@@ -4,6 +4,22 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-09: M19 step 5b, a cache of filter results
+
+- The raster keeps the result of a filter group (the blur of a box
+  shadow) and reuses it while the layer's pixels and the steps are the
+  same. The key includes a hash of the pixels, so the output is the same
+  byte for byte. Limits: 48 MiB and 128 entries.
+- The composite of layers is an integer blend, equal to tiny-skia's for
+  every input (exhaustive test).
+- The game in play: 15.5 → 28.8 frames a second; the title 10.1 → 17.9.
+  Snapshots and `compare` scores unchanged. About 6 ms of shadow work
+  per frame is left (the fill of the shapes, the layers).
+- Learned: the review found hash constants that came from a published
+  hash without a credit; they are now numbers derived for swb. Check the
+  provenance of "magic" constants in reviews.
+- Next: step 6, the exit test.
+
 ## 2026-12-09: M19 step 5, the strategy game in the GUI
 
 - The middle and right mouse buttons reach the page; F5 and Ctrl+R give

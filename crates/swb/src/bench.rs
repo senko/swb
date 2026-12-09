@@ -255,6 +255,13 @@ fn interaction(page: &mut Page, pixmap: &mut Pixmap, runs: usize) -> serde_json:
             "entries": cache.entries,
             "hits": cache.hits,
             "misses": cache.misses,
+            // The results of filter groups, which have a limit of their own
+            // (ADR 0045, amendment of 2026-12-09).
+            "filter_peak_bytes": cache.filter_peak_bytes,
+            "filter_bytes": cache.filter_bytes,
+            "filter_entries": cache.filter_entries,
+            "filter_hits": cache.filter_hits,
+            "filter_misses": cache.filter_misses,
         },
     })
 }

@@ -172,7 +172,10 @@ sample shows the keys; the numbers of `animation`, `render` and
 - Raster cache (since M13 feature 4c, ADR 0044 section 19): `raster_cache`
   has the counts of the document's raster cache after the stages:
   `peak_bytes` (the most bytes it held), `bytes`, `entries`, `hits` and
-  `misses`.
+  `misses`. Since M19 step 5b the results of filter groups (the blurs of box
+  shadows; ADR 0045, amendment of 2026-12-09) have their own counts in the
+  same object: `filter_peak_bytes`, `filter_bytes`, `filter_entries`,
+  `filter_hits` and `filter_misses`.
 
 The stages work with JavaScript on: `--js --virtual-time` (and the
 fixture's `--now` and `--settle-ms`) as for the other JS tools. `swbtools
