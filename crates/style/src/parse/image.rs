@@ -150,16 +150,17 @@ pub(crate) fn parse_image(
     p.try_parse(|p| {
         let (name, mut args) = p.expect_function()?;
         let lower = name.to_ascii_lowercase();
+        let repeating = lower.contains("repeating");
         match lower.as_str() {
             "linear-gradient" | "repeating-linear-gradient" => args
-                .parse_entirely(|a| parse_linear_gradient(a, lower.starts_with("repeating"), false))
+                .parse_entirely(|a| parse_linear_gradient(a, repeating, false))
                 .map(|g| Some(SpecifiedImage::LinearGradient(Box::new(g)))),
             "-webkit-linear-gradient" | "-webkit-repeating-linear-gradient" => args
-                .parse_entirely(|a| parse_linear_gradient(a, lower.contains("repeating"), true))
+                .parse_entirely(|a| parse_linear_gradient(a, repeating, true))
                 .map(|g| Some(SpecifiedImage::LinearGradient(Box::new(g)))),
             "image-set" | "-webkit-image-set" => parse_image_set(&mut args, cx),
             "radial-gradient" | "repeating-radial-gradient" => args
-                .parse_entirely(|a| parse_radial_gradient(a, lower.starts_with("repeating")))
+                .parse_entirely(|a| parse_radial_gradient(a, repeating))
                 .map(|g| Some(SpecifiedImage::RadialGradient(Box::new(g)))),
             "conic-gradient"
             | "repeating-conic-gradient"

@@ -55,13 +55,28 @@ impl DocumentState {
     /// forced). False if there is no layout: the style sheets have not
     /// arrived, or the state is not lent to a task.
     pub(crate) fn script_layout_flush(&mut self) -> bool {
-        self.process_changes();
+        let (ran, laid_out) = self.flush_layout();
         // The focus fixup rule follows a layout that a script read (a flush with the
         // fonts of a task: the page's own flushes, for a click, are not the script's).
-        if self.with_lent_fonts(DocumentState::query_layout).is_some() {
+        if ran {
             self.script_layout = true;
         }
-        self.fragments.is_some()
+        laid_out
+    }
+
+    /// The flush of [`DocumentState::script_layout_flush`] without noting a
+    /// layout read of the script: the focus fixup task's own check of the
+    /// layout must not arm another fixup check at the end of the task.
+    pub(crate) fn unnoted_layout_flush(&mut self) -> bool {
+        self.flush_layout().1
+    }
+
+    /// Processes the changes and runs the layout with the task's fonts.
+    /// Returns whether it ran, and whether there is a layout.
+    fn flush_layout(&mut self) -> (bool, bool) {
+        self.process_changes();
+        let ran = self.with_lent_fonts(DocumentState::query_layout).is_some();
+        (ran, self.fragments.is_some())
     }
 
     /// The computed style of `node` or of its pseudo-element `pseudo`, for

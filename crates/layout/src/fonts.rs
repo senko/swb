@@ -53,16 +53,32 @@ fn generic(g: GenericFamily) -> swb_text::GenericFamily {
 /// Builds a font query for a style. `families` must come from
 /// [`family_names`] for the same style.
 pub(crate) fn query<'a>(style: &'a ComputedStyle, families: &'a [FamilyName<'a>]) -> FontQuery<'a> {
+    query_for(
+        families,
+        style.font_weight,
+        style.font_style,
+        style.font_stretch,
+        &style.font_variation_settings,
+    )
+}
+
+fn query_for<'a>(
+    families: &'a [FamilyName<'a>],
+    weight: f32,
+    style: swb_style::FontStyle,
+    stretch: f32,
+    variations: &'a [([u8; 4], f32)],
+) -> FontQuery<'a> {
     FontQuery {
         families,
-        weight: style.font_weight,
-        style: match style.font_style {
+        weight,
+        style: match style {
             swb_style::FontStyle::Normal => TextFontStyle::Normal,
             swb_style::FontStyle::Italic => TextFontStyle::Italic,
             swb_style::FontStyle::Oblique => TextFontStyle::Oblique,
         },
-        stretch: style.font_stretch,
-        variations: &style.font_variation_settings,
+        stretch,
+        variations,
         language: None,
     }
 }
@@ -73,18 +89,7 @@ pub(crate) fn query<'a>(style: &'a ComputedStyle, families: &'a [FamilyName<'a>]
 /// loaded is not available.
 pub fn font_unit_ratios(fonts: &mut FontContext, key: &FontUnitKey) -> FontUnitRatios {
     let families = family_names(&key.families);
-    let query = FontQuery {
-        families: &families,
-        weight: key.weight,
-        style: match key.style {
-            swb_style::FontStyle::Normal => TextFontStyle::Normal,
-            swb_style::FontStyle::Italic => TextFontStyle::Italic,
-            swb_style::FontStyle::Oblique => TextFontStyle::Oblique,
-        },
-        stretch: key.stretch,
-        variations: &[],
-        language: None,
-    };
+    let query = query_for(&families, key.weight, key.style, key.stretch, &[]);
     let ratios = fonts.unit_ratios(&query);
     FontUnitRatios {
         ex: ratios.ex,

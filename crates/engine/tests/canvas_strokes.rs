@@ -36,10 +36,9 @@ use std::time::Duration;
 
 use serde_json::Value;
 use swb_engine::{ClockMode, Page, PageClock, Url};
-use swb_net::{Fetcher, NetError, Request, Response};
 
-use common::probe_rows::{load_cases, viewport_of};
-use common::{CASE_PAGE, answer, html_response, new_page, on_page_threads};
+use common::probe_rows::{CaseSite, load_cases, viewport_of};
+use common::{CASE_PAGE, answer, new_page, on_page_threads};
 
 #[path = "canvas_strokes/tables.rs"]
 mod tables;
@@ -52,24 +51,10 @@ const NUMBER_TOLERANCE: f64 = 1e-6;
 /// The measured bounds: `case \t key \t largest difference` per line.
 const TOLERANCES: &str = include_str!("data/canvas-strokes-tolerances.tsv");
 
-/// Serves the case page.
-struct CaseSite {
-    html: String,
-}
-
-impl Fetcher for CaseSite {
-    fn fetch(&self, request: &Request) -> Result<Response, NetError> {
-        if request.url.as_str() == CASE_PAGE {
-            return Ok(html_response(request, 200, self.html.as_bytes().to_vec()));
-        }
-        Ok(html_response(request, 404, b"not found".to_vec()))
-    }
-}
-
 /// The page of `case`, loaded in virtual time.
 fn open(case: &Value, results: &Value) -> Page {
-    let html = case["html"].as_str().unwrap().to_owned();
-    let mut page = new_page(Arc::new(CaseSite { html }), 2, viewport_of(results));
+    let site = CaseSite::new(case["html"].as_str().unwrap(), HashMap::new());
+    let mut page = new_page(Arc::new(site), 2, viewport_of(results));
     page.set_javascript(true);
     page.set_clock(PageClock::new(ClockMode::Virtual, None));
     page.navigate(Url::parse(CASE_PAGE).unwrap());

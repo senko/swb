@@ -150,17 +150,11 @@ impl Page {
     /// focusable area that the page shows loses the focus: the viewport has
     /// it, `document.activeElement` is the body, and `blur` and `focusout`
     /// fire at the element with no `relatedTarget`
-    /// ([`DocumentState::focus_lost_in_layout`] has the test). Measured in
-    /// Chromium 148 (`tools/probes/focus-fixup.json`): the rule runs after a
-    /// layout, as a task of its own. After the layout of a rendering update
-    /// that is after the animation frame callbacks: they and their microtasks
-    /// still see the element, the next task does not. After a layout that a
-    /// script read (`offsetWidth`, `getBoundingClientRect()`; not after a
-    /// style read such as `getComputedStyle()`) it is the next task:
-    /// `ScriptRuntime` queues that one as a task of its own at the end of the
-    /// task (before the timers that the task made). (A removed or
-    /// disabled element loses the focus in the task that changes it, with the
-    /// same events: that is the DOM's and the scripts', not this rule's.)
+    /// ([`DocumentState::focus_lost_in_layout`] has the test). It runs after
+    /// the layout of the update, which is after the animation frame
+    /// callbacks: they and their microtasks still see the element. The rule
+    /// after a layout that a script read, and the measurements
+    /// (`tools/probes/focus-fixup.json`), are in `swb_web::html::focus`.
     /// Returns true if the focus moved.
     fn run_focus_fixup(&mut self) -> bool {
         // A lent page keeps the flag for the next rendering update.

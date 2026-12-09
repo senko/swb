@@ -15,9 +15,11 @@
 //! Arcs are cut by the rule of the path's arcs at their radius in device
 //! pixels ([`crate::path::arc_steps_for`]).
 
+use std::f64::consts::{PI, TAU};
+
 use super::{
-    Fine, HALF_TURN, LineCap, LineJoin, LineStyle, MAX_COORDINATE, PenSpace, Piece, Tracing, add,
-    angle, dot_product, perp, scaled, sub, unit, walk,
+    Fine, LineCap, LineJoin, LineStyle, MAX_COORDINATE, PenSpace, Piece, Tracing, add, angle,
+    dot_product, perp, scaled, sub, unit, walk,
 };
 use crate::path::{Path, Pt};
 
@@ -322,11 +324,7 @@ fn join(out: &mut Out<'_>, v: Pt, (d0, d1): (Pt, Pt), half: f64, kind: LineJoin,
         LineJoin::Round => {
             // A reversal turns through the direction of `d0` (the outer
             // side is ahead).
-            let turn = if cross == 0.0 {
-                -HALF_TURN
-            } else {
-                cross.atan2(dot)
-            };
+            let turn = if cross == 0.0 { -PI } else { cross.atan2(dot) };
             fan(out, v, half, angle(o0), turn);
         }
     }
@@ -343,7 +341,7 @@ fn cap(out: &mut Out<'_>, e: Pt, d: Pt, half: f64, cap: LineCap) {
             out.polygon(&[add(e, o), add(add(e, o), f), add(sub(e, o), f), sub(e, o)]);
         }
         // From the side `o` through `d` to the other side.
-        LineCap::Round => fan(out, e, half, angle(o), -HALF_TURN),
+        LineCap::Round => fan(out, e, half, angle(o), -PI),
     }
 }
 
@@ -360,10 +358,10 @@ fn dot(out: &mut Out<'_>, p: Pt, d: Pt, half: f64, cap: LineCap) {
             sub(add(p, o), f),
         ]),
         LineCap::Round => {
-            let steps = out.pen.arc_steps(half, 2.0 * HALF_TURN).max(4);
+            let steps = out.pen.arc_steps(half, TAU).max(4);
             let points: Vec<Pt> = (0..steps)
                 .map(|i| {
-                    let a = 2.0 * HALF_TURN * i as f64 / steps as f64;
+                    let a = TAU * i as f64 / steps as f64;
                     (p.0 + half * a.cos(), p.1 + half * a.sin())
                 })
                 .collect();

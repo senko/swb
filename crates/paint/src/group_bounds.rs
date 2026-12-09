@@ -222,7 +222,7 @@ fn close(item: &mut DisplayItem, areas: Areas, sticky: &mut StickyCache) -> Area
         // hit regions inside the extent, which paint nothing when the box
         // has no background (hit testing skips a group that its bounds
         // miss). A filter inside the group grows the painted area and not
-        // the hit area (the blur of a translucent box's shadow, M19 step 3b),
+        // the hit area (the blur of a translucent box's shadow),
         // so the bounds are the union of both.
         DisplayItem::PushSvgClip { bounds, .. } => {
             let extent = *bounds;
@@ -346,7 +346,7 @@ mod tests {
     fn clip_groups_hold_the_blur_of_a_filter_inside() {
         // The outer shadow of a translucent box: a clip group around a blur
         // group. The blur grows the painted area and not the hit area; the
-        // clip's bounds hold the blur inside its extent (M19 step 3b).
+        // clip's bounds hold the blur inside its extent.
         let filter: Arc<[swb_style::FilterFunction]> =
             Arc::from(vec![swb_style::FilterFunction::Blur(10.0)]);
         let extent = Rect::new(0.0, 0.0, 200.0, 90.0);

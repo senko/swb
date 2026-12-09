@@ -41,16 +41,14 @@
 
 mod common;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
 use swb_engine::{ClockMode, Page, PageClock, Pixmap, TimeZone, Url};
-use swb_net::{Fetcher, NetError, Request, Response};
 
-use common::probe_rows::{self, load_cases, viewport_of};
-use common::{CASE_PAGE, answer, html_response, iso_utc_ms, new_page, on_page_threads, repo_root};
+use common::probe_rows::{self, CaseSite, load_cases, viewport_of};
+use common::{CASE_PAGE, answer, iso_utc_ms, new_page, on_page_threads};
 
 /// The largest difference of a number of a `js` row: times, dash offsets
 /// and matrix entries (6 significant digits).
@@ -182,48 +180,9 @@ const SMIL_3B_DEPARTURES: &[&str] = &[
     "to-underlying-css-rule",
 ];
 
-/// Serves the case page at [`CASE_PAGE`] and the case's files next to it.
-struct CaseSite {
-    html: String,
-    files: HashMap<String, Vec<u8>>,
-}
-
-impl Fetcher for CaseSite {
-    fn fetch(&self, request: &Request) -> Result<Response, NetError> {
-        let url = request.url.as_str();
-        if url == CASE_PAGE {
-            return Ok(html_response(request, 200, self.html.as_bytes().to_vec()));
-        }
-        let name = url.strip_prefix("file:///").unwrap_or(url);
-        Ok(match self.files.get(name) {
-            Some(body) => {
-                let mut response = html_response(request, 200, body.clone());
-                response.headers = [("content-type", "text/javascript")].into_iter().collect();
-                response
-            }
-            None => html_response(request, 404, b"not found".to_vec()),
-        })
-    }
-}
-
-/// The page of `case`, loaded with the case's clock and files.
+/// The page of `case`, loaded with the case's clock and files (scripts).
 fn open(case: &Value, results: &Value) -> Page {
-    let files = case["files"]
-        .as_object()
-        .map(|files| {
-            files
-                .iter()
-                .map(|(name, path)| {
-                    let path = repo_root().join(path.as_str().unwrap());
-                    (name.clone(), std::fs::read(path).unwrap())
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let site = CaseSite {
-        html: case["html"].as_str().unwrap().to_owned(),
-        files,
-    };
+    let site = CaseSite::of_case(case).typed("text/javascript");
     let mut page = new_page(Arc::new(site), 2, viewport_of(results));
     page.set_javascript(true);
     let now = case["now"].as_str().map(|now| {

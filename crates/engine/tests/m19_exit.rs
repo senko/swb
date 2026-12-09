@@ -9,6 +9,8 @@
 //! (`canvas_strokes.rs`, `css_radial_gradient.rs`, `css_ch_unit.rs`, `gui_input.rs`,
 //! `fixture_scores.rs`). The game's own test `rts_game.rs` and `focus_fixup.rs` are in
 //! `swb-automation` (they need the step runner for real input); this file only reads their source.
+//! `rts_game.rs` and `race_game.rs` share `crates/automation/tests/common/game_probe.rs` (the
+//! cases' site and page, the rules of the pixel departures, the retries and the verdict).
 //! The file reads the repository's files only: sources, probe files and answers. It needs no
 //! Chromium, no network and no local fixture (the game's fixtures are committed). Items 1, 7 and 8
 //! also have real-time runs of the release binary (the GUI, the hostile set, the other targets),
@@ -32,8 +34,8 @@
 //!   `canvas-stroke-*` cases of `hostile_cases/canvas.py`, no more and no fewer, and each kind that
 //!   item 8 names names its cases.
 //! - [`guards::the_game_test_counts_a_console_error_as_a_difference`]: `rts_game.rs` fails a case
-//!   whose page logs a script error (the "no script error that Chromium does not have" of items 2
-//!   and 8; Chromium's run of the cases has none).
+//!   whose page logs a script error, through `common/game_probe.rs` (the "no script error that
+//!   Chromium does not have" of items 2 and 8; Chromium's run of the cases has none).
 //! - [`guards::the_game_fixture_is_ratcheted_at_its_score_after_step_3`]: the JS-off score row of
 //!   the game in `fixtures/scores.json` is not below its value after step 3.
 //!
@@ -1206,23 +1208,32 @@ mod guards {
         }
     }
 
-    /// `rts_game.rs` adds a row for the console errors of the page and counts it as a difference
-    /// in the state, so that a script error that Chromium does not have fails the case (works
-    /// items 2 and 8).
+    /// `rts_game.rs` adds a row for the console errors of the page (`add_console_errors` of
+    /// `common/game_probe.rs`, which `race_game.rs` shares) and counts it as a difference in the
+    /// state, so that a script error that Chromium does not have fails the case (works items 2
+    /// and 8).
     #[test]
     fn the_game_test_counts_a_console_error_as_a_difference() {
         let source = read("crates/automation/tests/rts_game.rs");
-        assert!(
-            source.contains("let errors = console_errors(&page);"),
-            "run_case no longer reads the console"
-        );
+        let call = "add_console_errors(&page, &mut rows);";
         let after = source
-            .split("let errors = console_errors(&page);")
+            .split(call)
             .nth(1)
-            .expect("run_case reads the console");
-        let block = after.split("Ok(rows)").next().unwrap();
+            .unwrap_or_else(|| panic!("run_case no longer calls {call}"));
         assert!(
-            block.contains("label: \"console errors\".to_owned()") && block.contains("state: true"),
+            after.trim_start().starts_with("Ok(rows)"),
+            "run_case no longer returns the rows after the console row"
+        );
+        let shared = read("crates/automation/tests/common/game_probe.rs");
+        let function = shared
+            .split("pub(crate) fn add_console_errors")
+            .nth(1)
+            .expect("game_probe.rs has add_console_errors");
+        let block = function.split("\n}\n").next().unwrap();
+        assert!(
+            block.contains("console_errors(page)")
+                && block.contains("label: \"console errors\".to_owned()")
+                && block.contains("state: true"),
             "a console error is no longer a difference in the state"
         );
     }

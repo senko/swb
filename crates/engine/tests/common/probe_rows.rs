@@ -10,10 +10,93 @@
 // Test helpers unwrap too.
 #![allow(clippy::unwrap_used)]
 
+use std::collections::HashMap;
+
 use serde_json::Value;
 use swb_engine::{Page, Pixmap, Size};
+use swb_net::{Fetcher, NetError, NetworkFetcher, Request, Response};
 
-use super::{answer, repo_root};
+use super::{CASE_PAGE, answer, html_response, repo_root};
+
+/// Serves the case page at [`CASE_PAGE`] and the case's files next to it
+/// (`file:///NAME`; the type of the files is `text/html` unless
+/// [`CaseSite::typed`] says another); other URLs get a 404. `data:` URLs are
+/// fetched if the site was made [`CaseSite::with_data_urls`].
+pub(crate) struct CaseSite {
+    html: String,
+    files: HashMap<String, Vec<u8>>,
+    file_type: Option<&'static str>,
+    data_urls: bool,
+}
+
+impl CaseSite {
+    /// A site for `html` and `files` (name to body).
+    pub(crate) fn new(html: impl Into<String>, files: HashMap<String, Vec<u8>>) -> CaseSite {
+        CaseSite {
+            html: html.into(),
+            files,
+            file_type: None,
+            data_urls: false,
+        }
+    }
+
+    /// A site for the `html` and the `files` of a probe case.
+    pub(crate) fn of_case(case: &Value) -> CaseSite {
+        CaseSite::new(case["html"].as_str().unwrap(), case_files(case))
+    }
+
+    /// The same site with `mime` as the type of its files.
+    pub(crate) fn typed(mut self, mime: &'static str) -> CaseSite {
+        self.file_type = Some(mime);
+        self
+    }
+
+    /// The same site that also serves `data:` URLs.
+    pub(crate) fn with_data_urls(mut self) -> CaseSite {
+        self.data_urls = true;
+        self
+    }
+}
+
+impl Fetcher for CaseSite {
+    fn fetch(&self, request: &Request) -> Result<Response, NetError> {
+        if self.data_urls && request.url.scheme() == "data" {
+            return NetworkFetcher::new().fetch(request);
+        }
+        let url = request.url.as_str();
+        if url == CASE_PAGE {
+            return Ok(html_response(request, 200, self.html.as_bytes().to_vec()));
+        }
+        let name = url.strip_prefix("file:///").unwrap_or(url);
+        Ok(match self.files.get(name) {
+            Some(body) => {
+                let mut response = html_response(request, 200, body.clone());
+                if let Some(mime) = self.file_type {
+                    response.headers = [("content-type", mime)].into_iter().collect();
+                }
+                response
+            }
+            None => html_response(request, 404, b"not found".to_vec()),
+        })
+    }
+}
+
+/// The files of a probe case (`files`: name to a path from the repository
+/// root), read.
+pub(crate) fn case_files(case: &Value) -> HashMap<String, Vec<u8>> {
+    case["files"]
+        .as_object()
+        .map(|files| {
+            files
+                .iter()
+                .map(|(name, path)| {
+                    let path = repo_root().join(path.as_str().unwrap());
+                    (name.clone(), std::fs::read(path).unwrap())
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
 
 /// A number of a JSON value.
 pub(crate) fn number(v: &Value) -> f64 {

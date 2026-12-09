@@ -4,6 +4,7 @@
 mod compose;
 mod framelog;
 mod input_batch;
+mod pointer;
 mod toolbar;
 
 use std::num::NonZeroU32;
@@ -18,9 +19,7 @@ use swb_net::Fetcher;
 use swb_text::FontContext;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event::{
-    ElementState, KeyEvent, MouseButton, MouseScrollDelta, StartCause, WindowEvent,
-};
+use winit::event::{ElementState, KeyEvent, MouseScrollDelta, StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 use winit::window::{CursorIcon, Window, WindowId};
@@ -29,7 +28,7 @@ use crate::url_input::parse_address;
 use compose::{Composer, ToolbarKey, compose_window, device_size};
 use framelog::FrameLog;
 use input_batch::{Input, InputBatch};
-use toolbar::{TOOLBAR_HEIGHT, Toolbar, ToolbarHit};
+use toolbar::{TOOLBAR_HEIGHT, Toolbar};
 
 /// Pixels scrolled per wheel "line".
 const LINE_SCROLL: f32 = 48.0;
@@ -774,15 +773,15 @@ impl App {
     /// page). The address field has the focus: the page sees nothing. A
     /// repeat of the key does not reload again.
     fn reload_key(&mut self, event: &KeyEvent) {
-        if !self.toolbar.focused
+        let handled_by_page = if !self.toolbar.focused
             && let Some(key) = engine_key(&event.logical_key)
         {
             let modifiers = self.engine_modifiers();
-            let handled = self.page.key_down_repeating(&key, modifiers, event.repeat);
-            if handled || event.repeat {
-                return;
-            }
-        } else if event.repeat {
+            self.page.key_down_repeating(&key, modifiers, event.repeat)
+        } else {
+            false
+        };
+        if handled_by_page || event.repeat {
             return;
         }
         self.page.reload();
@@ -919,78 +918,6 @@ impl App {
         }
     }
 
-    fn handle_mouse_button(&mut self, button: MouseButton, state: ElementState) {
-        let scale = self.scale();
-        let x = self.cursor.x as f32 / scale;
-        let y = self.cursor.y as f32 / scale;
-        match (button, state) {
-            (MouseButton::Left, ElementState::Pressed) => {
-                if y < self.toolbar_height() {
-                    self.press_toolbar(x, y);
-                } else {
-                    self.toolbar.focused = false;
-                    let y = y - self.toolbar_height();
-                    let count = self.click_count(x, y);
-                    let modifiers = self.engine_modifiers();
-                    self.page_pressed = true;
-                    self.page
-                        .mouse_down(x, y, swb_engine::MouseButton::Primary, modifiers, count);
-                }
-                self.sync_address();
-            }
-            (MouseButton::Left, ElementState::Released) => {
-                if self.selecting {
-                    self.selecting = false;
-                } else if self.page_pressed {
-                    self.page_pressed = false;
-                    self.page.mouse_up(
-                        x,
-                        y - self.toolbar_height(),
-                        swb_engine::MouseButton::Primary,
-                    );
-                    let selected = self.page.selected_text();
-                    self.copy(selected, true);
-                    self.sync_address();
-                }
-            }
-            // The middle and the right button: the page gets the pointer
-            // events (the game pans with the middle button and commands
-            // with the right one). `contextmenu` follows the press in the
-            // engine; swb shows no menu, and the middle button neither
-            // scrolls nor pastes.
-            (MouseButton::Middle | MouseButton::Right, ElementState::Pressed) => {
-                if let Some((slot, engine_button)) = aux_button(button)
-                    && y >= self.toolbar_height()
-                {
-                    self.toolbar.focused = false;
-                    let modifiers = self.engine_modifiers();
-                    self.page_aux_pressed[slot] = true;
-                    self.page
-                        .mouse_down(x, y - self.toolbar_height(), engine_button, modifiers, 1);
-                    self.sync_address();
-                }
-            }
-            (MouseButton::Middle | MouseButton::Right, ElementState::Released) => {
-                if let Some((slot, engine_button)) = aux_button(button)
-                    && std::mem::take(&mut self.page_aux_pressed[slot])
-                {
-                    self.page
-                        .mouse_up(x, y - self.toolbar_height(), engine_button);
-                    self.sync_address();
-                }
-            }
-            (MouseButton::Back, ElementState::Pressed) => {
-                self.page.go_back();
-                self.sync_address();
-            }
-            (MouseButton::Forward, ElementState::Pressed) => {
-                self.page.go_forward();
-                self.sync_address();
-            }
-            _ => {}
-        }
-    }
-
     /// Flips the JavaScript setting. It applies to the next document (a
     /// reload). It does nothing if the stack limit rules JavaScript out
     /// (the page refuses it).
@@ -1005,134 +932,6 @@ impl App {
             "JavaScript {} for the next document",
             if enabled { "on" } else { "off" }
         );
-    }
-
-    /// A press of the left button at (x, y) in the toolbar (CSS px of the
-    /// window).
-    fn press_toolbar(&mut self, x: f32, y: f32) {
-        match Toolbar::hit(x, y, self.window_size().width) {
-            Some(ToolbarHit::Back) => {
-                self.page.go_back();
-            }
-            Some(ToolbarHit::Forward) => {
-                self.page.go_forward();
-            }
-            Some(ToolbarHit::Reload) => {
-                // The button shows "stop" while loading.
-                if self.page.is_loading() {
-                    self.page.stop();
-                } else {
-                    self.page.reload();
-                }
-            }
-            Some(ToolbarHit::JavaScript) => self.toggle_javascript(),
-            Some(ToolbarHit::Address(text_x)) => {
-                if self.toolbar.focused {
-                    self.toolbar.place_cursor(
-                        self.page.fonts(),
-                        text_x,
-                        self.modifiers.shift_key(),
-                    );
-                    self.selecting = true;
-                } else {
-                    self.toolbar.focused = true;
-                    self.toolbar.address.select_all();
-                }
-            }
-            None => {}
-        }
-    }
-
-    /// A `CursorMoved` event: the shell's record of the pointer follows at
-    /// once; the call into the page waits for the end of the batch or for
-    /// an event that needs it (ADR 0040 section 1).
-    fn handle_cursor_moved(&mut self, position: PhysicalPosition<f64>) {
-        self.cursor = position;
-        self.pointer_inside = true;
-        self.before_input(Input::Move(position));
-    }
-
-    /// Applies a pointer move: the toolbar's drag selection, or the page's
-    /// hover, and the mouse cursor.
-    fn apply_move(&mut self, position: PhysicalPosition<f64>) {
-        let scale = self.scale();
-        let x = position.x as f32 / scale;
-        let y = position.y as f32 / scale;
-        if self.selecting {
-            // Dragging outside the field selects to the start or the end.
-            let text_x = Toolbar::text_x(x, self.window_size().width);
-            self.toolbar.place_cursor(self.page.fonts(), text_x, true);
-            return;
-        }
-        // While the button is held after a press in the page, the page
-        // gets the movement also above the page area (drag selection).
-        let in_page = y >= self.toolbar_height()
-            || self.page_pressed
-            || self.page_aux_pressed.iter().any(|&p| p);
-        if in_page {
-            self.page.mouse_move(x, y - self.toolbar_height());
-        } else {
-            self.page.mouse_leave();
-        }
-        let icon = if in_page {
-            cursor_icon(self.page.cursor())
-        } else {
-            match Toolbar::hit(x, y, self.window_size().width) {
-                Some(ToolbarHit::Address(_)) => Some(CursorIcon::Text),
-                Some(_) => Some(CursorIcon::Pointer),
-                None => Some(CursorIcon::Default),
-            }
-        };
-        self.show_cursor(icon);
-    }
-
-    /// Shows the page's cursor for the pointer in the page area again, after
-    /// the page's tasks: the page's cursor follows its styles and `:hover`
-    /// states (the engine hit-tests after the tasks that change them), not
-    /// only a pointer move. Not while the address field selects or the
-    /// pointer is over the toolbar.
-    fn refresh_cursor(&mut self) {
-        if self.selecting {
-            return;
-        }
-        let y = self.cursor.y as f32 / self.scale();
-        let in_page = y >= self.toolbar_height()
-            || self.page_pressed
-            || self.page_aux_pressed.iter().any(|&p| p);
-        if in_page && self.pointer_inside {
-            self.show_cursor(cursor_icon(self.page.cursor()));
-        }
-    }
-
-    /// Sets the window's mouse cursor if it differs from the one shown
-    /// (`None` hides it; ADR 0040 section 4).
-    fn show_cursor(&mut self, icon: Option<CursorIcon>) {
-        let Some(gfx) = &self.gfx else {
-            return;
-        };
-        let shown = self.shown_cursor;
-        let wanted = ShownCursor::of(icon);
-        if shown == wanted {
-            return;
-        }
-        if shown == ShownCursor::Unset || shown.is_visible() != wanted.is_visible() {
-            gfx.window.set_cursor_visible(wanted.is_visible());
-        }
-        if let ShownCursor::Icon(icon) = wanted {
-            gfx.window.set_cursor(icon);
-        }
-        log::debug!("cursor: {wanted:?}");
-        self.shown_cursor = wanted;
-    }
-}
-
-/// The engine's button and its slot in `page_aux_pressed` for the middle and
-/// the right window button.
-fn aux_button(button: MouseButton) -> Option<(usize, swb_engine::MouseButton)> {
-    match button {
-        MouseButton::Middle => Some((0, swb_engine::MouseButton::Middle)),
-        MouseButton::Right => Some((1, swb_engine::MouseButton::Secondary)),
-        _ => None,
     }
 }
 
@@ -1498,20 +1297,6 @@ mod tests {
         // F5 goes to the page first; it reloads when the page did not
         // handle it (`App::reload_key`).
         assert_eq!(named(NamedKey::F5), Some(swb_engine::Key::Function(5)));
-    }
-
-    #[test]
-    fn the_middle_and_the_right_button_go_to_the_page_as_their_own_buttons() {
-        assert_eq!(
-            aux_button(MouseButton::Middle),
-            Some((0, swb_engine::MouseButton::Middle))
-        );
-        assert_eq!(
-            aux_button(MouseButton::Right),
-            Some((1, swb_engine::MouseButton::Secondary))
-        );
-        assert_eq!(aux_button(MouseButton::Left), None);
-        assert_eq!(aux_button(MouseButton::Back), None);
     }
 
     #[test]

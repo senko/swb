@@ -1070,7 +1070,7 @@ impl swb_web::EngineHost for DocumentState {
     }
 
     fn focus_lost_now(&mut self) -> bool {
-        self.states.focus.is_some() && self.script_layout_flush() && self.focus_lost_in_layout()
+        self.states.focus.is_some() && self.unnoted_layout_flush() && self.focus_lost_in_layout()
     }
 
     fn with_canvas_fonts(&mut self, f: &mut dyn FnMut(&mut swb_text::FontContext)) -> bool {

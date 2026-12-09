@@ -31,11 +31,13 @@
 //!   `tools/probes/web-input-real.json`).
 //!
 //! The focus fixup rule (HTML "focus fixup rule",
-//! <https://html.spec.whatwg.org/multipage/interaction.html#focus-fixup-rule>; M19 step 4a,
+//! <https://html.spec.whatwg.org/multipage/interaction.html#focus-fixup-rule>;
 //! measured in `tools/probes/focus-fixup.json`): a removed or disabled element loses the focus
 //! in the task that changes it, a hidden one (`display: none`, `hidden`, `inert`, `visibility:
 //! hidden`, `content-visibility: hidden`) after the next layout. [`crate::ScriptRuntime`] queues
-//! a task for the rule at the end of a task that read the layout (`EngineHost::focus_fixup_due`;
+//! a task for the rule at the end of a task that read the layout (`offsetWidth`,
+//! `getBoundingClientRect()`; not a style read such as `getComputedStyle()`;
+//! `EngineHost::focus_fixup_due`;
 //! the task goes before the timers that the causing task made, and an input event that is
 //! already on its way comes first, as measured), and the engine runs it in its rendering update;
 //! both end in [`user_focus`] with `None`: `blur` and `focusout` at the element, with no

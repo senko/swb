@@ -1125,6 +1125,20 @@ pub(super) fn url(u: &str) -> String {
     out
 }
 
+/// A gradient color stop: the color (`rgb()`, `currentcolor` kept), then
+/// its position when it has one.
+fn stop_text(color: Color, stop: Option<&LengthPercentage>) -> String {
+    let color = match color {
+        Color::Rgba(c) => rgba(c),
+        Color::Special(_) => color.computed_text(),
+        Color::CurrentColor => "currentcolor".to_owned(),
+    };
+    match stop {
+        Some(stop) => format!("{color} {}", lp(stop)),
+        None => color,
+    }
+}
+
 pub(super) fn image(i: &Image) -> String {
     match i {
         Image::Url(u) => url(u),
@@ -1143,15 +1157,7 @@ pub(super) fn image(i: &Image) -> String {
             };
             let mut parts: Vec<String> = direction.into_iter().collect();
             for (color, stop) in &g.stops {
-                let color = match color {
-                    Color::Rgba(c) => rgba(*c),
-                    Color::Special(_) => color.computed_text(),
-                    Color::CurrentColor => "currentcolor".to_owned(),
-                };
-                parts.push(match stop {
-                    Some(stop) => format!("{color} {}", lp(stop)),
-                    None => color,
-                });
+                parts.push(stop_text(*color, stop.as_ref()));
             }
             out.push_str(&parts.join(", "));
             out.push(')');
@@ -1198,17 +1204,7 @@ fn radial_gradient(g: &crate::values::RadialGradient) -> String {
     }
     for item in &g.items {
         parts.push(match item {
-            GradientItem::Stop(color, stop) => {
-                let color = match color {
-                    Color::Rgba(c) => rgba(*c),
-                    Color::Special(_) => color.computed_text(),
-                    Color::CurrentColor => "currentcolor".to_owned(),
-                };
-                match stop {
-                    Some(stop) => format!("{color} {}", lp(stop)),
-                    None => color,
-                }
-            }
+            GradientItem::Stop(color, stop) => stop_text(*color, stop.as_ref()),
             GradientItem::Hint(position) => lp(position),
         });
     }

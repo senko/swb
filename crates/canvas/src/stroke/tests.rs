@@ -1,5 +1,7 @@
 //! Unit tests of the stroker's geometry.
 
+use std::f64::consts::PI;
+
 use super::*;
 use crate::path::Path;
 

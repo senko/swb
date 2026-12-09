@@ -23,7 +23,7 @@ from playwright.async_api import Page
 from swbtools import browser, paths
 from swbtools.manifest import Fixture
 from swbtools.pages import list_fixtures, list_js_fixtures, read_meta
-from swbtools.probe import run_steps
+from swbtools.probe import first_line, run_steps
 from swbtools.probe_cases import ProbeError
 from swbtools.reference import JS_IDLE_TIMEOUT_MS, JS_SETTLE_MS, parse_captured
 from swbtools.routing import Replayer
@@ -276,7 +276,7 @@ async def measure_cpu(
             except ProbeError:
                 raise
             except Exception as error:
-                message = str(error).strip().splitlines()[0] if str(error).strip() else "failed"
+                message = first_line(error)
                 raise ProbeError(f"step failed: {message}") from error
         await page.evaluate(f"window.scrollTo(0, {scroll_y})")
         await page.wait_for_timeout(2000)

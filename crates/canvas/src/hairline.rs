@@ -99,7 +99,7 @@ pub(crate) fn coverage(
     let mut sink = |piece: Piece| {
         for (a, b) in device_segments(&piece, extra, pen) {
             if let Some((a, b)) = clip_segment(a, b, view) {
-                map.line(snap(a), snap(b));
+                map.line(cut_to_64th(a), cut_to_64th(b));
             }
         }
         map.work <= limit
@@ -169,7 +169,7 @@ fn lengthen(a: Pt, b: Pt, extra: f64) -> Pt {
 }
 
 /// A point cut to 1/64 pixel (floor).
-fn snap(p: Pt) -> Pt {
+fn cut_to_64th(p: Pt) -> Pt {
     ((p.0 * 64.0).floor() / 64.0, (p.1 * 64.0).floor() / 64.0)
 }
 

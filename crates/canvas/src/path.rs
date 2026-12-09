@@ -127,7 +127,7 @@ impl Curve {
         match *self {
             Curve::Arc { map, start, sweep } => {
                 let (s, c) = (start + sweep * t).sin_cos();
-                map.apply(snap(c), snap(s))
+                map.apply(snap_trig(c), snap_trig(s))
             }
             Curve::Quad(p0, c, p) => {
                 let u = 1.0 - t;
@@ -554,7 +554,7 @@ impl Path {
             // gives at least one step for any sweep that reaches this point.
             let angle = start + sweep * (i as f64 / steps.max(1) as f64);
             let (s, c) = angle.sin_cos();
-            map.apply(snap(c), snap(s))
+            map.apply(snap_trig(c), snap_trig(s))
         };
         let begin = point(0);
         let end = point(steps);
@@ -618,8 +618,7 @@ fn arc_steps(map: &Matrix, sweep: f64) -> usize {
     if theta == 0.0 {
         return 0;
     }
-    let r = (map.a.hypot(map.b)).max(map.c.hypot(map.d));
-    arc_steps_for(r, theta)
+    arc_steps_for(Curve::radius(map), theta)
 }
 
 /// The steps of an arc of radius `r` (device pixels) through `sweep`
@@ -671,7 +670,7 @@ fn cubic_chords(p0: Pt, c1: Pt, c2: Pt, p: Pt) -> usize {
 }
 
 /// `v`, or 0 if it is within rounding of 0 (the sine of pi is 1.2e-16).
-fn snap(v: f64) -> f64 {
+fn snap_trig(v: f64) -> f64 {
     if v.abs() < 1e-15 { 0.0 } else { v }
 }
 

@@ -10491,6 +10491,19 @@ fixes by the orchestrator):
   same point as M18 item 9). The hostile set did not run with the media
   build.
 
+Then the maintenance of M19. Done 2026-12-09: two read-only reviews (the
+Rust source of M19: 18 items; the tests, Python tools and docs: 15 items)
+and one implementer session applied most of them; the rest is in the
+backlog ("The maintenance of M19"). Splits: `paint/src/raster.rs` (1,643
+→ 1,352 lines, `raster/gradient_layer.rs`), `web/src/canvas_2d.rs` (1,691
+→ 1,404, `canvas_2d/styles.rs`), `swb/src/gui/mod.rs` (1,540 → 1,326,
+`gui/pointer.rs`); the game tests share `automation/tests/common/game_probe.rs`.
+No behaviour change: the snapshot of all fixtures and layout tests equals
+7d245d4a's, the 33 canvas, stroke, cache, gradient and font hostile cases
+pass, the help texts of the tools are equal, and the exact tests of the
+canvas, the gradients, the units and both games (all 35 cases of the
+strategy game in the release build) pass.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -10574,9 +10587,9 @@ The game in swb (step 4a):
 - GUI keys: F11 goes to the page (Chromium toggles fullscreen).
   `ContextMenu` (Chromium fires `contextmenu`) is not in the key table.
   (F5: done in step 5.)
-- Virtual time: 5 ns per countdown step is a model; a page that loads too
-  slowly or too fast in `compare --js` may need another scan (ADR 0028
-  section 7). The long-task budget still counts real time, also in
+- Virtual time: the time per countdown step is a model (ADR 0028 section
+  7); a page that loads too slowly or too fast in `compare --js` may need
+  another scale. The long-task budget still counts real time, also in
   virtual time. `compare --js senko-rts` depends on the random map
   (pixels 0.755 to 0.998): a fixed seed for the comparison would make it
   a measure.
@@ -10630,6 +10643,24 @@ The shadow cache (step 5b):
 - A page with more than 128 distinct filter layers in each frame keeps
   few of them (the LRU limit) and pays the hash of each layer.
 
+The maintenance of M19:
+
+- `style/src/font_units.rs`: the set of font families whose `ch` and `ex`
+  a document used (`FontUnits.used`) is never pruned; a script that sets
+  ever new `font-family` names grows it with the document (bounded by the
+  script's work, not by a limit).
+- Not applied (they change the output, or have no simple form): the five
+  rules for the number of steps of an arc or a curve (`canvas/src/path.rs`
+  three, `stroke.rs` one, the hairline one) are not one rule and are not
+  described in one place; the stop fixup of linear and radial gradients
+  shares only the spreading of the stops (the clamp step of the radial one
+  also tracks hints); `FontUnitRatios` (style) and `UnitRatios` (text) are
+  the same struct, converted field by field in `layout/src/fonts.rs` (a
+  `From` cannot live in `layout`); `css_ch_unit.rs` `style_row` is a copy
+  of `probe_rows.rs`'s with a px tolerance (its failure text, which the
+  departures match, has no row number); the GUI's pressed flags as one
+  `[bool; 3]`.
+
 ## Backlog from M18
 
 - Canvas 2D (M18 step 2a, ADR 0051 "Departures"): rotated fills use the
@@ -10677,13 +10708,13 @@ The shadow cache (step 5b):
   mask clips cost one mask each (a clip past the memory budget clips
   everything); the number of segments of a cubic curve is chosen, not
   measured; a path under a singular matrix adds nothing (Chromium's rule for
-  curves not measured); `Path2D`, `roundRect`, `createPattern` and strokes
-  do not exist.
-- Canvas 2D text (M18 step 4): `stroke()` and `strokeText()` draw nothing
-  (stubs for Ars Technica's WAF fingerprint; M19 needs real strokes:
-  first in its list); `measureText`, `letterSpacing`, `fontKerning`,
-  `textRendering`, `fontStretch`, `fontVariantCaps` and `lang` are missing
-  (M19 needs `measureText`); the system fonts are not hinted as in
+  curves not measured); `Path2D`, `roundRect` and `createPattern` do not
+  exist (strokes exist since M19 step 2, ADR 0052).
+- Canvas 2D text (M18 step 4): `strokeText()` draws nothing (a stub for
+  Ars Technica's WAF fingerprint; `stroke()` draws since M19 step 2);
+  `measureText`, `letterSpacing`, `fontKerning`, `textRendering`,
+  `fontStretch`, `fontVariantCaps` and `lang` are missing (the strategy
+  game of M19 does not use `measureText`); the system fonts are not hinted as in
   Chromium, and Chromium's `top` baseline of the sans and serif families is
   1 or 2 px higher (measure the baselines per font with a probe and fit a
   rule); `small-caps` parses and does not draw; `font` with viewport units
@@ -10727,20 +10758,17 @@ The shadow cache (step 5b):
 - Tools (M18 maintenance): `xinput.key_event` has no test that the release
   is sent when the press path fails (it needs a fake X display).
 - M18 maintenance, not applied (behaviour-neutral, for a later
-  maintenance): split `crates/web/src/canvas_2d.rs` (1,578 lines, about
-  560 of them one generated-trait impl) into a module directory by pure
-  moves, then order its sections; one mapping of the generic font families
-  for canvas text and layout (`canvas_2d.rs` `font_spec` and
-  `layout/src/fonts.rs`: no crate can hold a shared `From` without a new
-  dependency); the test helpers: one case server per crate for
-  `canvas_2d.rs`, `race_game.rs` and `smil.rs`, `race_game.rs`'s pixel and
-  box rows against the engine's `common/probe_rows.rs`, the frame loops of
-  `race_frames.rs` and `clock_frames.rs`, `race_game.rs` `check_cases`
-  (150 lines) split and its worker pool against `on_page_threads`;
-  `m18_exit.rs` doc comments that carry run numbers (they belong in the ADR
-  and the devlog); `PIXEL_DEPARTURES` of `canvas_2d.rs` as (case, points);
-  the property counts of `computed_style.rs`, which every new property
-  changes.
+  maintenance; the M19 maintenance did the split of `canvas_2d.rs` into
+  `canvas_2d/styles.rs`, one case site per crate (`probe_rows::CaseSite`,
+  `automation/tests/common/game_probe.rs`) and the shared run of the game
+  cases): one mapping of the generic font families for canvas text and
+  layout (`canvas_2d.rs` `font_spec` and `layout/src/fonts.rs`: no crate
+  can hold a shared `From` without a new dependency); `race_game.rs`'s
+  pixel and box rows against the engine's `common/probe_rows.rs`, the frame
+  loops of `race_frames.rs` and `clock_frames.rs`; `m18_exit.rs` doc
+  comments that carry run numbers (they belong in the ADR and the devlog);
+  `PIXEL_DEPARTURES` of `canvas_2d.rs` as (case, points); the property
+  counts of `computed_style.rs`, which every new property changes.
 
 ## Backlog from M17
 

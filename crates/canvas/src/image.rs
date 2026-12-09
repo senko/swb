@@ -315,7 +315,7 @@ impl Canvas {
         let unscaled =
             m.a == 1.0 && m.d == 1.0 && m.b == 0.0 && m.c == 0.0 && kx == 1.0 && ky == 1.0;
         if unscaled && filter != Filter::Nearest {
-            snap(&mut mapping, &m);
+            snap_mapping(&mut mapping, &m);
         }
         // Reading the own bitmap: the next write copies it (it is shared
         // with the snapshot of the caller).
@@ -385,15 +385,17 @@ impl Canvas {
         });
     }
 
-    /// The fast path of [`Canvas::sample`] for `source-over` with the nearest or the `low`
-    /// filter, under a transform without rotation or shear (the sprites and the scaled
-    /// layers of a game), with no clip or a clip of whole pixels: the source column of each
-    /// pixel and the source row of each line come from tables computed once for the draw,
-    /// not from the matrix for each pixel. The arithmetic of each coordinate is that of
-    /// [`Mapping::source_at`] with the terms that are zero left out, and the blend is
-    /// [`composite::source_over`], so the bytes equal the general path's (the test
-    /// `the_fast_path_equals_the_general_path`). Returns false, having done nothing, for a
-    /// draw of another form; true when it drew (or was refused by the work budget).
+    /// The fast path of [`Canvas::sample`] for `source-over` with the nearest
+    /// or the `low` filter, under a transform without rotation or shear (the
+    /// sprites and the scaled layers of a game), with no clip or a clip of
+    /// whole pixels: the source column of each pixel and the source row of
+    /// each line come from tables computed once for the draw, not from the
+    /// matrix for each pixel. The arithmetic of each coordinate is that of
+    /// [`Mapping::source_at`] with the terms that are zero left out, and the
+    /// blend is [`composite::source_over`], so the bytes equal the general
+    /// path's (the test `the_fast_path_equals_the_general_path`). Returns
+    /// false, having done nothing, for a draw of another form; true when it
+    /// drew (or was refused by the work budget).
     fn sample_rows(
         &mut self,
         image: &ImageSource<'_>,
@@ -436,63 +438,24 @@ impl Canvas {
         let covers: Vec<u8> = (x0..x1).map(|x| ax.at(x)).collect();
         for y in y0..y1 {
             let v = inv.d * (f64::from(y) + 0.5) + inv.f;
-            let row = Tap::new(filter, mapping.sy + (v - mapping.dy) * mapping.ky, ih);
-            let (top, bottom) = (
-                source.get(row.lo * image_w..(row.lo + 1) * image_w),
-                source.get(row.hi * image_w..(row.hi + 1) * image_w),
-            );
-            let (Some(top), Some(bottom)) = (top, bottom) else {
+            let tap = Tap::new(filter, mapping.sy + (v - mapping.dy) * mapping.ky, ih);
+            let (Some(top), Some(bottom)) = (
+                source.get(tap.lo * image_w..(tap.lo + 1) * image_w),
+                source.get(tap.hi * image_w..(tap.hi + 1) * image_w),
+            ) else {
                 continue;
             };
             let base = y as usize * width;
             let Some(out) = dest.get_mut(base + x0 as usize..base + x1 as usize) else {
                 continue;
             };
-            let cover_y = u32::from(ay.at(y));
-            let wy = (16 - row.w, row.w);
-            for ((d, col), &cover_x) in out.iter_mut().zip(&cols).zip(&covers) {
-                // The coverage of the rectangle at the pixel, then the global alpha's mask.
-                let cover = if cover_x == 255 {
-                    cover_y as u8
-                } else {
-                    (u32::from(cover_x) * cover_y / 255) as u8
-                };
-                let c = scaled(cover, mask);
-                if c == 0 {
-                    continue;
-                }
-                let p = if filter == Filter::Nearest {
-                    top.get(col.lo).copied().unwrap_or([0; 4])
-                } else {
-                    let (Some(&a), Some(&b), Some(&e), Some(&f)) = (
-                        top.get(col.lo),
-                        top.get(col.hi),
-                        bottom.get(col.lo),
-                        bottom.get(col.hi),
-                    ) else {
-                        continue;
-                    };
-                    let wx = (16 - col.w, col.w);
-                    let (w_a, w_b, w_e, w_f) = (wx.0 * wy.0, wx.1 * wy.0, wx.0 * wy.1, wx.1 * wy.1);
-                    let mut out = [0u8; 4];
-                    for i in 0..4 {
-                        let sum = u32::from(a[i]) * w_a
-                            + u32::from(b[i]) * w_b
-                            + u32::from(e[i]) * w_e
-                            + u32::from(f[i]) * w_f;
-                        out[i] = (sum >> 8).min(255) as u8;
-                    }
-                    out
-                };
-                if p == [0; 4] {
-                    continue;
-                }
-                *d = if c == 255 && p[3] == 255 {
-                    p
-                } else {
-                    composite::source_over(p, *d, c)
-                };
-            }
+            let row = SourceRow {
+                top,
+                bottom,
+                wy: (16 - tap.w, tap.w),
+                cover_y: u32::from(ay.at(y)),
+            };
+            draw_row(out, (&cols, &covers), &row, filter, mask);
         }
         self.note_change();
         true
@@ -611,7 +574,7 @@ fn whole_offset(filter: Filter, translation: f64, mapping: &Mapping, x_axis: boo
 
 /// Snaps the destination origin of an unscaled draw so that an offset within
 /// [`SNAP`] of a whole number is whole.
-fn snap(mapping: &mut Mapping, m: &Matrix) {
+fn snap_mapping(mapping: &mut Mapping, m: &Matrix) {
     let adjust = |d: &mut f64, s: f64, t: f64| {
         let shift = s - (*d + t);
         let k = shift.round();
@@ -641,8 +604,84 @@ fn general_only() -> bool {
     }
 }
 
-/// The source taps of one column or one line of a draw: the pixels `lo` and `hi` (clamped
-/// to the image, in pixels) and the weight `w` of `hi` out of 16 (the `low` filter).
+/// The source rows of one line of the fast path ([`Canvas::sample_rows`]).
+struct SourceRow<'a> {
+    /// The pixels of the source row at the tap's `lo`, and at its `hi`.
+    top: &'a [[u8; 4]],
+    bottom: &'a [[u8; 4]],
+    /// The weights of `top` and `bottom` out of 16.
+    wy: (u32, u32),
+    /// The coverage of the destination rectangle on this line.
+    cover_y: u32,
+}
+
+/// Draws one line of the fast path: `out` are the destination pixels, `cols`
+/// the source taps and `covers` the horizontal coverage of each. The blend is
+/// [`composite::source_over`].
+fn draw_row(
+    out: &mut [[u8; 4]],
+    (cols, covers): (&[Tap], &[u8]),
+    row: &SourceRow<'_>,
+    filter: Filter,
+    mask: u8,
+) {
+    for ((d, col), &cover_x) in out.iter_mut().zip(cols).zip(covers) {
+        // The coverage of the rectangle at the pixel, then the global
+        // alpha's mask.
+        let cover = if cover_x == 255 {
+            row.cover_y as u8
+        } else {
+            (u32::from(cover_x) * row.cover_y / 255) as u8
+        };
+        let c = scaled(cover, mask);
+        if c == 0 {
+            continue;
+        }
+        let p = if filter == Filter::Nearest {
+            row.top.get(col.lo).copied().unwrap_or([0; 4])
+        } else {
+            let (Some(&a), Some(&b), Some(&e), Some(&f)) = (
+                row.top.get(col.lo),
+                row.top.get(col.hi),
+                row.bottom.get(col.lo),
+                row.bottom.get(col.hi),
+            ) else {
+                continue;
+            };
+            blend_taps([a, b, e, f], (16 - col.w, col.w), row.wy)
+        };
+        if p == [0; 4] {
+            continue;
+        }
+        *d = if c == 255 && p[3] == 255 {
+            p
+        } else {
+            composite::source_over(p, *d, c)
+        };
+    }
+}
+
+/// The `low` filter's blend of four taps `[a, b, e, f]` (top left, top right,
+/// bottom left, bottom right) with the 4-bit weights `wx` (left, right) and
+/// `wy` (top, bottom): the sum shifted (see the module comment). Shared by
+/// [`Reader::sample`] and the fast path, so that their bytes are equal.
+fn blend_taps(taps: [[u8; 4]; 4], wx: (u32, u32), wy: (u32, u32)) -> [u8; 4] {
+    let weights = [wx.0 * wy.0, wx.1 * wy.0, wx.0 * wy.1, wx.1 * wy.1];
+    let mut out = [0u8; 4];
+    for (i, o) in out.iter_mut().enumerate() {
+        let sum: u32 = taps
+            .iter()
+            .zip(weights)
+            .map(|(p, w)| u32::from(p[i]) * w)
+            .sum();
+        *o = (sum >> 8).min(255) as u8;
+    }
+    out
+}
+
+/// The source taps of one column or one line of a draw: the pixels `lo` and
+/// `hi` (clamped to the image, in pixels) and the weight `w` of `hi` out of
+/// 16 (the `low` filter).
 #[derive(Clone, Copy)]
 struct Tap {
     lo: usize,
@@ -713,17 +752,12 @@ impl<'a> Reader<'a> {
         let wx = (fx * 16.0).floor() as u32;
         let wy = (fy * 16.0).floor() as u32;
         let taps = [
-            (self.pixel(ix, iy), (16 - wx) * (16 - wy)),
-            (self.pixel(ix + 1, iy), wx * (16 - wy)),
-            (self.pixel(ix, iy + 1), (16 - wx) * wy),
-            (self.pixel(ix + 1, iy + 1), wx * wy),
+            self.pixel(ix, iy),
+            self.pixel(ix + 1, iy),
+            self.pixel(ix, iy + 1),
+            self.pixel(ix + 1, iy + 1),
         ];
-        let mut out = [0u8; 4];
-        for (i, o) in out.iter_mut().enumerate() {
-            let sum: u32 = taps.iter().map(|(p, w)| u32::from(p[i]) * w).sum();
-            *o = (sum >> 8).min(255) as u8;
-        }
-        out
+        blend_taps(taps, (16 - wx, wx), (16 - wy, wy))
     }
 
     /// `medium`: exact weights in `f32` on the values over 255, the two

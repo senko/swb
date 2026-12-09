@@ -753,6 +753,9 @@ impl DocumentState {
             return;
         }
         self.update_web_font_faces(fonts);
+        // Not redundant with the call in each layout pass: when the layout
+        // is valid, `lay_out_with_fonts` does nothing, and a face that
+        // changed still has to invalidate it through the measures here.
         self.update_font_units(fonts);
         let laid_out = self.lay_out_with_fonts(fonts);
         // Container queries (ADR 0038 section 4): a layout that gives the

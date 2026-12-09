@@ -603,7 +603,11 @@ its promise block and run the loop themselves; `wait_until_loaded` runs
 due tasks while the page loads. The page owns a `PageClock` (real or
 virtual time, an optional fixed start from `--now`); in virtual time only
 the blocking loops move it, to the next task, when nothing runs and no
-request is pending. In virtual time the completion of a request that an
+request is pending; the work of a script (`WORK_STEP_MS` in `web/src/clock.rs`,
+ADR 0028 section 7) moves it too, so a loop that waits for the time ends. The
+focus fixup rule runs as a task of its own after a layout that a script read
+(`ScriptRuntime`, `EngineHost::focus_fixup_due`), and in the rendering update
+(`page/rendering_update.rs`). In virtual time the completion of a request that an
 input handler started (after the `load` event) waits for the next rendering
 update, as it does in Chromium (`page/completions.rs`, ADR 0028 section 7
 "Clocks"); the clock may jump to that frame while the completion waits. A
@@ -1114,7 +1118,10 @@ runtime (ADR 0028 section 15).
   (`paint/src/raster/filter_layer.rs`); `paint/src/filter.rs` applies the
   steps when the group ends (one color pass for consecutive color
   functions, a blur of three box blurs per axis, a drop shadow), and the
-  clips apply to the composited result. A box with a `backdrop-filter`
+  clips apply to the composited result. The results of the steps are cached
+  by a hash of the layer's pixels (`paint/src/raster/filter_cache.rs`, ADR
+  0045 amendment): a box shadow that a page draws again in every frame is
+  blurred once. A box with a `backdrop-filter`
   (ADR 0033) has a `BackdropFilter` item before its own
   painting: `paint/src/raster/backdrop.rs` copies what the backdrop root
   holds inside the border box, runs the same steps with the image mirrored

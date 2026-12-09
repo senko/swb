@@ -4,6 +4,19 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-09: M19 maintenance
+
+- Two read-only reviews (source; tests, tools and docs) and one
+  implementer. Three files over 1,500 lines are split (raster, the Canvas
+  2D binding, the GUI); the two game tests share their probe code; four
+  engine tests share one case site; dead code and duplicated helpers are
+  gone.
+- No behaviour change: the snapshot equals the one before (402 files),
+  and the game, canvas, gradient and hostile tests pass.
+- Learned: the stop fixup of the two gradients looks the same but is not
+  (the radial one tracks hints); only the spreading is shared.
+- Next: the owner plays the game in the GUI.
+
 ## 2026-12-09: M19 step 6, the exit test
 
 - The tool runs (release build): no target lost a score. The racing

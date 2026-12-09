@@ -23,6 +23,7 @@ from swbtools.probe import (
     compare_ink,
     compare_pixels,
     eval_arguments,
+    first_line,
     ink_of,
     pixels_in,
     probe,
@@ -45,6 +46,13 @@ def case_json(**overrides):
     case = {"name": "a", "html": "<p>x", "measure": [{"boxes": "p"}]}
     case.update(overrides)
     return json.dumps({"cases": [case]})
+
+
+def test_first_line_of_an_error_message():
+    assert first_line(RuntimeError("boom\nmore")) == "boom"
+    assert first_line(RuntimeError("  spaced  ")) == "spaced"
+    assert first_line(RuntimeError("")) == "failed"
+    assert first_line(RuntimeError(" \n"), "RuntimeError") == "RuntimeError"
 
 
 # --- Parsing ---------------------------------------------------------------

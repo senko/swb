@@ -1,0 +1,312 @@
+//! Drawing the gradients of a display list: one gradient in a box, and the
+//! tiles of a gradient layer (CSS Images 3 §3.1, `background-image` and
+//! mask layers). The color math is in `gradient.rs` (linear) and
+//! `radial.rs`.
+
+use swb_layout::{Point, Rect};
+use swb_style::Rgba;
+use tiny_skia::{FilterQuality, IntSize, Paint, Pattern, SpreadMode, Transform};
+
+use super::gradient::{GradientRef, degenerate_color, gradient_line, gradient_shader};
+use super::radial::RadialShader;
+use super::{ROW_COST_PIXELS, Rasterizer, is_tiled, render_size, skia_rect, snap};
+use crate::svg::MAX_RENDER_PIXELS;
+
+/// The most visible tiles of a gradient mask layer that are drawn one by
+/// one; with more, one tile is rendered and repeated as an image.
+pub(super) const MAX_GRADIENT_TILES: i64 = 16;
+
+/// The most pixels of a radial gradient that are rendered at once, in a
+/// band of rows (4 MB).
+const RADIAL_BAND_PIXELS: f64 = 1_048_576.0;
+
+impl Rasterizer<'_> {
+    /// Fills the part of `rect` inside `clip` with a linear gradient. The
+    /// gradient line goes through the center of `rect` at the gradient
+    /// angle, with the length that CSS Images 3 §3.1.1 defines
+    /// (<https://www.w3.org/TR/css-images-3/#linear-gradient-syntax>).
+    fn linear_gradient(
+        &mut self,
+        rect: Rect,
+        clip: Rect,
+        gradient: &swb_style::LinearGradient,
+        current: Rgba,
+    ) {
+        let n = gradient.stops.len();
+        let Some(fill) = rect.intersection(&clip) else {
+            return;
+        };
+        if n == 0 {
+            return;
+        }
+        let (start, end, line_len) = gradient_line(rect, gradient.angle_deg);
+        let start = self.to_device_point(start);
+        let end = self.to_device_point(end);
+        let shader = gradient_shader(
+            gradient,
+            current,
+            line_len,
+            (start, end),
+            Transform::identity(),
+        );
+        let Some(shader) = shader else {
+            // A single stop or degenerate line.
+            if let Some(c) = degenerate_color(gradient) {
+                self.fill_rect(fill, &[(0.0, 0.0); 4], c.resolve(current));
+            }
+            return;
+        };
+        let paint = Paint {
+            shader,
+            anti_alias: false,
+            ..Paint::default()
+        };
+        for piece in self.pieces(snap(self.to_device(fill))) {
+            let Some(r) = skia_rect(piece) else {
+                continue;
+            };
+            self.draw(piece, |p, t, m| p.fill_rect(r, &paint, t, m));
+        }
+    }
+
+    /// Fills the part of `rect` inside `clip` with tiles of a gradient. A
+    /// tile that covers it is drawn as one gradient (the tile is the
+    /// gradient's box); copies are drawn by `gradient_tiles`.
+    pub(super) fn gradient_layer(
+        &mut self,
+        rect: Rect,
+        tile: Rect,
+        clip: Rect,
+        gradient: GradientRef<'_>,
+        current: Rgba,
+    ) {
+        let Some(area) = rect.intersection(&clip) else {
+            return;
+        };
+        if is_tiled(area, tile) {
+            self.gradient_tiles(gradient, current, area, tile);
+        } else {
+            self.gradient_copy(tile, area, gradient, current);
+        }
+    }
+
+    /// Draws one gradient whose box is `rect` in the part `clip` of it.
+    fn gradient_copy(&mut self, rect: Rect, clip: Rect, gradient: GradientRef<'_>, current: Rgba) {
+        match gradient {
+            GradientRef::Linear(g) => self.linear_gradient(rect, clip, g, current),
+            GradientRef::Radial(g) => self.radial_gradient(rect, clip, g, current),
+        }
+    }
+
+    /// Fills the part of `rect` inside `clip` with a radial gradient: the
+    /// color of each device pixel is the one at its center
+    /// ([`RadialShader`]), in bands that bound the memory.
+    fn radial_gradient(
+        &mut self,
+        rect: Rect,
+        clip: Rect,
+        gradient: &swb_style::RadialGradient,
+        current: Rgba,
+    ) {
+        let Some(fill) = rect.intersection(&clip) else {
+            return;
+        };
+        let Some(shader) = RadialShader::new(gradient, current, rect.width, rect.height) else {
+            return;
+        };
+        if let Some(color) = shader.solid() {
+            self.fill_rect(fill, &[(0.0, 0.0); 4], color);
+            return;
+        }
+        let Some(visible) = self.visible_area() else {
+            return;
+        };
+        let origin = self.to_device_point(rect.origin());
+        let scale = f64::from(self.params.scale);
+        for piece in self.pieces(snap(self.to_device(fill))) {
+            if let Some(piece) = piece.intersection(&visible) {
+                self.radial_piece(&shader, piece, (origin, scale));
+            }
+        }
+    }
+
+    /// Draws the device pixels of `piece` (whole pixels) of a radial
+    /// gradient whose box starts at the device point `origin` and is scaled
+    /// by `scale`.
+    fn radial_piece(&mut self, shader: &RadialShader, piece: Rect, (origin, scale): (Point, f64)) {
+        let width = piece.width.max(1.0);
+        // At most `RADIAL_BAND_PIXELS` pixels in memory at a time.
+        let rows = ((RADIAL_BAND_PIXELS / f64::from(width)).floor() as f32).max(1.0);
+        let mut y = piece.y;
+        while y < piece.bottom() {
+            let height = rows.min(piece.bottom() - y);
+            let band = Rect::new(piece.x, y, width, height);
+            y += height;
+            let (Some(size), Some(r)) = (
+                IntSize::from_wh(width as u32, height as u32),
+                skia_rect(band),
+            ) else {
+                continue;
+            };
+            let to_box = |device: f32, from: f32| (f64::from(device) - f64::from(from)) / scale;
+            let Some(pixmap) = shader.render(
+                (size.width(), size.height()),
+                (to_box(band.x, origin.x), to_box(band.y, origin.y)),
+                (1.0 / scale, 1.0 / scale),
+            ) else {
+                continue;
+            };
+            let paint = Paint {
+                shader: Pattern::new(
+                    pixmap.as_ref(),
+                    SpreadMode::Pad,
+                    FilterQuality::Nearest,
+                    1.0,
+                    Transform::from_translate(band.x, band.y),
+                ),
+                anti_alias: false,
+                ..Paint::default()
+            };
+            self.draw(band, |p, t, m| p.fill_rect(r, &paint, t, m));
+        }
+    }
+
+    /// Fills `area` with tiles of a gradient: each tile contains
+    /// the whole gradient (CSS Images 3 §3.1). A few visible tiles are
+    /// drawn one by one; more are rendered once and drawn like an image
+    /// (charged to the mask work).
+    pub(super) fn gradient_tiles(
+        &mut self,
+        gradient: GradientRef<'_>,
+        current: Rgba,
+        area: Rect,
+        tile: Rect,
+    ) {
+        let Some(visible) = self
+            .visible_area()
+            .and_then(|v| v.intersection(&self.to_device(area)))
+        else {
+            return;
+        };
+        match self.tile_plan(area, tile, visible) {
+            TilePlan::Copies { columns, rows, .. } => {
+                for row in rows.0..rows.1 {
+                    for column in columns.0..columns.1 {
+                        let copy = Rect::new(
+                            tile.x + column as f32 * tile.width,
+                            tile.y + row as f32 * tile.height,
+                            tile.width,
+                            tile.height,
+                        );
+                        if let Some(part) = copy.intersection(&area) {
+                            self.gradient_copy(copy, part, gradient, current);
+                        }
+                    }
+                }
+            }
+            TilePlan::Rendered { size, .. } => {
+                if let Some(pixmap) = gradient.tile(current, tile, size) {
+                    self.image(&pixmap, None, (area, tile, area), false);
+                }
+            }
+            TilePlan::Nothing => {}
+        }
+    }
+
+    /// How a gradient layer with `tile`s in `area` (CSS px) is drawn where
+    /// `visible` (device px) shows it: at most [`MAX_GRADIENT_TILES`]
+    /// visible tiles one by one (exact, also for hard stops), else one
+    /// rendered tile repeated as an image. The rendered tile has at most
+    /// four times the visible pixels, but may always have 1 Mpx (a tile
+    /// can be much longer than the area in one direction, and most of the
+    /// area can be outside the layer); a smaller rendering is scaled up.
+    pub(super) fn tile_plan(&self, area: Rect, tile: Rect, visible: Rect) -> TilePlan {
+        let device_tile = self.to_device(tile);
+        if !is_tiled(area, tile) {
+            return TilePlan::Copies {
+                columns: (0, 1),
+                rows: (0, 1),
+                visible_rows: visible.height,
+            };
+        }
+        // The visible tiles, by column and row (saturating: NaN gives 0).
+        let index = |v: f32| v as i64;
+        let columns = (
+            index(((visible.x - device_tile.x) / device_tile.width).floor()),
+            index(((visible.right() - device_tile.x) / device_tile.width).ceil()),
+        );
+        let rows = (
+            index(((visible.y - device_tile.y) / device_tile.height).floor()),
+            index(((visible.bottom() - device_tile.y) / device_tile.height).ceil()),
+        );
+        let (column_count, row_count) = (
+            columns.1.saturating_sub(columns.0),
+            rows.1.saturating_sub(rows.0),
+        );
+        if column_count <= 0 || row_count <= 0 {
+            return TilePlan::Nothing;
+        }
+        if column_count.saturating_mul(row_count) <= MAX_GRADIENT_TILES {
+            return TilePlan::Copies {
+                columns,
+                rows,
+                visible_rows: visible.height,
+            };
+        }
+        let floor = (device_tile.width * device_tile.height).min(1024.0 * 1024.0);
+        let max_pixels = (4.0 * visible.width * visible.height)
+            .max(floor)
+            .clamp(1.0, MAX_RENDER_PIXELS as f32) as u32;
+        match render_size(device_tile, max_pixels) {
+            Some(size) => TilePlan::Rendered {
+                size,
+                visible_rows: visible.height,
+            },
+            None => TilePlan::Nothing,
+        }
+    }
+}
+
+/// How a gradient mask layer is drawn (see [`Rasterizer::tile_plan`]).
+pub(super) enum TilePlan {
+    /// One gradient per visible tile: the columns and rows (end
+    /// exclusive) relative to the first tile.
+    Copies {
+        columns: (i64, i64),
+        rows: (i64, i64),
+        /// The visible rows (device px).
+        visible_rows: f32,
+    },
+    /// One tile rendered at `size` and repeated.
+    Rendered { size: IntSize, visible_rows: f32 },
+    /// Nothing to draw.
+    Nothing,
+}
+
+impl TilePlan {
+    /// The work beyond the layer's pixels, for the mask budget: the rows
+    /// of each drawn copy, or the rendered tile (pixels and rows) and the
+    /// rows of the image drawing.
+    pub(super) fn work(&self) -> u64 {
+        let rows = |r: f32| (r.max(0.0) as u64).saturating_mul(ROW_COST_PIXELS);
+        match self {
+            TilePlan::Copies {
+                columns,
+                rows: copy_rows,
+                visible_rows,
+            } => {
+                let copies = columns
+                    .1
+                    .saturating_sub(columns.0)
+                    .saturating_mul(copy_rows.1.saturating_sub(copy_rows.0));
+                rows(*visible_rows).saturating_mul(u64::try_from(copies).unwrap_or(0))
+            }
+            TilePlan::Rendered { size, visible_rows } => {
+                let tile = u64::from(size.height())
+                    .saturating_mul(u64::from(size.width()).saturating_add(ROW_COST_PIXELS));
+                tile.saturating_add(rows(*visible_rows))
+            }
+            TilePlan::Nothing => 0,
+        }
+    }
+}

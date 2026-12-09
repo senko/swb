@@ -132,41 +132,42 @@ mod tests {
     /// tiny-skia.
     #[test]
     fn blend_equals_draw_pixmap() {
-        let rows = 256 * 256;
         for opaque_backdrop in [true, false] {
-            // Row `r`: source alpha `r / 256`, backdrop channel `r % 256`;
-            // column `c`: source channel `c`.
-            let mut src = Pixmap::new(256, rows).unwrap();
-            let mut dst = Pixmap::new(256, rows).unwrap();
-            let (s_rows, _) = src.data_mut().as_chunks_mut::<{ 256 * 4 }>();
-            let (d_rows, _) = dst.data_mut().as_chunks_mut::<{ 256 * 4 }>();
-            for (r, (s_row, d_row)) in s_rows.iter_mut().zip(d_rows.iter_mut()).enumerate() {
-                let (alpha, backdrop) = ((r / 256) as u8, (r % 256) as u8);
-                let (s_row, _) = s_row.as_chunks_mut::<4>();
-                let (d_row, _) = d_row.as_chunks_mut::<4>();
-                for (c, (s, d)) in s_row.iter_mut().zip(d_row.iter_mut()).enumerate() {
-                    // The three channels differ, to see mixed lanes.
-                    let c = c as u8;
-                    *s = [c, c.wrapping_mul(3), 255 - c, alpha];
-                    let da = if opaque_backdrop { 255 } else { backdrop };
-                    *d = [backdrop, backdrop.wrapping_add(c), c, da];
+            // One source alpha at a time (small pixmaps). Row `r`: backdrop
+            // channel `r`; column `c`: source channel `c`.
+            for alpha in 0..=255u8 {
+                let mut src = Pixmap::new(256, 256).unwrap();
+                let mut dst = Pixmap::new(256, 256).unwrap();
+                let (s_rows, _) = src.data_mut().as_chunks_mut::<{ 256 * 4 }>();
+                let (d_rows, _) = dst.data_mut().as_chunks_mut::<{ 256 * 4 }>();
+                for (r, (s_row, d_row)) in s_rows.iter_mut().zip(d_rows.iter_mut()).enumerate() {
+                    let backdrop = r as u8;
+                    let (s_row, _) = s_row.as_chunks_mut::<4>();
+                    let (d_row, _) = d_row.as_chunks_mut::<4>();
+                    for (c, (s, d)) in s_row.iter_mut().zip(d_row.iter_mut()).enumerate() {
+                        // The three channels differ, to see mixed lanes.
+                        let c = c as u8;
+                        *s = [c, c.wrapping_mul(3), 255 - c, alpha];
+                        let da = if opaque_backdrop { 255 } else { backdrop };
+                        *d = [backdrop, backdrop.wrapping_add(c), c, da];
+                    }
                 }
+                let mut want = dst.clone();
+                want.draw_pixmap(
+                    0,
+                    0,
+                    src.as_ref(),
+                    &PixmapPaint::default(),
+                    Transform::identity(),
+                    None,
+                );
+                let mut got = dst;
+                blend_over(&mut got.as_mut(), (0, 0), &src, None);
+                assert!(
+                    got.data() == want.data(),
+                    "opaque backdrop {opaque_backdrop}, source alpha {alpha}"
+                );
             }
-            let mut want = dst.clone();
-            want.draw_pixmap(
-                0,
-                0,
-                src.as_ref(),
-                &PixmapPaint::default(),
-                Transform::identity(),
-                None,
-            );
-            let mut got = dst;
-            blend_over(&mut got.as_mut(), (0, 0), &src, None);
-            assert!(
-                got.data() == want.data(),
-                "opaque backdrop {opaque_backdrop}"
-            );
         }
     }
 

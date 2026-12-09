@@ -1082,7 +1082,7 @@ impl Page {
     }
 
     /// True if the element has a box and is visible.
-    pub(super) fn is_rendered(&mut self, node: NodeId) -> bool {
+    fn is_rendered(&mut self, node: NodeId) -> bool {
         self.parts()
             .is_some_and(|(doc, fonts)| doc.is_rendered(node, fonts))
     }

@@ -10,6 +10,7 @@ use tiny_skia::{
     GradientStop, IntSize, LinearGradient, Paint, Pixmap, Shader, SpreadMode, Transform,
 };
 
+use super::radial::radial_tile;
 use super::{solid_paint, to_skia_color};
 
 /// A gradient to draw: the shared drawing code (tiles, clips, masks) takes
@@ -20,6 +21,17 @@ pub(super) enum GradientRef<'a> {
     Linear(&'a swb_style::LinearGradient),
     /// `radial-gradient()`: the pixels of `radial.rs`.
     Radial(&'a swb_style::RadialGradient),
+}
+
+impl GradientRef<'_> {
+    /// One tile of the gradient rendered at `size` (the tile is the
+    /// gradient's box).
+    pub(super) fn tile(self, current: Rgba, tile: Rect, size: IntSize) -> Option<Pixmap> {
+        match self {
+            GradientRef::Linear(g) => gradient_tile(g, current, tile, size),
+            GradientRef::Radial(g) => radial_tile(g, current, tile, size),
+        }
+    }
 }
 
 /// The gradient line of a linear gradient whose box is `rect`: its start
@@ -46,7 +58,6 @@ pub(super) fn gradient_line(rect: Rect, angle_deg: f32) -> (Point, Point, f32) {
 /// position between two with one are spread evenly. They are not limited
 /// to 0..1.
 pub(super) fn stop_positions(gradient: &swb_style::LinearGradient, line_len: f32) -> Vec<f32> {
-    let n = gradient.stops.len();
     let mut positions: Vec<Option<f32>> = gradient
         .stops
         .iter()
@@ -71,25 +82,37 @@ pub(super) fn stop_positions(gradient: &swb_style::LinearGradient, line_len: f32
         highest = highest.max(*p);
         *p = highest;
     }
+    let given: Vec<Option<f64>> = positions.iter().map(|p| p.map(f64::from)).collect();
+    spread(&given).into_iter().map(|p| p as f32).collect()
+}
+
+/// The positions of all stops: a run of stops without a position is spread
+/// evenly between the stops next to it (CSS Images 3 §3.4.3, the last step
+/// of the fixup). Shared by the linear and the radial gradient.
+pub(super) fn spread(given: &[Option<f64>]) -> Vec<f64> {
+    let n = given.len();
     let mut out = vec![0.0; n];
     let mut i = 0;
     while i < n {
-        if let Some(p) = positions.get(i).copied().flatten() {
+        if let Some(p) = given.get(i).copied().flatten() {
             out[i] = p;
             i += 1;
             continue;
         }
-        // A run of stops without a position, between two with one.
-        let before = out.get(i.wrapping_sub(1)).copied().unwrap_or(0.0);
-        let run_end = (i..n)
-            .find(|&j| positions.get(j).copied().flatten().is_some())
+        let before = i
+            .checked_sub(1)
+            .and_then(|j| out.get(j))
+            .copied()
+            .unwrap_or(0.0);
+        let end = (i..n)
+            .find(|&j| given.get(j).copied().flatten().is_some())
             .unwrap_or(n);
-        let after = positions.get(run_end).copied().flatten().unwrap_or(before);
-        let steps = (run_end - i + 1) as f32;
-        for (k, slot) in out.iter_mut().enumerate().take(run_end).skip(i) {
-            *slot = before + (after - before) * (k - i + 1) as f32 / steps;
+        let after = given.get(end).copied().flatten().unwrap_or(before);
+        let steps = (end - i + 1) as f64;
+        for (k, slot) in out.iter_mut().enumerate().take(end).skip(i) {
+            *slot = before + (after - before) * (k - i + 1) as f64 / steps;
         }
-        i = run_end;
+        i = end;
     }
     out
 }

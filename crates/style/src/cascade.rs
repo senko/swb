@@ -2054,16 +2054,21 @@ fn compute(
         set.union_with(&input.set);
     }
     for id in set.iter() {
-        let early = matches!(
-            id,
-            LonghandId::FontFamily | LonghandId::FontSize | LonghandId::LineHeight
-        ) || FONT_STYLE_LONGHANDS.contains(&id);
-        if !early {
+        if !is_early(id) {
             apply_winner(id, &ccx, &mut style);
         }
     }
     finish_computed(cx, parent, &mut style);
     style
+}
+
+/// True for the longhands that [`compute`] applies before the others: the
+/// font properties and `line-height`.
+fn is_early(id: LonghandId) -> bool {
+    matches!(
+        id,
+        LonghandId::FontFamily | LonghandId::FontSize | LonghandId::LineHeight
+    ) || FONT_STYLE_LONGHANDS.contains(&id)
 }
 
 /// The last steps of [`compute`]: `user-select: auto` takes `none` or `all`

@@ -12,6 +12,7 @@ pub(crate) mod departures;
 // The guard helpers of the exit tests are the engine tests' file.
 #[path = "../../../engine/tests/common/exit_guards.rs"]
 pub(crate) mod exit_guards;
+pub(crate) mod game_probe;
 pub(crate) mod player;
 pub(crate) mod records;
 

@@ -32,8 +32,8 @@ use serde_json::Value;
 use swb_engine::{Page, Pixmap, Size, Url};
 use swb_net::{Fetcher, NetError, Request, Response};
 
-use common::probe_rows::{self, load_cases, viewport_of};
-use common::{CASE_PAGE, answer, html_response, new_page, on_page_threads, repo_root};
+use common::probe_rows::{self, CaseSite, load_cases, viewport_of};
+use common::{CASE_PAGE, answer, new_page, on_page_threads, repo_root};
 
 /// The largest difference of a box edge, in px: Chromium's `ch` is a
 /// fixed-point value (1/64 px at the widest).
@@ -66,48 +66,9 @@ const PIXEL_LIMITS: &[(&str, &str, i32, &str)] = &[(
     "the blur of a 10 px box shadow is up to 5 levels off (backlog, step 1a item 4)",
 )];
 
-/// Serves the case page at [`CASE_PAGE`] and the case's files next to it.
-struct CaseSite {
-    html: String,
-    files: HashMap<String, Vec<u8>>,
-}
-
-impl Fetcher for CaseSite {
-    fn fetch(&self, request: &Request) -> Result<Response, NetError> {
-        let url = request.url.as_str();
-        if url == CASE_PAGE {
-            return Ok(html_response(request, 200, self.html.as_bytes().to_vec()));
-        }
-        let name = url.strip_prefix("file:///").unwrap_or(url);
-        Ok(match self.files.get(name) {
-            Some(body) => {
-                let mut response = html_response(request, 200, body.clone());
-                response.headers = [("content-type", "font/woff2")].into_iter().collect();
-                response
-            }
-            None => html_response(request, 404, b"not found".to_vec()),
-        })
-    }
-}
-
-/// The page of `case`, loaded with the case's files, and its screenshot.
+/// The page of `case`, loaded with the case's files (fonts), and its screenshot.
 fn open(case: &Value, results: &Value) -> Page {
-    let files = case["files"]
-        .as_object()
-        .map(|files| {
-            files
-                .iter()
-                .map(|(name, path)| {
-                    let path = repo_root().join(path.as_str().unwrap());
-                    (name.clone(), std::fs::read(path).unwrap())
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let site = CaseSite {
-        html: case["html"].as_str().unwrap().to_owned(),
-        files,
-    };
+    let site = CaseSite::of_case(case).typed("font/woff2");
     let mut page = new_page(Arc::new(site), 2, viewport_of(results));
     page.set_javascript(true);
     page.navigate(Url::parse(CASE_PAGE).unwrap());
@@ -261,10 +222,11 @@ fn the_units_follow_a_web_font_that_loads_late() {
         #b{font:17px serif;width:10ch;height:10px}</style><div id=a></div><div id=b></div>";
     let open = Arc::new((Mutex::new(false), Condvar::new()));
     let site = GatedSite {
-        page: CaseSite {
-            html: html.to_owned(),
-            files: HashMap::from([("as400.woff2".to_owned(), std::fs::read(font).unwrap())]),
-        },
+        page: CaseSite::new(
+            html,
+            HashMap::from([("as400.woff2".to_owned(), std::fs::read(font).unwrap())]),
+        )
+        .typed("font/woff2"),
         open: Arc::clone(&open),
     };
     let mut page = new_page(Arc::new(site), 2, Size::new(800.0, 600.0));
@@ -302,10 +264,7 @@ fn the_measure_of_a_font_starts_no_transition() {
     let html = "<!DOCTYPE html><meta charset=utf-8><style>body{margin:0}\
         div{font:20px monospace;width:10ch;height:10px}\
         #a{transition:width 100s linear}</style><div id=a></div><div id=b></div>";
-    let site = CaseSite {
-        html: html.to_owned(),
-        files: HashMap::new(),
-    };
+    let site = CaseSite::new(html, HashMap::new());
     let mut page = new_page(Arc::new(site), 2, Size::new(800.0, 600.0));
     page.set_javascript(true);
     page.navigate(Url::parse(CASE_PAGE).unwrap());

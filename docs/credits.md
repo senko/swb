@@ -326,6 +326,21 @@ Format: source, license (for code), what it influenced.
   transform of SVG images) and CSS Images 3 (natural dimensions, the
   default sizing algorithm, the default object size) — `paint/src/svg/`,
   `layout/src/replaced.rs`
+- CSS Images 3 §3.2 `radial-gradient()` (the ending shapes and the
+  sizes, §3.2.3 with its degenerate cases; the color stop fixup, §3.4.3;
+  color interpolation, §3.5; transition hints, §3.5.3: the exponent that
+  makes the color at the hint the average of the two stops) —
+  `style/src/values/radial.rs`, `paint/src/raster/radial.rs`,
+  `paint/src/raster/gradient.rs` (the shared stop fixup). The pieces of the
+  curve of a hint and the rounding of a channel are fitted to the bytes of
+  Chromium's answers (`tools/probes/css-radial-gradient.json`; black-box
+  measurement, no source code).
+- The cache of filter results in `crates/paint/src/raster/filter_cache.rs`
+  (ADR 0045, amendment of 2026-12-09): swb's own design (a key of the steps,
+  the size and a 128-bit hash of the layer's pixels; least recently used
+  eviction). The hash is a multiply-and-rotate lane hash whose multipliers
+  are the first 64 bits of the fractional parts of the square roots of 103,
+  107, 109, 113 and 127, made odd (numbers that anyone can compute again).
 - SVG 2 for inline SVG (ADR 0023): §6.6 presentation attributes and the
   user-agent style sheet (`style/src/svg_attributes.rs`, `ua.css`); §8.2
   the `viewBox` transform and §8.9 units (`layout/src/svg/viewport.rs`,

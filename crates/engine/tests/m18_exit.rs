@@ -822,7 +822,7 @@ mod item9_hostile {
     //! the JS-off rows.
     //!
     //! No script error: `race_game.rs` counts a console error of the game's page as a difference
-    //! in every case; the Ars Technica AWS WAF fingerprint (`challenge.js`: a 2D context, `rect`,
+    //! in every case (`add_console_errors` of `common/game_probe.rs`, since M19); the Ars Technica AWS WAF fingerprint (`challenge.js`: a 2D context, `rect`,
     //! `isPointInPath`, text, `toDataURL`, `stroke`) runs without an error
     //! ([`super::guards::the_waf_script_of_ars_technica_has_no_canvas_gap_error`]:
     //! `CANVAS_GAP_ERRORS` is empty; `ars_technica.rs` `ars_technica_works_with_javascript_on`,

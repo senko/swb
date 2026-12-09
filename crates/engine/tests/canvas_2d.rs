@@ -24,16 +24,14 @@
 
 mod common;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
 use swb_engine::{ClockMode, Page, PageClock, Pixmap, Url};
-use swb_net::{Fetcher, NetError, Request, Response};
 
-use common::probe_rows::{self, load_cases, viewport_of};
-use common::{CASE_PAGE, answer, html_response, new_page, on_page_threads, repo_root};
+use common::probe_rows::{self, CaseSite, load_cases, viewport_of};
+use common::{CASE_PAGE, answer, new_page, on_page_threads};
 
 /// The largest difference of a number of a `js` row.
 const NUMBER_TOLERANCE: f64 = 1e-6;
@@ -413,46 +411,10 @@ const DEPARTURES: &[(&str, &str, &str)] = &[
     ),
 ];
 
-/// Serves the case page and the case's files.
-struct CaseSite {
-    html: String,
-    files: HashMap<String, Vec<u8>>,
-}
-
-impl Fetcher for CaseSite {
-    fn fetch(&self, request: &Request) -> Result<Response, NetError> {
-        let url = request.url.as_str();
-        // The image of `drawimage-image-element` is a `data:` URL.
-        if request.url.scheme() == "data" {
-            return swb_net::NetworkFetcher::new().fetch(request);
-        }
-        if url == CASE_PAGE {
-            return Ok(html_response(request, 200, self.html.as_bytes().to_vec()));
-        }
-        let name = url.strip_prefix("file:///").unwrap_or(url);
-        Ok(match self.files.get(name) {
-            Some(body) => html_response(request, 200, body.clone()),
-            None => html_response(request, 404, b"not found".to_vec()),
-        })
-    }
-}
-
-/// The page of `case`, loaded in virtual time.
+/// The page of `case`, loaded in virtual time. The image of
+/// `drawimage-image-element` is a `data:` URL.
 fn open(case: &Value, results: &Value) -> Page {
-    let files = case["files"]
-        .as_object()
-        .map(|files| {
-            files
-                .iter()
-                .map(|(file, path)| {
-                    let path = repo_root().join(path.as_str().unwrap());
-                    (file.clone(), std::fs::read(path).unwrap())
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let html = case["html"].as_str().unwrap().to_owned();
-    let site = CaseSite { html, files };
+    let site = CaseSite::of_case(case).with_data_urls();
     let mut page = new_page(Arc::new(site), 2, viewport_of(results));
     page.set_javascript(true);
     page.set_clock(PageClock::new(ClockMode::Virtual, None));

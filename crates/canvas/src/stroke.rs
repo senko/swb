@@ -56,7 +56,6 @@ mod outline;
 #[cfg(test)]
 mod tests;
 
-use std::f64::consts::PI;
 use std::rc::Rc;
 
 use crate::path::Pt;
@@ -94,7 +93,7 @@ pub(crate) const MAX_MITER_LIMIT: f64 = 1.8e19;
 /// (`stroke-close-degenerate` `dash_list_length`); 2^20 is the next power of
 /// two. Each list also takes 8 bytes per entry from the memory of the
 /// document's canvases ([`DocumentCanvasState`]) while a state holds it.
-pub const MAX_DASH_ENTRIES: usize = 1 << 20;
+pub(crate) const MAX_DASH_ENTRIES: usize = 1 << 20;
 
 /// A dash list and the memory that it takes from the document's budget.
 #[derive(Debug, Default)]
@@ -137,27 +136,6 @@ pub enum LineCap {
     Square,
 }
 
-impl LineCap {
-    /// The value of a name; `None` for another string (case matters).
-    pub fn from_name(name: &str) -> Option<LineCap> {
-        match name {
-            "butt" => Some(LineCap::Butt),
-            "round" => Some(LineCap::Round),
-            "square" => Some(LineCap::Square),
-            _ => None,
-        }
-    }
-
-    /// The name.
-    pub fn name(self) -> &'static str {
-        match self {
-            LineCap::Butt => "butt",
-            LineCap::Round => "round",
-            LineCap::Square => "square",
-        }
-    }
-}
-
 /// `lineJoin`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LineJoin {
@@ -168,27 +146,6 @@ pub enum LineJoin {
     Round,
     /// `bevel`.
     Bevel,
-}
-
-impl LineJoin {
-    /// The value of a name; `None` for another string (case matters).
-    pub fn from_name(name: &str) -> Option<LineJoin> {
-        match name {
-            "miter" => Some(LineJoin::Miter),
-            "round" => Some(LineJoin::Round),
-            "bevel" => Some(LineJoin::Bevel),
-            _ => None,
-        }
-    }
-
-    /// The name.
-    pub fn name(self) -> &'static str {
-        match self {
-            LineJoin::Miter => "miter",
-            LineJoin::Round => "round",
-            LineJoin::Bevel => "bevel",
-        }
-    }
 }
 
 /// The line styles of the drawing state (HTML `CanvasPathDrawingStyles`).
@@ -501,6 +458,3 @@ pub(crate) fn dot_product(a: Pt, b: Pt) -> f64 {
 pub(crate) fn angle(d: Pt) -> f64 {
     d.1.atan2(d.0)
 }
-
-/// Half a turn.
-pub(crate) const HALF_TURN: f64 = PI;

@@ -63,7 +63,7 @@ pub use image::ImageSource;
 pub use matrix::Matrix;
 pub use paths::NegativeRadius;
 pub use raster::FillRule;
-pub use stroke::{LineCap, LineJoin, LineStyle, MAX_DASH_ENTRIES};
+pub use stroke::{LineCap, LineJoin, LineStyle};
 pub use text::{Family, FontSpec, Slant, TextAlign, TextBaseline, TextDirection, TextState};
 pub use tiny_skia::Pixmap;
 
@@ -160,20 +160,18 @@ pub struct DrawState {
     pub transform: Matrix,
     /// The clipping region (`None`: the whole bitmap).
     clip: Option<ClipRef>,
-    /// `font`, `textAlign`, `textBaseline` and `direction` (step 4).
+    /// `font`, `textAlign`, `textBaseline` and `direction`.
     pub text: TextState,
-    /// `strokeStyle` (M19 step 2).
+    /// `strokeStyle`.
     pub stroke: FillStyle,
     /// `lineWidth`, `lineCap`, `lineJoin`, `miterLimit`, the dash list and
-    /// `lineDashOffset` (M19 step 2).
+    /// `lineDashOffset` (ADR 0052).
     pub line: LineStyle,
 }
 
 impl Default for DrawState {
     fn default() -> DrawState {
         DrawState {
-            stroke: FillStyle::default(),
-            line: LineStyle::default(),
             fill: FillStyle::default(),
             global_alpha: 1.0,
             composite: Composite::SourceOver,
@@ -182,6 +180,8 @@ impl Default for DrawState {
             transform: Matrix::IDENTITY,
             clip: None,
             text: TextState::default(),
+            stroke: FillStyle::default(),
+            line: LineStyle::default(),
         }
     }
 }

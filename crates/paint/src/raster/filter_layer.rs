@@ -237,36 +237,40 @@ impl Rasterizer<'_> {
         let y = origin.1 - parent.y as i32;
         // The mask of a clip of whole pixels is 255 inside and 0 outside:
         // the blend inside the clip rectangle gives the same pixels.
-        let clip = self.clips.last().copied().map(|c| {
-            let whole = |v: f32| v.fract() == 0.0 && v.abs() < 1.0e6;
-            let (cx, cy) = (c.x - parent.x, c.y - parent.y);
-            let all = [cx, cy, c.width, c.height].into_iter().all(whole);
-            all.then_some((
-                cx as i32,
-                cy as i32,
-                (cx + c.width) as i32,
-                (cy + c.height) as i32,
-            ))
-        });
-        self.draw(device, |surface, _, mask| {
-            let limit = match (mask, clip) {
-                (None, _) => Some(None),
-                (Some(_), Some(Some(rect))) => Some(Some(rect)),
-                (Some(_), _) => None,
-            };
-            match limit {
-                Some(limit) => composite::blend_over(surface, (x, y), &pixmap, limit),
-                None => surface.draw_pixmap(
-                    x,
-                    y,
-                    pixmap.as_ref(),
-                    &PixmapPaint::default(),
-                    Transform::identity(),
-                    mask,
-                ),
-            }
+        let whole = self
+            .clips
+            .last()
+            .and_then(|&clip| whole_pixel_clip(clip, parent));
+        self.draw(device, |surface, _, mask| match (mask, whole) {
+            (None, _) => composite::blend_over(surface, (x, y), &pixmap, None),
+            (Some(_), Some(rect)) => composite::blend_over(surface, (x, y), &pixmap, Some(rect)),
+            (Some(_), None) => surface.draw_pixmap(
+                x,
+                y,
+                pixmap.as_ref(),
+                &PixmapPaint::default(),
+                Transform::identity(),
+                mask,
+            ),
         });
     }
+}
+
+/// The clip rectangle `clip` as whole pixels (left, top, right, bottom)
+/// relative to the surface rectangle `parent`, or `None` if it is not on
+/// whole pixels.
+fn whole_pixel_clip(clip: Rect, parent: Rect) -> Option<(i32, i32, i32, i32)> {
+    let whole = |v: f32| v.fract() == 0.0 && v.abs() < 1.0e6;
+    let (cx, cy) = (clip.x - parent.x, clip.y - parent.y);
+    [cx, cy, clip.width, clip.height]
+        .into_iter()
+        .all(whole)
+        .then_some((
+            cx as i32,
+            cy as i32,
+            (cx + clip.width) as i32,
+            (cy + clip.height) as i32,
+        ))
 }
 
 /// Applies the steps `ops` to the pixels of `pixmap`: with the result that

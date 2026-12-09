@@ -511,8 +511,14 @@ async def _run_query(
         build = _box_rows if query.kind == "boxes" else _rect_rows
         return build(query.target, elements)
     except Exception as error:
-        message = str(error).strip().splitlines()[0] if str(error).strip() else type(error).__name__
+        message = first_line(error, type(error).__name__)
         return [Row(query.kind, query.target, {"error": message})]
+
+
+def first_line(error: Exception, fallback: str = "failed") -> str:
+    """The first line of the message of `error`, or `fallback` if it has none."""
+    text = str(error).strip()
+    return text.splitlines()[0] if text else fallback
 
 
 _BUTTONS = {"click": "left", "dblclick": "left", "rightclick": "right", "middleclick": "middle"}
@@ -683,7 +689,7 @@ async def probe_case(
         except ProbeError:
             raise
         except Exception as error:
-            message = str(error).strip().splitlines()[0] if str(error).strip() else "failed"
+            message = first_line(error)
             raise ProbeError(f"case {case.name!r}: step failed: {message}") from error
     result = CaseResult(case.name, case.viewport)
     for query in case.queries:
@@ -844,7 +850,7 @@ async def _new_context_page(page: Page, case: Case) -> Page:
             chromium, case.viewport, case.time_zone, case.javascript
         )
     except Exception as error:
-        message = str(error).strip().splitlines()[0] if str(error).strip() else "failed"
+        message = first_line(error)
         raise ProbeError(f"case {case.name!r}: time zone {case.time_zone!r}: {message}") from error
     if case.now is not None:
         await browser.fix_start_time(context, case.now, case.now_frozen)

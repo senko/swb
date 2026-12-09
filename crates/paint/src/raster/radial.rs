@@ -22,6 +22,8 @@ use swb_style::{
 };
 use tiny_skia::{IntSize, Pixmap};
 
+use super::gradient::spread;
+
 /// The radius that stands for zero in the degenerate cases of CSS Images 3
 /// §3.2.3: "an arbitrary very small number greater than zero".
 const TINY: f64 = 1e-6;
@@ -514,36 +516,6 @@ fn stop_list(
         })
         .collect();
     Some((stops, hints))
-}
-
-/// The positions of all stops: a run of stops without a position is spread
-/// evenly between the stops next to it.
-fn spread(given: &[Option<f64>]) -> Vec<f64> {
-    let n = given.len();
-    let mut out = vec![0.0; n];
-    let mut i = 0;
-    while i < n {
-        if let Some(p) = given.get(i).copied().flatten() {
-            out[i] = p;
-            i += 1;
-            continue;
-        }
-        let before = i
-            .checked_sub(1)
-            .and_then(|j| out.get(j))
-            .copied()
-            .unwrap_or(0.0);
-        let end = (i..n)
-            .find(|&j| given.get(j).copied().flatten().is_some())
-            .unwrap_or(n);
-        let after = given.get(end).copied().flatten().unwrap_or(before);
-        let steps = (end - i + 1) as f64;
-        for (k, slot) in out.iter_mut().enumerate().take(end).skip(i) {
-            *slot = before + (after - before) * (k - i + 1) as f64 / steps;
-        }
-        i = end;
-    }
-    out
 }
 
 #[cfg(test)]

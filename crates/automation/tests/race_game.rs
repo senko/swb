@@ -29,69 +29,38 @@
 
 mod common;
 
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-
+use common::game_probe::{
+    CASE_PAGE, CaseSite, Measure, PixelRule, Row, add_console_errors, assert_verdict, case_files,
+    check_outcomes, color_difference, open_site, run_cases, state_differences,
+};
+use common::{answer, iso_utc_ms, repo_root};
 use serde_json::Value;
-use swb_engine::{ClockMode, Page, PageClock, Size, TimeZone, Url};
-use swb_net::{Fetcher, NetError, Request, Response};
-
-use common::{answer, html_response, iso_utc_ms, repo_root};
-
-/// The address of a case's page (the query of the case follows it).
-const CASE_PAGE: &str = "file:///case.html";
-
-/// The largest difference of a number in the `state` of a row (the game rounds to 3 decimals).
-const NUMBER_TOLERANCE: f64 = 1e-9;
+use swb_engine::{ClockMode, Page, PageClock, TimeZone};
 
 /// The largest difference of an edge of a `boxes` row.
 const BOX_TOLERANCE: f64 = 0.5;
 
-/// How a row of a case differs from Chromium's answer.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Measure {
-    /// The game's state differs (or the row did not answer).
-    state: bool,
-    /// The hash of the canvas differs.
-    hash: bool,
-    /// The largest difference of a channel at the grid's points or at the points of a `pixels` row.
-    grid: i32,
-    /// The largest difference of a channel of the block means.
-    blocks: i32,
-}
-
-/// A rule for the rows of a case that differ from Chromium: the pixels, never the game's state.
+/// A rule for a case whose state is exact and whose pixels differ a little: the hash of the
+/// canvas differs in some row, and the 540 grid points and the block means differ by at most
+/// `grid` and `blocks` levels (the measured maxima). (The `grid` of a `pixels` row is the largest
+/// difference of its points.)
 ///
 /// The canvas pixels of every case differ from Chromium's by a little: the edges of the
 /// anti-aliased shapes (the car shadows and the wheels are ellipses and arcs: about 440 pixels of
 /// a frame, up to 9 levels; swb's coverage is not Chromium's, ADR 0051 section 10). The game's
 /// state is exact in every case, and so are the gradients (ADR 0051 section 14).
-struct Departure {
-    /// The case (the rule covers all its rows).
-    case: &'static str,
-    /// The hash of the canvas may differ.
-    hash: bool,
-    /// The largest difference of a channel of the grid that a row has.
-    grid: i32,
-    /// The largest difference of a channel of the block means that a row has.
-    blocks: i32,
-}
-
-/// A rule for a case whose state is exact and whose pixels differ a little: the hash of the
-/// canvas differs in some row, and the 540 grid points and the block means differ by at most
-/// `grid` and `blocks` levels (the measured maxima).
-const fn pixels(case: &'static str, hash: bool, grid: i32, blocks: i32) -> Departure {
-    Departure {
+const fn pixels(case: &'static str, hash: bool, grid: i32, blocks: i32) -> PixelRule {
+    PixelRule {
         case,
         hash,
         grid,
         blocks,
+        page: 0,
     }
 }
 
 /// The rules for the rows that differ from Chromium.
-const DEPARTURES: &[Departure] = &[
+const DEPARTURES: &[PixelRule] = &[
     pixels("loading-default-step", true, 0, 1),
     pixels("loading-slow-step-5ms", true, 2, 1),
     pixels("loading-slow-step-2ms", true, 1, 0),
@@ -160,111 +129,19 @@ const EXCLUDED: &[(&str, &str)] = &[
     ),
 ];
 
-/// Serves the case page (any query) and the case's files.
-struct CaseSite {
-    html: String,
-    files: HashMap<String, Vec<u8>>,
-}
-
-impl Fetcher for CaseSite {
-    fn fetch(&self, request: &Request) -> Result<Response, NetError> {
-        let url = request.url.as_str();
-        let without_query = url.split('?').next().unwrap_or(url);
-        if without_query == CASE_PAGE {
-            return Ok(html_response(request, 200, self.html.as_bytes().to_vec()));
-        }
-        let name = without_query.strip_prefix("file:///").unwrap_or(url);
-        Ok(match self.files.get(name) {
-            Some(body) => html_response(request, 200, body.clone()),
-            None => html_response(request, 404, b"not found".to_vec()),
-        })
-    }
-}
-
 /// The page of `case`, loaded in virtual time with the case's clock and zone.
 fn open(case: &Value, results: &Value) -> Page {
-    let files = case["files"]
-        .as_object()
-        .map(|files| {
-            files
-                .iter()
-                .map(|(file, path)| {
-                    let path = repo_root().join(path.as_str().unwrap());
-                    (file.clone(), std::fs::read(path).unwrap())
-                })
-                .collect()
-        })
-        .unwrap_or_default();
     let site = CaseSite {
         html: case["html"].as_str().unwrap().to_owned(),
-        files,
+        files: case_files(case),
     };
-    let viewport = results["viewport"].as_array().unwrap();
-    let size = Size::new(
-        viewport[0].as_f64().unwrap() as f32,
-        viewport[1].as_f64().unwrap() as f32,
-    );
-    let config = swb_engine::PageConfig {
-        fetcher: Arc::new(site),
-        notify: Arc::new(|| {}),
-        network_threads: 2,
-        scripts_allowed: true,
-    };
-    let mut page = Page::new(config, swb_engine::FontContext::for_tests(), size, 1.0);
-    page.isolate_media(Duration::ZERO);
-    page.set_javascript(true);
     let now = case["now"].as_str().and_then(iso_utc_ms);
     let clock = PageClock::new(ClockMode::Virtual, now);
     if let Some(zone) = case["time_zone"].as_str() {
         clock.set_time_zone(TimeZone::from_spec(zone).unwrap());
     }
-    page.set_clock(clock);
     let query = case["query"].as_str().unwrap_or("");
-    page.navigate(Url::parse(&format!("{CASE_PAGE}{query}")).unwrap());
-    assert!(page.wait_until_loaded(Duration::from_secs(30)));
-    page
-}
-
-/// The differences of the game's `state` objects, by path.
-fn state_differences(path: &str, got: &Value, want: &Value, out: &mut Vec<String>) {
-    match (got, want) {
-        (Value::Number(a), Value::Number(b)) => {
-            if (a.as_f64().unwrap() - b.as_f64().unwrap()).abs() > NUMBER_TOLERANCE {
-                out.push(format!("{path}: swb {a}, Chromium {b}"));
-            }
-        }
-        (Value::Array(a), Value::Array(b)) if a.len() == b.len() => {
-            for (i, (x, y)) in a.iter().zip(b).enumerate() {
-                state_differences(&format!("{path}[{i}]"), x, y, out);
-            }
-        }
-        (Value::Object(a), Value::Object(b)) if a.len() == b.len() => {
-            for (key, y) in b {
-                let x = a.get(key).unwrap_or(&Value::Null);
-                state_differences(&format!("{path}.{key}"), x, y, out);
-            }
-        }
-        _ if got == want => {}
-        _ => out.push(format!("{path}: swb {got}, Chromium {want}")),
-    }
-}
-
-/// The largest difference of a channel between two lists of colours (`rrggbb` per point), or
-/// `None` if they are not both of one length.
-fn color_difference(got: &Value, want: &Value) -> Option<i32> {
-    let (got, want) = (got.as_str()?.as_bytes(), want.as_str()?.as_bytes());
-    if got.len() != want.len() {
-        return None;
-    }
-    let byte = |text: &[u8], i: usize| -> Option<i32> {
-        let pair = std::str::from_utf8(text.get(i..i + 2)?).ok()?;
-        Some(i32::from(u8::from_str_radix(pair, 16).ok()?))
-    };
-    let mut largest = 0;
-    for i in (0..got.len()).step_by(2) {
-        largest = largest.max((byte(got, i)? - byte(want, i)?).abs());
-    }
-    Some(largest)
+    open_site(site, results, clock, &format!("{CASE_PAGE}{query}"))
 }
 
 /// The largest difference of a list of colours of `key` (`grid` or `blocks`) of a `__lookg`
@@ -299,6 +176,7 @@ fn measure_js(got: &Value, want: &Value, notes: &mut Vec<String>) -> Measure {
             hash: true,
             grid: -1,
             blocks: -1,
+            page: 0,
         };
     }
     let mut differences = Vec::new();
@@ -318,6 +196,7 @@ fn measure_js(got: &Value, want: &Value, notes: &mut Vec<String>) -> Measure {
         hash,
         grid,
         blocks,
+        page: 0,
     }
 }
 
@@ -401,14 +280,6 @@ fn measure_boxes(page: &mut Page, result: &Value, notes: &mut Vec<String>) -> Me
     }
 }
 
-/// One row of a case: its measure and what differs (for the report).
-struct Row {
-    index: usize,
-    label: String,
-    measure: Measure,
-    notes: Vec<String>,
-}
-
 /// The rows of one case: the steps, then each row of Chromium's answer in order.
 fn run_case(case: &Value, results: &Value) -> Result<Vec<Row>, String> {
     let mut page = open(case, results);
@@ -434,75 +305,8 @@ fn run_case(case: &Value, results: &Value) -> Result<Vec<Row>, String> {
             notes,
         });
     }
-    // A console error is a difference: Chromium's run of the cases has none (the game catches
-    // what it can fail on), and a limit of the scripts shows here.
-    let errors = common::console_errors(&page);
-    if !errors.is_empty() {
-        rows.push(Row {
-            index: rows.len(),
-            label: "console errors".to_owned(),
-            measure: Measure {
-                state: true,
-                ..Measure::default()
-            },
-            notes: errors,
-        });
-    }
+    add_console_errors(&page, &mut rows);
     Ok(rows)
-}
-
-/// How many times a case that reached a limit of the scripts runs again.
-const LIMIT_RETRIES: usize = 3;
-
-/// True if a row of the case did not answer because the scripts of the page reached a limit
-/// (a task over its time, a promise that did not settle, the scripts of the document stopped).
-/// Only error answers and console errors count: a wrong value never causes a retry.
-fn reached_a_limit(rows: &Result<Vec<Row>, String>) -> bool {
-    let Ok(rows) = rows else {
-        return false;
-    };
-    let limit = |note: &str| {
-        note.contains("terminated") || note.contains("did not settle") || note.contains("stopped")
-    };
-    rows.iter().any(|row| {
-        row.notes.iter().any(|note| {
-            let error = row.label == "console errors" || note.starts_with("swb answered \"error:");
-            error && limit(note)
-        })
-    })
-}
-
-/// The rule of a case, if listed.
-fn departure(case: &str) -> Option<usize> {
-    DEPARTURES.iter().position(|d| d.case == case)
-}
-
-/// What a rule has seen in its rows: the maxima and whether the hash differed.
-#[derive(Clone, Copy, Default)]
-struct Seen {
-    hash: bool,
-    grid: i32,
-    blocks: i32,
-    rows: usize,
-}
-
-/// The failure of a row against its rule (or against no rule: it must be exact).
-fn row_failure(rule: Option<&Departure>, m: &Measure) -> Option<String> {
-    let (hash, grid, blocks) = rule.map_or((false, 0, 0), |d| (d.hash, d.grid, d.blocks));
-    let mut over = Vec::new();
-    if m.state {
-        over.push("the state".to_owned());
-    }
-    if m.hash && !hash {
-        over.push("the hash".to_owned());
-    }
-    if m.grid > grid || m.grid < 0 {
-        over.push(format!("the grid ({} > {grid})", m.grid));
-    }
-    if m.blocks > blocks || m.blocks < 0 {
-        over.push(format!("the blocks ({} > {blocks})", m.blocks));
-    }
-    (!over.is_empty()).then(|| over.join(", "))
 }
 
 #[test]
@@ -555,108 +359,14 @@ fn check_cases(excluded: bool) {
         .ok()
         .and_then(|n| n.parse().ok())
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(2, |n| n.get().min(3)));
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let outcomes = std::sync::Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..workers {
-            std::thread::Builder::new()
-                .stack_size(16 << 20)
-                .spawn_scoped(scope, || {
-                    loop {
-                        let i = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        let Some(&(case, results)) = cases.get(i) else {
-                            break;
-                        };
-                        let started = Instant::now();
-                        let name = case["name"].as_str().unwrap().to_owned();
-                        let mut rows = run_case(case, results);
-                        // The limits of a script are real time (5 s for a task, 30 s for the
-                        // long tasks of a document), and the game's boot takes 3 to 4 s in this
-                        // profile: on a machine that is busy a case can reach them. A case
-                        // that did is run again, `LIMIT_RETRIES` times at most; a case that
-                        // needs them alone, without load, fails as before.
-                        for again in 1..=LIMIT_RETRIES {
-                            if !reached_a_limit(&rows) {
-                                break;
-                            }
-                            eprintln!("{name}: a script limit was reached; run {again} again");
-                            rows = run_case(case, results);
-                        }
-                        eprintln!("{name}: {:.1} s", started.elapsed().as_secs_f64());
-                        outcomes.lock().unwrap().push((i, name, rows));
-                    }
-                })
-                .unwrap();
-        }
-    });
-    let mut outcomes = outcomes.into_inner().unwrap();
-    outcomes.sort_by_key(|(i, _, _)| *i);
-    let mut failures = Vec::new();
-    let mut seen = vec![Seen::default(); DEPARTURES.len()];
-    let mut equal = 0;
-    for (_, name, rows) in &outcomes {
-        let rows = match rows {
-            Ok(rows) => rows,
-            Err(error) => {
-                failures.push(format!("{name}: {error}"));
-                continue;
-            }
-        };
-        let mut all_exact = true;
-        for row in rows {
-            if report {
-                eprintln!(
-                    "{name} #{} {:?}: {:?} {}",
-                    row.index,
-                    row.label.chars().take(40).collect::<String>(),
-                    row.measure,
-                    row.notes.join(" | ")
-                );
-            }
-            all_exact &= row.measure == Measure::default();
-            let rule = departure(name);
-            if let Some(d) = rule {
-                let s = &mut seen[d];
-                s.hash |= row.measure.hash;
-                s.grid = s.grid.max(row.measure.grid);
-                s.blocks = s.blocks.max(row.measure.blocks);
-                s.rows += 1;
-            }
-            if let Some(over) = row_failure(rule.map(|d| &DEPARTURES[d]), &row.measure) {
-                failures.push(format!(
-                    "{name} #{} {:?}: differs in {over}: {}",
-                    row.index,
-                    row.label.chars().take(60).collect::<String>(),
-                    row.notes.join(" | ")
-                ));
-            }
-        }
-        if all_exact {
-            equal += 1;
-        }
-    }
+    let outcomes = run_cases(&cases, workers, run_case);
+    let verdict = check_outcomes(&outcomes, DEPARTURES, report);
     eprintln!(
-        "race-game.json: {equal} of {} cases equal to Chromium",
+        "race-game.json: {} of {} cases equal to Chromium",
+        verdict.equal,
         outcomes.len()
     );
-    if report {
-        return;
+    if !report {
+        assert_verdict(&verdict);
     }
-    let mut stale = Vec::new();
-    for (d, s) in DEPARTURES.iter().zip(&seen) {
-        let ran = outcomes.iter().any(|(_, name, _)| name == d.case);
-        if ran && (s.rows == 0 || s.hash != d.hash || s.grid != d.grid || s.blocks != d.blocks) {
-            stale.push(format!(
-                "{}: listed hash {} grid {} blocks {}; seen hash {} grid {} blocks {} in {} rows",
-                d.case, d.hash, d.grid, d.blocks, s.hash, s.grid, s.blocks, s.rows
-            ));
-        }
-    }
-    assert!(
-        failures.is_empty() && stale.is_empty(),
-        "rows that differ ({}):\n{}\ndepartures that are not as listed now:\n{}",
-        failures.len(),
-        failures.join("\n"),
-        stale.join("\n")
-    );
 }
