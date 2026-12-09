@@ -4,6 +4,13 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-09: target 13 accepted; end of M19
+
+- The owner played the strategy game in the GUI and accepted target 13.
+  M19 is done.
+- Next: the owner picks the next step; the plan of 2026-12-04 has M20,
+  the YouTube watch page without playback.
+
 ## 2026-12-09: M19 maintenance
 
 - Two read-only reviews (source; tests, tools and docs) and one

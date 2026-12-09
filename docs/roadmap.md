@@ -9896,7 +9896,7 @@ change: the snapshot of all fixtures and layout tests equals 93634fd7's,
 the 29 canvas hostile cases pass, the help texts of the tools are equal,
 and the exact tests of the canvas and the game pass.
 
-## M19: The strategy game (senko.net/vibecode-bench/2026/rts-opus-5.5.html) — in progress
+## M19: The strategy game (senko.net/vibecode-bench/2026/rts-opus-5.5.html) — done
 
 Owner decisions (2026-12-04, ground rules): start the game, build a few
 buildings and units. The page is the owner's: its fixture with JavaScript
@@ -10503,6 +10503,9 @@ No behaviour change: the snapshot of all fixtures and layout tests equals
 pass, the help texts of the tools are equal, and the exact tests of the
 canvas, the gradients, the units and both games (all 35 cases of the
 strategy game in the release build) pass.
+
+The owner played the game in the GUI and accepted target 13 (2026-12-09;
+ground rules). M19 is done.
 
 ## Pending decisions
 
