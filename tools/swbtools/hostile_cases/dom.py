@@ -1139,6 +1139,60 @@ def raf_endless_callback_js_on() -> Page:
 
 
 @case(
+    "An animation of slow frames, with JavaScript on, in real time: 310 requestAnimationFrame "
+    "callbacks of 100 ms each, 31 s of long tasks in all. The animation frame callbacks do not "
+    "count against the 30 s budget of the long tasks (M19 step 4b, ADR 0028 section 16): all "
+    "310 run and the document is not stopped",
+    swb_args=("--js", "--settle-ms", "33000"),
+    time_limit_s=40,
+    expect_log="slow frames done 310",
+    forbid_log="its long tasks ran for",
+)
+def raf_slow_frames_past_the_budget_js_on() -> Page:
+    script = (
+        "<script>let n = 0; function f() { const t = Date.now(); while (Date.now() - t < 100) {} "
+        "if (++n < 310) requestAnimationFrame(f); else console.warn('slow frames done ' + n); } "
+        "requestAnimationFrame(f);</script>"
+    )
+    return Page(doc("<p>x</p>" + script))
+
+
+@case(
+    "Many slow animation frame callbacks of one frame, with JavaScript on, in real time: 100 "
+    "callbacks of 1 s each are registered for one frame and run without input between them. "
+    "They are exempt from the budget of long tasks only up to 5 s of the frame (M19 step 4b, "
+    "ADR 0028 section 16); the rest counts, and the document stops at about 35 s (the settle "
+    "time covers the stop and keeps the case within the 40 s of the hostile cases)",
+    swb_args=("--js", "--settle-ms", "38000"),
+    time_limit_s=40,
+    expect_log="its long tasks ran for",
+)
+def raf_many_slow_callbacks_in_one_frame_js_on() -> Page:
+    script = (
+        "<script>for (let i = 0; i < 100; i++) requestAnimationFrame(() => { "
+        "const t = Date.now(); while (Date.now() - t < 1000) {} });</script>"
+    )
+    return Page(doc("<p>x</p>" + script))
+
+
+@case(
+    "A chain of timers that each run for 100 ms, with JavaScript on, in real time: the timer "
+    "tasks count against the budget of 30 s of long tasks (the exemption of M19 step 4b is for "
+    "the animation frame callbacks only), so the document stops at about 30 s (ADR 0028 "
+    "section 16)",
+    swb_args=("--js", "--settle-ms", "33000"),
+    time_limit_s=40,
+    expect_log="its long tasks ran for",
+)
+def timer_slow_tasks_js_on() -> Page:
+    script = (
+        "<script>function f() { const t = Date.now(); while (Date.now() - t < 100) {} "
+        "setTimeout(f, 0); } setTimeout(f, 0);</script>"
+    )
+    return Page(doc("<p>x</p>" + script))
+
+
+@case(
     "innerText of the body of a page of 200,000 elements three times and of every 100th "
     "element, with JavaScript on: one style flush, one walk per read (feature 7b2)",
     swb_args=JS,

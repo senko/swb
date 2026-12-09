@@ -48,7 +48,7 @@
 
 use crate::composite::{self, Composite, Source};
 use crate::coverage::{Axis, Shape};
-use crate::{Canvas, Matrix, Quality, area, coverage, get, put};
+use crate::{Canvas, Matrix, Quality, area, coverage, get, put, scaled};
 
 /// How `globalAlpha` applies to an image: the source's scale and the mask
 /// that scales the coverage. Chromium's results (the `image_alpha50` tables of
@@ -372,10 +372,130 @@ impl Canvas {
             return;
         };
         let weight = filter.weight();
+        if op == Composite::SourceOver
+            && matches!(filter, Filter::Nearest | Filter::Low)
+            && !general_only()
+            && self.sample_rows(image, plan, filter, mask)
+        {
+            return;
+        }
         self.draw(&plan.shape, op, weight, mask, |x, y| {
             let (sx, sy) = mapping.source_at(f64::from(x) + 0.5, f64::from(y) + 0.5);
             Source::from_premul(reader.sample(filter, sx, sy), scale, float)
         });
+    }
+
+    /// The fast path of [`Canvas::sample`] for `source-over` with the nearest or the `low`
+    /// filter, under a transform without rotation or shear (the sprites and the scaled
+    /// layers of a game), with no clip or a clip of whole pixels: the source column of each
+    /// pixel and the source row of each line come from tables computed once for the draw,
+    /// not from the matrix for each pixel. The arithmetic of each coordinate is that of
+    /// [`Mapping::source_at`] with the terms that are zero left out, and the blend is
+    /// [`composite::source_over`], so the bytes equal the general path's (the test
+    /// `the_fast_path_equals_the_general_path`). Returns false, having done nothing, for a
+    /// draw of another form; true when it drew (or was refused by the work budget).
+    fn sample_rows(
+        &mut self,
+        image: &ImageSource<'_>,
+        plan: &Plan,
+        filter: Filter,
+        mask: u8,
+    ) -> bool {
+        let (shape, mapping) = (&plan.shape, &plan.mapping);
+        let inv = &mapping.inverse;
+        let Shape::Rect { x: ax, y: ay } = shape else {
+            return false;
+        };
+        if inv.b != 0.0 || inv.c != 0.0 {
+            return false;
+        }
+        if self.state.clip.as_ref().is_some_and(|c| !c.0.is_whole()) {
+            return false;
+        }
+        let (sx0, sy0, sx1, sy1) = shape.bounds();
+        let (cx0, cy0, cx1, cy1) = self.clip_bounds();
+        let (x0, y0, x1, y1) = (sx0.max(cx0), sy0.max(cy0), sx1.min(cx1), sy1.min(cy1));
+        let cost = self.draw_cost(shape, Composite::SourceOver, filter.weight());
+        if cost == 0 || !self.budget.spend_work(cost) {
+            return true;
+        }
+        let width = self.width as usize;
+        let Some(data) = self.pixels_mut() else {
+            return true;
+        };
+        let (dest, _) = data.as_chunks_mut::<4>();
+        let (source, _) = image.data.as_chunks::<4>();
+        let image_w = image.width as usize;
+        let (iw, ih) = (i64::from(image.width), i64::from(image.height));
+        let cols: Vec<Tap> = (x0..x1)
+            .map(|x| {
+                let u = inv.a * (f64::from(x) + 0.5) + inv.e;
+                Tap::new(filter, mapping.sx + (u - mapping.dx) * mapping.kx, iw)
+            })
+            .collect();
+        let covers: Vec<u8> = (x0..x1).map(|x| ax.at(x)).collect();
+        for y in y0..y1 {
+            let v = inv.d * (f64::from(y) + 0.5) + inv.f;
+            let row = Tap::new(filter, mapping.sy + (v - mapping.dy) * mapping.ky, ih);
+            let (top, bottom) = (
+                source.get(row.lo * image_w..(row.lo + 1) * image_w),
+                source.get(row.hi * image_w..(row.hi + 1) * image_w),
+            );
+            let (Some(top), Some(bottom)) = (top, bottom) else {
+                continue;
+            };
+            let base = y as usize * width;
+            let Some(out) = dest.get_mut(base + x0 as usize..base + x1 as usize) else {
+                continue;
+            };
+            let cover_y = u32::from(ay.at(y));
+            let wy = (16 - row.w, row.w);
+            for ((d, col), &cover_x) in out.iter_mut().zip(&cols).zip(&covers) {
+                // The coverage of the rectangle at the pixel, then the global alpha's mask.
+                let cover = if cover_x == 255 {
+                    cover_y as u8
+                } else {
+                    (u32::from(cover_x) * cover_y / 255) as u8
+                };
+                let c = scaled(cover, mask);
+                if c == 0 {
+                    continue;
+                }
+                let p = if filter == Filter::Nearest {
+                    top.get(col.lo).copied().unwrap_or([0; 4])
+                } else {
+                    let (Some(&a), Some(&b), Some(&e), Some(&f)) = (
+                        top.get(col.lo),
+                        top.get(col.hi),
+                        bottom.get(col.lo),
+                        bottom.get(col.hi),
+                    ) else {
+                        continue;
+                    };
+                    let wx = (16 - col.w, col.w);
+                    let (w_a, w_b, w_e, w_f) = (wx.0 * wy.0, wx.1 * wy.0, wx.0 * wy.1, wx.1 * wy.1);
+                    let mut out = [0u8; 4];
+                    for i in 0..4 {
+                        let sum = u32::from(a[i]) * w_a
+                            + u32::from(b[i]) * w_b
+                            + u32::from(e[i]) * w_e
+                            + u32::from(f[i]) * w_f;
+                        out[i] = (sum >> 8).min(255) as u8;
+                    }
+                    out
+                };
+                if p == [0; 4] {
+                    continue;
+                }
+                *d = if c == 255 && p[3] == 255 {
+                    p
+                } else {
+                    composite::source_over(p, *d, c)
+                };
+            }
+        }
+        self.note_change();
+        true
     }
 
     /// `wanted`, or the next cheaper filter (`high` or `medium`, then `low`,
@@ -501,6 +621,51 @@ fn snap(mapping: &mut Mapping, m: &Matrix) {
     };
     adjust(&mut mapping.dx, mapping.sx, m.e);
     adjust(&mut mapping.dy, mapping.sy, m.f);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Set by a test to make every draw take the general path (the fast path's reference).
+    pub(crate) static GENERAL_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// True when a test asks for the general path.
+fn general_only() -> bool {
+    #[cfg(test)]
+    {
+        GENERAL_ONLY.with(std::cell::Cell::get)
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
+}
+
+/// The source taps of one column or one line of a draw: the pixels `lo` and `hi` (clamped
+/// to the image, in pixels) and the weight `w` of `hi` out of 16 (the `low` filter).
+#[derive(Clone, Copy)]
+struct Tap {
+    lo: usize,
+    hi: usize,
+    w: u32,
+}
+
+impl Tap {
+    /// The taps for the source coordinate `s` (the center of pixel `i` at `i + 0.5`) along
+    /// an axis of `size` pixels: as [`Reader::sample`] chooses them.
+    fn new(filter: Filter, s: f64, size: i64) -> Tap {
+        let clamp = |i: i64| i.clamp(0, (size - 1).max(0)) as usize;
+        if filter == Filter::Nearest {
+            let i = clamp((s - NUDGE).floor() as i64);
+            return Tap { lo: i, hi: i, w: 0 };
+        }
+        let (i, f) = split(s - 0.5);
+        Tap {
+            lo: clamp(i),
+            hi: clamp(i.saturating_add(1)),
+            w: (f * 16.0).floor() as u32,
+        }
+    }
 }
 
 /// Reads the pixels of an image source with clamped coordinates.

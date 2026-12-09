@@ -315,6 +315,95 @@ fn the_unscaled_copy_equals_the_sampled_draw() {
     }
 }
 
+/// M19 step 4b: the fast path of `source-over` with the nearest and `low` filters equals the
+/// general path byte for byte: scales up and down, flips, fractional and negative positions,
+/// partial edges, global alpha, whole-pixel clips, a translucent backdrop.
+#[test]
+fn the_fast_path_equals_the_general_path() {
+    let memory = DocumentCanvasState::default();
+    let src = source(&memory);
+    let transforms = [
+        Matrix::default(),
+        Matrix {
+            a: 2.0,
+            d: 2.0,
+            ..Matrix::default()
+        },
+        Matrix {
+            a: -1.0,
+            d: 1.0,
+            e: 40.0,
+            ..Matrix::default()
+        },
+        Matrix {
+            a: 0.5,
+            d: 0.5,
+            e: 3.25,
+            f: -1.5,
+            ..Matrix::default()
+        },
+        Matrix {
+            a: 1.0,
+            d: -1.0,
+            f: 40.0,
+            ..Matrix::default()
+        },
+    ];
+    let draws: [&[f64]; 9] = [
+        &[0.0, 0.0],
+        &[3.3, 2.7],
+        &[-2.5, 5.0, 11.0, 7.0],
+        &[5.0, 5.0, 23.7, 9.1],
+        &[1.0, 1.0, 40.0, 40.0],
+        &[0.0, 0.0, 0.4, 0.4],
+        &[1.0, 1.0, 2.0, 2.0, 4.5, 4.5, 20.0, 13.0],
+        &[0.5, 0.5, 3.0, 3.0, 2.0, 2.0, 7.0, 7.0],
+        &[-3.0, -3.0, 9.0, 9.0, 30.0, 30.0, 17.0, 17.0],
+    ];
+    // The target: (a clip rectangle or none, the quality, an `{alpha: false}` canvas). A clip of
+    // whole pixels takes the fast path; one of fractional edges does not; `medium` and `high`
+    // on a downscale pick the general path, whatever the table says.
+    let variants: [(Option<[f64; 4]>, Quality, bool); 6] = [
+        (None, Quality::Low, false),
+        (Some([5.0, 6.0, 30.0, 25.0]), Quality::Low, false),
+        (Some([5.5, 6.25, 30.0, 25.0]), Quality::Low, false),
+        (None, Quality::Medium, false),
+        (None, Quality::High, false),
+        (None, Quality::Low, true),
+    ];
+    let render = |general: bool| {
+        super::GENERAL_ONLY.with(|g| g.set(general));
+        let mut out = Vec::new();
+        for (v, &(clip, quality, opaque)) in variants.iter().enumerate() {
+            for (t, m) in transforms.iter().enumerate() {
+                for (k, args) in draws.iter().enumerate() {
+                    for smoothing in [false, true] {
+                        for alpha in [1.0, 0.4] {
+                            let mut c = Canvas::new(48, 48, opaque, &memory);
+                            c.state_mut().fill = crate::tests::red();
+                            c.fill_rect(0.0, 0.0, 24.0, 48.0);
+                            if let Some([x, y, w, h]) = clip {
+                                c.begin_path();
+                                c.rect(x, y, w, h);
+                                c.clip(crate::FillRule::NonZero);
+                            }
+                            c.state_mut().smoothing = smoothing;
+                            c.state_mut().smoothing_quality = quality;
+                            c.state_mut().global_alpha = alpha;
+                            c.state_mut().transform = *m;
+                            draw(&mut c, &src, args);
+                            out.push((v, t, k, smoothing, alpha, d(&c, 0, 0, 48, 48)));
+                        }
+                    }
+                }
+            }
+        }
+        super::GENERAL_ONLY.with(|g| g.set(false));
+        out
+    };
+    assert_eq!(render(false), render(true));
+}
+
 #[test]
 fn an_image_that_is_not_origin_clean_taints_a_draw_with_a_rectangle() {
     let memory = DocumentCanvasState::default();

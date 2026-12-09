@@ -207,6 +207,10 @@ pub struct ScriptRuntime {
     long_task_time: Duration,
     /// The most real time that long tasks may take per document.
     script_budget: Duration,
+    /// True while an animation frame callback runs as a task: a rendering update follows it, so
+    /// the page yields to the event loop and to the frame, and the task does not count as a long
+    /// task (ADR 0028 section 16, "The budget of long tasks", the amendment of 2026-12-09).
+    in_animation_frame: bool,
 }
 
 /// The result of [`ScriptRuntime::start_evaluation`].
@@ -332,6 +336,7 @@ impl ScriptRuntime {
             failed: false,
             long_task_time: Duration::ZERO,
             script_budget: SCRIPT_BUDGET,
+            in_animation_frame: false,
         })
     }
 
@@ -913,9 +918,14 @@ impl ScriptRuntime {
         let fixup_due = self.clock.now();
         let started = Instant::now();
         let collections = self.rt.heap().stats().collections;
-        let remaining = self.script_budget.saturating_sub(self.long_task_time) + LONG_TASK;
-        self.rt
-            .set_deadline(started.checked_add(self.time_limit.min(remaining)));
+        // An animation frame callback is not bound by the budget: only by the time limit.
+        let limit = if self.in_animation_frame {
+            self.time_limit
+        } else {
+            let remaining = self.script_budget.saturating_sub(self.long_task_time) + LONG_TASK;
+            self.time_limit.min(remaining)
+        };
+        self.rt.set_deadline(started.checked_add(limit));
         let scope = self.rt.heap_mut().open_scope();
         let result = body(&mut self.rt);
         let body_done = started.elapsed();
@@ -1050,7 +1060,7 @@ impl ScriptRuntime {
     /// Adds the time of a long task to the document's total; stops the
     /// document's scripts when the total reaches the budget.
     fn count_time(&mut self, elapsed: Duration) {
-        if elapsed < LONG_TASK {
+        if elapsed < LONG_TASK || self.in_animation_frame {
             return;
         }
         self.long_task_time += elapsed;

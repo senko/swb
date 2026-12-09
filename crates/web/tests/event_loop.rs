@@ -170,6 +170,69 @@ fn long_tasks_use_the_budget_of_the_document() {
     });
 }
 
+/// The busy loop of a long task of 80 ms of real time (the speed of the build does not matter).
+const BUSY: &str = "function busy() { const t = Date.now(); while (Date.now() - t < 80) {} }";
+
+/// Animation frame callbacks of 80 ms each (long tasks), one per frame, for more than the
+/// budget: the page yields to the rendering update after each, so the budget does not count
+/// them (ADR 0028 section 16, amendment of 2026-12-09).
+#[test]
+fn slow_animation_frames_do_not_use_the_budget() {
+    on_big_stack(|| {
+        let page = format!(
+            "<!DOCTYPE html><script>{BUSY} window.frames = 0; function f() {{ frames++; busy(); requestAnimationFrame(f); }} requestAnimationFrame(f);</script>"
+        );
+        let mut rt = load_in(&page, false, ClockMode::Real);
+        rt.set_script_budget(Duration::from_millis(150));
+        rt.set_time_limit(Duration::from_secs(10));
+        for i in 0..8 {
+            rt.run_animation_frame_callbacks(f64::from(i) * 16.7);
+        }
+        assert!(!rt.stopped());
+        assert_eq!(rt.long_task_time(), Duration::ZERO);
+        assert_eq!(answer(&mut rt, "window.frames"), expected("8"));
+    });
+}
+
+/// Many slow callbacks that wait for one frame run without input or rendering between them:
+/// they are exempt only while their summed time in the frame is below the time limit of a
+/// task, and the budget stops the document after that.
+#[test]
+fn many_slow_callbacks_in_one_frame_use_the_budget() {
+    on_big_stack(|| {
+        let page = format!(
+            "<!DOCTYPE html><script>{BUSY} window.ran = 0; for (let i = 0; i < 30; i++) requestAnimationFrame(() => {{ ran++; busy(); }});</script>"
+        );
+        let mut rt = load_in(&page, false, ClockMode::Real);
+        rt.set_script_budget(Duration::from_millis(150));
+        rt.set_time_limit(Duration::from_millis(100));
+        rt.run_animation_frame_callbacks(0.0);
+        assert!(rt.stopped());
+        assert!(!rt.failed());
+    });
+}
+
+/// A timer task that takes as long as the frames above still counts: the exemption is for the
+/// animation frame callbacks, which a rendering update follows.
+#[test]
+fn slow_timer_tasks_between_animation_frames_still_use_the_budget() {
+    on_big_stack(|| {
+        let page = format!(
+            "<!DOCTYPE html><script>{BUSY} function g() {{ requestAnimationFrame(g); }} requestAnimationFrame(g); function f() {{ busy(); setTimeout(f, 0); }} setTimeout(f, 0);</script>"
+        );
+        let mut rt = load_in(&page, false, ClockMode::Real);
+        rt.set_script_budget(Duration::from_millis(150));
+        rt.set_time_limit(Duration::from_secs(10));
+        // The timers wait in real time (the chain's delay grows to 4 ms), so loop on the clock.
+        let started = Instant::now();
+        while !rt.stopped() && started.elapsed() < Duration::from_secs(20) {
+            rt.run_animation_frame_callbacks(0.0);
+            rt.run_due_tasks(Duration::from_secs(5));
+        }
+        assert!(rt.stopped());
+    });
+}
+
 #[test]
 fn the_heap_limit_marks_the_runtime_as_failed() {
     on_big_stack(|| {

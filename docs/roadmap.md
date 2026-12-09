@@ -10331,6 +10331,52 @@ changes: 2.1 s, 189 MiB); `raf-endless-callback-js-on` needs 30 s of
 settle now (each callback moves the page time by about 2 s). Full
 hostile set: no other change.
 
+#### Step 4b results (2026-12-09; ADR 0028 section 16 and ADR 0051 section 9, amendments)
+
+One `implementer` session, one review, one fix round (the bound per
+frame; the delta read in main):
+
+- Profile (release, 1280 × 800): a terrain chunk (0.65 to 0.70 s) is
+  about 97 % interpreter (callgrind and timing marks in the page). Outside
+  it, per chunk: `createImageData` 0.1 ms, `putImageData` 0.7 ms, the
+  strokes and fills of `decorateChunk` 1.5 ms, the chunk's `drawImage` 0.3
+  ms. Nothing to reduce there without the interpreter (not allowed).
+- The play frame took 33.4 ms: the fog layer's `drawImage` 19 ms and the
+  tree and rock sprites 14 ms, in the general per-pixel path of
+  `drawImage` (21 ns a pixel). A fast path (`Canvas::sample_rows`:
+  `source-over`, nearest or `low` filter, no rotation or shear, no clip or
+  a clip of whole pixels; tables of source rows and columns) gives the same
+  bytes (test against the general path) and the same work charges: play
+  frame 8.1 ms (median; p95 9.3 ms), 60 frames a second.
+- The long-task budget (30 s per document) no longer counts the
+  animation frame callbacks: a rendering update and input follow them. The
+  callbacks of one frame run without input between them, so they are
+  exempt only while their summed time in that frame is below the task
+  limit (5 s); after that they count. Timers, scripts, events and messages
+  count as before. Rejected: a budget that refills when a frame renders
+  (swb renders between any two tasks, so a chain of 4.9 s timers would
+  never stop). Accepted: a page with one long callback in every frame is
+  never stopped by the budget, as in Chromium.
+- A headless real-time run at 1280 × 800: the title's 36 chunks ready at
+  33 s, a new map's 36 at 69 s, then "Begin expedition": the game clock
+  reads 0:10 and 0:20 on time; no stop (before: stopped at 30 s of long
+  tasks).
+- The first frame after a map change renders the chunks on screen at once
+  (0.65 to 0.7 s each): 800 × 640 2.6 s; 1280 × 800 4.0 s; 1600 × 900 and
+  1920 × 1080 reach the 5 s limit, and the game stops (its callback asks
+  for the next frame at its end). The owner's decision (2026-12-09): the
+  task limit stays 5 s; the owner plays in a window of the default size.
+- `bbc.rs`: the skip of `active` in "banner agree" is gone (the focus
+  fixup of step 4a).
+
+Scores: `compare` of the 12 pages unchanged; `compare --js` of the 15 JS
+fixtures equal before and after within the run-to-run spread
+(`super-on-and-off-road` 0.9847 to 0.9869 with both binaries;
+`ars-technica` pixels 0.9980 to 0.9990). Hostile: 3 new cases (310 slow
+frames past the budget: not stopped, 33 s; a chain of slow timers: stopped
+at 30 s; 100 callbacks of 1 s in one frame: stopped at about 35 s); the old
+budget and time-limit cases and 36 canvas cases pass.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -10411,8 +10457,6 @@ The game in swb (step 4a):
   fixup checks it); the fixup runs only in the top-level document and
   only on pages with scripts (a page without scripts has no rendering
   update); `innerText` is no layout read for the rule (Chromium: it is).
-  `bbc.rs` still skips `active` in the case "banner agree" (the departure
-  that the fixup now covers): remove the skip if the case passes.
 - GUI keys: F5 reloads without a `keydown` to the page (Chromium sends
   it first, and `preventDefault` stops the reload); F11 goes to the page
   (Chromium toggles fullscreen). `ContextMenu` (Chromium fires
@@ -10426,6 +10470,22 @@ The game in swb (step 4a):
 - `rts_game.rs` retries a case that reached a script limit (3 times at
   most, as `race_game.rs`); the `page` reasons of its `DEPARTURES` come
   from the largest points, not from every row.
+
+Costs and the budget (step 4b):
+
+- The first frame after a map change passes the 5 s task limit from 1600
+  × 900 and stops the game (the owner kept 5 s). A terrain chunk is 0.65 s
+  of interpreter (Chromium without JIT 0.33 s); a faster interpreter is the
+  only cure within the rules of M19.
+- The budget and its exemption are per runtime: a page with N frame
+  documents multiplies the bounds by N (up to `MAX_FRAMES`, 1,000). A bound
+  for the whole page would close it.
+- `drawImage`'s general path (`image.rs` `bilinear`): `ix + 1` overflows
+  for a source coordinate near `i64::MAX` (a debug build panics, a release
+  build wraps; the fast path saturates). Use `saturating_add`.
+- `bbc.rs` `bbc_consent_manage_options_starts_the_privacy_manager` still
+  skips `active`: swb's active element is the `IFRAME`, Chromium's the
+  `BODY` (the focus of frames).
 
 ## Backlog from M18
 
@@ -10624,7 +10684,7 @@ The game in swb (step 4a):
   clock's ink is 1.0 % to 1.3 % above. When this is fixed, lower
   `INK_TOLERANCE` of `crates/engine/tests/smil.rs` (1.5 %) to about 1 %:
   now it leaves almost no margin above the bias.
-- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone (again in the full check of step 3a in main, and of M18 step 1 in main; passed alone 3 of 3). `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone; again in the full check of M18 step 3 in main (passed alone 3 of 3). Its sister test `osm_zagreb_matches_chromium_without_webgl` failed the same way (the two markers in the other order, and one sample pixel on a marker) in the full check of M18 step 6 in main and passed alone 3 of 3. `rts_game.rs` (M19 step 4a) retries a case that reached a script limit: one case did so once under load in the implementer's check.
+- Load-sensitive tests (M17 step 2): `script_location::at_most_sixty_four_traversals_wait_and_reloads_are_one` failed once in the full `just check` and passed alone (again in the full check of step 3a in main, and of M18 step 1 in main; passed alone 3 of 3). `osm_zagreb_without_the_transport_map_matches_chromium` failed once in the full `just check` of step 2 in main (the two markers of "Where is this" in the other order, as listed in the M8 item) and passed alone; again in the full check of M18 step 3 in main (passed alone 3 of 3). Its sister test `osm_zagreb_matches_chromium_without_webgl` failed the same way (the two markers in the other order, and one sample pixel on a marker) in the full check of M18 step 6 in main and passed alone 3 of 3. `rts_game.rs` (M19 step 4a) retries a case that reached a script limit: one case did so once under load in the implementer's check. `race_frames.rs` (M18 step 6) failed 3 of 5 tests in the full check of M19 step 4b in main (the race never started: no frame asked for, `Game.screen.race` undefined) and passed alone 3 of 3. Four copies of the binary at once fail the same 3 tests in about 14 s, at 60113797, 0aabd506 and with step 4b alike: older than M19 step 4. The probable cause is the game's boot tasks of 1 to 5 s reaching the 5 s task limit, as in `race_game.rs` (not verified); a retry as in `race_game.rs`, or a longer time limit for the test's page, would close it.
 - `layout` (M17 step 2, ADR 0050): SVG text departures, in the order of
   the likely need: the text API of `SVGTextContentElement`
   (`getComputedTextLength`, `getNumberOfChars`, `getStartPositionOfChar`,
@@ -13174,8 +13234,6 @@ The game in swb (step 4a):
   values in `tools/probes/web-bbc-gaps.json` (no adjustment at scroll
   offset 0, none for changes below or inside the viewport, none with
   `overflow-anchor: none` on `html` or `body`).
-- Focus fixup rule (found in feature 8): done in M19 step 4a; `bbc.rs`
-  still skips `active` in "banner agree" (see "Backlog from M19").
 
 ## Backlog from M8
 

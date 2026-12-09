@@ -4790,7 +4790,7 @@ Per document, all settings with these defaults:
 | Event listeners on the nodes and the window of a document (feature 5a) | 262,144 | the task ends (termination) |
 | Active timers and their extra arguments per document (feature 5b) | 1,048,576 | the task ends (termination) |
 | String handlers of the active timers of a document (feature 5b) | 32 MiB | the task ends (termination) |
-| Long tasks (50 ms or more) of a document, their total real time (feature 5b) | 30 s | the document runs no more scripts |
+| Long tasks (50 ms or more) of a document, their total real time, without the animation frame callbacks (feature 5b; M19 step 4b) | 30 s | the document runs no more scripts |
 | Nested event dispatch, recursion through DOM callbacks | the shared recursion budget (ADR 0026 section 9), charged per re-entry | `RangeError` |
 | Script nesting level of `document.write` (M9 feature 2) | 21: the write of a script at level 22 or more is ignored (Chromium's measured limit; a script that writes itself runs 22 times). The recursion budget is not reached | the call returns without effect, one warning per document |
 | Written text that waits for the parser (a pending parsing-blocking script holds it), also one write (M9 feature 2) | 64 MiB per document (`document_write::MAX_WAITING_BYTES`; the writes that wait add to one string, so a flood of small writes costs no chunks) | the call drops its text, one warning per document. 21 levels of nesting could each hold 64 MiB only through 21 pending scripts, each with a 64 MiB write: the bound counts the text of all levels |
@@ -4978,6 +4978,49 @@ so 30 s leaves a margin of more than twenty times, and a broken page
 stops within half a minute. Tasks shorter than 50 ms never
 count: a page that runs an animation or polls in short tasks runs for as
 long as it is open, as in Chromium.
+
+*Amendment (2026-12-09, M19 step 4b).* The strategy game of target 13
+renders its terrain in script, one chunk of 0.65 s per animation frame (36
+chunks for a map, 36 more for each new map), so an animation of slow frames
+used the 30 s and stopped the game. A task that runs the animation frame
+callbacks (HTML "run the animation frame callbacks") no longer counts
+against the budget and has no budget deadline: the page yields to the
+rendering update that follows it and to the input that waits, so it is an
+animation of slow frames, not a script that holds the loop. The time limit
+of a task (5 s, three terminations) still bounds each callback. Every other
+task counts as before: inline scripts, timers, events, messages, microtasks
+outside a callback. The cases that the budget was made for (1,000 inline
+scripts of 4.9 s; a chain of timers of long tasks) are none of them animation
+frame callbacks and stop within the same 30 s. What is accepted: a page that
+runs a long task in every animation frame is never stopped by the budget, as
+in Chromium (which shows its "page unresponsive" prompt); the owner can close
+the tab, and the window handles input between the frames. The rule counts
+real time in both modes of the page clock: the budget measures the
+interpreter's work with the system clock (`Instant`), also under
+`--virtual-time`, where the page clock moves by the work of the scripts (5 ns
+per step, section 7) for the page and not for this limit; the exemption
+depends on the kind of the task and on no clock.
+
+The callbacks of one frame run one after the other without input or
+rendering between them, and a document may register up to 1,048,576, so the
+exemption has a bound per frame: the callbacks of one frame are exempt only
+while their summed real time in that frame is below the time limit of a
+task (5 s). A callback that starts after that counts as a long task and gets
+the budget deadline, as every other task. The exempt part of one frame is at
+most about 2 x 5 s (a callback that starts just below the limit runs up to
+the limit), so N callbacks of 4.9 s in one frame stop the document within
+that and the 30 s of the budget. The sum starts again in each frame: the
+game's frames (one callback of up to about 4 s) stay exempt frame after
+frame. A chain of one callback per frame, each under 5 s, is never stopped
+by the budget (accepted, as above); a callback that reaches 5 s is a
+termination, and three stop the document. The time limit of a task stays 5 s
+also for the animation frame callbacks (the owner's decision of 2026-12-09):
+the game's first frame after a map change takes 4.0 s at 1280 x 800 and
+passes 5 s from 1600 x 900, where the game stops.
+
+Each runtime has its own budget and its own exemption. A page with N frame
+documents (iframes, up to `MAX_FRAMES`) multiplies these bounds by N, as it
+multiplied the 30 s before. A bound for the whole page is in the backlog.
 
 DOM algorithms that walk trees (clone, serialization, `textContent`,
 adoption, selector queries) are iterative, as the parser and the

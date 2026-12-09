@@ -7,7 +7,7 @@
 //! commit. The page calls these through `ScriptRuntime` for the documents
 //! of the runtime (ADR 0028 section 7).
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use swb_js::VmError;
 
@@ -239,14 +239,23 @@ impl ScriptRuntime {
             return;
         }
         let now = crate::state::state(&self.rt).map_or(0.0, |s| s.doc.clock.at(frame_time));
+        // The callbacks of one frame run without input or rendering between them, so they are
+        // exempt from the budget of long tasks only while their summed real time in this frame
+        // is below the time limit of a task; the callbacks after that count as every task
+        // (ADR 0028 section 16, amendment of 2026-12-09).
+        let mut exempt_time = Duration::ZERO;
         for handle in crate::animation_frames::handles(&self.rt) {
             if self.stopped {
                 return;
             }
+            self.in_animation_frame = exempt_time < self.time_limit;
+            let started = Instant::now();
             // Errors are reported.
             let _ = self.task("an animation frame callback", |rt| {
                 crate::animation_frames::run(rt, handle, now)
             });
+            exempt_time += started.elapsed();
+            self.in_animation_frame = false;
         }
     }
 

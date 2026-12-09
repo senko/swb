@@ -462,6 +462,15 @@ bindings in `crates/web/src/canvas_2d.rs`. The rules are Chromium's, measured
   snap) with a source rectangle on whole pixels copies rows through the
   per-pixel blend, with `source-over` of an opaque pixel a plain copy and a
   transparent one skipped (section 8).
+- **The scaled sprite path (M19 step 4b).** A scaled or fractional draw with the
+  nearest or `low` filter and `source-over`, under a transform without rotation
+  or shear, with no clip or a clip of whole pixels, computes the source column
+  of each pixel and the source line of each row once per draw (tables), not by
+  the matrix for each pixel: the bytes are the general path's (the test
+  `the_fast_path_equals_the_general_path`), the weights of the work budget and
+  the budget checks are the same. The strategy game's frame (about 250 tree
+  sprites scaled 2:1 and the fog layer scaled 32:1 over the screen) took 21 ns
+  a pixel in the general path and 5 to 6 ns now: a frame of 33 ms takes 8 ms.
 
 ### 10. Paths, `clip`, gradients and `isPointInPath` (step 3)
 

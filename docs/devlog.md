@@ -4,6 +4,23 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-09: M19 step 4b, the strategy game's costs and the budget
+
+- The animation frame callbacks no longer count against the 30 s budget
+  of long tasks (up to 5 s per frame): the game's terrain phase (66 s of
+  slow frames) runs through, and the game plays after it.
+- A fast path of `drawImage` (scaled, not rotated): the play frame went
+  from 33 ms to 8 ms. The terrain chunk is 97 % interpreter; the bindings
+  cost under 1 %.
+- The review found that all callbacks of one frame were exempt: 1,000
+  callbacks of 4.9 s in one frame would have run for 80 minutes. The fix
+  round bounds the exempt time per frame.
+- The first frame after a map change passes the 5 s task limit from 1600
+  × 900. The owner kept the limit and plays in the default window.
+- Learned: a budget that refills when a frame renders does not work in
+  swb, which renders between any two tasks.
+- Next: step 5, the game in the GUI.
+
 ## 2026-12-09: M19 step 4a, the strategy game's states in swb
 
 - Step 4 is split: 4a (states, focus, keys, virtual time) and 4b (costs,

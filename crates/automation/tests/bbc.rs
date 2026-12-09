@@ -254,23 +254,8 @@ fn bbc_works_with_javascript_on() {
             if name == "register" {
                 assert_eq!(got["clicked"], REGISTER);
             }
-            // The banner's script hides its container with `display: none`
-            // while the button "Yes, I agree" has the focus. Chromium moves
-            // the focus to the body after the next frame (HTML "focus
-            // fixup rule" for an element that is no longer rendered); swb
-            // keeps it (departure; `focus-fixup-*` cases of
-            // `tools/probes/web-bbc-gaps.json`).
-            let skip: &[&str] = if name == "banner agree" {
-                &["active"]
-            } else {
-                &[]
-            };
             problems.extend(common::differences(
-                name,
-                &common::without(&got, skip),
-                &common::without(expected, skip),
-                RECTANGLES,
-                TOLERANCE,
+                name, &got, expected, RECTANGLES, TOLERANCE,
             ));
             sample(name, &mut page, &mut problems);
         }
@@ -401,7 +386,8 @@ fn bbc_consent_manage_options_starts_the_privacy_manager() {
             include_str!("data/bbc-consent-manage-chromium.json"),
             // The page hides the dialog's container with `display: none` while the
             // frame has the focus: Chromium moves the focus to the body (the focus
-            // fixup rule), swb keeps it, as after "banner agree" in the main test.
+            // fixup rule), swb keeps it here (the main test's "banner agree" passes
+            // without a skip since M19 step 4a).
             &["active"],
         );
         assert!(problems.is_empty(), "{}", problems.join("\n"));
