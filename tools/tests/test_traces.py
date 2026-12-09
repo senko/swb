@@ -159,6 +159,30 @@ def test_key_events_parse_and_the_race_drive_trace_is_valid():
     assert {e.key for e in downs} >= {"Return", "Up", "Left", "Right", "a", "d", "Down", "Escape"}
 
 
+def test_the_rts_play_trace_has_every_button_and_the_keys_of_the_game():
+    trace = traces.load_trace("rts-play")
+    assert trace.window == traces.RTS_PLAY_WINDOW
+    # Every press has its release, per button: the left button starts the game
+    # and boxes, the middle button pans, the right button orders.
+    for button in (1, 2, 3):
+        presses = [e for e in trace.events if e.kind == "press" and e.button == button]
+        releases = [e for e in trace.events if e.kind == "release" and e.button == button]
+        assert presses
+        assert len(presses) == len(releases)
+    # Every key that goes down comes up.
+    downs = sorted(e.key for e in trace.events if e.kind == "keydown")
+    ups = sorted(e.key for e in trace.events if e.kind == "keyup")
+    assert downs == ups
+    assert {"Control_L", "1", "F10", "Escape", "Right", "b", "f", "p", "space"} <= set(downs)
+    # The pointer stays inside the 1280 x 900 window.
+    width, height = traces.RTS_PLAY_WINDOW
+    for event in trace.events:
+        if event.kind == "move":
+            assert 0 <= event.x < width
+            assert 0 <= event.y < height
+    assert trace.events[-1].t < trace.duration
+
+
 def test_a_recording_without_the_main_surface_is_rejected():
     with pytest.raises(TraceError):
         traces.wayland_events(["1.0 [1.0] wl_pointer#22.motion(1000, 1.0, 2.0)"])

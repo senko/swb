@@ -4,6 +4,19 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-09: M19 step 5, the strategy game in the GUI
+
+- The middle and right mouse buttons reach the page; F5 and Ctrl+R give
+  the page `keydown` first; a cursor set by a script shows at once.
+- On a private Xvfb the game plays: selection, orders, building, training,
+  control groups, the menu, the middle-button pan, the screen edge.
+- The first frame after a map change takes 4.1 s in the default window
+  (4.4 s at scale 2), under the 5 s limit.
+- Play runs at 15 frames a second. Learned: the script is not the cost;
+  41 of the 55 ms of raster per frame are box shadows painted again in
+  every frame. The owner added a shadow cache to M19 (step 5b).
+- Next: step 5b, the shadow cache.
+
 ## 2026-12-09: M19 step 4b, the strategy game's costs and the budget
 
 - The animation frame callbacks no longer count against the 30 s budget

@@ -160,6 +160,12 @@ struct App {
     last_press: Option<(Instant, (f32, f32), u32)>,
     /// True while the left button is held after a press in the page.
     page_pressed: bool,
+    /// True while the middle or the secondary button is held after a press
+    /// in the page (the page gets the pointer events of these buttons and
+    /// nothing else: swb has no context menu and no autoscroll or paste).
+    page_aux_pressed: [bool; 2],
+    /// The pointer is over the window (a move since the last `CursorLeft`).
+    pointer_inside: bool,
     /// The system clipboard. `None` until the first use, and after a failed
     /// open (the next use tries again).
     clipboard: Option<arboard::Clipboard>,
@@ -288,6 +294,8 @@ impl App {
             selecting: false,
             last_press: None,
             page_pressed: false,
+            page_aux_pressed: [false; 2],
+            pointer_inside: false,
             clipboard: None,
             automation: None,
             batch: InputBatch::default(),
@@ -738,14 +746,16 @@ impl App {
                 self.toolbar.focused = true;
                 self.toolbar.address.select_all();
             }
-            Key::Character(c) if ctrl && c.eq_ignore_ascii_case("r") => self.page.reload(),
+            Key::Character(c) if ctrl && c.eq_ignore_ascii_case("r") => {
+                self.reload_key(event);
+            }
             // Ctrl+Shift+J: the JavaScript toggle.
             Key::Character(c)
                 if ctrl && self.modifiers.shift_key() && c.eq_ignore_ascii_case("j") =>
             {
                 self.toggle_javascript();
             }
-            Key::Named(NamedKey::F5) => self.page.reload(),
+            Key::Named(NamedKey::F5) => self.reload_key(event),
             Key::Named(NamedKey::ArrowLeft) if alt => {
                 self.page.go_back();
                 self.sync_address();
@@ -757,6 +767,25 @@ impl App {
             _ if self.toolbar.focused => self.handle_address_key(event),
             _ => self.handle_page_key(event),
         }
+    }
+
+    /// F5 or Ctrl+R: the page gets `keydown` first and the browser reloads
+    /// only if the page did not handle it (Chromium; a script may keep the
+    /// page). The address field has the focus: the page sees nothing. A
+    /// repeat of the key does not reload again.
+    fn reload_key(&mut self, event: &KeyEvent) {
+        if !self.toolbar.focused
+            && let Some(key) = engine_key(&event.logical_key)
+        {
+            let modifiers = self.engine_modifiers();
+            let handled = self.page.key_down_repeating(&key, modifiers, event.repeat);
+            if handled || event.repeat {
+                return;
+            }
+        } else if event.repeat {
+            return;
+        }
+        self.page.reload();
     }
 
     /// A key press while the address field has the focus.
@@ -924,6 +953,32 @@ impl App {
                     self.sync_address();
                 }
             }
+            // The middle and the right button: the page gets the pointer
+            // events (the game pans with the middle button and commands
+            // with the right one). `contextmenu` follows the press in the
+            // engine; swb shows no menu, and the middle button neither
+            // scrolls nor pastes.
+            (MouseButton::Middle | MouseButton::Right, ElementState::Pressed) => {
+                if let Some((slot, engine_button)) = aux_button(button)
+                    && y >= self.toolbar_height()
+                {
+                    self.toolbar.focused = false;
+                    let modifiers = self.engine_modifiers();
+                    self.page_aux_pressed[slot] = true;
+                    self.page
+                        .mouse_down(x, y - self.toolbar_height(), engine_button, modifiers, 1);
+                    self.sync_address();
+                }
+            }
+            (MouseButton::Middle | MouseButton::Right, ElementState::Released) => {
+                if let Some((slot, engine_button)) = aux_button(button)
+                    && std::mem::take(&mut self.page_aux_pressed[slot])
+                {
+                    self.page
+                        .mouse_up(x, y - self.toolbar_height(), engine_button);
+                    self.sync_address();
+                }
+            }
             (MouseButton::Back, ElementState::Pressed) => {
                 self.page.go_back();
                 self.sync_address();
@@ -993,6 +1048,7 @@ impl App {
     /// an event that needs it (ADR 0040 section 1).
     fn handle_cursor_moved(&mut self, position: PhysicalPosition<f64>) {
         self.cursor = position;
+        self.pointer_inside = true;
         self.before_input(Input::Move(position));
     }
 
@@ -1010,7 +1066,9 @@ impl App {
         }
         // While the button is held after a press in the page, the page
         // gets the movement also above the page area (drag selection).
-        let in_page = y >= self.toolbar_height() || self.page_pressed;
+        let in_page = y >= self.toolbar_height()
+            || self.page_pressed
+            || self.page_aux_pressed.iter().any(|&p| p);
         if in_page {
             self.page.mouse_move(x, y - self.toolbar_height());
         } else {
@@ -1026,6 +1084,24 @@ impl App {
             }
         };
         self.show_cursor(icon);
+    }
+
+    /// Shows the page's cursor for the pointer in the page area again, after
+    /// the page's tasks: the page's cursor follows its styles and `:hover`
+    /// states (the engine hit-tests after the tasks that change them), not
+    /// only a pointer move. Not while the address field selects or the
+    /// pointer is over the toolbar.
+    fn refresh_cursor(&mut self) {
+        if self.selecting {
+            return;
+        }
+        let y = self.cursor.y as f32 / self.scale();
+        let in_page = y >= self.toolbar_height()
+            || self.page_pressed
+            || self.page_aux_pressed.iter().any(|&p| p);
+        if in_page && self.pointer_inside {
+            self.show_cursor(cursor_icon(self.page.cursor()));
+        }
     }
 
     /// Sets the window's mouse cursor if it differs from the one shown
@@ -1045,7 +1121,18 @@ impl App {
         if let ShownCursor::Icon(icon) = wanted {
             gfx.window.set_cursor(icon);
         }
+        log::debug!("cursor: {wanted:?}");
         self.shown_cursor = wanted;
+    }
+}
+
+/// The engine's button and its slot in `page_aux_pressed` for the middle and
+/// the right window button.
+fn aux_button(button: MouseButton) -> Option<(usize, swb_engine::MouseButton)> {
+    match button {
+        MouseButton::Middle => Some((0, swb_engine::MouseButton::Middle)),
+        MouseButton::Right => Some((1, swb_engine::MouseButton::Secondary)),
+        _ => None,
     }
 }
 
@@ -1079,7 +1166,7 @@ fn engine_key(key: &Key) -> Option<swb_engine::Key> {
             NamedKey::F2 => K::Function(2),
             NamedKey::F3 => K::Function(3),
             NamedKey::F4 => K::Function(4),
-            // F5 reloads (a global shortcut): the page does not see it.
+            NamedKey::F5 => K::Function(5),
             NamedKey::F6 => K::Function(6),
             NamedKey::F7 => K::Function(7),
             NamedKey::F8 => K::Function(8),
@@ -1243,6 +1330,9 @@ impl ApplicationHandler<UserEvent> for App {
             // Tasks may have settled what a waiting request waits for.
             self.process_automation(event_loop);
         }
+        // A script may have changed the cursor under a still pointer
+        // (the game sets `canvas.style.cursor` in its frames).
+        self.refresh_cursor();
         // The window follows the page's fullscreen state (the pump ran the
         // rendering update that applies a request).
         self.sync_fullscreen();
@@ -1333,6 +1423,7 @@ impl ApplicationHandler<UserEvent> for App {
                 self.handle_cursor_moved(position);
             }
             WindowEvent::CursorLeft { .. } => {
+                self.pointer_inside = false;
                 self.before_input(Input::Leave);
                 self.page.mouse_leave();
             }
@@ -1404,8 +1495,23 @@ mod tests {
         assert_eq!(named(NamedKey::Pause), Some(swb_engine::Key::Pause));
         assert_eq!(named(NamedKey::Insert), Some(swb_engine::Key::Insert));
         assert_eq!(named(NamedKey::CapsLock), Some(swb_engine::Key::CapsLock));
-        // F5 reloads (a global shortcut): no key event for the page.
-        assert_eq!(named(NamedKey::F5), None);
+        // F5 goes to the page first; it reloads when the page did not
+        // handle it (`App::reload_key`).
+        assert_eq!(named(NamedKey::F5), Some(swb_engine::Key::Function(5)));
+    }
+
+    #[test]
+    fn the_middle_and_the_right_button_go_to_the_page_as_their_own_buttons() {
+        assert_eq!(
+            aux_button(MouseButton::Middle),
+            Some((0, swb_engine::MouseButton::Middle))
+        );
+        assert_eq!(
+            aux_button(MouseButton::Right),
+            Some((1, swb_engine::MouseButton::Secondary))
+        );
+        assert_eq!(aux_button(MouseButton::Left), None);
+        assert_eq!(aux_button(MouseButton::Back), None);
     }
 
     #[test]

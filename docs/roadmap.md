@@ -10095,6 +10095,11 @@ Steps:
    middle-button drag, the cursor, the screen edge and
    `document.hasFocus()`, F10 and Ctrl or Alt + digits reach the page);
    frame rate and CPU against Chromium.
+   5b (added by the owner on 2026-12-09, after step 5's measure): a cache
+   of the rendered box shadows in the raster. In play, 41 of the 55 ms
+   of swb's page raster per frame are box shadows painted again in each
+   frame (the game's script takes about 8 ms); with a cache, about 35
+   frames a second instead of 15.
 6. The exit test of the works items, hostile cases, the other targets.
 
 Then the maintenance of M19.
@@ -10377,6 +10382,37 @@ frames past the budget: not stopped, 33 s; a chain of slow timers: stopped
 at 30 s; 100 callbacks of 1 s in one frame: stopped at about 35 s); the old
 budget and time-limit cases and 36 canvas cases pass.
 
+#### Step 5 results (2026-12-09; test `crates/engine/tests/gui_input.rs`; trace `tools/traces/rts-play.json`)
+
+One `implementer` session and one review (no must-fix):
+
+- The middle and the right button of the window now reach the page (the
+  engine already sent the pointer and mouse events, `contextmenu` and
+  `auxclick`; swb has no context menu, autoscroll or paste of its own).
+  F5 and Ctrl+R send `keydown` to the page first and reload only if the
+  page does not prevent it (the toolbar's reload, Ctrl+L and Enter stay
+  out of the page's reach). A cursor that a script sets shows without a
+  pointer move.
+- Checked on a private Xvfb with the game: box drags, right-click orders
+  (no menu), the middle-button pan, double clicks, held arrows, Ctrl+1,
+  F10 and Escape (the menu), B F and B B (a Farm, a Barracks), W (a
+  worker), the screen edge only while the window has the focus, the
+  cursor (`pointer`, `crosshair`). Ctrl or Alt + digit are no swb
+  shortcuts. F10 and F11 go to the page (a desktop may take F10 first;
+  not tested).
+- The first frame after a map change in the default window (1280 × 900,
+  viewport 1280 × 860; 6 of 36 chunks): 4.09 s and 3.94 s at scale 1,
+  4.39 s and 4.18 s at scale 2 (the chunk count does not change with the
+  scale). Under the 5 s limit; 0.6 s of margin at scale 2.
+- Frame rate (release, scale 1; Chromium 60 frames a second): the terrain
+  phase of the title 1.8 frames a second (intervals of 732 ms), the title
+  with all chunks 10.3, play 14.7 (68 ms; render 55 ms). CPU: swb one
+  busy core; Chromium 51.5 % (title) and 37.3 % (play). `gui-latency
+  --trace rts-play`: input to the next frame 88 ms (moves) and 118 ms
+  (presses), median. The page raster dominates the frame: 41 of its 55 ms
+  are box shadows (the 70 px inset shadow of `#view::after` over the map,
+  the top bar, the console), painted again in each frame. Step 5b.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -10457,10 +10493,9 @@ The game in swb (step 4a):
   fixup checks it); the fixup runs only in the top-level document and
   only on pages with scripts (a page without scripts has no rendering
   update); `innerText` is no layout read for the rule (Chromium: it is).
-- GUI keys: F5 reloads without a `keydown` to the page (Chromium sends
-  it first, and `preventDefault` stops the reload); F11 goes to the page
-  (Chromium toggles fullscreen). `ContextMenu` (Chromium fires
-  `contextmenu`) is not in the key table.
+- GUI keys: F11 goes to the page (Chromium toggles fullscreen).
+  `ContextMenu` (Chromium fires `contextmenu`) is not in the key table.
+  (F5: done in step 5.)
 - Virtual time: 5 ns per countdown step is a model; a page that loads too
   slowly or too fast in `compare --js` may need another scan (ADR 0028
   section 7). The long-task budget still counts real time, also in
@@ -10486,6 +10521,24 @@ Costs and the budget (step 4b):
 - `bbc.rs` `bbc_consent_manage_options_starts_the_privacy_manager` still
   skips `active`: swb's active element is the `IFRAME`, Chromium's the
   `BODY` (the focus of frames).
+
+The game in the GUI (step 5):
+
+- No test covers the GUI's wiring of the new paths (`reload_key`, the
+  press and release of the middle and right buttons, `refresh_cursor`);
+  the `gui_input.rs` tests cover the engine paths under them. A pure
+  helper for "reload or not" (handled, repeat, focus in the toolbar)
+  could be unit-tested. The sequence `engine_key`, modifiers,
+  `key_down_repeating` appears in three places of `gui/mod.rs`.
+- A button release that the window does not get (focus lost, the
+  pointer outside) leaves the press recorded, so later moves go to the
+  page also over the toolbar (left, middle and right alike).
+- After a reload by F5, its `keyup` reaches the new document without a
+  `keydown` (harmless).
+- The trace `rts-play` clicks on ground that depends on the random map;
+  a seed in the URL would make it exact. The frame rate at scale 2 is
+  not measured. The game's own selection by double click and Shift+click
+  was not checked on a unit in the window.
 
 ## Backlog from M18
 

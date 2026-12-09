@@ -140,7 +140,7 @@ def _parse_event(raw: object, name: str, index: int) -> Event:
         return Event(float(t), kind, x=x, y=y)
     if kind in KEY_KINDS:
         key = raw.get("key")
-        if not isinstance(key, str) or not key.isalnum():
+        if not isinstance(key, str) or not key.replace("_", "").isalnum():
             raise TraceError(f"{where}: a key event needs a `key` (an X key symbol name)")
         return Event(float(t), kind, key=key)
     if kind == "wheel":
@@ -435,6 +435,80 @@ def race_drive_trace() -> tuple[list[Event], float]:
     return events, 26.0
 
 
+RTS_PLAY_WINDOW = (1280, 900)
+"""The window of the `rts-play` trace: swb's toolbar (40 px) and a viewport of
+1280 x 860."""
+
+RTS_WORKERS_BOX = ((40, 100), (1240, 700))
+"""The box that `rts-play` drags in window coordinates: nearly the whole map
+view, so that it holds the four workers wherever the random map puts the
+settlement (the camera centers on it unless the map's edge stops it). The
+clicks on the ground (the farm and the barracks) depend on the map: the game
+may refuse them (\"Can't build there\"); the input is the same."""
+
+
+def rts_play_trace() -> tuple[list[Event], float]:
+    """The events and the duration of the `rts-play` trace (M19 step 5): the
+    strategy game's input in the window. The start button, a box drag over
+    the workers (button 1), a move order (button 3), the farm and the barracks
+    from the build menu (B, F; B, B) with a click on the map, a control group
+    (Ctrl+1, then 1 twice), a drag of the map with the middle button, the
+    screen edge, the held arrow, the idle-worker key, Space, pause twice, and
+    the menu (F10, Escape). Run it with `--settle 40`: the game's terrain
+    takes up to 30 s, the title screen waits for the start button."""
+    events: list[Event] = []
+
+    def at(t: float, kind: str, **fields: int | str) -> None:
+        events.append(Event(round(t, 3), kind, **fields))
+
+    def click(t: float, x: int, y: int, button: int = 1) -> None:
+        at(t, "move", x=x, y=y)
+        at(t + 0.05, "press", button=button)
+        at(t + 0.13, "release", button=button)
+
+    def tap(t: float, key: str) -> None:
+        at(t, "keydown", key=key)
+        at(t + 0.08, "keyup", key=key)
+
+    def drag(t: float, start: tuple[int, int], end: tuple[int, int], button: int) -> None:
+        at(t, "move", x=start[0], y=start[1])
+        at(t + 0.05, "press", button=button)
+        for i in range(1, 11):
+            x = start[0] + round((end[0] - start[0]) * i / 10)
+            y = start[1] + round((end[1] - start[1]) * i / 10)
+            at(t + 0.05 + i * 0.03, "move", x=x, y=y)
+        at(t + 0.45, "release", button=button)
+
+    click(0.5, 458, 614)  # Begin expedition
+    drag(3.0, *RTS_WORKERS_BOX, 1)  # select the workers
+    click(4.5, 560, 560, 3)  # move them
+    tap(5.5, "b")  # the build menu
+    tap(6.0, "f")  # a farm: the placement mode
+    click(6.5, 170, 370)  # place it on the grass at the left of the hall
+    tap(7.5, "Escape")
+    tap(8.0, "b")
+    tap(8.4, "b")  # a barracks
+    click(8.9, 160, 220)
+    tap(9.9, "Escape")
+    at(10.5, "keydown", key="Control_L")  # control group 1
+    tap(10.6, "1")
+    at(10.8, "keyup", key="Control_L")
+    tap(11.5, "1")
+    tap(11.7, "1")  # twice: the view centers on the group
+    drag(12.5, (640, 340), (480, 260), 2)  # pan with the middle button
+    at(13.5, "move", x=2, y=340)  # the screen edge: the view scrolls
+    at(14.7, "move", x=640, y=340)
+    at(15.0, "keydown", key="Right")  # the held arrow
+    at(16.0, "keyup", key="Right")
+    tap(16.5, "period")
+    tap(17.0, "space")
+    tap(17.5, "p")
+    tap(18.5, "p")
+    tap(19.0, "F10")  # the menu
+    tap(19.8, "Escape")
+    return events, 21.0
+
+
 def synthetic_traces() -> dict[str, tuple[str, tuple[int, int] | None, float, list[Event]]]:
     """The synthetic traces by name: (description, window, duration,
     events). The ones without a window of their own are for a window of
@@ -454,7 +528,18 @@ def synthetic_traces() -> dict[str, tuple[str, tuple[int, int] | None, float, li
     osm_events, osm_duration = osm_map_trace()
     vjs_events, vjs_duration = videojs_page_trace()
     race_events, race_duration = race_drive_trace()
+    rts_events, rts_duration = rts_play_trace()
     return {
+        "rts-play": (
+            "synthetic: the strategy game (target 13): Begin expedition, a box over the "
+            "workers, a move order with the right button, a farm and a barracks from the "
+            "build menu, control group 1 (Ctrl+1), a middle-button drag, the screen edge, "
+            "held and tapped keys, pause and the menu; run with --settle 40 so that the "
+            "terrain is ready",
+            RTS_PLAY_WINDOW,
+            rts_duration,
+            rts_events,
+        ),
         "race-drive": (
             "synthetic: the racing game (target 12): Enter on the title screen, then the "
             "arrow keys and WASD held for 16 s (accelerate, steer, brake), then the pause key "
