@@ -453,8 +453,12 @@ impl Runtime {
     /// the new window, and only the registers above the passed arguments
     /// are cleared to `undefined`.
     #[inline]
-    fn enter_function(&mut self, callee: Callee, site: CallSite) -> VmResult<Step> {
+    fn enter_function(&mut self, mut callee: Callee, site: CallSite) -> VmResult<Step> {
         self.tick()?;
+        if callee.compiled.lazy.is_some() {
+            // A stub (ADR 0054): its body, compiled at this first call.
+            callee.compiled = self.code_to_run(callee.function, callee.code, &callee.compiled)?;
+        }
         let registers = callee.compiled.register_count as usize;
         let window = site.window;
         if self.vm.frames.len() >= self.vm.frame_limit || window + registers > self.vm.stack_limit {

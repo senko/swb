@@ -65,6 +65,10 @@ pub struct RuntimeConfig {
     pub stack_limit: usize,
     /// The shared recursion budget (ADR 0026 section 9).
     pub recursion_budget: RecursionBudget,
+    /// Whether the functions of scripts and modules that can wait compile
+    /// at their first call (ADR 0054); false compiles every function with
+    /// its script.
+    pub lazy_functions: bool,
 }
 
 impl Default for RuntimeConfig {
@@ -74,8 +78,25 @@ impl Default for RuntimeConfig {
             frame_limit: DEFAULT_FRAME_LIMIT,
             stack_limit: DEFAULT_STACK_LIMIT,
             recursion_budget: RecursionBudget::DEFAULT,
+            lazy_functions: true,
         }
     }
+}
+
+/// The result of [`Runtime::lazy_check`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct LazyCheck {
+    /// The stubs that the compile with stubs made, directly or in the
+    /// bodies of stubs (all compiled by the check).
+    pub stubs: usize,
+    /// The bytes of the code of the compile at once.
+    pub eager_bytes: usize,
+    /// The bytes of the code of the compile with stubs, before any call.
+    pub lazy_bytes: usize,
+    /// The time of the compiles of all stubs.
+    pub stub_seconds: f64,
+    /// The first difference of the code, if any (an engine bug).
+    pub difference: Option<String>,
 }
 
 /// A position in the source of a script ([`Runtime::error_location`]).
@@ -216,6 +237,9 @@ pub struct Runtime {
     pub(crate) vm: Vm,
     pub(crate) budget: RecursionBudget,
     console: Option<ConsoleSink>,
+    /// Compile `import()` and `import.meta` although no module hooks are
+    /// set (the check of [`Runtime::lazy_check`], which runs nothing).
+    compile_imports: bool,
 }
 
 /// The lengths of the VM's stacks and regions before a host run, to
@@ -266,12 +290,14 @@ impl Runtime {
             failed_job_realm: None,
             native_caller: None,
             terminating: None,
+            lazy_functions: config.lazy_functions,
         };
         let mut runtime = Runtime {
             heap,
             vm,
             budget: config.recursion_budget,
             console: None,
+            compile_imports: false,
         };
         runtime.create_realm().map_err(finish_error)?;
         Ok(runtime)
@@ -508,13 +534,13 @@ impl Runtime {
         self.heap
             .reserve(size, &self.vm)
             .map_err(|e| finish_error(e.into()))?;
-        let imports = self.vm.modules.has_hooks();
+        let imports = self.compile_imports || self.vm.modules.has_hooks();
         let result = compile_script(
             &mut self.heap,
             &script,
             (source, name, start),
             &mut self.budget,
-            imports,
+            (imports, self.vm.lazy_functions),
         )
         .map_err(compile_error);
         // The time of each script, for the measurements of the load time
@@ -537,19 +563,78 @@ impl Runtime {
     }
 
     /// Compiles a script and returns the statistics of its code (for
-    /// measurements); nothing runs.
+    /// measurements); nothing runs. Every function compiles with the
+    /// script (ADR 0054 section 5).
     pub fn compile_stats(&mut self, source: &str) -> Result<CompileStats, ScriptError> {
         let text = String16::from(source);
-        let (_, compiled) = self.compile(text.as_str16(), "", (0, 0), Goal::Script)?;
+        let (_, compiled) = self.compile_eagerly(text.as_str16(), Goal::Script)?;
         Ok(CompileStats::of(&compiled))
     }
 
     /// Compiles a script and returns a listing of the bytecode of all its
-    /// functions (for tests and debugging); nothing runs.
+    /// functions (for tests and debugging); nothing runs. Every function
+    /// compiles with the script.
     pub fn disassemble(&mut self, source: &str) -> Result<String, ScriptError> {
         let text = String16::from(source);
-        let (_, compiled) = self.compile(text.as_str16(), "", (0, 0), Goal::Script)?;
+        let (_, compiled) = self.compile_eagerly(text.as_str16(), Goal::Script)?;
         Ok(crate::bytecode::disassemble(&compiled, &self.heap))
+    }
+
+    /// Compiles a script (or with `module` a module) at once and with
+    /// stubs, compiles all the stubs as their first calls would, and
+    /// compares the code (ADR 0054; for `swb-js bench-compile
+    /// --check-lazy`); nothing runs.
+    pub fn lazy_check(&mut self, source: &str, module: bool) -> Result<LazyCheck, ScriptError> {
+        // `import()` and `import.meta` compile, so that the bundles that use
+        // them are compared too.
+        let before = std::mem::replace(&mut self.compile_imports, true);
+        let result = self.lazy_check_with_imports(source, module);
+        self.compile_imports = before;
+        result
+    }
+
+    fn lazy_check_with_imports(
+        &mut self,
+        source: &str,
+        module: bool,
+    ) -> Result<LazyCheck, ScriptError> {
+        let text = String16::from(source);
+        let goal = if module { Goal::Module } else { Goal::Script };
+        let (_, eager) = self.compile_eagerly(text.as_str16(), goal)?;
+        let expected = crate::compiler::lazy_check::fingerprint(&self.heap, &eager);
+        let eager_bytes = CompileStats::of(&eager).bytes;
+        drop(eager);
+        let lazy = std::mem::replace(&mut self.vm.lazy_functions, true);
+        let result = self.compile(text.as_str16(), "", (0, 0), goal);
+        self.vm.lazy_functions = lazy;
+        let (_, code) = result?;
+        let lazy_bytes = CompileStats::of(&code).bytes;
+        let started = std::time::Instant::now();
+        let stubs =
+            crate::compiler::lazy_check::compile_all_stubs(&mut self.heap, &mut self.budget, &code)
+                .map_err(compile_error)?;
+        let stub_seconds = started.elapsed().as_secs_f64();
+        let actual = crate::compiler::lazy_check::fingerprint(&self.heap, &code);
+        Ok(LazyCheck {
+            stubs,
+            eager_bytes,
+            lazy_bytes,
+            stub_seconds,
+            difference: crate::compiler::lazy_check::first_difference(&expected, &actual),
+        })
+    }
+
+    /// [`Runtime::compile`] of an unnamed script or module with every
+    /// function.
+    fn compile_eagerly(
+        &mut self,
+        text: Str16<'_>,
+        goal: Goal,
+    ) -> Result<(Gc<Generic>, Rc<FunctionCode>), ScriptError> {
+        let lazy = std::mem::replace(&mut self.vm.lazy_functions, false);
+        let result = self.compile(text, "", (0, 0), goal);
+        self.vm.lazy_functions = lazy;
+        result
     }
 
     /// Runs the code of a script in a realm: a frame whose result goes to

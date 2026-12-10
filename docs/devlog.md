@@ -4,6 +4,20 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-10: M20 step 3b, function bodies compile at their first call
+
+- ADR 0054: a script's compile keeps the full parse and scope analysis;
+  most functions get a stub and compile at their first call, after a
+  second parse of their text with the captures of the stub.
+- The compiled stubs give the same code as the compile at once on all
+  211,780 stubs of the JS fixtures. test262 and the scores do not change.
+- The YouTube page: compiled code 37.9 MiB instead of 79.5 MiB, live
+  data 216 MiB instead of 263 MiB, load 1.35 s instead of 1.54 s.
+- Learned: the counted heap fell less (316 to 320 MiB), because the
+  object arena keeps about 100 MiB of free slots after the app's render
+  burst. That is collection scheduling (backlog).
+- Next: step 4, AVIF images.
+
 ## 2026-12-10: M20 step 3a, one key index per key list, a larger heap
 
 - The key index of the engine's shapes belongs to the key list: the

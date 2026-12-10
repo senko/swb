@@ -121,8 +121,16 @@ impl Lexeme {
 }
 
 /// The lexer over a source of code units of width `U`.
+///
+/// The source can be a part of a larger text that starts at the offset
+/// `base` of that text ([`Lexer::new_at`], the parse of one function at
+/// its first call, ADR 0054): the positions of tokens, checkpoints and
+/// errors are then offsets of the larger text.
 pub struct Lexer<'a, U: CodeUnit> {
     source: &'a [U],
+    /// The offset of `source` in the text that positions count in.
+    base: u32,
+    /// The position in `source` (without `base`).
     pos: usize,
     /// Whether a line terminator was seen since the last token.
     newline_before: bool,
@@ -141,9 +149,18 @@ impl<'a, U: CodeUnit> Lexer<'a, U> {
     /// [`MAX_SOURCE_LEN`] code units of a longer source, so that offsets
     /// fit in `u32`.
     pub fn new(source: &'a [U], options: LexerOptions, interner: Interner) -> Self {
-        let source = source.get(..MAX_SOURCE_LEN).unwrap_or(source);
+        Self::new_at(source, 0, options, interner)
+    }
+
+    /// A lexer at the start of `source`, which is the part of a larger
+    /// text that starts at offset `base`. `base` plus the length must stay
+    /// within [`MAX_SOURCE_LEN`]; the lexer sees no more.
+    pub fn new_at(source: &'a [U], base: u32, options: LexerOptions, interner: Interner) -> Self {
+        let room = MAX_SOURCE_LEN.saturating_sub(base as usize);
+        let source = source.get(..room).unwrap_or(source);
         Lexer {
             source,
+            base,
             pos: 0,
             newline_before: false,
             options,
@@ -161,12 +178,19 @@ impl<'a, U: CodeUnit> Lexer<'a, U> {
     /// The source text `start..end`, or `None` if the range is not inside
     /// the source.
     pub fn text(&self, start: u32, end: u32) -> Option<Str16<'a>> {
+        let start = start.checked_sub(self.base)?;
+        let end = end.checked_sub(self.base)?;
         U::view(self.source).slice(start as usize, end as usize)
     }
 
     /// The name table.
     pub fn interner(&self) -> &Interner {
         &self.interner
+    }
+
+    /// Changes the options (before the first token).
+    pub(crate) fn set_options(&mut self, options: LexerOptions) {
+        self.options = options;
     }
 
     /// The name table, for the parser to add names.
@@ -183,14 +207,16 @@ impl<'a, U: CodeUnit> Lexer<'a, U> {
     /// and comments that follow it.
     pub fn checkpoint(&self) -> Checkpoint {
         Checkpoint {
-            offset: self.pos as u32,
+            offset: self.base + self.pos as u32,
             newline_before: self.newline_before,
         }
     }
 
-    /// Continues from a position. An offset past the end means the end.
+    /// Continues from a position. An offset past the end means the end;
+    /// one before the start of a part ([`Lexer::new_at`]) its start.
     pub fn restore(&mut self, checkpoint: Checkpoint) {
-        self.pos = (checkpoint.offset as usize).min(self.source.len());
+        let offset = checkpoint.offset.saturating_sub(self.base);
+        self.pos = (offset as usize).min(self.source.len());
         self.newline_before = checkpoint.newline_before;
     }
 
@@ -208,6 +234,23 @@ impl<'a, U: CodeUnit> Lexer<'a, U> {
     /// The next token for the goal symbol `goal`. At the end of the source
     /// it returns [`TokenKind::Eof`] (again on each call).
     pub fn next_token(&mut self, goal: Goal) -> Result<Token, SyntaxError> {
+        let base = self.base;
+        let mut token = self.next_token_in_part(goal).map_err(|mut error| {
+            error.offset = error.offset.saturating_add(base);
+            error
+        })?;
+        if base > 0
+            && let TokenValue::Template(template) = &mut token.value
+            && let Err(error) = &mut template.cooked
+        {
+            error.offset = error.offset.saturating_add(base);
+        }
+        Ok(token)
+    }
+
+    /// [`Lexer::next_token`] with the positions (also of errors) in the
+    /// part.
+    fn next_token_in_part(&mut self, goal: Goal) -> Result<Token, SyntaxError> {
         self.skip_trivia(goal)?;
         let start = self.pos;
         let newline_before = std::mem::take(&mut self.newline_before);
@@ -217,8 +260,8 @@ impl<'a, U: CodeUnit> Lexer<'a, U> {
         };
         Ok(Token {
             kind: lexeme.kind,
-            start: start as u32,
-            end: self.pos as u32,
+            start: self.base + start as u32,
+            end: self.base + self.pos as u32,
             newline_before,
             escaped: lexeme.escaped,
             legacy: lexeme.legacy,
@@ -293,8 +336,9 @@ impl<'a, U: CodeUnit> Lexer<'a, U> {
     /// Skips white space, line terminators and comments (§12.2 to §12.4,
     /// Annex B.1.1), and records line terminators.
     fn skip_trivia(&mut self, goal: Goal) -> Result<(), SyntaxError> {
-        // Only trivia comes before this token: it is the first one.
-        let input_start = self.pos == 0;
+        // Only trivia comes before this token: it is the first one (a part
+        // of a larger text does not start the input).
+        let input_start = self.pos == 0 && self.base == 0;
         if input_start
             && goal == Goal::HashbangOrRegExp
             && self.is_at(0, b'#')

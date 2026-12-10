@@ -30,10 +30,10 @@ mod token;
 pub use ast::{
     AssignOp, AssignTarget, Ast, BinaryOp, BindingId, CatchClause, Class, ClassElement,
     ClassElementKind, ClassId, ClassKey, Declarator, Expr, ExprId, ExprKind, ForHead, Function,
-    FunctionId, FunctionKind, Ident, List, LogicalOp, Pattern, PatternId, PatternKind,
-    PatternProperty, Property, PropertyKey, PropertyKind, RefId, ScopeId, Span, Stmt, StmtId,
-    StmtKind, StringId, SuperCall, SuperCallId, SwitchCase, Template, TemplateElement, TemplateId,
-    UnaryOp, UpdateOp, VariableKind,
+    FunctionId, FunctionKind, Ident, List, LogicalOp, OuterContext, Pattern, PatternId,
+    PatternKind, PatternProperty, Property, PropertyKey, PropertyKind, RefId, ScopeId, Span, Stmt,
+    StmtId, StmtKind, StringId, SuperCall, SuperCallId, SwitchCase, Template, TemplateElement,
+    TemplateId, UnaryOp, UpdateOp, VariableKind,
 };
 pub use error::{ErrorKind, ParseError, SyntaxError};
 pub use interner::{Interner, NameId, names};
@@ -44,8 +44,9 @@ pub use module::{
     ModuleRequest,
 };
 pub use parser::{
-    EvalContext, Script, check_source_len, parse_dynamic_function, parse_eval, parse_event_handler,
-    parse_module, parse_script,
+    EvalContext, FunctionForm, LazyFunction, LazyScript, OuterBinding, Script, check_source_len,
+    parse_dynamic_function, parse_eval, parse_event_handler, parse_lazy_function, parse_module,
+    parse_script,
 };
 pub use scope::{
     Binding, BindingKind, Capture, CaptureSource, DynamicEnv, DynamicKind, DynamicLookup,

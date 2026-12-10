@@ -141,6 +141,8 @@ pub(crate) struct Limits {
     pub(crate) heap: usize,
     /// The GC stress mode (`HeapConfig::stress`).
     pub(crate) stress: bool,
+    /// Every function compiles with its script (ADR 0054).
+    pub(crate) eager: bool,
 }
 
 /// Runs one test in one mode. With its file, `import()` in the test loads
@@ -165,6 +167,7 @@ pub(crate) fn run_mode(
     let options = Options {
         heap_limit: Some(limits.heap),
         stress: limits.stress,
+        eager: limits.eager,
         time_limit: Some(limits.time),
         time_zone: Some(test_zone()),
         now: None,
@@ -202,6 +205,7 @@ fn run_module_mode(
     let options = Options {
         heap_limit: Some(limits.heap),
         stress: limits.stress,
+        eager: limits.eager,
         time_limit: Some(limits.time),
         time_zone: Some(test_zone()),
         now: None,
@@ -506,6 +510,7 @@ mod tests {
         time: Duration::from_millis(5_000),
         heap: 128 << 20,
         stress: false,
+        eager: false,
     };
 
     fn features(names: &[&str]) -> BTreeSet<String> {

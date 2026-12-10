@@ -127,8 +127,11 @@ pub(super) struct FunctionCompiler<'a> {
     pub(super) function: &'a Function,
     pub(super) fscope: &'a FunctionScope,
     pub(super) session: &'a mut Session,
-    /// The text of the script (for the positions of tokens).
-    pub(super) text: Str16<'a>,
+    /// The text of the script (for the positions of tokens), or of the
+    /// function compiled at its first call (ADR 0054), which starts at
+    /// the offset `text_base` of its script.
+    text: Str16<'a>,
+    text_base: u32,
     budget: &'a mut RecursionBudget,
     pub(super) insns: Vec<Insn>,
     constants: Vec<ConstSpec>,
@@ -185,7 +188,7 @@ impl<'a> FunctionCompiler<'a> {
         id: FunctionId,
         session: &'a mut Session,
         budget: &'a mut RecursionBudget,
-        text: Str16<'a>,
+        (text, text_base): (Str16<'a>, u32),
     ) -> Self {
         let function = script.ast.function(id);
         let fscope = script.scopes.function(id);
@@ -198,6 +201,7 @@ impl<'a> FunctionCompiler<'a> {
             fscope,
             session,
             text,
+            text_base,
             budget,
             insns: Vec::new(),
             constants: Vec::new(),
@@ -280,31 +284,8 @@ impl<'a> FunctionCompiler<'a> {
         if kind.is_async() || async_module {
             self.async_epilogue(body_start)?;
         }
-        let this_mode = if matches!(self.function.kind, FunctionKind::Arrow | FunctionKind::Eval) {
-            ThisMode::Lexical
-        } else if self.strict {
-            ThisMode::Strict
-        } else {
-            ThisMode::Global
-        };
-        // CreateDynamicFunction step 33: `SetFunctionName(F, "anonymous")`.
-        let dynamic = self.script.dynamic_function == Some(self.id);
-        // Stack traces name the frames of eval code `eval` (V8).
-        // `export default function () {}` binds `*default*`; the
-        // function's name is `default` (§16.2.3.7).
-        let name = self
-            .function
-            .name
-            .map(|ident| {
-                if ident.name == swb_js_syntax::names::DEFAULT_EXPORT {
-                    String16::from("default")
-                } else {
-                    self.name_text(ident.name)
-                }
-            })
-            .or_else(|| super::class::initializer_name(self.function.kind))
-            .or_else(|| (kind == CodeKind::Eval).then(|| String16::from("eval")))
-            .or_else(|| dynamic.then(|| self.dynamic_name()));
+        let this_mode = self.this_mode();
+        let name = self.own_name(kind);
         // A function with a direct `eval` has an `arguments` binding when
         // §10.2.11 needs the object (the scope analysis adds it). A rest
         // parameter needs the extra arguments too.
@@ -343,7 +324,78 @@ impl<'a> FunctionCompiler<'a> {
             handlers,
             span,
             eval,
+            lazy: None,
         })
+    }
+
+    /// The stub of the function (ADR 0054 section 2): what closures,
+    /// `Function.prototype.toString` and stack traces need before the
+    /// first call, and `spec` for the compile at the first call.
+    pub(super) fn stub(self, spec: super::lazy::StubSpec) -> Builder {
+        let kind = self.code_kind();
+        Builder {
+            insns: Vec::new(),
+            constants: Vec::new(),
+            site_keys: Vec::new(),
+            sites: Vec::new(),
+            captures: self.fscope.captures.iter().map(|c| c.source).collect(),
+            globals: Vec::new(),
+            register_count: 0,
+            param_count: self.ast.patterns(self.function.params).len() as u32,
+            length: self.expected_argument_count(),
+            kind,
+            this_mode: self.this_mode(),
+            strict: self.strict,
+            strict_ranges: Vec::new(),
+            keeps_extra_args: false,
+            name: self.own_name(kind),
+            lines: Vec::new(),
+            call_names: Vec::new(),
+            handlers: Vec::new(),
+            span: self.source_span(),
+            eval: None,
+            lazy: Some(spec),
+        }
+    }
+
+    /// How the function binds `this`.
+    fn this_mode(&self) -> ThisMode {
+        if matches!(self.function.kind, FunctionKind::Arrow | FunctionKind::Eval) {
+            ThisMode::Lexical
+        } else if self.strict {
+            ThisMode::Strict
+        } else {
+            ThisMode::Global
+        }
+    }
+
+    /// The name that the function has from its own source (a function
+    /// without one gets the name of `NamedEvaluation`, if any).
+    fn own_name(&self, kind: CodeKind) -> Option<String16> {
+        // CreateDynamicFunction step 33: `SetFunctionName(F, "anonymous")`.
+        let dynamic = self.script.dynamic_function == Some(self.id);
+        // Stack traces name the frames of eval code `eval` (V8).
+        // `export default function () {}` binds `*default*`; the
+        // function's name is `default` (§16.2.3.7).
+        self.function
+            .name
+            .map(|ident| {
+                if ident.name == swb_js_syntax::names::DEFAULT_EXPORT {
+                    String16::from("default")
+                } else {
+                    self.name_text(ident.name)
+                }
+            })
+            .or_else(|| super::class::initializer_name(self.function.kind))
+            .or_else(|| (kind == CodeKind::Eval).then(|| String16::from("eval")))
+            .or_else(|| dynamic.then(|| self.dynamic_name()))
+    }
+
+    /// The code unit at an offset of the script (`None` outside the text
+    /// that the compiler has).
+    pub(super) fn unit_at(&self, offset: usize) -> Option<u16> {
+        let at = offset.checked_sub(self.text_base as usize)?;
+        self.text.get(at)
     }
 
     /// Whether the script is a module with top-level `await`

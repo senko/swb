@@ -41,6 +41,7 @@ Usage: swb-js test262 [OPTIONS] [PATH...]
   --update           write the pass counts of the subset's groups to the scores
                      file (needs a run of whole groups: no file or inner path)
   --stress           GC stress mode (slow; looks for rooting bugs)
+  --eager            compile every function with its script (ADR 0054)
   --jobs N           threads (default: the number of CPUs)
   --time-limit MS    per run (default 10000; 300000 with --stress, where
                      the collections make loops of a million calls slow)
@@ -98,6 +99,7 @@ fn parse_args(args: &[String]) -> Result<Option<Args>, String> {
             time: Duration::from_millis(10_000),
             heap: 256 << 20,
             stress: false,
+            eager: false,
         },
         report: None,
         top: 10,
@@ -124,6 +126,7 @@ fn parse_args(args: &[String]) -> Result<Option<Args>, String> {
             }
             "--update" => parsed.update = true,
             "--stress" => parsed.limits.stress = true,
+            "--eager" => parsed.limits.eager = true,
             "--jobs" => parsed.jobs = number(value(arg)?, arg)?.max(1) as usize,
             "--time-limit" => {
                 parsed.limits.time = Duration::from_millis(number(value(arg)?, arg)?);

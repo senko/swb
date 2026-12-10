@@ -27,6 +27,9 @@ pub(crate) struct Options {
     pub(crate) heap_limit: Option<usize>,
     /// The GC stress mode (`HeapConfig::stress`).
     pub(crate) stress: bool,
+    /// Every function compiles with its script
+    /// (`RuntimeConfig::lazy_functions` false, ADR 0054).
+    pub(crate) eager: bool,
     /// The time limit of each run.
     pub(crate) time_limit: Option<Duration>,
     /// The local time zone of `Date` (the system zone if `None`).
@@ -63,6 +66,7 @@ pub(crate) fn new_runtime(options: &Options, out: Output) -> Result<Runtime, Scr
     }
     let config = RuntimeConfig {
         heap,
+        lazy_functions: !options.eager,
         ..RuntimeConfig::default()
     };
     let mut rt = Runtime::new(config)?;

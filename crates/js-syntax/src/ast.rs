@@ -970,6 +970,69 @@ pub struct Function {
     pub body_scope: ScopeId,
     /// The function in which this one is defined; `None` for the script.
     pub parent: Option<FunctionId>,
+    /// The parser context where the function starts: what a parse of the
+    /// function alone at its first call needs (ADR 0054).
+    pub outer: OuterContext,
+}
+
+/// The parser context at the start of a function (ADR 0054): the rules of
+/// the code around it that its parse depends on. An arrow function's
+/// parameters are parsed in this context; the other functions use only
+/// the strictness and the module flag.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OuterContext {
+    bits: u16,
+}
+
+impl OuterContext {
+    /// The code around is strict mode code.
+    pub const STRICT: u16 = 1;
+    /// The code is module code (`await` is reserved everywhere).
+    pub const MODULE: u16 = 1 << 1;
+    /// The code around is a generator (`yield` is an expression).
+    pub const GENERATOR: u16 = 1 << 2;
+    /// `await` is an expression in the code around (`[+Await]`).
+    pub const AWAIT_EXPRESSION: u16 = 1 << 3;
+    /// `await` is a reserved word in the code around.
+    pub const AWAIT_RESERVED: u16 = 1 << 4;
+    /// `new.target` is allowed.
+    pub const NEW_TARGET: u16 = 1 << 5;
+    /// `super.x` is allowed.
+    pub const SUPER_PROPERTY: u16 = 1 << 6;
+    /// `super(...)` is allowed.
+    pub const SUPER_CALL: u16 = 1 << 7;
+    /// An `arguments` reference is an early error (class field
+    /// initializers).
+    pub const ARGUMENTS_FORBIDDEN: u16 = 1 << 8;
+    /// An arrow function in an expression without `in` (a `for` head).
+    pub const NO_IN: u16 = 1 << 9;
+
+    /// A context from its flags.
+    pub const fn from_bits(bits: u16) -> Self {
+        OuterContext { bits }
+    }
+
+    /// The flags.
+    pub const fn bits(self) -> u16 {
+        self.bits
+    }
+
+    /// Whether `flag` is set.
+    pub const fn has(self, flag: u16) -> bool {
+        self.bits & flag != 0
+    }
+
+    /// The context with `flag` set to `on`.
+    #[must_use]
+    pub const fn with(self, flag: u16, on: bool) -> Self {
+        OuterContext {
+            bits: if on {
+                self.bits | flag
+            } else {
+                self.bits & !flag
+            },
+        }
+    }
 }
 
 /// The kinds of functions (§10.2, §15).

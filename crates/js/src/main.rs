@@ -35,12 +35,17 @@ Usage:
   swb-js [OPTIONS] -              read the script from standard input
   swb-js test262 [--help]         the test262 runner (just test262)
   swb-js bench-compile DIR        parse and compile the scripts of DIR
+  swb-js bench-compile --check-lazy DIR
+                                  compare the code of compiled stubs with
+                                  the code of a compile at once (ADR 0054)
   swb-js --dump-ast FILE          print the syntax tree, scopes and references
 
 Options:
   -e CODE               run CODE (before the files, if both are given)
   --heap-limit MIB      heap limit in MiB (default 1024)
   --stress              collect garbage at the safepoints (stress mode)
+  --eager               compile every function with its script (default: the
+                        functions that can wait compile at their first call)
   --time-zone ZONE      the local time zone of Date: UTC, an IANA name such as
                         Europe/Zagreb, or a POSIX rule such as
                         EST5EDT,M3.2.0,M11.1.0 (default: the system zone)
@@ -174,6 +179,7 @@ fn parse_command(args: &[String]) -> Result<Option<Command>, String> {
                 command.options.now = Some(ms.ok_or("--now needs a number")?.floor());
             }
             "--stress" => command.options.stress = true,
+            "--eager" => command.options.eager = true,
             "--disassemble" => command.disassemble = true,
             "--compile-only" => command.compile_only = true,
             "--module" => {

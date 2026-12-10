@@ -1037,6 +1037,7 @@ pub(super) fn default_constructor(
         handlers: Vec::new(),
         span: (class.span.start, class.span.end),
         eval: None,
+        lazy: None,
     }
 }
 

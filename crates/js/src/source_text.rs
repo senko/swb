@@ -90,6 +90,24 @@ impl SourceText {
         }
     }
 
+    /// Calls `f` with the units `start..end` as one string (the text of a
+    /// function that compiles at its first call, ADR 0054); `None` when out
+    /// of range. Only the sparse form makes a copy, of the range.
+    pub(crate) fn with_slice<R>(
+        &self,
+        start: usize,
+        end: usize,
+        f: impl FnOnce(Str16<'_>) -> R,
+    ) -> Option<R> {
+        match self {
+            SourceText::Flat(text) => text.as_str16().slice(start, end).map(f),
+            SourceText::Sparse { .. } => {
+                let part = self.slice(start, end)?;
+                Some(f(part.as_str16()))
+            }
+        }
+    }
+
     /// Calls `f` with the whole text as one string (for the line index of
     /// an error). Only the sparse form makes a copy.
     pub(crate) fn with_whole<R>(&self, f: impl FnOnce(Str16<'_>) -> R) -> R {

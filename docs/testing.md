@@ -5051,7 +5051,9 @@ scripts in one global scope. `print` and `console.log` write to stdout.
 `$262` has `evalScript`, `gc`, `detachArrayBuffer` and `global`;
 `createRealm` and `agent` are not available. Options:
 `--heap-limit MIB`, `--stress` (GC at every safepoint, fewer after the
-first 65,536; ADR 0026 section 8), `--time-limit MS`,
+first 65,536; ADR 0026 section 8), `--eager` (every function compiles
+with its script; by default the functions that can wait compile at their
+first call, ADR 0054), `--time-limit MS`,
 `--disassemble` (bytecode listing), `--compile-only`,
 `--time-zone ZONE` (the local zone of `Date`: `UTC`, an IANA name or a
 POSIX rule; default the system zone), `--now MS` (a fixed clock for
@@ -5061,7 +5063,12 @@ importing module, and a request that leaves FILE's directory fails with a
 `TypeError`; a link error, a dependency that does not parse and an
 evaluation error are reported with their file, line and column; scripts
 and modules of one command line share the global scope). The subcommands are `test262`,
-`bench-compile DIR` (parse and compile time of the scripts in DIR) and
+`bench-compile DIR` (parse and compile time of the scripts in DIR;
+`bench-compile --check-lazy DIR` compiles each script (a file that does
+not compile as a script: as a module) at once and with stubs, compiles
+every stub as its first call would, and reports the
+functions whose code differs, with the code sizes: exit code 1 if any
+differs; ADR 0054) and
 `--dump-ast FILE` (the syntax tree, scopes and references). The promise jobs
 run after each script, under the same time limit. A promise that was
 rejected without a handler and still has none after the jobs is
@@ -5140,7 +5147,8 @@ another directory and `TEST262_URL` another repository.
   test; a panic is caught, counts as a failure named "panic" and there must
   be none. A test file that cannot be read is a failure with the I/O
   message. Options: `--all` (all of `test/language/`, to choose the subset),
-  `--report FILE` (one TSV line per test and mode), `--stress`, `--jobs`,
+  `--report FILE` (one TSV line per test and mode), `--stress`, `--eager`
+  (no stubs, ADR 0054), `--jobs`,
   `--time-limit MS` (default 10000; with `--stress` 300000, because the
   collections make a loop of a million calls slow),
   `--heap-limit MIB` (default 256),

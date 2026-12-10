@@ -520,7 +520,9 @@ mod tests {
 
     #[test]
     fn code_objects_share_their_referrer() {
-        let mut rt = runtime(&[("m.js", "function f() { return () => 1; }")], true);
+        // The function called where it is defined has code at once; the
+        // arrow inside it is a stub (ADR 0054), which has the referrer too.
+        let mut rt = runtime(&[("m.js", "(function f() { return () => 1; })();")], true);
         let m = module(&mut rt, "m.js").expect("parses");
         let code = rt.record(m.0).expect("a record").code;
         let mut work = vec![code];

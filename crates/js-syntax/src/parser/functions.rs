@@ -7,8 +7,8 @@ use swb_js_text::CodeUnit;
 use super::patterns::{DeclKind, Leaf};
 use super::{AwaitMode, Context, IdentUse, PResult, Parser, Recorded};
 use crate::ast::{
-    ExprId, ExprKind, Function, FunctionId, FunctionKind, Ident, List, PatternId, PatternKind,
-    RefId, ScopeId, Span, StmtId, StmtKind,
+    ExprId, ExprKind, Function, FunctionId, FunctionKind, Ident, List, OuterContext, PatternId,
+    PatternKind, RefId, ScopeId, Span, StmtId, StmtKind,
 };
 use crate::error::ParseError;
 use crate::interner::names;
@@ -93,6 +93,7 @@ impl<U: CodeUnit> Parser<'_, '_, U> {
     /// Adds a function record whose content is filled in when the parse
     /// of the function ends.
     pub(super) fn begin_function(&mut self, start: u32) -> FunctionId {
+        let outer = self.outer_context();
         let id = self.ast.push_function(Function {
             kind: FunctionKind::Normal,
             is_generator: false,
@@ -107,10 +108,59 @@ impl<U: CodeUnit> Parser<'_, '_, U> {
             scope: ScopeId::from_index(0),
             body_scope: ScopeId::from_index(0),
             parent: Some(self.ctx.function),
+            outer,
         });
         self.scopes.add_function();
         self.recorded.push(Recorded::Function(id));
         id
+    }
+
+    /// The context of the code being parsed, as a function that starts
+    /// here records it ([`OuterContext`]).
+    fn outer_context(&self) -> OuterContext {
+        let ctx = &self.ctx;
+        let flags = [
+            (OuterContext::STRICT, ctx.strict),
+            (OuterContext::MODULE, self.module_code),
+            (OuterContext::GENERATOR, ctx.generator),
+            (
+                OuterContext::AWAIT_EXPRESSION,
+                ctx.await_mode == AwaitMode::Expression,
+            ),
+            (
+                OuterContext::AWAIT_RESERVED,
+                ctx.await_mode == AwaitMode::Reserved,
+            ),
+            (OuterContext::NEW_TARGET, ctx.new_target),
+            (OuterContext::SUPER_PROPERTY, ctx.super_property),
+            (OuterContext::SUPER_CALL, ctx.super_call),
+            (OuterContext::ARGUMENTS_FORBIDDEN, ctx.arguments_forbidden),
+        ];
+        flags
+            .into_iter()
+            .fold(OuterContext::default(), |outer, (flag, on)| {
+                outer.with(flag, on)
+            })
+    }
+
+    /// Makes the context of the code being parsed the one that `outer`
+    /// describes (the parse of one function, ADR 0054).
+    pub(super) fn set_outer_context(&mut self, outer: OuterContext) {
+        self.module_code = outer.has(OuterContext::MODULE);
+        let ctx = &mut self.ctx;
+        ctx.strict = outer.has(OuterContext::STRICT);
+        ctx.generator = outer.has(OuterContext::GENERATOR);
+        ctx.await_mode = if outer.has(OuterContext::AWAIT_EXPRESSION) {
+            AwaitMode::Expression
+        } else if outer.has(OuterContext::AWAIT_RESERVED) {
+            AwaitMode::Reserved
+        } else {
+            AwaitMode::Identifier
+        };
+        ctx.new_target = outer.has(OuterContext::NEW_TARGET);
+        ctx.super_property = outer.has(OuterContext::SUPER_PROPERTY);
+        ctx.super_call = outer.has(OuterContext::SUPER_CALL);
+        ctx.arguments_forbidden = outer.has(OuterContext::ARGUMENTS_FORBIDDEN);
     }
 
     /// `FunctionDeclaration`, `GeneratorDeclaration` and their async forms
@@ -270,7 +320,7 @@ impl<U: CodeUnit> Parser<'_, '_, U> {
 
     /// The parameters and the body of a function whose scope is a child
     /// of `parent_scope`; fills in the function record.
-    fn parse_function_rest(
+    pub(super) fn parse_function_rest(
         &mut self,
         function: FunctionId,
         head: FunctionHead,
@@ -622,6 +672,9 @@ impl<U: CodeUnit> Parser<'_, '_, U> {
         let outer_function = self.ctx.function;
         let outer_scope = self.scope;
         let function = self.begin_function(start);
+        if no_in && let Some(record) = self.ast.function_mut(function) {
+            record.outer = record.outer.with(OuterContext::NO_IN, true);
+        }
         let scope = self.new_scope_of(ScopeKind::Function, outer_scope, function, start);
         let mut evals = MovedEvals::default();
         // An async arrow function's parameters cannot use `await` as an

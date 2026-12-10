@@ -1113,6 +1113,72 @@ fn hostile_unterminated_comments() {
 }
 
 #[test]
+fn a_part_of_a_text_has_the_positions_of_the_text() {
+    // ADR 0054: the lexer reads a function's text with the offset of its
+    // script; tokens, checkpoints, `text`, regular expression bodies,
+    // template errors and lexer errors carry the script's offsets.
+    let whole = "x = 1; f = (a) => /b+/g.test(`\\u{` + a);";
+    let start = whole.find('(').expect("the arrow");
+    let part = &whole.as_bytes()[start..];
+    let base = start as u32;
+    let mut lexer = Lexer::new_at(part, base, LexerOptions::script(), Interner::new());
+    let first = lexer.next_token(Goal::RegExp).expect("(");
+    assert_eq!(
+        (first.kind, first.start, first.end),
+        (K::LParen, base, base + 1)
+    );
+    let mut tokens = vec![first];
+    loop {
+        let goal = if tokens.last().is_some_and(|t| t.kind == K::Arrow) {
+            Goal::RegExp
+        } else {
+            Goal::Div
+        };
+        let token = lexer.next_token(goal).expect("a token");
+        if token.kind == K::Eof {
+            assert_eq!(token.start, whole.len() as u32);
+            break;
+        }
+        tokens.push(token);
+    }
+    let regexp = tokens
+        .iter()
+        .find(|t| t.kind == K::RegExp)
+        .expect("the literal");
+    let TokenValue::RegExp { body_end, .. } = regexp.value else {
+        panic!("not a regular expression");
+    };
+    assert_eq!(&whole[regexp.start as usize + 1..body_end as usize], "b+");
+    assert_eq!(
+        lexer
+            .text(regexp.start, regexp.end)
+            .map(Str16::to_string_lossy),
+        Some("/b+/g".to_owned())
+    );
+    assert_eq!(lexer.text(0, 2), None);
+    let template = tokens
+        .iter()
+        .find(|t| matches!(t.value, TokenValue::Template(_)))
+        .expect("the template");
+    let TokenValue::Template(parts) = &template.value else {
+        panic!("not a template");
+    };
+    let error = parts.cooked.as_ref().expect_err("an invalid escape");
+    assert!(error.offset > template.start && error.offset < template.end);
+    // A checkpoint and its restore use the text's offsets.
+    lexer.restore(Checkpoint {
+        offset: regexp.start,
+        newline_before: false,
+    });
+    let again = lexer.next_token(Goal::RegExp).expect("the literal again");
+    assert_eq!((again.start, again.end), (regexp.start, regexp.end));
+    let bad = "; @";
+    let mut lexer = Lexer::new_at(bad.as_bytes(), 100, LexerOptions::script(), Interner::new());
+    lexer.next_token(Goal::Div).expect(";");
+    assert_eq!(lexer.next_token(Goal::Div).map_err(|e| e.offset), Err(102));
+}
+
+#[test]
 fn hostile_invalid_surrogates() {
     // Every unpaired surrogate position in a wide source.
     let mut units: Vec<u16> = Vec::new();

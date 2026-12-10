@@ -80,8 +80,37 @@ impl Limits {
     };
 }
 
+/// The outer bindings of a function parsed alone at its first call (ADR
+/// 0054): synthetic bindings of a synthetic function around it, which
+/// stand for the cells that its closures capture.
+pub(crate) struct Seed<'a> {
+    /// The function.
+    pub(crate) function: FunctionId,
+    /// The synthetic function around it, which declares the bindings.
+    pub(crate) owner: FunctionId,
+    /// The bindings in the order of the function's capture list, each with
+    /// whether a load from the function checks its dead zone.
+    pub(crate) bindings: &'a [(BindingId, bool)],
+    /// The synthetic private names with their index in their environment.
+    pub(crate) private: &'a [(BindingId, u32)],
+}
+
 /// Runs the analysis on the tables of a parsed script.
 pub(crate) fn analyze(ast: &Ast, tree: &mut ScopeTree, limits: &Limits) -> Result<(), ParseError> {
+    analyze_seeded(ast, tree, limits, None)
+}
+
+/// [`analyze`] of a function parsed alone (`seed`): the function's capture
+/// list starts with the seed's bindings in their order, so that capture
+/// `i` is the cell that closures made before the parse hold at `i`; the
+/// references to them get the seed's dead zone checks, and the private
+/// names their indices.
+pub(crate) fn analyze_seeded(
+    ast: &Ast,
+    tree: &mut ScopeTree,
+    limits: &Limits,
+    seed: Option<&Seed<'_>>,
+) -> Result<(), ParseError> {
     mark_var_arguments(ast, tree);
     block_functions::hoist_block_functions(ast, tree);
     dynamic::add_eval_references(ast, tree);
@@ -100,6 +129,20 @@ pub(crate) fn analyze(ast: &Ast, tree: &mut ScopeTree, limits: &Limits) -> Resul
         limits: *limits,
         eval_vars,
     };
+    if let Some(seed) = seed {
+        for &(binding, _) in seed.bindings {
+            if let Some(b) = tree.binding_mut(binding) {
+                b.captured = true;
+            }
+            let chain = Chain {
+                user: seed.function,
+                owner: Some(seed.owner),
+                binding,
+            };
+            let total = &mut resolver.total;
+            add_capture_chain(ast, tree, &mut resolver.captures, chain, total, limits)?;
+        }
+    }
     let all = tree.references.len();
     resolver.resolve_references(ast, tree, 0..all)?;
     let counts = std::mem::take(&mut resolver.counts);
@@ -127,7 +170,67 @@ pub(crate) fn analyze(ast: &Ast, tree: &mut ScopeTree, limits: &Limits) -> Resul
     finish_references(ast, tree, &captures);
     finish_captures(ast, tree, &captures);
     mark_needs_tdz(tree);
+    if let Some(seed) = seed {
+        apply_seed(tree, seed);
+    }
     Ok(())
+}
+
+/// The dead zone checks of the references to a seed's bindings, and the
+/// indices of its private names (see [`analyze_seeded`]).
+fn apply_seed(tree: &mut ScopeTree, seed: &Seed<'_>) {
+    let checks: std::collections::HashMap<BindingId, bool> =
+        seed.bindings.iter().copied().collect();
+    for reference in &mut tree.references {
+        if reference.dead {
+            continue;
+        }
+        if let Some(&check) = reference.binding.and_then(|b| checks.get(&b)) {
+            reference.tdz_check = check && !reference.declaration;
+        }
+    }
+    for &(binding, index) in seed.private {
+        if let Some(b) = tree.binding_mut(binding) {
+            b.storage = Storage::Private(index);
+        }
+    }
+}
+
+/// Whether a load of `binding` in the function `user`, which is not the
+/// function that declares it, checks the temporal dead zone (memo 2.4,
+/// ADR 0026 section 3, "Temporal dead zone"): the same answer for every
+/// such load in `user` and in the functions inside it.
+pub(crate) fn closure_needs_tdz(
+    ast: &Ast,
+    tree: &ScopeTree,
+    user: FunctionId,
+    binding: BindingId,
+) -> bool {
+    let b = tree.binding(binding);
+    let owner = tree.scope(b.scope).function;
+    has_tdz(b) && !initialized_for_closure(ast, tree, b, user, owner)
+}
+
+/// Whether a binding is initialized when any load in `user` (a function
+/// inside its declaring function `owner`) runs.
+fn initialized_for_closure(
+    ast: &Ast,
+    tree: &ScopeTree,
+    binding: &super::Binding,
+    user: FunctionId,
+    owner: FunctionId,
+) -> bool {
+    after_init(tree, binding)
+        && matches!(binding.storage, Storage::Register(_) | Storage::Cell(_))
+        && created_after(ast, user, owner, binding.init_end)
+}
+
+/// Whether a binding can be known to be initialized after its declarator:
+/// not one of a `switch` scope (the clauses share one scope, and a clause
+/// can run without the clauses before it), not an import (its cell belongs
+/// to another module, which may not have initialized it yet).
+fn after_init(tree: &ScopeTree, binding: &super::Binding) -> bool {
+    tree.scope(binding.scope).kind != ScopeKind::Switch && binding.kind != BindingKind::Import
 }
 
 /// The map key of a capture: (function, binding).
@@ -808,20 +911,13 @@ fn finish_references(ast: &Ast, tree: &mut ScopeTree, captures: &IdMap<u32>) {
                     Storage::Cell(r) => Resolution::Cell(r),
                 };
                 // A load in the same function after the declarator has run
-                // needs no check (memo 2.4). The clauses of a `switch`
-                // share one scope, and a clause can run without the
-                // clauses before it, so their bindings are always checked.
-                // An import's cell belongs to another module, which may
-                // not have initialized it yet.
-                let after_init = tree.scope(binding.scope).kind != ScopeKind::Switch
-                    && binding.kind != BindingKind::Import;
-                let initialized = after_init
-                    && if user == owner {
-                        reference.offset >= binding.init_end
-                    } else {
-                        matches!(binding.storage, Storage::Register(_) | Storage::Cell(_))
-                            && created_after(ast, user, owner, binding.init_end)
-                    };
+                // needs no check (memo 2.4); see `after_init` and
+                // `initialized_for_closure`.
+                let initialized = if user == owner {
+                    after_init(tree, binding) && reference.offset >= binding.init_end
+                } else {
+                    initialized_for_closure(ast, tree, binding, user, owner)
+                };
                 let tdz = has_tdz(binding) && !reference.declaration && !initialized;
                 (resolution, tdz)
             }

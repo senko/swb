@@ -10785,6 +10785,50 @@ with precise memory info, the value after `gc()`.
   not change (`senko-rts` pixels vary from 0.75 to 1.00 from run to run
   with both binaries).
 
+#### Step 3b results (2026-12-10; ADR 0054)
+
+- Function bodies compile at their first call (ADR 0054; amends ADR 0026
+  sections 3, 4 and 8). The compile of a script or module keeps the full
+  parse and scope analysis, so all early errors stay at the compile. A
+  function whose parent gets code gets a stub, unless one of eight rules
+  makes it compile at once: the top level; eval code, `Function` bodies
+  and event handlers; functions with or inside a direct `eval`, or
+  inside `with`; class constructors and field initializers, and all
+  functions in derived constructors; functions called where they are
+  defined, and UMD factories; functions with a list of 16,384 elements
+  or more, and the functions around them; functions of 32,768 code units
+  or more. The first call parses the function's text again below a
+  synthetic function that declares the stub's captures in order, in the
+  parser context that the first parse recorded, and compiles it.
+  `swb-js --eager` and `test262 --eager` turn the stubs off.
+- The same code: on the scripts and modules of every JS fixture (211,780
+  stubs, `swb-js bench-compile --check-lazy`), each compiled stub gives
+  the code of the compile at once: instructions, constants, sites, line
+  tables, handlers, captures, names and spans. test262: 41,842 pass, no
+  group changed; its stress run on the function groups: 11,229 pass, 0
+  fail. `compare --js` of the 16 JS fixtures gives the same scores with
+  and without stubs. `vm_bench` does not change (geometric mean 1.003). A
+  generated script whose 29,197 functions all run takes 348 ms instead of
+  199 ms: each function is parsed twice (the worst case).
+- The YouTube page (one binary, stubs against all at once): compiled code
+  at the level 37.9 MiB against 79.5 MiB (36,494 stubs that never run
+  take 15.7 MiB; 10,515 functions ran); live data without free arena
+  slots 216 MiB against 263 MiB; after the compile of `kevlar_base` 84
+  MiB against 137 MiB. The counted heap at the level falls less, to 316
+  to 320 MiB (317 to 331 MiB): the object arena keeps about 100 MiB of
+  free slots after the app's render burst (backlog). The load takes 1.35
+  s instead of 1.54 s. Against Chromium's 92 MiB after `gc()` (step 1b),
+  swb's 216 MiB of data are 2.3 times (2.7 times before step 3); the 90 %
+  mark of the limit (460.8 MiB) leaves 140 MiB above the counted level.
+- Load times of the other JS fixtures change by -26 % to +11 %: 1.FM +15
+  ms (995 second parses of a React bundle's small functions), GitHub +5
+  %, Ars Technica +3 %, BBC -2 %, OpenStreetMap -5 %. Rules 6 (factories)
+  and 8 (large functions) remove most second parses of large functions;
+  without them OpenStreetMap loaded 21 % slower.
+- Deviation (ADR 0054 section 5): a first call deep in native re-entry
+  can use up the recursion budget in the second parse of a function that
+  nests near the limit (`RangeError` at the call; tested).
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -10818,6 +10862,23 @@ Step 1 (the YouTube watch page):
 - The JS-off fixture `youtube-watch` holds four pages of the hidden
   sign-in frame (3.5 MB of its 14 MB); the boxes probably do not change
   without the three pages before the last (not tried).
+
+Step 3 (the heap):
+
+- To add keys past the 8th to a shape in a loop is 5 to 9 % slower since
+  the key index belongs to the key list (step 3a): the new key is found
+  in the list's index beyond the shape's length. A per-list mark "no key
+  beyond this length" would remove it.
+- The counted heap keeps the free slots inside the arenas: on the
+  YouTube page about 100 MiB after the app's render burst (1.68 million
+  object slots for 785,000 live objects), and the threshold of the next
+  collection is twice that count. Count only occupied slots for the
+  threshold, or reuse or compact the object arena (step 3b notes).
+- The second parse at a first call parses the nested functions again.
+  Skip their bodies with facts that the first parse records (spans,
+  captured names, flags) (ADR 0054; 1.FM +11 %, GitHub +5 % load time).
+- A smaller record for stubs: about 450 bytes each with the code object,
+  15.7 MiB on the YouTube page.
 
 ## Backlog from M19
 

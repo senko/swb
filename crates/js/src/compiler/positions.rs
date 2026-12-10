@@ -154,7 +154,7 @@ impl FunctionCompiler<'_> {
     /// fields): the first `(` after the start of the key `constructor`.
     pub(super) fn parameters_position(&self, start: u32) -> u32 {
         (start..start.saturating_add(64))
-            .find(|&at| self.text.get(at as usize) == Some(u16::from(b'(')))
+            .find(|&at| self.unit_at(at as usize) == Some(u16::from(b'(')))
             .unwrap_or(start)
     }
 
@@ -164,7 +164,7 @@ impl FunctionCompiler<'_> {
         let mut at = from;
         loop {
             at = self.skip_trivia(at)?;
-            let unit = self.text.get(at as usize)?;
+            let unit = self.unit_at(at as usize)?;
             if unit == u16::from(wanted) {
                 return Some(at);
             }
@@ -180,18 +180,18 @@ impl FunctionCompiler<'_> {
     fn skip_trivia(&self, from: u32) -> Option<u32> {
         let mut at = from as usize;
         loop {
-            let unit = self.text.get(at)?;
-            let next = self.text.get(at + 1);
+            let unit = self.unit_at(at)?;
+            let next = self.unit_at(at + 1);
             if unit == u16::from(b'/') && next == Some(u16::from(b'*')) {
                 at += 2;
-                while !(self.text.get(at)? == u16::from(b'*')
-                    && self.text.get(at + 1) == Some(u16::from(b'/')))
+                while !(self.unit_at(at)? == u16::from(b'*')
+                    && self.unit_at(at + 1) == Some(u16::from(b'/')))
                 {
                     at += 1;
                 }
                 at += 2;
             } else if unit == u16::from(b'/') && next == Some(u16::from(b'/')) {
-                while !is_line_terminator(u32::from(self.text.get(at)?)) {
+                while !is_line_terminator(u32::from(self.unit_at(at)?)) {
                     at += 1;
                 }
             } else if is_whitespace(u32::from(unit)) || is_line_terminator(u32::from(unit)) {

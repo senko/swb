@@ -194,7 +194,9 @@ of left-associative operators count as depth (memo 2.2).
 compiled when its script is compiled. The front end keeps what a lazy
 compiler needs: positions as offsets, the shared source, and a scope
 analysis that can run on one function. Lazy compilation comes only if
-measurements on the targets show the need (memo 2.3).
+measurements on the targets show the need (memo 2.3). Since M20 step 3b
+the functions that can wait compile at their first call (ADR 0054: the
+YouTube page compiled 73 MiB of code of which 17.6 MiB ran).
 
 **Line and column numbers** are computed when an error or a stack trace
 needs them, from a line-start index per script. Chromium's column unit

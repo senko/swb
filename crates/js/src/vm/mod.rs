@@ -57,6 +57,7 @@ pub(crate) mod internal;
 mod interp;
 pub(crate) mod iter;
 pub(crate) mod jobs;
+mod lazy;
 mod literal;
 pub(crate) mod messages;
 pub(crate) mod native_loop;
@@ -472,6 +473,9 @@ pub(crate) struct Vm {
     /// host's outermost run ends, so that no handler that dropped the error
     /// keeps the task running.
     pub(crate) terminating: Option<Termination>,
+    /// Whether the functions of scripts and modules compile at their first
+    /// call (ADR 0054; [`crate::RuntimeConfig::lazy_functions`]).
+    pub(crate) lazy_functions: bool,
 }
 
 impl RootSource for Vm {
@@ -547,7 +551,7 @@ mod tests {
     #[test]
     fn record_sizes() {
         assert_eq!(size_of::<Frame>(), 128);
-        assert_eq!(size_of::<FunctionCode>(), 216);
+        assert_eq!(size_of::<FunctionCode>(), 224);
         assert_eq!(size_of::<crate::bytecode::Constant>(), 24);
         assert_eq!(size_of::<GeneratorState>(), 176);
         assert_eq!(size_of::<Closure>(), 48);

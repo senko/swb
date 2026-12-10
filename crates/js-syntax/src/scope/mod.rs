@@ -795,6 +795,19 @@ impl ScopeTree {
         self.declared_in(scope, crate::interner::names::PRIVATE_ENV)
     }
 
+    /// Whether the loads of `binding` in the function `user` (inside the
+    /// function that declares the binding) check the temporal dead zone,
+    /// as the analysis decided for them (ADR 0054: what a function parsed
+    /// alone needs to know of its captures).
+    pub fn closure_needs_tdz(
+        &self,
+        ast: &crate::Ast,
+        user: FunctionId,
+        binding: BindingId,
+    ) -> bool {
+        analysis::closure_needs_tdz(ast, self, user, binding)
+    }
+
     /// The number of scopes.
     pub fn scope_count(&self) -> usize {
         self.scopes.len()
@@ -1007,6 +1020,17 @@ impl ScopeTree {
             scope.binding_count += 1;
         }
         id
+    }
+
+    /// Declares a binding of the synthetic code around a function parsed
+    /// alone (ADR 0054), without the early error checks.
+    pub(crate) fn declare_synthetic(
+        &mut self,
+        scope: ScopeId,
+        name: NameId,
+        kind: BindingKind,
+    ) -> BindingId {
+        self.new_binding(scope, name, kind, 0)
     }
 
     pub(crate) fn declared_in(&self, scope: ScopeId, name: NameId) -> Option<BindingId> {

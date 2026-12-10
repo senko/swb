@@ -1,7 +1,9 @@
 //! `swb-js bench-compile DIR`: parse and compile time, code size and peak
 //! memory for the `*.js` files of a directory (docs/performance.md,
 //! "JavaScript engine"). Writes one JSON object to stdout; the Python
-//! tool `jsbench` formats it.
+//! tool `jsbench` formats it. With `--check-lazy`, the check of ADR 0054
+//! instead: the code of compiled stubs against a compile at once, with
+//! the code sizes.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -11,8 +13,12 @@ use swb_js::{Runtime, RuntimeConfig, ScriptError};
 
 /// Runs the subcommand. Returns the exit code.
 pub(crate) fn main(args: &[String]) -> u8 {
+    let (check_lazy, args) = match args.first().map(String::as_str) {
+        Some("--check-lazy") => (true, args.get(1..).unwrap_or(&[])),
+        _ => (false, args),
+    };
     let Some(dir) = args.first() else {
-        eprintln!("usage: swb-js bench-compile DIR");
+        eprintln!("usage: swb-js bench-compile [--check-lazy] DIR");
         return 64;
     };
     let mut files: Vec<_> = match std::fs::read_dir(Path::new(dir)) {
@@ -28,6 +34,11 @@ pub(crate) fn main(args: &[String]) -> u8 {
     };
     files.sort();
     let (sources, unreadable) = read_sources(&files);
+    if check_lazy {
+        let (report, same) = check(&files, &sources);
+        println!("{report}");
+        return u8::from(!same);
+    }
     let mut report = measure(&sources);
     report["unreadable"] = serde_json::json!(unreadable);
     println!("{report}");
@@ -46,6 +57,55 @@ fn read_sources(files: &[std::path::PathBuf]) -> (Vec<String>, Vec<String>) {
         }
     }
     (sources, unreadable)
+}
+
+/// `--check-lazy`: compiles each source at once and with stubs, compiles
+/// all stubs, compares the code (ADR 0054) and reports the sizes. Returns
+/// the report and whether all code was the same.
+fn check(files: &[std::path::PathBuf], sources: &[String]) -> (serde_json::Value, bool) {
+    let Ok(mut rt) = Runtime::new(RuntimeConfig::default()) else {
+        return (
+            serde_json::json!({ "error": "cannot create the runtime" }),
+            false,
+        );
+    };
+    let (mut stubs, mut eager_bytes, mut lazy_bytes, mut seconds) = (0, 0, 0, 0.0);
+    let mut differences = BTreeMap::new();
+    let mut failures = BTreeMap::new();
+    for (path, source) in files.iter().zip(sources) {
+        let name = path.display().to_string();
+        // A file that is not a script may be a module.
+        let result = match rt.lazy_check(source, false) {
+            Err(ScriptError::Compile { .. }) => rt.lazy_check(source, true),
+            other => other,
+        };
+        match result {
+            Ok(result) => {
+                stubs += result.stubs;
+                eager_bytes += result.eager_bytes;
+                lazy_bytes += result.lazy_bytes;
+                seconds += result.stub_seconds;
+                if let Some(difference) = result.difference {
+                    differences.insert(name, difference);
+                }
+            }
+            Err(error) => {
+                failures.insert(name, error.to_string());
+            }
+        }
+        rt.collect();
+    }
+    let same = differences.is_empty();
+    let report = serde_json::json!({
+        "files": sources.len(),
+        "stubs": stubs,
+        "eager_code_bytes": eager_bytes,
+        "lazy_code_bytes": lazy_bytes,
+        "all_stubs_seconds": seconds,
+        "differences": differences,
+        "failures": failures,
+    });
+    (report, same)
 }
 
 /// Compiles every source (best of three passes) and builds the report.

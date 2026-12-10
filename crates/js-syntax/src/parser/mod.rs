@@ -49,6 +49,7 @@ mod dynamic_tests;
 mod eval_tests;
 mod expressions;
 mod functions;
+mod lazy;
 #[cfg(test)]
 mod module_tests;
 mod modules;
@@ -122,6 +123,8 @@ macro_rules! run_parser {
         result
     }};
 }
+
+pub use lazy::{FunctionForm, LazyFunction, LazyScript, OuterBinding, parse_lazy_function};
 
 /// A parsed and analysed script.
 #[derive(Debug)]
@@ -606,6 +609,17 @@ pub(crate) struct Parser<'a, 'b, U: CodeUnit> {
 
 impl<'a, 'b, U: CodeUnit> Parser<'a, 'b, U> {
     fn new(source: &'a [U], budget: &'b mut RecursionBudget, code: CodeKind) -> Self {
+        Self::new_part(source, 0, budget, code)
+    }
+
+    /// A parser of `source`, the part of a text that starts at offset
+    /// `base` ([`Lexer::new_at`]; the parse of one function, ADR 0054).
+    fn new_part(
+        source: &'a [U],
+        base: u32,
+        budget: &'b mut RecursionBudget,
+        code: CodeKind,
+    ) -> Self {
         let (options, kind, scope_kind) = match code {
             CodeKind::Script => (
                 LexerOptions::script(),
@@ -625,7 +639,7 @@ impl<'a, 'b, U: CodeUnit> Parser<'a, 'b, U> {
             ),
         };
         let module = code == CodeKind::Module;
-        let lexer = Lexer::new(source, options, Interner::for_source(source.len()));
+        let lexer = Lexer::new_at(source, base, options, Interner::for_source(source.len()));
         let mut ast = Ast::default();
         let mut scopes = ScopeTree::default();
         scopes.code = code;
@@ -643,6 +657,7 @@ impl<'a, 'b, U: CodeUnit> Parser<'a, 'b, U> {
             scope: ScopeId::from_index(0),
             body_scope: ScopeId::from_index(0),
             parent: None,
+            outer: crate::ast::OuterContext::default(),
         });
         scopes.add_function();
         let scope = scopes.push_scope(scope_kind, None, top, 0);
@@ -817,6 +832,22 @@ impl<'a, 'b, U: CodeUnit> Parser<'a, 'b, U> {
             names: self.lexer.into_interner(),
             top,
             module,
+            dynamic_function: None,
+        })
+    }
+
+    /// Runs the scope analysis of a function parsed alone ([`lazy`]) and
+    /// returns the script around it.
+    fn finish_seeded(mut self, seed: &analysis::Seed<'_>) -> PResult<Script> {
+        let top = ScopeId::from_index(0);
+        let top_function = self.scopes.scope(top).function;
+        analysis::analyze_seeded(&self.ast, &mut self.scopes, &self.limits, Some(seed))?;
+        Ok(Script {
+            ast: self.ast,
+            scopes: self.scopes,
+            names: self.lexer.into_interner(),
+            top: top_function,
+            module: None,
             dynamic_function: None,
         })
     }

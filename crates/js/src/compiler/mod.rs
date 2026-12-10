@@ -35,6 +35,10 @@ pub(crate) mod eval;
 mod expr;
 mod function;
 mod iterate;
+pub(crate) mod lazy;
+pub(crate) mod lazy_check;
+#[cfg(test)]
+mod lazy_tests;
 mod params;
 mod pattern;
 mod positions;
@@ -161,6 +165,8 @@ pub(crate) struct Builder {
     pub(crate) span: (u32, u32),
     /// The scope description of a function with a direct `eval`.
     pub(crate) eval: Option<eval::EvalSpec>,
+    /// A stub (ADR 0054): what the compile at its first call needs.
+    pub(crate) lazy: Option<lazy::StubSpec>,
 }
 
 /// State shared by the functions of one script: the names that
@@ -191,6 +197,9 @@ pub(crate) struct Session {
     /// Module code: the index in the module's environment of each
     /// exported binding ([`module_environment`]).
     pub(crate) module_cells: HashMap<BindingId, u32>,
+    /// The compile of a stub at its first call: its outer bindings (ADR
+    /// 0054).
+    pub(crate) outer: Option<lazy::LazyOuter>,
 }
 
 impl Session {
@@ -318,22 +327,30 @@ impl CompileStats {
     }
 }
 
-/// Compiles a parsed script. Returns the script's code object (not
-/// rooted: the caller runs it or roots it before the next safepoint) and
-/// its code. The recursion budget is restored when the compile ends.
+/// Compiles a parsed script or module. Returns the script's code object
+/// (not rooted: the caller runs it or roots it before the next safepoint)
+/// and its code. The recursion budget is restored when the compile ends.
 /// `imports` says whether the runtime has module hooks: without them,
-/// `import()` and `import.meta` are refused (`support.rs`).
+/// `import()` and `import.meta` are refused (`support.rs`). With `lazy`,
+/// the functions that can wait get stubs and compile at their first call
+/// (ADR 0054).
 pub(crate) fn compile_script(
     heap: &mut Heap,
     script: &Script,
     (source, name, start): (Str16<'_>, &str, (u32, u32)),
     budget: &mut RecursionBudget,
-    imports: bool,
+    (imports, lazy): (bool, bool),
 ) -> CResult<(Gc<Generic>, Rc<FunctionCode>)> {
     let mut text = crate::bytecode::Source::new(source, Rc::from(name));
     text.start = start;
     let shared = Rc::new(text);
-    compile_code(heap, script, (source, shared), budget, (None, imports))
+    compile_code(
+        heap,
+        script,
+        (source, shared),
+        budget,
+        ((None, imports), lazy),
+    )
 }
 
 /// Compiles eval code (§19.2.1.1 `PerformEval`): its top-level function
@@ -354,7 +371,7 @@ pub(crate) fn compile_eval(
         script,
         (source, shared),
         budget,
-        (Some(input), imports),
+        ((Some(input), imports), false),
     )
 }
 
@@ -378,7 +395,7 @@ pub(crate) fn compile_dynamic_function(
     let shared = Rc::new(crate::bytecode::Source::dynamic_function(source, origin));
     let input = eval::EvalInput::default();
     let initial = *budget;
-    let result = compile_functions(script, source, budget, (Some(input), imports)).and_then(
+    let result = compile_functions(script, source, budget, (Some(input), imports), false).and_then(
         |(builders, session)| materialize(heap, script, builders, session, &shared, function),
     );
     *budget = initial;
@@ -419,7 +436,7 @@ pub(crate) fn compile_event_handler(
         ..eval::EvalInput::default()
     };
     let initial = *budget;
-    let result = compile_functions(script, source, budget, (Some(input), imports)).and_then(
+    let result = compile_functions(script, source, budget, (Some(input), imports), false).and_then(
         |(builders, session)| materialize(heap, script, builders, session, &shared, function),
     );
     *budget = initial;
@@ -431,23 +448,26 @@ fn compile_code(
     script: &Script,
     (text, source): (Str16<'_>, Rc<crate::bytecode::Source>),
     budget: &mut RecursionBudget,
-    input: (Option<eval::EvalInput>, bool),
+    (input, lazy): ((Option<eval::EvalInput>, bool), bool),
 ) -> CResult<(Gc<Generic>, Rc<FunctionCode>)> {
     let initial = *budget;
-    let result = compile_functions(script, text, budget, input).and_then(|(builders, session)| {
-        materialize(heap, script, builders, session, &source, script.top)
-    });
+    let result =
+        compile_functions(script, text, budget, input, lazy).and_then(|(builders, session)| {
+            materialize(heap, script, builders, session, &source, script.top)
+        });
     *budget = initial;
     result
 }
 
-/// Compiles every function of the script. Without `imports` (a runtime
-/// without module hooks), `import()` and `import.meta` are refused.
+/// Compiles the functions of the script: all of them, or with `lazy` the
+/// ones that cannot wait (ADR 0054). Without `imports` (a runtime without
+/// module hooks), `import()` and `import.meta` are refused.
 fn compile_functions<'a>(
     script: &'a Script,
     text: Str16<'a>,
     budget: &mut RecursionBudget,
     (input, imports): (Option<eval::EvalInput>, bool),
+    lazy: bool,
 ) -> CResult<(Vec<Option<Builder>>, Session)> {
     if !imports && let Some((offset, construct)) = support::first_unsupported(script) {
         return Err(CompileError::unsupported(offset, construct));
@@ -455,20 +475,80 @@ fn compile_functions<'a>(
     if let Some(offset) = bigint::first_oversized(script) {
         return Err(CompileError::syntax(offset, bigint::TOO_LARGE));
     }
-    let mut session = Session::new(script, input);
+    let session = Session::new(script, input);
     if session.caller.as_ref().is_some_and(|plan| plan.overflow) {
         return Err(CompileError::range(
             0,
             swb_js_syntax::messages::TOO_MANY_CAPTURES,
         ));
     }
+    compile_planned(script, (text, 0), budget, session, script.top, lazy)
+}
+
+/// Compiles the functions of the tree of `root` that [`lazy::plan`] gives
+/// code, and makes the stubs; `text` is the source from its offset `base`
+/// on.
+fn compile_planned<'a>(
+    script: &'a Script,
+    text: (Str16<'a>, u32),
+    budget: &mut RecursionBudget,
+    mut session: Session,
+    root: FunctionId,
+    lazy: bool,
+) -> CResult<(Vec<Option<Builder>>, Session)> {
+    let plan = lazy::plan(script, root, lazy);
+    let uses = if plan.contains(&lazy::Plan::Stub) {
+        lazy::private_uses(script, &plan)
+    } else {
+        HashMap::new()
+    };
     let mut builders = Vec::with_capacity(script.ast.function_count());
     for id in script.ast.function_ids() {
-        let builder =
-            function::FunctionCompiler::new(script, id, &mut session, budget, text).compile()?;
-        builders.push(Some(builder));
+        let builder = match plan.get(id.index()) {
+            Some(lazy::Plan::Compile) => Some(
+                function::FunctionCompiler::new(script, id, &mut session, budget, text)
+                    .compile()?,
+            ),
+            Some(lazy::Plan::Stub) => {
+                let function = swb_js_syntax::LazyFunction::of(script, id)
+                    .ok_or(Error::invariant("a stub of a function that cannot wait"))?;
+                let used = uses.get(&id).map_or(&[][..], Vec::as_slice);
+                let outer = lazy::stub_entries(script, &session, id, used);
+                let spec = lazy::StubSpec { function, outer };
+                Some(
+                    function::FunctionCompiler::new(script, id, &mut session, budget, text)
+                        .stub(spec),
+                )
+            }
+            _ => None,
+        };
+        builders.push(builder);
     }
     Ok((builders, session))
+}
+
+/// Compiles the function of a stub that its first call parsed again
+/// (`compiler/lazy.rs`): the code of `root` and of the functions inside it
+/// that cannot wait, stubs for the others. `text` is the function's text.
+pub(crate) fn compile_stub_functions(
+    heap: &mut Heap,
+    script: &Script,
+    (text, base): (Str16<'_>, u32),
+    budget: &mut RecursionBudget,
+    (session, imports): (Session, bool),
+    (root, source): (FunctionId, &Rc<crate::bytecode::Source>),
+) -> CResult<Rc<FunctionCode>> {
+    if !imports && let Some((offset, construct)) = support::first_unsupported(script) {
+        return Err(CompileError::unsupported(offset, construct));
+    }
+    let initial = *budget;
+    let result = compile_planned(script, (text, base), budget, session, root, true).and_then(
+        |(builders, session)| {
+            materialize_with(heap, script, (builders, session), source, (root, false))
+        },
+    );
+    *budget = initial;
+    result.map(|(_, code)| code)
 }
 
 /// The nesting depth of each function (the script is 0).
@@ -515,14 +595,34 @@ struct Done {
 fn materialize(
     heap: &mut Heap,
     script: &Script,
-    mut builders: Vec<Option<Builder>>,
-    mut session: Session,
+    builders: Vec<Option<Builder>>,
+    session: Session,
     source: &Rc<crate::bytecode::Source>,
     result: FunctionId,
 ) -> CResult<(Gc<Generic>, Rc<FunctionCode>)> {
+    let (handle, code) =
+        materialize_with(heap, script, (builders, session), source, (result, true))?;
+    let handle = handle.ok_or(Error::invariant("the script has no code object"))?;
+    Ok((handle, code))
+}
+
+/// [`materialize`] of the functions that have builders; `with_object`
+/// says whether the result gets a code object (the body of a stub has the
+/// stub's).
+fn materialize_with(
+    heap: &mut Heap,
+    script: &Script,
+    (mut builders, mut session): (Vec<Option<Builder>>, Session),
+    source: &Rc<crate::bytecode::Source>,
+    (result, with_object): (FunctionId, bool),
+) -> CResult<(Option<Gc<Generic>>, Rc<FunctionCode>)> {
     let depth = depths(script);
     let defaults = std::mem::take(&mut session.default_constructors);
-    let mut order: Vec<FunctionId> = script.ast.function_ids().collect();
+    let mut order: Vec<FunctionId> = script
+        .ast
+        .function_ids()
+        .filter(|f| builders.get(f.index()).is_some_and(Option::is_some))
+        .collect();
     order.sort_by_key(|f| std::cmp::Reverse(depth.get(f.index()).copied().unwrap_or(0)));
     let saved = heap.no_gc_depth();
     heap.enter_no_gc();
@@ -531,6 +631,7 @@ fn materialize(
         defaults: HashMap::with_capacity(defaults.len()),
     };
     let result = (|| {
+        let mut body = None;
         // The default constructors have no nested functions.
         for (class, builder) in defaults {
             let code = Rc::new(finish_code(heap, builder, (None, None), &done, source)?);
@@ -546,15 +647,23 @@ fn materialize(
             let debug_name = session.debug_names.get(&id).cloned();
             let code = finish_code(heap, builder, (name, debug_name), &done, source)?;
             let code = Rc::new(code);
+            if id == result && !with_object {
+                body = Some(code);
+                continue;
+            }
             let handle = heap.alloc_generic(CodeObject::new(Rc::clone(&code)))?;
             if let Some(slot) = done.functions.get_mut(id.index()) {
                 *slot = Some((handle, code));
             }
         }
+        if let Some(code) = body {
+            return Ok((None, code));
+        }
         done.functions
             .get(result.index())
             .cloned()
             .flatten()
+            .map(|(handle, code)| (Some(handle), code))
             .ok_or(CompileError::Heap(Error::invariant(
                 "the script has no code",
             )))
@@ -707,8 +816,14 @@ fn finish_code(
             Some(spec) => Some(Box::new(eval::materialize_eval(heap, spec)?)),
             None => None,
         },
+        lazy: builder
+            .lazy
+            .as_ref()
+            .map(|spec| lazy::lazy_code(heap, spec))
+            .transpose()?,
     };
-    if let Err(failure) = verify(&code) {
+    // A stub has no code to verify; its body is verified when it exists.
+    if let Some(failure) = code.lazy.is_none().then(|| verify(&code).err()).flatten() {
         log::warn!(
             "JavaScript compiler bug: the verifier rejected instruction {} ({}): {:?}",
             failure.pc,

@@ -1627,9 +1627,79 @@ pub(crate) struct FunctionCode {
     pub(crate) span: (u32, u32),
     /// The scope description of a function with a direct `eval`.
     pub(crate) eval: Option<Box<EvalInfo>>,
+    /// A stub (ADR 0054): the function compiles at its first call; the
+    /// instructions and tables above are empty, the body is in here once
+    /// it exists. `None` for compiled code.
+    pub(crate) lazy: Option<Box<LazyCode>>,
+}
+
+/// The part of a stub (ADR 0054 section 2) that the compile at the first
+/// call needs, and the code that it made.
+#[derive(Debug)]
+pub(crate) struct LazyCode {
+    /// Where and how the function's text parses again.
+    pub(crate) function: swb_js_syntax::LazyFunction,
+    /// One entry per capture, in the order of the capture list.
+    pub(crate) outer: Box<[OuterEntry]>,
+    /// The compiled code, after the first call.
+    pub(crate) body: OnceCell<Rc<FunctionCode>>,
+}
+
+/// A captured binding of a stub ([`LazyCode::outer`]).
+#[derive(Debug)]
+pub(crate) struct OuterEntry {
+    /// The binding's name (an atom).
+    pub(crate) name: Gc<JsString>,
+    /// Its kind.
+    pub(crate) kind: swb_js_syntax::BindingKind,
+    /// Whether a load in the function checks the temporal dead zone.
+    pub(crate) tdz: bool,
+    /// A private environment: the private names that the function uses
+    /// (atoms, with `#`), with their index in the environment and kind.
+    pub(crate) private: Box<[(Gc<JsString>, u32, PrivateKind)]>,
+}
+
+impl LazyCode {
+    /// The bytes that the stub part owns, with the body.
+    fn heap_size(&self) -> usize {
+        size_of::<LazyCode>()
+            + self
+                .outer
+                .iter()
+                .map(|entry| {
+                    size_of::<OuterEntry>()
+                        + entry.private.len() * size_of::<(Gc<JsString>, u32, PrivateKind)>()
+                })
+                .sum::<usize>()
+            + self
+                .body
+                .get()
+                .map_or(0, |body| size_of::<FunctionCode>() + body.heap_size())
+    }
+
+    fn trace(&self, tracer: &mut Tracer<'_>) {
+        for entry in &self.outer {
+            tracer.string(entry.name);
+            for &(name, _, _) in &entry.private {
+                tracer.string(name);
+            }
+        }
+        if let Some(body) = self.body.get() {
+            trace_code(body, tracer);
+        }
+    }
 }
 
 impl FunctionCode {
+    /// The code to run: the body of a stub that was compiled, else this
+    /// code (a stub that was not compiled yet, or compiled code).
+    pub(crate) fn current(self: &Rc<Self>) -> Rc<FunctionCode> {
+        match self.lazy.as_ref().and_then(|lazy| lazy.body.get()) {
+            Some(body) => Rc::clone(body),
+            None => Rc::clone(self),
+        }
+    }
+
     /// Whether the instruction at `pc` is strict mode code.
     pub(crate) fn strict_at(&self, pc: usize) -> bool {
         if self.strict || self.strict_ranges.is_empty() {
@@ -1694,6 +1764,7 @@ impl FunctionCode {
                 0
             }
             + self.eval.as_ref().map_or(0, |info| info.heap_size())
+            + self.lazy.as_ref().map_or(0, |lazy| lazy.heap_size())
     }
 
     /// Whether this is the function that a `Function` constructor call
@@ -1832,41 +1903,50 @@ impl CodeObject {
     }
 }
 
+/// Traces what a function's code refers to: its constants, site keys and
+/// names, its scope description, and the stub part with the body
+/// (ADR 0054).
+fn trace_code(code: &FunctionCode, tracer: &mut Tracer<'_>) {
+    for constant in &code.constants {
+        match constant {
+            Constant::Value(value) => tracer.value(*value),
+            Constant::Function(child, _) => tracer.generic(*child),
+            Constant::Template(parts) => {
+                for part in parts {
+                    if let Some(cooked) = part.cooked {
+                        tracer.string(cooked);
+                    }
+                    tracer.string(part.raw);
+                }
+            }
+            Constant::PrivateNames(names) => {
+                tracer.string(names.class_name);
+                for name in &names.names {
+                    tracer.string(name.description);
+                }
+            }
+            Constant::RegExp(literal) => tracer.string(literal.source),
+        }
+    }
+    for key in &code.sites {
+        tracer.key(*key);
+    }
+    tracer.string(code.name);
+    tracer.string(code.debug_name);
+    if let Some(info) = &code.eval {
+        info.trace(tracer);
+    }
+    if let Some(lazy) = &code.lazy {
+        lazy.trace(tracer);
+    }
+}
+
 impl GenericData for CodeObject {
     fn trace(&self, tracer: &mut Tracer<'_>) {
         if let ScriptOrModule::Module(module) = self.referrer.get() {
             tracer.generic(module);
         }
-        let code = &self.code;
-        for constant in &code.constants {
-            match constant {
-                Constant::Value(value) => tracer.value(*value),
-                Constant::Function(child, _) => tracer.generic(*child),
-                Constant::Template(parts) => {
-                    for part in parts {
-                        if let Some(cooked) = part.cooked {
-                            tracer.string(cooked);
-                        }
-                        tracer.string(part.raw);
-                    }
-                }
-                Constant::PrivateNames(names) => {
-                    tracer.string(names.class_name);
-                    for name in &names.names {
-                        tracer.string(name.description);
-                    }
-                }
-                Constant::RegExp(literal) => tracer.string(literal.source),
-            }
-        }
-        for key in &code.sites {
-            tracer.key(*key);
-        }
-        tracer.string(code.name);
-        tracer.string(code.debug_name);
-        if let Some(info) = &code.eval {
-            info.trace(tracer);
-        }
+        trace_code(&self.code, tracer);
         for &object in self.templates.borrow().values() {
             tracer.object(object);
         }
@@ -1919,6 +1999,7 @@ mod tests {
             source: Rc::new(Source::new(Str16::Latin1(&[]), Rc::from(""))),
             span: (0, 0),
             eval: None,
+            lazy: None,
         }
     }
 

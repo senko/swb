@@ -330,7 +330,8 @@ impl Runtime {
         });
         let kind = ObjectKind::Function(Box::new(Closure {
             code,
-            compiled: Rc::clone(compiled),
+            // The body of a stub that a call compiled already (ADR 0054).
+            compiled: compiled.current(),
             captures,
             this_mode: compiled.this_mode,
             realm,

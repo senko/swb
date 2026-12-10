@@ -2738,6 +2738,21 @@ text), parse 26 ms of 59 ms. The share of functions that never run was
 not measured: the shell cannot run the page scripts (27 of the 84 stop
 at a missing browser object).
 
+Lazy compilation came with M20 step 3b (ADR 0054). Code bytes at the
+compile of the scripts, all at once against with stubs (`swb-js
+bench-compile --check-lazy`): YouTube 103.4 → 45.2 MiB, BBC 37.6 → 10.7,
+Ars Technica 31.9 → 15.3, GitHub 33.2 → 3.9, Wikipedia 8.9 → 3.2. On the
+YouTube page the code at the level is 37.9 MiB instead of 79.5 MiB.
+Loads (`swb --headless --replay fixtures/js/NAME --test-fonts --js
+--virtual-time --dump-boxes FILE URL`, best of 5, 2026-12-10, one binary
+with and without stubs): YouTube 1,539 → 1,352 ms (real time, `--settle-ms
+0`), BBC 363 → 358, Ars Technica 647 → 666, GitHub 581 → 608, OSM 199 →
+189, 1.FM 136 → 151, Wikipedia 99 → 95, videojs 133 → 126,
+super-on-and-off-road 34 → 25, Craigslist posting 2,429 → 2,435. The
+cost is the second parse of each function at its first call: `vm_bench`
+programs do not change (geometric mean 1.003), but a generated script
+whose 29,197 functions all run takes 348 ms instead of 199 ms.
+
 ### Engine fast paths for the Craigslist page (M8 11a)
 
 Element reads past the end, `split`, plain arrays in `concat`, `slice`,

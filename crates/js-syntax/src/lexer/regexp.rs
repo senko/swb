@@ -67,7 +67,7 @@ impl<U: CodeUnit> Lexer<'_, U> {
         Ok(Lexeme::with_value(
             TokenKind::RegExp,
             TokenValue::RegExp {
-                body_end: body_end as u32,
+                body_end: self.base + body_end as u32,
                 flags,
             },
         ))
