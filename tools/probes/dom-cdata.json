@@ -1,0 +1,58 @@
+{
+ "viewport": [800, 600],
+ "javascript": true,
+ "cases": [
+  {
+   "name": "interface",
+   "html": "<!DOCTYPE html><html><head><script>\nfunction E(f) { try { const v = f(); return v === undefined ? 'undefined' : v; } catch (e) { return (e instanceof DOMException ? 'DOMException ' + e.name : e.constructor.name) + ': ' + e.message; } }\n</script></head><body><div id=d></div></body></html>",
+   "measure": [
+    {"js": "[typeof CDATASection, CDATASection.name, CDATASection.length, Object.getPrototypeOf(CDATASection) === Text, Object.getPrototypeOf(CDATASection.prototype) === Text.prototype, Object.prototype.toString.call(CDATASection.prototype), CDATASection.prototype.constructor === CDATASection, typeof window.CDATASection, Object.getOwnPropertyDescriptor(window, 'CDATASection').enumerable, Object.getOwnPropertyDescriptor(window, 'CDATASection').writable]"},
+    {"js": "[Node.CDATA_SECTION_NODE, CDATASection.CDATA_SECTION_NODE, CDATASection.prototype.CDATA_SECTION_NODE, Object.getOwnPropertyNames(CDATASection.prototype).join(), Object.getOwnPropertyNames(CDATASection).join()]"},
+    {"js": "E(() => new CDATASection())"},
+    {"js": "E(() => new CDATASection('x'))"},
+    {"js": "E(() => CDATASection())"},
+    {"js": "E(() => document.createCDATASection('x'))"},
+    {"js": "E(() => document.createCDATASection())"},
+    {"js": "[typeof document.createCDATASection, document.createCDATASection.length, document.createCDATASection.name, Object.getOwnPropertyNames(Document.prototype).indexOf('createCDATASection') >= 0]"},
+    {"js": "E(() => document.implementation.createHTMLDocument('t').createCDATASection('x'))"},
+    {"js": "[Text.prototype.isPrototypeOf(CDATASection.prototype), CharacterData.prototype.isPrototypeOf(CDATASection.prototype), Node.prototype.isPrototypeOf(CDATASection.prototype), Comment.prototype.isPrototypeOf(CDATASection.prototype)]"},
+    {"js": "Object.getOwnPropertyNames(Text.prototype).join()"}
+   ]
+  },
+  {
+   "name": "html-parser",
+   "html": "<!DOCTYPE html><html><head><script>\nfunction E(f) { try { const v = f(); return v === undefined ? 'undefined' : v; } catch (e) { return (e instanceof DOMException ? 'DOMException ' + e.name : e.constructor.name) + ': ' + e.message; } }\nfunction D(n) { return Array.from(n.childNodes).map((c) => c.nodeType + ':' + c.nodeName + ':' + c.constructor.name + ':' + (c.data === undefined ? c.localName : JSON.stringify(c.data))).join(' | '); }\n</script></head><body><div id=h><![CDATA[x<y]]>after</div><svg id=s><![CDATA[a<b]]>t<text><![CDATA[in text]]></text><foreignObject><![CDATA[fo]]></foreignObject></svg><math id=m><![CDATA[m]]></math></body></html>",
+   "measure": [
+    {"js": "D(document.getElementById('h'))"},
+    {"js": "D(document.getElementById('s'))"},
+    {"js": "D(document.getElementById('s').querySelector('text'))"},
+    {"js": "D(document.getElementById('s').querySelector('foreignObject'))"},
+    {"js": "D(document.getElementById('m'))"},
+    {"js": "(() => { const t = document.createElement('div'); t.innerHTML = '<svg><![CDATA[q]]></svg><![CDATA[p]]>'; return [D(t), D(t.firstChild), t.innerHTML]; })()"},
+    {"js": "document.getElementById('s').outerHTML"},
+    {"js": "(() => { const d = new DOMParser().parseFromString('<svg><![CDATA[a<b]]></svg>', 'text/html'); return D(d.body.firstChild); })()"},
+    {"js": "(() => { const r = document.createRange(); r.selectNodeContents(document.getElementById('s')); return r.toString() + '|' + document.getElementById('s').textContent; })()"}
+   ]
+  },
+  {
+   "name": "xml-documents",
+   "html": "<!DOCTYPE html><html><head><script>\nfunction E(f) { try { const v = f(); return v === undefined ? 'undefined' : v; } catch (e) { return (e instanceof DOMException ? 'DOMException ' + e.name : e.constructor.name) + ': ' + e.message; } }\nconst X = '<r><![CDATA[a<b&c]]>t<![CDATA[]]><e><![CDATA[in e]]></e></r>';\nfunction D(n) { return Array.from(n.childNodes).map((c) => c.nodeType + ':' + c.nodeName + ':' + c.constructor.name + ':' + (c.data === undefined ? c.localName : JSON.stringify(c.data))).join(' | '); }\nfunction XD() { return document.implementation.createDocument(null, 'r'); }\n</script></head><body></body></html>",
+   "measure": [
+    {"js": "E(() => D(new DOMParser().parseFromString(X, 'application/xml').documentElement))"},
+    {"js": "E(() => D(new DOMParser().parseFromString('<svg xmlns=\"http://www.w3.org/2000/svg\"><![CDATA[a<b]]></svg>', 'image/svg+xml').documentElement))"},
+    {"js": "E(() => { const d = new DOMParser().parseFromString(X, 'application/xml'); const c = d.documentElement.firstChild; return [c.nodeType, c.nodeName, c.nodeValue, c.data, c.length, c.textContent, c.wholeText, c instanceof Text, c instanceof CDATASection, c instanceof CharacterData, Object.prototype.toString.call(c), d.documentElement.textContent]; })"},
+    {"js": "E(() => { const d = new DOMParser().parseFromString(X, 'application/xml'); const c = d.documentElement.firstChild; const k = c.cloneNode(); return [k.nodeType, k.constructor.name, k.data, k.isEqualNode(c), k === c, d.importNode(c).constructor.name, document.importNode(c).constructor.name, document.adoptNode(d.importNode(c)).nodeType]; })"},
+    {"js": "E(() => new XMLSerializer().serializeToString(new DOMParser().parseFromString(X, 'application/xml')))"},
+    {"js": "E(() => new DOMParser().parseFromString(X, 'application/xml').documentElement.outerHTML)"},
+    {"js": "E(() => { const d = XD(); const c = d.createCDATASection('a]]>b'); return [typeof XMLDocument, d.constructor.name, c.nodeType, c.nodeName, c.data, c.constructor.name]; })"},
+    {"js": "E(() => { const d = XD(); const c = d.createCDATASection('q'); d.documentElement.appendChild(c); return [new XMLSerializer().serializeToString(d), d.documentElement.innerHTML, d.documentElement.textContent]; })"},
+    {"js": "E(() => { const d = XD(); const c = d.createCDATASection('abcdef'); d.documentElement.appendChild(c); const s = c.splitText(2); return [s.constructor.name, s.nodeType, c.data, s.data, c.wholeText, d.documentElement.childNodes.length]; })"},
+    {"js": "E(() => { const d = XD(); const c = d.createCDATASection('abc'); c.data = 'x'; c.appendData('y'); c.insertData(1, 'z'); return [c.data, c.length, c.substringData(1, 1), c.nodeValue]; })"},
+    {"js": "E(() => { const d = XD(); const c = d.createCDATASection('abc'); d.documentElement.appendChild(c); const r = d.createRange(); r.selectNode(c); return [r.toString(), r.startContainer === d.documentElement, d.createNodeIterator(d, NodeFilter.SHOW_CDATA_SECTION).nextNode() === c, d.createNodeIterator(d, NodeFilter.SHOW_TEXT).nextNode() === c, d.createTreeWalker(d, 8).nextNode() === c]; })"},
+    {"js": "E(() => { const d = XD(); const c = d.createCDATASection(''); return [document.importNode(c).nodeType, c.cloneNode(true).constructor.name, c.nodeName, c.localName, c.namespaceURI, c.ownerDocument === d, c.parentNode]; })"},
+    {"js": "E(() => XD().createCDATASection(undefined).data)"},
+    {"js": "E(() => XD().createCDATASection(null).data)"}
+   ]
+  }
+ ]
+}

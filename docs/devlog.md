@@ -4,6 +4,20 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-10: M20 step 2, `CDATASection`
+
+- swb has the `CDATASection` interface and `createCDATASection()` (which
+  throws in HTML documents, as in Chromium). YouTube's app now starts
+  without a stand-in.
+- With the heap limit raised for the test, the page runs 60 s and the
+  ten input groups without a console error that Chromium does not have.
+  The `RangeError` of step 1 was a 4 KiB buffer refused at the heap
+  limit.
+- Learned: the first view's other differences are layout (whitespace
+  text in flex containers with `white-space: pre`, `-webkit-line-clamp`),
+  the AVIF thumbnails and the replay of the `next` requests.
+- Next: step 3a, one key index per key list and the larger heap limit.
+
 ## 2026-12-10: M20 plan and step 1, the YouTube page's fixtures and heap
 
 - The owner started M20 (target 14, the YouTube watch page without

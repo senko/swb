@@ -25,7 +25,8 @@
 // (section 5 of the standard, copied on 2026-11-14; ADR 0039; the contents
 // operations since 9b-3).
 // Document has no constructor yet (`new Document()` makes an XML
-// document); it lacks createCDATASection, createProcessingInstruction
+// document); its `createCDATASection` always throws (HTML documents only;
+// M20 step 2); it lacks createProcessingInstruction
 // and the other members that the roadmap backlog lists;
 // DOMImplementation has no createDocument (swb has no XML documents);
 // Element has `slot`, `attachShadow`, `shadowRoot` and `assignedSlot` since
@@ -236,6 +237,7 @@ interface Document : Node {
   [NewObject] Element createElementNS(DOMString? namespace, DOMString qualifiedName, optional (DOMString or ElementCreationOptions) options = {});
   [NewObject] DocumentFragment createDocumentFragment();
   [NewObject] Text createTextNode(DOMString data);
+  [NewObject] CDATASection createCDATASection(DOMString data);
   [NewObject] Comment createComment(DOMString data);
 
   [CEReactions, NewObject] Node importNode([SwbAnyDocument] Node node, optional boolean subtree = false);
@@ -484,6 +486,15 @@ interface Text : CharacterData {
 
   [NewObject] Text splitText(unsigned long offset);
   readonly attribute DOMString wholeText;
+};
+
+// M20 step 2: the interface object and the prototype only. swb has no XML
+// documents (ADR 0028 section 3), and `createCDATASection` throws in an HTML
+// document, so no CDATASection node exists; the HTML parser makes Text nodes
+// of the CDATA sections of foreign content. The page scripts of YouTube
+// (ShadyDOM) patch `CDATASection.prototype`.
+[Exposed=Window]
+interface CDATASection : Text {
 };
 
 [Exposed=Window]

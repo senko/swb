@@ -4008,6 +4008,35 @@ the two `chip-shape` elements, "Chapters" and "Transcript", are in the closed en
 need the live network: the search suggestions for a text other than `web browser`, the replies of the
 comments and the sort menu (the fixture does not have them).
 
+### `CDATASection` and the YouTube page's script errors (M20 step 2)
+
+`tools/probes/dom-cdata.json` (three cases, 34 `js` rows; answers `crates/engine/tests/data/dom-cdata.json`,
+compact, two equal runs; test `crates/engine/tests/dom_cdata.rs`):
+
+- `interface`: `CDATASection` as an interface object (`Text` as its parent, no own members, `new` and call
+  throw "Illegal constructor"), `Node.CDATA_SECTION_NODE` (4), `document.createCDATASection()` (it throws
+  `NotSupportedError` "This operation is not supported for HTML documents." in every swb document, also in
+  `createHTMLDocument` ones).
+- `html-parser`: the HTML parser never makes a `CDATASection`. A CDATA section in SVG or MathML content gives
+  text; in HTML content a bogus comment `[CDATA[x]]`. Chromium also makes the comment inside `foreignObject`;
+  swb follows the HTML Standard there and makes text (one departure in the test, three rows).
+- `xml-documents`: what Chromium does with `DOMParser` (`application/xml`, `image/svg+xml`),
+  `createDocument` and `XMLSerializer` (nodes of type 4 with the name `#cdata-section`, cloning, `splitText`,
+  `]]>` in the data, serialization as `<![CDATA[...]]>`). swb has no XML documents (ADR 0028 section 3), so
+  all 14 rows are departures (`DOMParser` refuses the XML types, there is no `createDocument` or
+  `XMLSerializer`). The rows are there for the day swb gets XML documents.
+
+The fixture test `crates/automation/tests/youtube_watch.rs` (local fixture; skips when it is missing) loads
+`fixtures/js/youtube-watch` and checks that the app starts (the DOM has the markers of its templates) and
+that the only console messages are the three of the heap limit. The stand-in
+`tools/probes/youtube-cdata-stub.js` is no longer needed.
+
+The `RangeError: Array buffer allocation failed` of the page is `new Uint8Array(4096)` (two scripts of the
+page, `kevlar_base` at `recomputeReduxSelector` and the player's `base.js`), refused because the heap is at
+90 % of the limit (the rule of `Heap::reserve_buffer`, ADR 0028 section 16). With a larger limit the
+messages do not appear. Method: an init script that wraps the typed array constructors with a `Proxy`
+and logs the arguments and the stack of each one that throws.
+
 ### Exit tests (M15 to M19)
 
 **M15 exit test (step 7b2).** `crates/automation/tests/m15_exit.rs` has one module per works item of M15 (the

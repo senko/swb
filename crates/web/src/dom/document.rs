@@ -395,6 +395,17 @@ impl g::document::DocumentImpl for WebState {
         dom_result(cx.rt, result)
     }
 
+    /// `createCDATASection(data)`: "If this is an HTML document, then throw
+    /// a `NotSupportedError`". Every document of swb is an HTML document
+    /// (there are no XML documents, ADR 0028 section 3), so it always throws.
+    /// <https://dom.spec.whatwg.org/#dom-document-createcdatasection>
+    fn create_cdata_section(_cx: &mut Cx<'_>, _this: NodeId, _data: String) -> b::Result<NodeId> {
+        Err(Exception::dom(
+            "NotSupportedError",
+            "This operation is not supported for HTML documents.",
+        ))
+    }
+
     fn create_comment(cx: &mut Cx<'_>, this: NodeId, data: String) -> b::Result<NodeId> {
         let result = dom_mut(cx.rt)?.create_node_in(this, NodeData::Comment(data));
         dom_result(cx.rt, result)

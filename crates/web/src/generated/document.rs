@@ -174,6 +174,9 @@ pub trait DocumentImpl: b::Host {
     /// `Text createTextNode(DOMString data)`.
     fn create_text_node(cx: &mut b::Cx<'_>, this: b::NodeId, data: String) -> b::Result<b::NodeId>;
 
+    /// `CDATASection createCDATASection(DOMString data)`.
+    fn create_cdata_section(cx: &mut b::Cx<'_>, this: b::NodeId, data: String) -> b::Result<b::NodeId>;
+
     /// `Comment createComment(DOMString data)`.
     fn create_comment(cx: &mut b::Cx<'_>, this: b::NodeId, data: String) -> b::Result<b::NodeId>;
 
@@ -2458,6 +2461,17 @@ fn op_create_text_node<H: DocumentImpl>(rt: &mut swb_js::Runtime, call: &swb_js:
     })
 }
 
+fn op_create_cdata_section<H: DocumentImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
+    b::glue::run(rt, call, b::Context::Operation("Document", "createCDATASection"), super::DOM_EXCEPTION, |rt| {
+        let this = b::glue::this_node(rt, call, super::DOCUMENT)?;
+        b::glue::require_arguments(call, 1)?;
+        let v = rt.arg(call, 0);
+        let a0 = b::convert::dom_string(rt, v).map_err(|e| e.argument(0))?;
+        let result = <H as DocumentImpl>::create_cdata_section(&mut b::Cx::new(rt, call, super::DOCUMENT), this, a0)?;
+        Ok(b::to_js::node::<H>(rt, call.realm(), result)?)
+    })
+}
+
 fn op_create_comment<H: DocumentImpl>(rt: &mut swb_js::Runtime, call: &swb_js::NativeCall) -> swb_js::VmResult<swb_js::NativeReturn> {
     b::glue::run(rt, call, b::Context::Operation("Document", "createComment"), super::DOM_EXCEPTION, |rt| {
         let this = b::glue::this_node(rt, call, super::DOCUMENT)?;
@@ -2983,6 +2997,7 @@ pub fn define<H: DocumentImpl>(rt: &mut swb_js::Runtime, realm: u32) -> swb_js::
     rt.define_method(realm, target, "close", 0, op_close::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "createAttribute", 1, op_create_attribute::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "createAttributeNS", 2, op_create_attribute_ns::<H>, swb_js::Attributes::MEMBER)?;
+    rt.define_method(realm, target, "createCDATASection", 1, op_create_cdata_section::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "createComment", 1, op_create_comment::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "createDocumentFragment", 0, op_create_document_fragment::<H>, swb_js::Attributes::MEMBER)?;
     rt.define_method(realm, target, "createElement", 1, op_create_element::<H>, swb_js::Attributes::MEMBER)?;

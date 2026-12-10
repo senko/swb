@@ -10625,7 +10625,10 @@ Steps (step 1 can change the later steps):
      JS-on fixtures of the other targets show that nothing changes.
    - Then a new measurement of the page's heap against Chromium's.
 4. AVIF images (an ADR for the decoder, under ADR 0003; `implementer`).
-5. The other differences of the rendering (`implementer`).
+5. The other differences of the rendering (`implementer`): whitespace-only
+   text in flex and grid containers with preserved white space,
+   `-webkit-line-clamp` with `display: -webkit-box`, and what steps 3 and
+   4 find.
 6. The page's states against Chromium's (a probe file of the states;
    `implementer`); swb's replay matches the `POST` bodies of `youtubei`
    without their time stamps, as the capture tool does since step 1a.
@@ -10721,6 +10724,33 @@ with precise memory info, the value after `gc()`.
   then a new measurement (about 185 MiB after the two fixes; swb still
   builds fewer elements than Chromium).
 
+#### Step 2 results (2026-12-10)
+
+- `CDATASection` (parent `Text`) and `Document.createCDATASection()`,
+  which throws `NotSupportedError` as in Chromium's HTML documents. No
+  node of that type exists in swb: swb has no XML documents, and the HTML
+  parser makes text or comments of CDATA sections. Chromium's answers:
+  `tools/probes/dom-cdata.json` (3 cases); one departure: a CDATA section
+  directly inside `foreignObject` becomes a comment in Chromium and text
+  in swb, as the HTML Standard says. YouTube's app now starts.
+- The two `RangeError`s are `new Uint8Array(4096)`, refused because the
+  heap is at 90 % of the limit (ADR 0028 section 16); step 3 removes the
+  cause.
+- With the heap limit raised for the test only, 60 s of the replay and
+  the ten input groups give no console error or warning that Chromium
+  does not have; the 21 missing interfaces cause no error.
+- The first view with the limit raised: pixels 0.84 before and 0.58
+  after "Reject all" (within 32 per channel). Differences: the AVIF
+  thumbnails (step 4); whitespace-only text in flex containers with
+  `white-space: pre` is rendered, so the description starts 80 px too
+  low (step 5); `-webkit-line-clamp` with `display: -webkit-box` is not
+  laid out, so the related titles have 4 lines without "…" instead of 3
+  (step 5); the player's poster and controls (M21); the comments need
+  the match of the `next` requests (step 6).
+- `compare --js youtube-watch` with the normal limit: geometry 0.1078,
+  pixels 0.2984 (the runtime is still dropped). A test on the local
+  fixture, `crates/automation/tests/youtube_watch.rs`, skips without it.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -10747,6 +10777,10 @@ Step 1 (the YouTube watch page):
   `WebGL2RenderingContext` (M20 adds one only if a works item needs it).
 - The probe tool has no `url` key for a case: a case on a live page
   navigates from a local page with an `eval` step.
+- DOM (step 2): a CDATA section directly inside `foreignObject` becomes
+  a comment in Chromium and text in swb (as the HTML Standard says; no
+  target page has it). `document.createProcessingInstruction()` does not
+  exist.
 - The JS-off fixture `youtube-watch` holds four pages of the hidden
   sign-in frame (3.5 MB of its 14 MB); the boxes probably do not change
   without the three pages before the last (not tried).

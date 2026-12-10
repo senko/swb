@@ -105,6 +105,7 @@ Attr:dwc
 DOMTokenList:dwc
 CharacterData:dwc
 Text:dwc
+CDATASection:dwc
 ProcessingInstruction:dwc
 Comment:dwc
 MutationObserver:dwc

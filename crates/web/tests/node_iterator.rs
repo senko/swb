@@ -42,8 +42,8 @@ const SWB_VALUES: &[Departure] = &[
     (
         "xml",
         2,
-        r#"["TypeError: document.createProcessingInstruction is not a function", "TypeError: document.createCDATASection is not a function", "TypeError: document.createProcessingInstruction is not a function"]"#,
-        "swb has no createProcessingInstruction and no createCDATASection (roadmap backlog); the SHOW_PROCESSING_INSTRUCTION and SHOW_CDATA_SECTION bits are tested with the node types that exist",
+        r#"["TypeError: document.createProcessingInstruction is not a function", "NotSupportedError: Failed to execute 'createCDATASection' on 'Document': This operation is not supported for HTML documents.", "TypeError: document.createProcessingInstruction is not a function"]"#,
+        "swb has no createProcessingInstruction (roadmap backlog); createCDATASection throws as in Chromium (M20 step 2); the SHOW_PROCESSING_INSTRUCTION and SHOW_CDATA_SECTION bits are tested with the node types that exist",
     ),
     (
         "filter",
