@@ -385,8 +385,14 @@ the GC removes entries of dead shapes.
 - Key lists: a shape refers to an ordered key list and the number of
   entries of that list that it uses. A child that extends the end of its
   parent's list shares the list; a second child of the same parent (a
-  branch) copies the prefix into a new list. Small shapes are searched
-  linearly; larger ones get a hash index, built on first use.
+  branch) copies the prefix into a new list. Shapes of at most eight keys
+  are searched linearly; larger ones use the hash index of their key list
+  (key to position, built on the second lookup; a shape of length L accepts
+  the positions below L). The index belongs to the list, so the shapes of
+  a prefix chain share one index (M20 step 3a: before, each shape built
+  its own, 16.3 MiB for 22,766 shapes on the YouTube page). The index
+  follows the list when it is extended and is dropped when the collector
+  trims the list.
 - `Object.setPrototypeOf` and `__proto__`: an object without own named
   properties moves to the root shape of the new prototype; any other
   object goes to dictionary mode.

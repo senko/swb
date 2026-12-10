@@ -15,7 +15,7 @@
 //! fits that limit but not the memory is a `RangeError` ("Out of memory at
 //! `ImageData` creation"). Chromium allocates up to about 1.6 GB here; swb
 //! asks the script heap (`Runtime::array_buffer_fits`: buffers up to 90 %
-//! of its 256 MiB limit), so a page cannot make swb allocate without
+//! of its 512 MiB limit), so a page cannot make swb allocate without
 //! bound. Departures: the pixel format `rgba-float16` (a
 //! `Float16Array` of data) throws `NotSupportedError`, and a first argument
 //! that is an object but no `Uint8ClampedArray` is a `TypeError` where

@@ -43,8 +43,9 @@ use evaluate::SERIALIZER;
 /// The time limit of a task (ADR 0028 section 16).
 pub const TASK_TIME_LIMIT: Duration = Duration::from_secs(5);
 
-/// The heap limit of a document's runtime (ADR 0028 section 16).
-pub const HEAP_LIMIT: usize = 256 << 20;
+/// The heap limit of a document's runtime (ADR 0028 section 16; 512 MiB
+/// since M20 step 3a, from 256 MiB).
+pub const HEAP_LIMIT: usize = 512 << 20;
 
 /// The real time that the long tasks (of 50 ms or more) of a document may
 /// take in total; then the document runs no more scripts (ADR 0028

@@ -4028,14 +4028,14 @@ compact, two equal runs; test `crates/engine/tests/dom_cdata.rs`):
 
 The fixture test `crates/automation/tests/youtube_watch.rs` (local fixture; skips when it is missing) loads
 `fixtures/js/youtube-watch` and checks that the app starts (the DOM has the markers of its templates) and
-that the only console messages are the three of the heap limit. The stand-in
-`tools/probes/youtube-cdata-stub.js` is no longer needed.
+that the console has no error or warning and the runtime is alive (until M20 step 3a it accepted the
+messages of the heap limit). The stand-in `tools/probes/youtube-cdata-stub.js` is no longer needed.
 
-The `RangeError: Array buffer allocation failed` of the page is `new Uint8Array(4096)` (two scripts of the
-page, `kevlar_base` at `recomputeReduxSelector` and the player's `base.js`), refused because the heap is at
-90 % of the limit (the rule of `Heap::reserve_buffer`, ADR 0028 section 16). With a larger limit the
-messages do not appear. Method: an init script that wraps the typed array constructors with a `Proxy`
-and logs the arguments and the stack of each one that throws.
+The `RangeError: Array buffer allocation failed` of the page was `new Uint8Array(4096)` (two scripts of the
+page, `kevlar_base` at `recomputeReduxSelector` and the player's `base.js`), refused because the heap was at
+90 % of the limit (the rule of `Heap::reserve_buffer`, ADR 0028 section 16). With one key index per key list
+and the limit of 512 MiB (M20 step 3a) the messages do not appear. Method: an init script that wraps the
+typed array constructors with a `Proxy` and logs the arguments and the stack of each one that throws.
 
 ### Exit tests (M15 to M19)
 

@@ -854,7 +854,7 @@ fn trim_key_lists(arenas: &mut Arenas, marks: &Marks) {
     }
     for &(list, _) in &lists {
         if let Ok(list) = arenas.key_lists.get_mut(list) {
-            list.entries.truncate(list.live_len as usize);
+            list.truncate(list.live_len as usize);
         }
     }
 }

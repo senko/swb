@@ -12,8 +12,9 @@ JS = ("--js", "--settle-ms", "500")
 
 @case(
     "`new ImageData` with sizes past the limits (50,000 x 50,000, 1e6 x 1e6, 2^31 x 1, 16,384 x "
-    "16,384 and 9,000 x 9,000, which do not fit the 256 MiB script heap) and a loop of 500 "
-    "failed allocations: `IndexSizeError` or `RangeError` at once, no allocation before the "
+    "16,384 and 9,000 x 9,000; the first four fail, and 9,000 x 9,000, which did not fit the 256 "
+    "MiB script heap, fits the 512 MiB heap of M20 step 3a and allocates 324 MB) and a loop of "
+    "500 failed allocations: `IndexSizeError` or `RangeError` at once, no allocation before the "
     "check, and a script logs `image data ok` (M12 feature 2)",
     time_limit_s=20,
     rss_limit_mib=1024,

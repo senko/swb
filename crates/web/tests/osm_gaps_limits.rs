@@ -22,7 +22,7 @@ fn huge_image_data_fails_without_allocating() {
             &mut rt,
             "(() => { const out = []; \
              for (const [w, h] of [[50000, 50000], [1e6, 1e6], [2 ** 31, 1], [2 ** 30, 1], \
-             [2 ** 29, 1], [30000, 30000], [16384, 16384], [9000, 9000], [0, 5], [5, 0], \
+             [2 ** 29, 1], [30000, 30000], [16384, 16384], [12000, 12000], [0, 5], [5, 0], \
              [NaN, 5], [-1, 5]]) { \
              try { new ImageData(w, h); out.push('ok'); } catch (e) { out.push(e.name); } } \
              return out; })()",

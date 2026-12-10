@@ -538,11 +538,12 @@ fn a_message_too_large_for_the_heap_gives_messageerror() {
 /// collection after the deserialization shows that. The top level keeps running in each, and
 /// the port in a message that does not fit closes.
 fn a_message_near_the_limit(send: &str) {
+    // The sizes are those of the heap limit of 256 MiB, doubled for the 512 MiB of M20 step 3a.
     const ROWS: &[(u32, u32, u64, Option<&str>)] = &[
-        (1_040_000, 50_000, 40_000_000, Some("message")),
-        (1_040_000, 50_000, 85_400_000, Some("messageerror")),
-        (0, 100_000, 136_000_000, None),
-        (0, 100_000, 137_000_000, None),
+        (2_080_000, 100_000, 80_000_000, Some("message")),
+        (2_080_000, 100_000, 170_800_000, Some("messageerror")),
+        (0, 200_000, 272_000_000, None),
+        (0, 200_000, 274_000_000, None),
     ];
     for &(objects, message, size, event) in ROWS {
         let child = format!(

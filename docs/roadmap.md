@@ -10751,6 +10751,40 @@ with precise memory info, the value after `gc()`.
   pixels 0.2984 (the runtime is still dropped). A test on the local
   fixture, `crates/automation/tests/youtube_watch.rs`, skips without it.
 
+#### Step 3a results (2026-12-10; ADR 0028 amendment of 2026-12-10)
+
+- The key index belongs to the key list (ADR 0026 section 6): a shape of
+  length L accepts the positions below L. On the YouTube page the 22,766
+  per-shape indexes (16.3 MiB) are gone and the key lists grew from 2.3 to
+  3.7 MiB: 14.9 MiB less. Live data without free arena slots: 263 MiB
+  instead of 278 MiB (the app now builds more than in step 1b: 784,683
+  objects).
+- Speed: the engine benchmarks (`vm_bench`, 121 programs), reads, `in`,
+  `hasOwnProperty`, megamorphic access and the inline caches do not
+  change. To add keys past the 8th to a shape in a loop is 5 to 9 %
+  slower (the new key is found in the list's index beyond the shape's
+  length; the old index of the shape had no entry for it).
+- The heap limit is 512 MiB per runtime and 1 GiB per page (ADR 0028
+  section 16 and its table; ADR 0031). No other limit grows.
+- The page: the load takes 1.6 s. The heap levels at 331 MiB 8.6 s after
+  the first collection (263 MiB data, 68 MiB free slots; the 90 % mark is
+  460.8 MiB). The runtime stays alive for 60 s of page time and the ten
+  input groups, with no console error or warning; `youtube_watch.rs`
+  asserts it. 7,112 elements (Chromium 8,870: the comments need step 6).
+- `compare --js youtube-watch` (new reference): geometry 0.2241, pixels
+  0.8433 (before 0.1078, 0.2984).
+- The 157 hostile cases that fill heaps or loop end within their limits:
+  peak memory up to 1.83 times before (largest 1,085 MiB of the case's
+  2,000), the longest 21 s. Cases and tests sized for 256 MiB changed:
+  `messages-near-the-heap-limit-js-on` and the two `frames` message tests
+  are twice as large; `new ImageData(9000, 9000)` (324 MB) now fits, so
+  `image-data-huge-sizes` allocates it (as Chromium does) and
+  `osm_gaps_limits.rs` tests 12,000 x 12,000.
+- test262 (41,842 pass, no group changed), its stress subset, the
+  engine's hostile tests and `compare --js` of the 15 other JS fixtures do
+  not change (`senko-rts` pixels vary from 0.75 to 1.00 from run to run
+  with both binaries).
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -13488,6 +13522,13 @@ The maintenance of M19:
   failed once in the implementer's `just check`; passed alone 1 of 1.
   M17 step 4a: `large-message-to-a-frame-in-a-loop-js-on` inactive once in
   the whole hostile set (ok alone, 1.6 s, 679 MiB).
+  M20 step 3a: `slow_replay.rs` `after_and_count_choose_the_late_requests`
+  failed once in the implementer's `just check` (two late completions of
+  equal delay in the other order); passed alone 3 of 3. In the hostile
+  set, `post-message-flood-of-the-parent-js-on` and
+  `large-message-to-a-frame-in-a-loop-js-on` were `inactive` once each
+  (their last log lines came after the 1.5 s settle) and passed alone 2 of
+  2; `focus-loop-js-on` was `slow` (6.09 s of 6) at the base too.
 - `:focus-visible`: in Chromium a Shift key alone sets the keyboard
   modality, Control and Alt alone do not; swb sets it for every key.
   No input path sends a modifier key alone today.

@@ -544,7 +544,8 @@ Feature 4c1 notes:
 Feature 4c2 notes:
 
 - (Feature 4c2: the runtime.) `swb_web::ScriptRuntime` is the runtime of
-  a document: `js::Runtime` with a 256 MiB heap limit, the generated
+  a document: `js::Runtime` with a 512 MiB heap limit (256 MiB until M20
+  step 3a, see section 16), the generated
   classes first, the binding state (`WebState`) as host data, the class
   `WindowProperties` (hooks; registered after the generated classes),
   the interfaces, the named properties object linked between
@@ -4778,7 +4779,7 @@ Per document, all settings with these defaults:
 | Resource | Limit | Result |
 |---|---|---|
 | Time per task, checkpoint or callback | 5 s | termination; after three, scripts stop (section 7) |
-| JavaScript heap | 256 MiB | termination; scripts stop, the runtime is dropped |
+| JavaScript heap | 512 MiB (256 MiB until M20 step 3a; see the amendment of 2026-12-10 below) | termination; scripts stop, the runtime is dropped |
 | Nodes created in a document's arena | 1,048,576 | the task ends (termination) |
 | Nodes of one `innerHTML` write (feature 6b) | the nodes of its markup (one fragment is reused) | `<p>x` costs 2 immortal nodes, so about 500,000 writes fill the arena; the arena limit ends the task |
 | Steps of one selector query (feature 6b) | 100,000,000 (ancestor steps and selectors tried) | the query stops with a warning |
@@ -4800,7 +4801,7 @@ Per document, all settings with these defaults:
 | `fetch()` requests that run per document, and per host (feature 10a, review fix) | 8 (their own pool of workers) and 6 | queued; the page's loads do not wait for them |
 | `fetch()` requests that wait per document (feature 10a) | 16,384 | the call fails at once (`TypeError: Failed to fetch`, warning) |
 | Memory outside the heap of the API path per document, `ByteBudget` (feature 10a, review fix): the requests (URLs, headers, bodies) that wait, run or are in a worker that was cancelled, and the response bodies that are read but not yet in the heap (also while the completion waits in the loader's channel or for the page, and while a coded body is decoded) | 256 MiB (own row from the heap; the worker checks it as the body grows) | a request that does not fit fails at once, a response that grows past it fails while it is read: `TypeError: Failed to fetch` and a warning. The bytes return when the body is in the heap or dropped (abort, navigation, stop); a cancelled request that still runs in a thread holds its bytes until the thread ends. The budget is per document: the thread of an abandoned document counts against the budget of that document, and at most 16 such threads exist (`Loader::cancel`), each at most 64 MiB |
-| Response bodies that `Response` objects hold, request bodies, header lists in the heap (feature 10a) | the heap (256 MiB), by `heap_size` of the objects | termination, as for any heap growth. A body is in the heap and counted in the budget at the same time only while `Response` is made from the completion |
+| Response bodies that `Response` objects hold, request bodies, header lists in the heap (feature 10a) | the heap (512 MiB), by `heap_size` of the objects | termination, as for any heap growth. A body is in the heap and counted in the budget at the same time only while `Response` is made from the completion |
 | Headers in one `Headers` list (feature 10a) | 65,536 | `TypeError` |
 | Preflight cache entries, per loader (feature 10a) | 256; `Access-Control-Max-Age` cut to 7,200 s | the soonest to expire goes |
 | Dependent signals of one source (`AbortSignal.any()`) and listener registrations of one signal (`signal` option) (feature 10a) | 65,536 each | further ones are not tracked, with a warning |
@@ -4810,7 +4811,7 @@ Per document, all settings with these defaults:
 | Request headers of one XHR (feature 10b) | 256 headers and 64 KiB of names and values | the header is dropped, one warning per request |
 | Length of a blob and of a multipart body (feature 10b) | 64 MiB each | `RangeError` |
 | Pieces of a blob before it is flattened (feature 10b) | 1,024 plus one per KiB of the last flat copy | the pieces are copied into one vector (at most 64 MiB) |
-| Bytes of the live blobs (feature 10b) | the heap (256 MiB, by `heap_size`: each blob charges the vectors it holds, a vector shared by several blobs counts in each; small slices of large vectors are copies) | termination, as for any heap growth |
+| Bytes of the live blobs (feature 10b) | the heap (512 MiB, by `heap_size`: each blob charges the vectors it holds, a vector shared by several blobs counts in each; small slices of large vectors are copies) | termination, as for any heap growth |
 | Blob URLs of a document (feature 10b) | 16,384 URLs and 256 MiB of bytes that the entries keep alive (the same count) | `QuotaExceededError`, warning |
 | Bytes that waiting requests of Blob URLs and `FileReader` reads keep alive (feature 10b; the page may have dropped the blob) | 256 MiB per document, each vector counted once (`HeldBlobs`) | the request is a network error, the read ends with `error`; one warning per document |
 | `FormData` entries (feature 10b) | 1,048,576 per object; the heap counts the strings | `RangeError` |
@@ -4820,7 +4821,7 @@ Per document, all settings with these defaults:
 | `localStorage` and `sessionStorage`, each per origin (feature 8b): UTF-16 code units of all keys and values | 5,242,880 (Chromium's quota, measured) | `QuotaExceededError`; the area stays as it was |
 | Keys in one storage area (feature 8b) | 100,000 | `QuotaExceededError` (Chromium has none: its quota in code units allows millions of one-unit keys, which would cost about 100 bytes of memory each) |
 | All storage areas of both kinds and all origins together, in bytes: UTF-8 bytes of keys and values, 64 per key, the origin and 64 per area (feature 8b) | 64 MiB | `QuotaExceededError` (a session that visits many origins holds at most 64 MiB of storage: twelve full areas of ASCII text, four of CJK text) |
-| Mutation observer records waiting (feature 9a), over all observers | 131,072 | further records dropped with one warning. The delivery of a full queue makes the JavaScript objects of each record: a callback that reads the type, the target and the added nodes of every record is delivered 150,000 records and reaches the 256 MiB heap limit at 200,000 (about 1.4 KB a record), so the bound leaves room in the heap; Chromium has no bound (it delivers 450,000) |
+| Mutation observer records waiting (feature 9a), over all observers | 131,072 | further records dropped with one warning. The delivery of a full queue makes the JavaScript objects of each record: a callback that reads the type, the target and the added nodes of every record is delivered 150,000 records and reached the 256 MiB heap limit at 200,000 (about 1.4 KB a record; with the 512 MiB limit of M20 step 3a, at about 400,000), so the bound leaves room in the heap; Chromium has no bound (it delivers 450,000) |
 | Bytes of the waiting mutation records: old values, names, node lists, 1,024 per record (feature 9a) | 128 MiB | further records dropped with one warning (a loop that sets a long attribute with `attributeOldValue` copies each old value); with the fixed cost, the bytes and the count bound are equal for records without strings |
 | Transient registered observers of mutation observers that exist at once (feature 9a) | 500,000 | further ones are not made, with one warning (records of removals under them are lost); removing 200,000 children one by one under one subtree observer makes 200,000 and takes 0.1 s |
 | Work of the mutation sink: nodes and registrations visited (feature 9a) | 4,096 units, then a check of the time limit | the task ends at its deadline although the work is native (3,000 subtree observers and 3,000 removals took 13.3 s before the bound and the check; now 0.4 s) |
@@ -5021,6 +5022,39 @@ passes 5 s from 1600 x 900, where the game stops.
 Each runtime has its own budget and its own exemption. A page with N frame
 documents (iframes, up to `MAX_FRAMES`) multiplies these bounds by N, as it
 multiplied the 30 s before. A bound for the whole page is in the backlog.
+
+*Amendment (2026-12-10, M20 step 3a).* The heap limit is 512 MiB per runtime
+(the top level's and each other runtime's), and the runtimes of a page share
+1 GiB (`AgentLimits::page_heap` is twice `HEAP_LIMIT`); it was 256 MiB and 512
+MiB. The scripts still stop at 90 % of the limit (the rule of
+`Heap::reserve_buffer` and of the collector), now 460.8 MiB. Reason: the
+YouTube watch page (target 14) kept 250 to 278 MiB of live data in swb, 92
+MiB in Chromium (about 2.7 times V8's bytes for the same page, because of 16
+byte values, 96 byte object records and bytecode for functions that never
+run), and passed 256 MiB seven seconds into the load, so swb dropped its
+runtime. The owner chose the full fix (ground rules, 2026-12-10): one key
+index for each key list (this step; ADR 0026 section 6, the page saved 14.9
+MiB net: 16.3 MiB of 22,766 per-shape indexes went, the key lists grew by
+1.4 MiB), the larger limit (this step), and lazy compilation of function
+bodies (step 3b). Measurements (release build, replay of
+`fixtures/js/youtube-watch`, 20 s of real time after the load): the live
+heap, counting free arena slots, is 4 MiB at 0.2 s, 46 MiB at 0.7 s, 137 MiB
+at 1.0 s, 218 MiB at 2.1 s, 304 MiB at 3.6 s and 331 MiB from 7.5 s on, then
+level (23 collections, pauses 4 to 100 ms; the collection time is
+unchanged); 68 MiB of the 331 MiB are free slots that the rarer collections
+of the larger limit leave, and the data itself is 263 MiB (278 MiB without the
+change of the key index). The runtime stays alive for 60 s of page time and
+the ten input groups of the capture. The other memory limits of the table
+stay: they bound memory outside the heap (the DOM, byte budgets, the
+numbers of objects) and do not depend on the heap's size. Two checks in the
+hostile set changed because they were sized for the old limit: the case that
+fills the top level's heap to the room for messages (twice the objects and
+200 MB of text), and `ImageData` of 9,000 x 9,000 (324 MB), which fits now and
+is allocated; the 157 hostile cases that
+fill heaps or run scripts without end end within their limits (the longest takes
+21 s of 40 s); those that end at the heap limit take at most 0.5 s more and
+at most 1.83 times the peak memory (the largest, 1,085 MiB, is a case that
+clones messages of 200 MiB; the limit of the set is 2,000 MiB).
 
 DOM algorithms that walk trees (clone, serialization, `textContent`,
 adoption, selector queries) are iterative, as the parser and the

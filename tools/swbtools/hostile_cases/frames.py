@@ -1084,7 +1084,8 @@ def flood_of_a_frame_that_is_removed_js_on() -> Page:
 
 @case(
     "Messages to a top level whose heap is near the room for messages (M9 feature 14a): those "
-    "that do not fit give messageerror and force no collection of the large heap each",
+    "that do not fit give messageerror and force no collection of the large heap each (sized "
+    "for the heap limit of 512 MiB since M20 step 3a: twice the objects and 200 MB of text)",
     swb_args=REPLAY_1500,
     url=REPLAY_URL,
     time_limit_s=5.0,
@@ -1100,8 +1101,8 @@ def messages_near_the_heap_limit_js_on() -> Page:
         "let n = 0, errors = 0; const next = () => { if (++n === 300) console.warn('near end "
         "' + errors); else f.contentWindow.postMessage(0, '*'); }; addEventListener('message"
         "', next); addEventListener('messageerror', () => { errors++; next(); }); addEventLis"
-        "tener('load', () => { window.fill = Array.from({length: 1040000}, () => ({})); windo"
-        "w.keep = 'x'.repeat(95000000); keep.charCodeAt(1); next(); });"
+        "tener('load', () => { window.fill = Array.from({length: 2080000}, () => ({})); windo"
+        "w.keep = 'x'.repeat(200000000); keep.charCodeAt(1); next(); });"
     )
     return in_a_frame(child, top)
 
@@ -1134,7 +1135,7 @@ def runtime_at_the_heap_limit_with_waiting_messages_js_on() -> Page:
 
 @case(
     "Two frames of two origins, each allocating without end (M9 feature 13b): each task's limit "
-    "is what the other frames leave of the 256 MiB that the top level's runtime does not keep",
+    "is what the other frames leave of the 512 MiB that the top level's runtime does not keep",
     swb_args=REPLAY_1500,
     url=REPLAY_URL,
     time_limit_s=5.0,

@@ -571,7 +571,7 @@ def formdata_many_entries_xhr_js_on() -> Page:
 @case(
     "FileReader.readAsDataURL on a blob of 48 MiB, 20 times in a row, with JavaScript on "
     "(feature 10b): each read makes a string of 64 MiB in the heap of the document (ADR 0028 "
-    "section 16: the heap limit of 256 MiB ends a runaway page); the page stays alive",
+    "section 16: the heap limit of 512 MiB ends a runaway page); the page stays alive",
     swb_args=JS,
     time_limit_s=30,
     rss_limit_mib=1400,
@@ -628,7 +628,7 @@ def image_load_chain_js_on() -> Page:
 @case(
     "100 XMLHttpRequest calls to a server that answers with 60 MiB, each response kept in an "
     "array as an ArrayBuffer-typed request, with JavaScript on and 4 s of settling (review of "
-    "10b: 3 GB before): the bytes of a response count against the heap of 256 MiB when they "
+    "10b: 3 GB before): the bytes of a response count against the heap of 512 MiB when they "
     "arrive (ADR 0028 section 16), so the heap limit stops the page after a few responses",
     server="big",
     expect_log="reached a limit",

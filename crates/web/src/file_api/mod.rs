@@ -18,8 +18,8 @@
 //! script heap (`GenericData::heap_size`), not its logical length: a slice
 //! keeps its parent's whole vector alive. A slice that is less than half of
 //! the vectors it uses (and they are more than [`SLICE_COPY_MIN`]) is
-//! copied instead, so a small slice never holds a large parent; the 256 MiB
-//! heap limit then bounds the memory of the live blobs. Several blobs that
+//! copied instead, so a small slice never holds a large parent; the heap
+//! limit (512 MiB) then bounds the memory of the live blobs. Several blobs that
 //! share a vector each charge it (the estimate is high, never low).
 //!
 //! The bytes of a blob that reaches the script (`text()`,

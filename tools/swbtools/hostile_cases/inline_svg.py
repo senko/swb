@@ -780,7 +780,7 @@ def microtask_endless_chain_js_on() -> Page:
 
 @case(
     "A promise chain where each reaction returns the next promise, with JavaScript on: the "
-    "chain of resolutions grows until the heap limit of 256 MiB, the scripts stop, and the "
+    "chain of resolutions grows until the heap limit of 512 MiB, the scripts stop, and the "
     "engine drops the runtime; the page stays (ADR 0028 sections 7 and 16)",
     time_limit_s=10,
     expect_log="reached the heap limit and is dropped",

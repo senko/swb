@@ -4,6 +4,22 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-10: M20 step 3a, one key index per key list, a larger heap
+
+- The key index of the engine's shapes belongs to the key list: the
+  shapes of a prefix chain share one index. The YouTube page saves 14.9
+  MiB.
+- The heap limit is 512 MiB per runtime and 1 GiB per page (ADR 0028
+  amendment). YouTube's runtime now stays alive: its heap levels at 331
+  MiB, and the console has no error or warning. `compare --js`: geometry
+  0.2241, pixels 0.8433.
+- Hostile cases that fill the heap need up to 1.83 times the memory and
+  stay within their limits; two cases and three tests sized for the old
+  limit changed.
+- Learned: the census reports KiB; the notes' "MiB" were KiB / 1000 and
+  were recalculated for the docs.
+- Next: step 3b, function bodies compile at their first call (ADR 0054).
+
 ## 2026-12-10: M20 step 2, `CDATASection`
 
 - swb has the `CDATASection` interface and `createCDATASection()` (which

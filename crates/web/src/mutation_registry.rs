@@ -35,11 +35,12 @@ use swb_dom::{Change, Document, MutationSink, NodeId, QualName};
 
 /// The most records that wait for delivery, over all observers. The
 /// delivery of a full queue makes the JavaScript objects of every record
-/// and must fit in the 256 MiB heap of the runtime with room for the
-/// callback. Measured (a callback that reads `type`, `target`,
-/// `addedNodes` and the first added node of every record): 150,000 records
-/// are delivered and 200,000 reach the heap limit, so a record costs about
-/// 1.4 KB with the objects of its node lists. The bound is
+/// and must fit in the heap of the runtime with room for the callback.
+/// Measured with the 256 MiB heap before M20 step 3a (a callback that
+/// reads `type`, `target`, `addedNodes` and the first added node of every
+/// record): 150,000 records are delivered and 200,000 reach the heap
+/// limit, so a record costs about 1.4 KB with the objects of its node
+/// lists. The heap is 512 MiB now, so the bound leaves more room. The bound is
 /// [`MAX_RECORD_BYTES`] over [`RECORD_COST`].
 pub(crate) const MAX_RECORDS: usize = 131_072;
 
