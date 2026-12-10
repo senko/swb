@@ -9,6 +9,7 @@ use swb_layout::NaturalSize;
 use thiserror::Error;
 use tiny_skia::{IntSize, Pixmap};
 
+use crate::avif;
 use crate::reduce::Reductions;
 use crate::svg::{CountBudget, SvgImage};
 
@@ -28,6 +29,7 @@ const SUPPORTED_TYPES: &[&str] = &[
     "image/pjpeg",
     "image/gif",
     "image/webp",
+    "image/avif",
     "image/bmp",
     "image/vnd.microsoft.icon",
     "image/x-icon",
@@ -155,7 +157,7 @@ pub(crate) const MAX_DIMENSION: u32 = 16_384;
 
 /// Images with more pixels than this are rejected: 64 Mpx is 256 MiB as
 /// RGBA.
-const MAX_PIXELS: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_PIXELS: u64 = 64 * 1024 * 1024;
 
 /// The allocation limit for the decoder: enough for `MAX_PIXELS` with 16
 /// bits per channel.
@@ -184,11 +186,14 @@ pub fn decode_in_document(
     }
 }
 
-/// Decodes PNG, JPEG, GIF (first frame), WebP, BMP and ICO data.
+/// Decodes PNG, JPEG, GIF (first frame), WebP, BMP, ICO and AVIF data.
 ///
 /// The size is checked from the image header before the pixels are
 /// decoded, so a small file that declares a huge image costs no memory.
 pub fn decode(data: &[u8]) -> Result<DecodedImage, ImageError> {
+    if avif::is_avif(data) {
+        return decode_avif(data);
+    }
     let Some((patched, no_pixel_data)) = gif_with_color_table(data) else {
         return decode_raster(data);
     };
@@ -220,6 +225,23 @@ fn decode_raster(data: &[u8]) -> Result<DecodedImage, ImageError> {
         None => Pixmap::new(1, 1).ok_or(ImageError::TooLarge(w, h))?,
     };
     Ok(DecodedImage::new(ImageKind::Raster(Arc::new(pixmap))))
+}
+
+/// [`decode`] for an AVIF file (ADR 0055).
+fn decode_avif(data: &[u8]) -> Result<DecodedImage, ImageError> {
+    let image = avif::decode(data).map_err(avif_error)?;
+    let size = IntSize::from_wh(image.width, image.height)
+        .ok_or(ImageError::TooLarge(image.width, image.height))?;
+    let pixmap = Pixmap::from_vec(image.data, size)
+        .ok_or_else(|| ImageError::Decode("bad buffer size".into()))?;
+    Ok(DecodedImage::new(ImageKind::Raster(Arc::new(pixmap))))
+}
+
+fn avif_error(e: avif::AvifError) -> ImageError {
+    match e {
+        avif::AvifError::TooLarge(w, h) => ImageError::TooLarge(w, h),
+        e => ImageError::Decode(e.to_string()),
+    }
 }
 
 /// The size of the color table that [`gif_with_color_table`] adds: 256
@@ -289,6 +311,9 @@ fn gif_with_color_table(data: &[u8]) -> Option<(Vec<u8>, bool)> {
 /// they are acceptable; nothing is decoded. A caller can charge the
 /// decoded size to a budget before it decodes.
 pub fn raster_size(data: &[u8]) -> Option<(u32, u32)> {
+    if avif::is_avif(data) {
+        return avif::dimensions(data).ok();
+    }
     check_raster(data).ok().map(|(_, w, h)| (w, h))
 }
 
@@ -407,14 +432,15 @@ pub(crate) mod tests {
             "image/png",
             "IMAGE/PNG",
             "image/webp",
+            "image/avif",
             "image/svg+xml",
             "image/x-icon",
         ] {
             assert!(is_supported_image_type(t), "{t}");
         }
         for t in [
-            "image/avif",
             "image/jxl",
+            "image/heic",
             "video/webm",
             "image/png; a=b",
             "",

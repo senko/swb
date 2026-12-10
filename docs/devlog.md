@@ -4,6 +4,21 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-10: M20 step 4a, AVIF images
+
+- ADR 0055: AVIF images decode with `re_rav1d` (a Rust port of dav1d,
+  BSD-2-Clause, no C) behind swb's own HEIF parser. The other options
+  were AGPL or MPL licensed, C libraries, or had only an `unsafe` API.
+- 47 test files match Chromium's pixels within 3 levels; the 40 YouTube
+  thumbnails within 1. `compare --js youtube-watch`: pixels 0.8433 to
+  0.9182.
+- Learned: the AV1 decode of detailed content is slow without `asm`
+  (24.7 s for an 8192 x 8192 image on the page thread). AVIF now has a
+  cap of 4096 x 4096 (at most 3.7 s); a decode off the page thread for
+  all formats is in the backlog. The decoder decodes every hidden frame
+  of an item, so swb refuses items with more than one frame.
+- Next: step 4b, animated WebP and GIF.
+
 ## 2026-12-10: M20 step 3b, function bodies compile at their first call
 
 - ADR 0054: a script's compile keeps the full parse and scope analysis;

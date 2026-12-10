@@ -10624,7 +10624,14 @@ Steps (step 1 can change the later steps):
      early errors and the scope analysis. test262, the stress mode and the
      JS-on fixtures of the other targets show that nothing changes.
    - Then a new measurement of the page's heap against Chromium's.
-4. AVIF images (an ADR for the decoder, under ADR 0003; `implementer`).
+4. Images (changed on 2026-12-10, after step 3: swb decodes only the
+   first frame of an animated image, and the preview on hover is an
+   animated WebP):
+   - 4a: AVIF images (an ADR for the decoder, under ADR 0003;
+     `implementer`).
+   - 4b: animated images: animated WebP and GIF (works items 3 and 4; an
+     ADR for the frame timing and the memory of the frames;
+     `implementer`).
 5. The other differences of the rendering (`implementer`): whitespace-only
    text in flex and grid containers with preserved white space,
    `-webkit-line-clamp` with `display: -webkit-box`, and what steps 3 and
@@ -10829,6 +10836,42 @@ with precise memory info, the value after `gc()`.
   can use up the recursion budget in the second parse of a function that
   nests near the limit (`RangeError` at the call; tested).
 
+#### Step 4a results (2026-12-10; ADR 0055; test `crates/paint/tests/avif.rs`)
+
+- AVIF images decode with the crate `re_rav1d` 0.1.3 (a Rust port of
+  dav1d; BSD-2-Clause; no C compiler, no `nasm`) behind swb's own HEIF
+  parser (`crates/paint/src/avif/`). The other options were AGPL or MPL
+  licensed, C libraries, or had only an `unsafe` API (ADR 0055 section 1).
+  Detection is by the `ftyp` brand. `Accept` of image requests names AVIF
+  as Chromium's does; `<picture><source type="image/avif">` and
+  `image-set()` select AVIF.
+- Supported: the primary `av01` or `grid` item, the alpha image, `prem`,
+  `irot`, `imir`, 8, 10 and 12 bits, 4:2:0, 4:2:2, 4:4:4, monochrome,
+  limited and full range. An `avis` file shows its primary item. Not
+  supported: animation, `iovl`, ICC profiles and HDR transfer, AVIF in SVG
+  images.
+- 47 test files (made with FFmpeg and ImageMagick; commands in
+  docs/testing.md) match Chromium's pixels within 3 levels (8-bit within
+  1). Where Chromium differs from the specification, swb follows Chromium
+  (the blue gain, the chroma upsampling, `imir`, `clap` ignored, `colr`
+  before the sequence header); 6 files are pinned departures (ADR 0055
+  section 6).
+- Limits: AVIF images have a cap of 16 Mi pixels (4096 x 4096), lower
+  than the other formats' 64 Mi: the decode runs on the page thread, and
+  the review measured 24.7 s for a detailed 8192 x 8192 image. Under the
+  cap the worst measured decode is 3.7 s (lossless noise), a flat image
+  0.28 s. The grid's geometry is checked before any tile decodes, and an
+  item with more than one AV1 frame is refused before the decoder sees it.
+  11 hostile cases `avif-*` end in 0.05 to 0.21 s, under 100 MiB.
+- The YouTube page: the 40 thumbnails of the fixture match Chromium
+  within 1 level; the replay's first view requests 7, which decode in 2.6
+  to 3.5 ms each. `compare --js youtube-watch`: pixels 0.8433 to 0.9182,
+  geometry 0.2241 (other causes). JS off: geometry 1.0000, pixels 0.9951.
+  The snapshots of the JS-off targets are byte-identical, and `compare
+  --js` of the 15 other JS fixtures does not change.
+- The binary grows by 5.5 MB (+2.4 %); the decoder and its 19 dependencies
+  compile in 7 s of a clean release build.
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -10879,6 +10922,30 @@ Step 3 (the heap):
   captured names, flags) (ADR 0054; 1.FM +11 %, GitHub +5 % load time).
 - A smaller record for stubs: about 450 bytes each with the code object,
   15.7 MiB on the YouTube page.
+
+Step 4a (AVIF images):
+
+- Image decodes run on the page thread for all formats. A decode on
+  another thread would remove the AVIF cap of 16 Mi pixels (ADR 0055
+  section 4; up to 3.7 s at the cap) and help the frame times; then raise
+  the cap to `MAX_PIXELS`. The `asm` feature of `re_rav1d` (it needs
+  `nasm`: the owner's decision) is the other way to speed it up.
+- A malformed property of an item that swb does not use (a truncated
+  `colr` of another item) fails the whole file; Chromium not measured.
+- `image-set()` ignores `type()`: it does not skip candidates of
+  unsupported types (Chromium does; probe case
+  `image-set-type-unsupported-first`).
+- AVIF inside SVG images (usvg does not decode it), animated AVIF, ICC
+  profiles and HDR transfer functions.
+- An `ispe` that differs from the AV1 frame size: Chromium shows an image
+  of the declared size (not a plain crop, not measured further); swb
+  gives an error.
+- Decode time of a real multi-megapixel AVIF photograph: not measured (no
+  fixture has one).
+- `cargo deny check advisories` (not in `just check`) fails on old
+  findings (`rustix`, `serde_json`, `url`, `ttf-parser`) and now also
+  lists `paste`, an unmaintained procedural macro of `re_rav1d`
+  (RUSTSEC-2024-0436).
 
 ## Backlog from M19
 
@@ -13590,6 +13657,18 @@ The maintenance of M19:
   `large-message-to-a-frame-in-a-loop-js-on` were `inactive` once each
   (their last log lines came after the 1.5 s settle) and passed alone 2 of
   2; `focus-loop-js-on` was `slow` (6.09 s of 6) at the base too.
+  M20 step 4a: `slow_replay.rs` `an_abort_controller_cancels_a_late_fetch`
+  failed once in the implementer's `just check`; passed alone 3 of 3. The
+  full check in main ran during other tests on the machine (load average
+  45 to 52 on 20 cores): 8 test binaries failed on time (`craigslist_posting`,
+  `css_animations`, `css_transitions`, `focus_fixup`, `hacker_news` with
+  "calls is not defined", `race_game`, `rts_game`, `race_frames`); on the
+  quiet machine each passed alone at the first run. Under the same load
+  12 hostile cases with scripts (`shadow-*`, `dom-deep-has-3000`,
+  `dom-append-with-layout-1000`, `canvas-*`, two frame cases) were
+  `inactive` (their scripts reached the 5 s limit) with the step's
+  binary, with 64787b57 and with 29a24653 alike; on the quiet machine all
+  12 passed with the step's binary.
 - `:focus-visible`: in Chromium a Shift key alone sets the keyboard
   modality, Control and Alt alone do not; swb sets it for every key.
   No input path sends a modifier key alone today.

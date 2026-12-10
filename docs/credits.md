@@ -407,6 +407,16 @@ Format: source, license (for code), what it influenced.
   `smil.json` and `smil-clock.json` (which attributes, values and
   boundaries to measure); the expected behaviour comes from the Chromium
   answers in `crates/engine/tests/data/`, not from the documents.
+- AV1 Image File Format (AVIF) (Alliance for Open Media,
+  https://aomediacodec.github.io/av1-avif/), ISO/IEC 14496-12 (the box
+  structure) and ISO/IEC 23008-12 (HEIF items, `grid`, `irot`, `imir`,
+  `auxC`) as the AVIF specification cites them, and the AV1 Bitstream and
+  Decoding Process Specification (https://aomediacodec.github.io/av1-spec/;
+  the matrix coefficients of §6.4.2, the color configuration) — the
+  container parser, the grid and the color conversion of the AVIF decoder
+  (`crates/paint/src/avif/`, ADR 0055). Read from memory, not fetched.
+  The places where Chromium differs from them are measured (ADR 0055
+  section 6).
 - GNU Lesser General Public License 2.1 (FSF), FFmpeg's `LICENSE.md`
   and its "License and Legal Considerations" checklist
   (https://ffmpeg.org/legal.html; from earlier reading, the page was not
@@ -726,6 +736,16 @@ Format: source, license (for code), what it influenced.
 
 ## Projects
 
+- re_rav1d 0.1.3 (BSD-2-Clause, with a part derived from `dav1d-rs`, MIT;
+  https://crates.io/crates/re_rav1d), a Rust port of dav1d (BSD-2-Clause,
+  VideoLAN) — a dependency of `swb-paint` (ADR 0055): the AV1 decoder of
+  AVIF images. Read: `Cargo.toml` (features, licenses, dependencies), the
+  README and the safe API (`re_rav1d::dav1d`: `Settings`, `Decoder`,
+  `Picture`); the size of the unsafe parts was counted. No code is copied
+  into swb. The files in `crates/paint/tests/data/avif/` are the output of
+  FFmpeg (libaom) and ImageMagick (libheif, libaom) encoders on swb's own
+  test images (`base.png`, `blocks.png`, `edges.png`); they hold no part of
+  another work.
 - FFmpeg 9.0.2 (LGPL-2.1-or-later; https://ffmpeg.org/) — a dependency
   of builds with the `media` feature (ADR 0047). Read for the C boundary:
   the public headers and their API documentation (`libavformat/avformat.h`,

@@ -211,16 +211,11 @@ fn source_types() {
         "image/png; foo=bar",
         "  image/gif  ",
         "image/svg+xml",
+        "image/avif",
     ] {
         assert!(is_supported_type(t), "{t:?}");
     }
-    for t in [
-        "image/avif",
-        "image/jxl",
-        "video/webm",
-        "image/png foo",
-        "text/html",
-    ] {
+    for t in ["image/jxl", "video/webm", "image/png foo", "text/html"] {
         assert!(!is_supported_type(t), "{t:?}");
     }
 }
@@ -278,11 +273,11 @@ fn picture_sources_follow_chromium() {
     let s = |id: &str, file: &str, density: f32, dims: bool| {
         (id.to_owned(), file.to_owned(), density, dims)
     };
-    // Chromium also decodes AVIF; swb skips that source (`c`).
+    // Both decode AVIF: the first source of `c` is taken (ADR 0055).
     let at_1 = vec![
         s("a", "r200.png", 1.0, false),
         s("b", "r100.png", 1.0, false),
-        s("c", "r300.png", 1.0, false),
+        s("c", "r200.png", 1.0, false),
         s("d", "r200.png", 1.0, false),
         s("f", "r200.png", 1.0, false),
         s("g", "s.svg", 2.0, false),
@@ -465,7 +460,7 @@ fn many_images_in_one_picture() {
 
 #[test]
 fn images_after_a_matching_source_share_it() {
-    let html = r#"<picture><source srcset="no.png" type="image/avif"><img id="a" src="r100.png">
+    let html = r#"<picture><source srcset="no.png" type="image/jxl"><img id="a" src="r100.png">
         <source srcset="r200.png" width="5"><img id="b" src="r100.png"><img id="c" src="r100.png">
         <source srcset="r300.png"><img id="d" src="r100.png"></picture>"#;
     let files: Vec<(String, bool)> = select_in(html, 1.0)

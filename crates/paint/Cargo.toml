@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 image.workspace = true
 log.workspace = true
+re_rav1d.workspace = true
 resvg.workspace = true
 roxmltree.workspace = true
 swb-dom.workspace = true
@@ -27,5 +28,6 @@ tiny-skia.workspace = true
 usvg.workspace = true
 
 [dev-dependencies]
+serde_json.workspace = true
 swb-css.workspace = true
 url.workspace = true

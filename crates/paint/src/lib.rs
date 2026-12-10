@@ -25,6 +25,7 @@
 //! rasterization of paths (shared with the estimate for SVG images).
 
 mod animation_bounds;
+mod avif;
 mod background;
 mod box_shadow;
 mod clip_path;

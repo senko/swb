@@ -266,7 +266,7 @@ fn accept_header_depends_on_destination() {
         (Destination::Style, "text/css,*/*;q=0.1"),
         (
             Destination::Image,
-            "image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
         ),
         (Destination::Font, "*/*"),
         (Destination::Script, "*/*"),

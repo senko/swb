@@ -14,6 +14,10 @@
   feature: FFmpeg (LGPL-2.1-or-later, linked statically) and PipeWire
   (MIT, linked dynamically), allowed by the owner on 2026-11-20. See
   "Update: media builds" below and [ADR 0047](0047-media-playback.md).
+- Updated: 2026-12-10: AVIF images are decoded by `re_rav1d`
+  (BSD-2-Clause, pure Rust, no exception to this policy); the research of
+  the AV1 decoders and AVIF parsers under these rules is in
+  [ADR 0055](0055-avif-images.md).
 
 ## Context
 

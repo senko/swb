@@ -46,9 +46,10 @@ const ACCEPT_DOCUMENT: &str = "text/html,application/xhtml+xml,application/xml;q
 /// The `Accept` header for style sheets, as Chromium sends it.
 const ACCEPT_STYLE: &str = "text/css,*/*;q=0.1";
 
-/// The `Accept` header for images, based on what Chromium sends.
-/// AVIF is not advertised: the image decoder does not support it.
-const ACCEPT_IMAGE: &str = "image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8";
+/// The `Accept` header for images, as Chromium sends it (measured with
+/// `tools/probes/avif-selection.json`, case `accept-header-of-an-image`).
+/// swb decodes AVIF (ADR 0055).
+const ACCEPT_IMAGE: &str = "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8";
 
 /// The `Accept` header for other destinations.
 const ACCEPT_OTHER: &str = "*/*";

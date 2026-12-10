@@ -55,6 +55,7 @@ strategy and its reasons are in [ADR 0005](adr/0005-testing-strategy.md).
 | Media controls tests   | M14 feature 9, ADR 0047 "Implementation notes (M14 feature 9)"; with the feature `media` (`just test-media`). `crates/engine/tests/media_controls.rs`: the 29 recorded cases of `tools/probes/media-controls-input.json` (clicks, drags, mute, the volume slider and its unmute of a muted element, replay after the end, `preventDefault`, a capturing `stopPropagation`, audio, an error, `preload=none`, the menu, the focus and its events after a press on each control) against Chromium's `js` rows in `tests/data/media-controls-input.json` (the numbers in the log strings may differ by 0.26), and the 22 pictures of `tools/probes/media-controls-states.json` pixel by pixel (12 levels outside the listed departure rectangles; inside them a cap of pixels beyond 12 levels per rectangle and state, `PIXEL_CAPS`, printed with `SWB_PRINT_CAPS=1`) against the screenshots in `tests/data/media-controls/`; `media_controls_timers.rs`: the auto-hide (2.5 s, fade 0.7 s), the leave of the video and of the window, paused and ended controls, no layout, no wake-up when nothing changes, drags outside the video and with 10,000 moves, an element that goes or a source that changes during a drag, an error, no metadata, a stream that cannot seek, JavaScript off (the actions, the focus, the slider's unmute), a canceled click, no pointer event for a press on a control, the loading arc in the frame loop, and the real-time loop (the time text without a layout; a playing audio repaints its time and timeline; hidden controls cost no extra render); unit tests in `layout/src/media.rs` (Chromium's time strings, the mappings, the hit test, the 32 px audio hit boxes) and `engine/src/media/controls/` (fade, timers, keys, `Infinity` and `NaN`). Hostile cases `media-controls-click-flood` and `media-1000-videos-with-controls-under-a-moving-pointer` (media build) | no |
 | Audio output tests     | M14 feature 8, ADR 0047 section 8; without PipeWire (the fake device of `swb_media::output::fake`). `crates/media/src/output/` (the mixer, the states and timers with an injected clock, the audio clock, the fallback); `crates/media/tests/mix_realtime.rs` (a counting global allocator with a count per thread, so tests that run in parallel do not see each other's calls: 0 allocator calls on the callback thread); `crates/media/tests/output_pipeline.rs` (a pipeline on the fake device: the media time follows the pulled frames, a busy page thread, an underrun, the end of the audio; a looping file of each audio format decodes as many samples in its second round as in its first; a seek to 0.1 s of an MP3 lands at 0.1 s); `crates/engine/tests/media_audio_output.rs` (a thread pulls the fake device in real time: the element's clock is the device, `currentTime` stands still while the device does not pull and follows the frames at half speed, the first sound after a pause and a resume at the lead's frame on a device with a delay and on one that reports 0, join and leave, gain, errors, retry, 32 mixed of 42, slots freed, a failed output or a full table not asked at every poll); `crates/swb/src/main.rs` (headless mode and the automation server never turn the output on); `tools/tests/test_pw_private.py`. Hostile cases `media-100-playing-audio-elements`, `media-play-pause-volume-toggle-loop`: both run headless, so they never reach the mixer (its churn is in `media_audio_output.rs`). The test of the C boundary against a PipeWire daemon (`crates/media-ffi/tests/pipewire.rs`) is `#[ignore]` and runs by hand with `swbtools pw-private` (see "Audio output (PipeWire)") | no (`just test-media`) |
 | Responsive image tests | `crates/engine/tests/responsive_images.rs` (`srcset`, `sizes` and `<picture>` at other scales and viewports, selection again after a viewport or scale change, `object-fit` with density; by the color of the drawn image) | no |
+| AVIF image tests       | M20 step 4a, ADR 0055. `crates/paint/tests/avif.rs`: the 47 files of `crates/paint/tests/data/avif/` (and 4 grid tiles) against Chromium's pixels (`avif-chromium.json`), the size limits, truncated and damaged files; unit tests in `crates/paint/src/avif/`; probes `tools/probes/avif-images.json` and `avif-selection.json`; hostile cases `avif-*` (11). See "AVIF images (M20 step 4a)" | no |
 | Web font tests         | `crates/text/tests/web_fonts.rs` (the face set, loading requests, composite fonts, matching, variation axes, synthesis); `crates/engine/tests/web_fonts.rs` (loading in a page: each URL once, `src` fallback, URLs relative to the style sheet, one face set per document) | no |
 | Auto-size tests        | `crates/engine/tests/auto_sizes.rs` (`sizes="auto"`: selection after layout by the box width, `100vw` for eager images, the user-agent `contain: size` rule, selection again after a viewport or scale change; a recording fetcher) | no |
 | Lazy loading tests     | `crates/automation/tests/lazy_loading.rs` (M9 feature 4, ADR 0032: every case of `tools/probes/web-lazy-loading.json` (44 cases) with Chromium's values in `lazy_loading/cases.rs`; regenerate the file after a change of the probe file: run `uv run --project tools swbtools probe --json tools/probes/web-lazy-loading.json > chromium.json` three times, check that the outputs are equal, then `uv run --project tools swbtools lazy-cases chromium.json` and `just fmt` (`tools/swbtools/lazy_cases.py`, tested by `tools/tests/test_lazy_cases.py`); run against a simulated probe server: the distances 3000 px above and below and 1500 px left and right, boxes and containers (`display: none`, clipping, scrollers, `details`), scrolling by script, wheel and keyboard, `src` and `loading` changes before and after the load, `img.loading`, `complete` and `currentSrc` of an image that has not started, the window `load` event, the order of an image's `load` and an `IntersectionObserver`, `sizes="auto"`, `<picture>`, and a document without scripting; `DEPARTURES` lists the six queries where swb differs, with reasons; unit tests in `crates/engine/src/document/tests.rs` (`lazy_check_*`) cover when the check lays out); `ars_technica_lazy_images_load_as_in_chromium` in `crates/automation/tests/ars_technica.rs` (local fixture: the 20 photos at the load and the 37 after the wheel to the end and back, from `data/ars-technica-lazy-chromium.json`) | no |
@@ -4036,6 +4037,64 @@ page, `kevlar_base` at `recomputeReduxSelector` and the player's `base.js`), ref
 90 % of the limit (the rule of `Heap::reserve_buffer`, ADR 0028 section 16). With one key index per key list
 and the limit of 512 MiB (M20 step 3a) the messages do not appear. Method: an init script that wraps the
 typed array constructors with a `Proxy` and logs the arguments and the stack of each one that throws.
+
+### AVIF images (M20 step 4a)
+
+ADR 0055. The decoder is the crate `re_rav1d` (the AV1 pictures) behind swb's own container parser
+(`crates/paint/src/avif/`). Tests and tools:
+
+- `crates/paint/tests/avif.rs`: each of the 47 files of `crates/paint/tests/data/avif/` (the four
+  `grid-tile-N.avif` are parts of grids) decodes to Chromium's
+  pixels (`crates/paint/tests/data/avif-chromium.json`: the size and the run-length coded RGBA pixels that
+  Chromium's canvas gave for the file, or `"error"`) within 3 levels of 255 in each channel (premultiplied,
+  as swb stores them). 8-bit files agree within 1, 10 and 12 bits within 3. `DEPARTURES` lists the six
+  files where the browsers differ (`variant-brand-avis`, `variant-grid-too-large`, `variant-grid-tile-outside`, `variant-identity-420`, `variant-identity-420-full`, `variant-ispe-mismatch`:
+  ADR 0055 section 6) and `the_departures_are_still_departures` fails when one stops differing. Also: every
+  file has an answer; the size from the container (`raster_size`); detection by content; every prefix of
+  three files; 300 single-byte mutations of four files (`SWB_AVIF_DAMAGE=30000` for a one-off stress run:
+  120,000 decodes took 32 s and ended cleanly). Unit tests in `crates/paint/src/avif/` (the boxes and their
+  malformed forms, the transformations, the matrices and ranges).
+- The files. Encoders made the bases: `8bit-*`, `10bit-*`, `blocks-*` and `grid-tile-*` with FFmpeg 7
+  (`ffmpeg`, libaom 3.x, BSD-2-Clause; the result of an encoder is data), `12bit-*` with ImageMagick 7.1
+  (`magick`, libheif 1.23 and libaom). `8bit-420-limited-709.avif` is
+  `ffmpeg -i crates/paint/tests/data/base.png -vf 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p'
+  -c:v libaom-av1 -crf 10 -cpu-used 8 -still-picture 1 -colorspace bt709 -color_range tv FILE`; the others
+  change `format` (`yuv422p`, `yuv444p`, `yuv420p10le`, `gbrp` for the identity matrix, `gray`), the matrix
+  and the range (`bt601`/`smpte170m`, `bt2020`/`bt2020nc`, `pc`). The `blocks-*` files encode
+  `crates/paint/tests/data/blocks.png` (64 x 64: 64 blocks of the corners and thirds of the RGB cube; the
+  corner of pure blue shows the gain cap of the limited range); `8bit-420-odd-edges.avif` encodes `edges.png`
+  (47 x 33 with a different color in the last column and row; it shows the edge rule of the chroma upsampling).
+  `grid-tile-N.avif` are four 64 x 64 crops of `blocks.png` scaled to 128 x 128
+  (`scale=128:128:flags=neighbor,crop=64:64:X:Y,...,format=yuv444p`); Chromium decodes no grid of smaller
+  tiles. `12bit-*` came from `magick base.png -quality 90 [-define heic:chroma=422|444] FILE.avif` (it writes
+  12 bits whatever the name says); `12bit-420-alpha.avif` from `base.png` with a gradient alpha.
+- `python tools/make_avif_cases.py` (`uv run --project tools python tools/make_avif_cases.py`) writes the
+  `variant-*` files (`irot`, `imir`, their orders, `clap`, a 2 x 2 grid and its variants, the brand `avis`,
+  `prem`, a wrong `ispe`, no `pitm`, a `colr` whose range or matrix differs from the sequence header, the identity matrix with a 4:2:0 picture, a grid tile outside the output) around the AV1 data of the bases with `tools/swbtools/avif_files.py` (a
+  small writer of the boxes; transformations are marked essential, as Chromium needs), and
+  `tools/probes/avif-images.json` (one case per file: the file as a `data:` URL, drawn on a canvas, read with
+  `getImageData`; a `file:` image would taint the canvas) and `tools/probes/avif-selection.json`. For
+  Chromium's answers: `uv run swbtools probe --json --compact tools/probes/avif-images.json >
+  out/avif-chromium.json`, then `python tools/make_avif_cases.py answers out/avif-chromium.json
+  crates/paint/tests/data/avif-chromium.json`.
+- `tools/probes/avif-selection.json` (4 cases, with `--with-swb`): the `Accept` header of an image request
+  (`image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8`, now swb's `ACCEPT_IMAGE`), a
+  `<picture><source type="image/avif">` and `image-set(... type("image/avif"))`: Chromium selects the AVIF,
+  and swb too. The case `image-set-type-unsupported-first` (`image-set(url(png) type('image/jxl') 1x,
+  url(avif) 1x)`) differs: Chromium skips the candidate of the unsupported type, swb's style parser reads
+  `type()` and ignores it (it takes the first 1x candidate; backlog).
+  `crates/engine/src/image_source/tests.rs` and `crates/net/src/network/tests.rs` have the answers.
+- Hostile cases `avif-*` (11; `tools/swbtools/hostile_cases/avif.py`; release build: 0.05 s each, 0.1 s for the
+  grids and all under 0.3 s and 100 MiB since the cap of 16 Mi pixels; `avif-grid-tile-outside` and `avif-two-frames` are refused before the decoder): truncated files, `ispe` of 65,535 x
+  65,535, 16,385 x 1 and 0 x 0, `ispe` of 1 x 1 around an 8,192 x 8,192 AV1 frame
+  (`crates/paint/tests/data/avif-hostile/flat-8192x8192.avif`, 758 bytes, `-f lavfi -i color=c=0x808080:
+  s=8192x8192 ... -tile-columns 1`) and the frame itself (refused: over 16 Mi pixels), bad box sizes (larger than the file, smaller than
+  the header, a 64-bit size of 2^64 - 1), grids of 32 x 32 and 255 x 255 tiles, boxes nested 100,000
+  deep, an alpha image of another size, an alpha image that is the primary item or its own alpha, `iloc`
+  extents past the end, and 100 files with 20 damaged bytes of AV1 data.
+- Measurements on the YouTube page: `swbtools reference --js youtube-watch` and `compare --js youtube-watch`
+  (the page needs `fixtures/js/youtube-watch`; the 7 related thumbnails that the replay requests decode in 2.6 to
+  3.5 ms each in the release binary, `RUST_LOG=swb_engine::resources=debug` prints "decoded image ..." lines).
 
 ### Exit tests (M15 to M19)
 
