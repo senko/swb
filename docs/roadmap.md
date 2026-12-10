@@ -10507,6 +10507,220 @@ strategy game in the release build) pass.
 The owner played the game in the GUI and accepted target 13 (2026-12-09;
 ground rules). M19 is done.
 
+## M20: The YouTube watch page without playback (youtube.com/watch?v=9RKrSF9d2SE) — in progress
+
+Owner decisions (2026-12-04, ground rules): M20 is the page without
+playback: the script error that stops the page, the script heap limit
+that the page reaches, the thumbnails (AVIF) and the page's canvas
+animations. M21 is playback (the lowest quality is acceptable). The rules
+of M9 apply: the fixture with JavaScript on holds YouTube's scripts and
+stays on the local machine; the other targets keep their scores.
+
+### M20 plan
+
+What the page loads (swb 9a99a7c6, release, the live page and a local
+recording `out/m20-survey/rec`, 2026-12-09):
+
+- The watch page's HTML (1.7 MB, 48 `script` elements) carries the page
+  data (`ytInitialData`, `ytInitialPlayerResponse`) and a server-rendered
+  skeleton. The app: `webcomponents-sd.js` (the ShadyDOM and custom
+  element polyfills, 79 KB), the Polymer app `kevlar_base` (9.9 MB of
+  script, 3.2 MB of CSS), the player `base.js` (3.0 MB) with
+  `www-player.css` (0.56 MB), `lottie-light.js` (0.21 MB) with Lottie
+  JSON files for the animations of the Subscribe button, and the fonts
+  Roboto and YouTube Sans. A hidden frame (`passive_signin`) loads a
+  sign-in page of `accounts.google.com` (1.25 MB of HTML, 3.4 MB of
+  script), in Chromium too (step 1a).
+- Thumbnails: the `i.ytimg.com` URLs end in `.jpg`, and in `.webp` for the
+  moving previews (`mqdefault_6s.webp`). The related thumbnails come as
+  AVIF whatever the `Accept` header says (step 1a: also with swb's
+  header, which does not name AVIF).
+
+At the start (9a99a7c6):
+
+- `webcomponents-sd.js` throws at the missing `CDATASection` ("Cannot read
+  properties of undefined (reading 'prototype')"); then `kevlar_base`
+  throws the same error, and its timers throw "ShadyDOM.patch is not a
+  function". The page keeps its server-rendered skeleton (grey boxes);
+  the player shows "Your browser can't play this video" (playback is
+  M21).
+- With a stand-in `CDATASection` (an init script, for the survey only),
+  the app renders the masthead with the search box, the title, the
+  channel row with Subscribe, the description and the texts of the
+  related list, but no thumbnails and no icons. About 5 s after the
+  start the page's script runtime passes the heap limit (256 MiB) and is
+  dropped (Chromium: 100 to 120 MB, step 1a; the 20 MB of the survey of
+  2026-12-04 was the rounded value of `performance.memory`). This also
+  happens offline, from the recording.
+- The consent dialog is created after the heap limit in swb, so it does
+  not show (Chromium shows it at the load in the EU, step 1a).
+
+What "works" means at the end of M20 (confirmed by the owner on
+2026-12-10, after step 1):
+
+1. With JavaScript on, the first view renders as in Chromium, without the
+   video: the consent dialog at the load, which "Reject all" closes; then
+   the masthead (logo, search box, Sign in), the title, the channel row
+   with the avatar and Subscribe, the buttons with their icons, the
+   description, the related list with thumbnails and durations. The
+   player area shows swb's error box (playback and the poster with the
+   controls are M21). No script error that Chromium does not have.
+2. The script heap: the page runs without reaching the limit through the
+   load, the interactions of item 4 and 10 minutes without input; swb's
+   heap is measured against Chromium's (100 to 120 MB).
+3. Images: the AVIF thumbnails, the WebP poster and storyboards and the
+   animated WebP preview render as in Chromium.
+4. The interaction, from the fixture, behaves as in Chromium: the
+   description opens and closes, the comments load after a scroll, the
+   "..." menu and the share dialog open, the search box shows
+   suggestions, the guide menu opens, a hover on a related thumbnail
+   shows its moving preview.
+5. With JavaScript off, the page renders as in Chromium (pixels 0.995 at
+   the start, not lower).
+6. In the GUI the owner can open the live page, close the consent dialog,
+   scroll, and open the description and the comments; the frame times
+   are measured against Chromium's.
+7. Hostile pages (AVIF files that are truncated, huge or malformed;
+   scripts that fill the heap under the new limit) do not crash or hang
+   swb; the other targets keep their scores with JavaScript on and off.
+
+Not in M20: playback and the player's poster (M21); the Lottie
+animations (the page uses Lottie's SVG renderer, and nothing plays for a
+visitor who is not signed in; the page's only canvas calls are feature
+tests, which Canvas 2D of M18 answers); the chips of the related list
+(none for a visitor who is not signed in); sign-in, comment posting,
+replies and the sort menu (they need the live network); the 21
+interfaces that the page tests for and swb lacks (`ReadableStream`,
+`CompressionStream`, `WebAssembly`, `AudioContext` and others), unless
+an item above needs one.
+
+Steps (step 1 can change the later steps):
+
+1. Fixtures and diagnosis. 1a and 1b run in parallel: 1b is read-only
+   research.
+   - 1a (`implementer`): the fixture with JavaScript off
+     `fixtures/pages/youtube-watch` (committed, as the other sites'
+     fixtures with JavaScript off) and the fixture with JavaScript on
+     `fixtures/js/youtube-watch` (local), with the inputs that the works
+     list needs; Chromium's references and the first scores; with a
+     stand-in `CDATASection`: the script errors, the missing interfaces
+     and the differences of the first view; the image formats; what the
+     Lottie animations draw; the consent dialog and the sign-in page in
+     Chromium; the page's states in Chromium on the replay.
+   - 1b (`implementer-hard`, diagnosis only): the cause of the heap
+     limit: what fills the 256 MiB and when, against Chromium's heap, and
+     the options for a fix with their cost.
+   Then the owner confirms the works list.
+2. `CDATASection`, the `RangeError` of an `ArrayBuffer` allocation, and
+   the other gaps of the DOM and the APIs that 1a lists (`implementer`).
+3. The heap, from the diagnosis of 1b (the owner chose the full fix on
+   2026-12-10):
+   - 3a (`implementer`): one key index per key list instead of one per
+     shape, and the larger limit (512 MiB per runtime, 1 GiB per page;
+     ADR 0028's table of limits; the hostile cases that fill the heap stay
+     within their time and memory limits).
+   - 3b (`implementer-hard`, a new ADR that amends ADR 0026): function
+     bodies compile at their first call; the first compile keeps the
+     early errors and the scope analysis. test262, the stress mode and the
+     JS-on fixtures of the other targets show that nothing changes.
+   - Then a new measurement of the page's heap against Chromium's.
+4. AVIF images (an ADR for the decoder, under ADR 0003; `implementer`).
+5. The other differences of the rendering (`implementer`).
+6. The page's states against Chromium's (a probe file of the states;
+   `implementer`); swb's replay matches the `POST` bodies of `youtubei`
+   without their time stamps, as the capture tool does since step 1a.
+7. The GUI: the page in the window, scroll and frame costs
+   (`implementer`).
+8. The exit test of the works items, hostile cases, the other targets.
+
+Then the maintenance of M20.
+
+#### Step 1a results (2026-12-09; Chromium 148; method in docs/testing.md, "The YouTube watch page (M20 step 1a)")
+
+- Fixtures: `fixtures/pages/youtube-watch` (JavaScript off; 22 entries,
+  14 MB, substituted; committed) and `fixtures/js/youtube-watch`
+  (JavaScript on; 273 entries, 26 MB, no video data; local). The steps
+  of the capture (`tools/probes/youtube-capture-steps.json`, 10 groups:
+  "Reject all", the description open and closed, a scroll to the
+  comments and back, the "..." menu, the share dialog, the search
+  suggestions, the guide menu, a hover on a related thumbnail) all work
+  in Chromium's replay. The watch page held the machine's public IP
+  address (110 times); the committed fixture has `0.0.0.0` instead.
+- Tool changes: `capture --allow-write REGEX` (with `--no-writes`),
+  `capture --body-ignore URLREGEX=KEY` and `request_body_ignore` in
+  `fixture.json`: the page's `youtubei/v1/next` bodies are gzip JSON
+  with a time stamp (`adSignalsInfo`), so a plain body hash never
+  matches in replay. Fix: the recorder passes a `POST` body as bytes
+  (Playwright encoded a string body again). swb's own replay still
+  hashes the plain body, so with JavaScript on the 4 `next` requests
+  (comments, the related list's continuation) find no entry: step 6.
+- Scores at 9a99a7c6: JavaScript off geometry 1.0000, pixels 0.995;
+  JavaScript on (`compare --js`) geometry 0.0000, pixels 0.323
+  (Chromium's reference has the consent dialog; swb shows the skeleton).
+- With the stand-in `CDATASection`: two `RangeError: Array buffer
+  allocation failed` (a listener of `yt-chat-collapsed-changed`), then
+  the heap limit after about 4 s. Of 153 interfaces that the page's
+  scripts name, 21 are missing in swb (`AudioContext`, `ClipboardItem`,
+  `CompressionStream`, `DecompressionStream`, `DOMError`,
+  `GeolocationPositionError`, `IDBKeyRange`, `MediaMetadata`,
+  `Notification`, `OfflineAudioContext`, `OffscreenCanvas`, `Path2D`,
+  `PressureObserver`, `Profiler`, `ReadableStream`,
+  `ReadableStreamBYOBReader`, `SharedWorker`, `SuppressedError`,
+  `TextDecoderStream`, `WebAssembly`, `WebGL2RenderingContext`); the page
+  tests for most of them with `typeof`. The differences of the first
+  view (no logo, icons, avatars or thumbnails; no consent dialog) come
+  from the dropped runtime; the text layout matches. Two others: the
+  description's "more" overlaps its third line, and the "New" badge sits
+  left of the related list.
+- Chromium: the consent dialog shows at the load (EU); "Reject all" sends
+  `POST upgrade_visitor_cookie` and closes it. The page has a hidden
+  sign-in frame, an empty chat frame and an `about:blank` frame. Images:
+  40 related thumbnails are AVIF behind `.jpg` URLs (also for swb's
+  `Accept` header, checked with `curl` on two URLs), the poster and 3
+  storyboards are WebP, the hover preview is an animated WebP, 34
+  avatars are JPEG, 120 icons are SVG. Lottie uses its SVG renderer (two
+  hosts at Subscribe) and plays nothing at the load or on a click on
+  Subscribe without sign-in; no canvas element exists, and the only
+  `getContext` calls are feature tests. `usedJSHeapSize` with precise
+  memory info: 109 MB at 4.8 s, 119 MB at 9.3 s, 101 MB at 64 s. The
+  player before playback shows the poster, the play button and the
+  control bar. There are no chips in the related list.
+
+#### Step 1b results (diagnosis, 2026-12-09)
+
+Method: a census of the script heap after each collection (temporary
+instrumentation, not committed), on the survey's recording with the
+stand-in `CDATASection`; Chromium through the probe tool on the live page
+with precise memory info, the value after `gc()`.
+
+- The runtime of `www.youtube.com` (the top level) reaches the limit. The
+  sign-in frame has its own runtime (81 MiB live) and does not change the
+  outcome. There is no loop: the app builds the page, and the live data
+  levels off at about 250 MiB 7 s after the start (with the limit raised
+  for the test). At 256 MiB the runtime ends at about 7 s with 238 MiB
+  live (the 90 % rule of ADR 0028).
+- Chromium: 92 MiB after `gc()` (100 to 120 MB without it, step 1a),
+  level from 3.6 s, 8,870 elements (swb 6,080). Both browsers use the
+  ShadyDOM polyfill. swb needs about 2.7 times V8's bytes for this page.
+- At the termination: compiled code 73 MiB (31 %; only 10,178 of 62,370
+  functions ever ran, with 17.6 MiB of code), objects 97 MiB (41 %; a
+  96-byte record per object, 180,000 closures), shapes 27 MiB (15 MiB of
+  them are key indexes, one per shape), free arena slots 16 MiB, strings
+  12 MiB, cells 6 MiB, tables 7 MiB.
+- Not charged: the source text of a script after its top-level code is
+  collected (13 MiB here).
+- Without the stand-in the heap peaks at 126 MiB after `kevlar_base`
+  compiles and stays at 69 MiB.
+- Options for step 3, with the savings on this page: lazy compilation of
+  function bodies (−52 MiB; `implementer-hard`, an ADR, 2 to 3 sessions);
+  one key index per key list instead of one per shape (−13 MiB;
+  `implementer`, 1 session); smaller code records (−5 MiB after lazy
+  compilation); smaller object records (about −20 MiB, an ADR); a larger
+  limit (512 MiB per runtime and 1 GiB per page, with the hostile heap
+  cases checked). The recommendation: the first two and the larger limit,
+  then a new measurement (about 185 MiB after the two fixes; swb still
+  builds fewer elements than Chromium).
+
 ## Pending decisions
 
 - Clean-room rewrites of the code derived from Chromium (table layout
@@ -10514,6 +10728,28 @@ ground rules). M19 is done.
   sizing; sticky offsets; two float helpers), Skia data and Servo
   (`collapsed_margin.rs`, MPL-2.0); kept with attribution for now
   (ADR 0021).
+
+## Backlog from M20
+
+Step 1 (the YouTube watch page):
+
+- The script heap does not charge the source text of a script after its
+  top-level code is collected: the functions keep the text alive, but no
+  code object counts it (13 MiB on the YouTube page). Charge it through
+  the shared source (ADR 0028).
+- The interfaces that YouTube's scripts test for and swb lacks:
+  `AudioContext`, `ClipboardItem`, `CompressionStream`,
+  `DecompressionStream`, `DOMError`, `GeolocationPositionError`,
+  `IDBKeyRange`, `MediaMetadata`, `Notification`, `OfflineAudioContext`,
+  `OffscreenCanvas`, `Path2D`, `PressureObserver`, `Profiler`,
+  `ReadableStream`, `ReadableStreamBYOBReader`, `SharedWorker`,
+  `SuppressedError`, `TextDecoderStream`, `WebAssembly`,
+  `WebGL2RenderingContext` (M20 adds one only if a works item needs it).
+- The probe tool has no `url` key for a case: a case on a live page
+  navigates from a local page with an `eval` step.
+- The JS-off fixture `youtube-watch` holds four pages of the hidden
+  sign-in frame (3.5 MB of its 14 MB); the boxes probably do not change
+  without the three pages before the last (not tried).
 
 ## Backlog from M19
 
@@ -11886,6 +12122,8 @@ The maintenance of M19:
   Give the stress mode a larger limit in the test, or list the case in
   `NO_STRESS`. Again in the `just check` of M16 step 2d (load average
   about 16 from three parallel sessions): failed twice, passed alone.
+  Again in the `just check` of M20 step 1 in main: failed once, passed
+  alone.
 - CSSOM (feature 2a): `element.style` writes a specified shadow as
   given; Chromium writes the color first and drops trailing zero
   lengths.

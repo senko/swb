@@ -286,6 +286,10 @@ it.
   needs no alias entries for such a URL. Both replays also add CORS headers
   to the responses of requests with an `Origin` header and answer
   preflights (ADR 0028 section 12; see "Request interception").
+- `request_body_ignore` (optional, M20 step 1a): `[{"url": REGEX, "keys": [NAME, ...]}]`. For a request whose
+  URL matches REGEX (`re.search`), the request body hash leaves out the JSON members named in `keys` (any
+  depth; a gzip body is decompressed first). For a body with a time stamp that changes in each visit.
+  The Python tools only; swb's replay hashes the plain body.
 
 ### Box dump
 
@@ -574,7 +578,10 @@ above, with these differences:
   `reference`, `compare` and the other commands do not see it (they list
   `fixtures/pages/`).
 - `--no-writes` (M18) fails every request that is not `GET`, `HEAD` or
-  `OPTIONS` and logs it: for a page that sends scores to a live server.
+  `OPTIONS` and logs it: for a page that sends scores to a live server. `--allow-write REGEX` (M20; repeatable) lets the
+  requests whose `METHOD URL` matches through (a query service that reads with `POST`);
+  `--body-ignore 'URLREGEX=KEY,KEY'` leaves JSON members with time stamps out of the request body hash
+  (`request_body_ignore` in `fixture.json`; the Python replays only). See "The YouTube watch page (M20 step 1a)".
 - swb recording is off unless `--with-swb` is given (swb runs no scripts).
 - Scripts can keep the network busy for ever (ads, analytics), and a page can
   grow while the tool scrolls. The scroll stops after 60 steps, the wait for
@@ -3868,6 +3875,138 @@ load and 8 s (the late request of the load) a click on play, the stall at 3.89 s
 spinner's `data-visible` and a ring at the middle of the video 0.5 s later (screenshot
 `out/m15-f6b/gui-slow-2-stalled-spinner.png`), the end of the stall at 6.0 s, then Settings, Quality and 360p
 by clicks at the playhead 12.2 s: 960 x 540 until 15.96 s, then 640 x 360.
+
+### The YouTube watch page (M20 step 1a)
+
+Target 14, `https://www.youtube.com/watch?v=9RKrSF9d2SE` (logged out). Captured on
+2026-12-09 from Croatia (the page shows `HR` and the consent dialog of the EU).
+
+**Fixtures.**
+
+- `fixtures/pages/youtube-watch` (JavaScript off; committed; 22 entries, 14 MB: the HTML of 1.7 MB, the
+  two style sheets of the app and the player, and the hidden sign-in iframe's pages of
+  `accounts.google.com`, 3.5 MB of HTML). Command: `capture`, `substitute`, `reference`, `compare`
+  (geometry 1.0000, pixels 0.995). The watch page's HTML holds the machine's public IP address more
+  than 100 times (`remoteHost`, `ip=` in the stream URLs). Replace it by `0.0.0.0` before a commit, and
+  run the replacement again after every new capture or `capture-missing`:
+
+  ```
+  uv run --project tools python -I -c '
+  import sys; from pathlib import Path; from swbtools.manifest import Fixture
+  fx = Fixture(Path(sys.argv[1])); old = sys.argv[2].encode()
+  for e in list(fx.entries.values()):
+      b = fx.read_body(e)
+      if old in b:
+          fx.record(e.method, e.url, e.status, list(e.headers), b.replace(old, b"0.0.0.0"), None)
+  fx.save()
+  for u in fx.unused_files(): u.unlink()
+  ' fixtures/pages/youtube-watch PUBLIC_IP
+  ```
+
+  Then check the fixture: `rg -a -o '\b([0-9]{1,3}\.){3}[0-9]{1,3}\b' fixtures/pages/youtube-watch` may
+  find only `0.0.0.0` and the browser version `148.0.0.0`. Do the same check for IPv6 addresses.
+- `fixtures/js/youtube-watch` (JavaScript on; local, never committed; 273 entries, 26 MB, 266 body files; it
+  holds the IP address too). The command (five live visits in all, three of them for the selectors and the
+  POST handling below):
+
+  ```
+  uv run --project tools swbtools -v capture --js --force --no-writes \
+    --allow-write '^POST https://www\.youtube\.com/(youtubei/v1/(next|browse|guide|search|share/get_share_panel|get_transcript)\b|upgrade_visitor_cookie)' \
+    --body-ignore 'youtube\.com/youtubei/v1/=adSignalsInfo' \
+    --steps tools/probes/youtube-capture-steps.json \
+    https://www.youtube.com/watch?v=9RKrSF9d2SE youtube-watch
+  ```
+
+  The steps (`tools/probes/youtube-capture-steps.json`, ten groups): "Reject all" in the consent dialog, the
+  description open and closed, three wheel notches that load the comments and more of the related
+  list, back to the top, the "More actions" menu, the share dialog, the search box with `web browser`
+  typed (suggestions), the guide menu, a hover over a related thumbnail (the moving preview). Each group
+  ends with the state closed again. The capture holds no video: the `videoplayback` requests are `POST`
+  requests (not in the allow list: blocked), so `rr*.googlevideo.com` has no entry (the fixture has no
+  `.mp4`/`.webm` body; M21 needs a capture of its own).
+  `replay youtube-watch --steps tools/probes/youtube-capture-steps.json` runs the same groups in Chromium
+  (all of them work; 0 URLs of the page's data are missing).
+
+**POST requests.** The page's reads are `POST` requests to `youtubei/v1/*` with a JSON body (gzip-compressed
+by `CompressionStream` in Chromium: the body starts with the gzip magic bytes). `--no-writes` blocks every
+`POST`, so the capture needs `--allow-write REGEX` (M20 step 1a; repeatable; matched against `METHOD URL`
+with `re.search`): the allowed requests are fetched and recorded as usual. The allow list above admits
+the queries that return data (`next`: comments and the related list, `guide`, `share/get_share_panel`) and
+the cookie `POST` of "Reject all" (`upgrade_visitor_cookie?eom=1`, which sets the visitor's consent cookie
+and closes the dialog). Blocked: `log_event`, `api/stats/*`, `att/log`, `api/jnn/v1/GenerateIT`,
+`consent.youtube.com/save` (the dialog works without it) and `videoplayback`. Two tool errors showed up:
+
+- `Recorder` sent the body of a `POST` to the server as a string; Playwright encodes a string again as
+  JSON when the `Content-Type` is `application/json`, and the server answered 400 ("Root element must
+  be a message"). The body goes as bytes now (`tools/tests/test_capture_steps.py`).
+- The body of a `next` request holds `context.adSignalsInfo.params` with a time stamp (`dt`, the
+  page's start time), so the request body hash of each visit differs, and `next` has several bodies (four
+  entries): the replay found none. `fixture.json` can carry `request_body_ignore`
+  (`[{"url": REGEX, "keys": [NAME, ...]}]`; `capture --body-ignore 'REGEX=NAME,NAME'`): for a request whose
+  URL matches, the hash is the hash of the body without the JSON members `NAME` (any depth; a
+  gzip body is decompressed first; a body that is not JSON keeps its plain hash). Chromium's replay and the
+  recorders (`manifest.Fixture.body_hash`) apply it. **swb's replay does not**: it hashes the plain body, so
+  with JavaScript on the `next` requests (comments, related list continuation) find no entry in swb
+  until `ReplayFetcher` and `RecordingFetcher` get the same rule (a later step of M20). A `POST` URL with one
+  entry (`guide`, `share/get_share_panel`, `upgrade_visitor_cookie`) matches any body in both replays.
+  A rule that matches a URL hashes the canonical JSON text (sorted keys) also when the body has none of
+  the named members, so a new rule in the `fixture.json` of an old fixture changes the hashes of the
+  requests that it matches: capture those entries again. Tests: `tools/tests/test_body_ignore.py`.
+
+**The replays.** `reference --js youtube-watch` shows the consent dialog in the first viewport (the dialog
+appears at the load, before any script wait). `compare --js youtube-watch` at the start: geometry 0.0000,
+pixels 0.323, 3326 elements missing (swb's app does not start). With the stand-in `CDATASection`
+for swb before M20 step 2 (`--init-script tools/probes/youtube-cdata-stub.js`):
+`swb --headless --js --replay fixtures/js/youtube-watch --test-fonts --now MS --virtual-time --settle-ms 1500
+--init-script ...`. A script evaluation (`--eval`) fails after the runtime is dropped
+("the scripts of the document were stopped"); `--dump-dom` and `--screenshot` still work.
+
+**Chromium's facts** (headless, the replay; details in the notes of the step):
+
+- Consent: a lightbox (`ytd-consent-bump-v2-lightbox`) shows at the load (700 px wide, centered, over a dimmed
+  page) with "Reject all", "Accept all" and "More options". "Reject all" sends `POST
+  /upgrade_visitor_cookie?eom=1` and the dialog goes within 2.5 s. Without the click it stays (observed for
+  the 64 s of the heap run) and covers the page (the first `compare --js` view). The click also starts
+  a `POST consent.youtube.com/save`, which the capture blocks. The selectors: `ytd-consent-bump-v2-lightbox button[aria-label^="Reject the use"]`.
+- Frames: three `iframe` elements: `passive_signin` (hidden, `display: none`; loads
+  `accounts.google.com/ServiceLogin?...passive=true`, which redirects to the 860 KB sign-in page with its
+  `_/bscframe`: **yes, Chromium loads the sign-in page**), `#chatframe` (empty, 0 x 0) and an `about:blank`
+  (hidden).
+- Images: 40 thumbnails of the related list are AVIF although the URLs end in
+  `.jpg` (`i.ytimg.com/vi/ID/hqdefault.jpg?sqp=...`, `image/avif`, `ftypavif`); a plain `curl` with swb's
+  image `Accept` header (`image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8`, no AVIF) also got
+  `image/avif` for two of them (11550 and 13328 bytes): swb gets AVIF from the live server whatever it
+  sends. Other images: the poster `vi_webp/ID/maxresdefault.webp` (WebP, 92 KB), four WebP storyboard
+  files, one animated WebP (the hover preview `an_webp/ID/mqdefault_6s.webp`), 34 JPEG avatars
+  (`yt3.ggpht.com/...=s48|s88-c-k-c0x00ffffff-no-rj`), one JPEG (`hqdefault.jpg`), 120 SVG icons
+  (`fonts.gstatic.com/s/i/youtube_*_experimental/...`, `www.gstatic.com/youtube/img/icons/...`), a PNG logo
+  and four PNG emoji. The first view shows: the poster, about 6 related thumbnails, the avatars.
+- Lottie (`lottie-light.js`): the SVG renderer (`loadAnimation` without `renderer`, `autoplay: false`,
+  `loop: false`), two `lottie-component` hosts behind the Subscribe button (94 x 50 px, one `svg` of 180 x 96
+  each, 26 and 55 elements: `defs`, `clipPath`, `rect`, `g`, `path`, `linearGradient`, `stop`, `mask`,
+  `use`). Nothing plays at the load or after a click on Subscribe (logged out). No canvas is in the DOM.
+  `getContext` calls: two feature tests (`2d`, by `lottie-light.js` at 1 x 1 and by `kevlar_base` at 300 x
+  150) and one `webgl` (the attestation script `www.google.com/js/th/*.js`).
+- Script heap (`replay --animations on --chromium-arg=--enable-precise-memory-info`; the records have the
+  page time): `usedJSHeapSize` 109 MB at 4.8 s, 119 MB at 9.3 s, 105 MB at 19.3 s, 101 MB at 64.3 s (total
+  171 to 175 MB, then 110 MB; the limit 4 GB). Without the flag the value is rounded to about 21.7 and 44.7 MB
+  (the "20 MB" of the survey): the real heap of the page is 100 to 120 MB.
+- The player area before playback: the poster, a play button and the control bar (play, volume,
+  `0:00 / 19:38`, the chapter title, autoplay switch, subtitles, settings, miniplayer, full screen); no error.
+  The replay has no video, and the autoplay does not start.
+- The page's own `qoe` request in swb reports `error=...html5.missingapi::nocodecs.1;a6s.0`.
+
+**The page's states in Chromium on the replay.** All work: the description (`#expand`, `#collapse` of
+`ytd-watch-metadata #description-inline-expander`; `is-expanded`), the comments after three notches (20 to
+32 comments, the related list from 20 to 40; the 39 comments title), the "More actions" menu (one item,
+"Report"; `tp-yt-iron-dropdown`), the share dialog (`tp-yt-paper-dialog`, 470 px; the `get_share_panel`
+POST), the search suggestions (14 for `web browser`; the GET `www.youtube.com/complete/search?...&q=TEXT`
+is in the fixture for the prefixes of that text only; the three thumbnails of the suggestions, `encrypted-tbn*.gstatic.com`,
+are missing), the guide menu (`tp-yt-app-drawer` `opened`; the `guide` POST), the hover preview over a related
+thumbnail. There are **no chips of the related list** in this logged-out page (0 `yt-chip-cloud-chip-renderer`;
+the two `chip-shape` elements, "Chapters" and "Transcript", are in the closed engagement panel). These
+need the live network: the search suggestions for a text other than `web browser`, the replies of the
+comments and the sort menu (the fixture does not have them).
 
 ### Exit tests (M15 to M19)
 

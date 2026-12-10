@@ -4,6 +4,30 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-10: M20 plan and step 1, the YouTube page's fixtures and heap
+
+- The owner started M20 (target 14, the YouTube watch page without
+  playback). In swb the page's ShadyDOM polyfill throws at the missing
+  `CDATASection`; with a stand-in, YouTube's app renders, and about 5 s
+  later its script runtime passes the heap limit of 256 MiB.
+- Step 1a (implementer; nothing in swb changed): the fixtures (JS off,
+  committed, the public IP address replaced; JS on, local, 26 MB), the
+  capture's steps, and Chromium's facts. Tool changes: allowed `POST`
+  requests in a capture, and `request_body_ignore` for request bodies
+  with a time stamp.
+- Step 1b (diagnosis): no loop. The app's live script data levels off at
+  about 250 MiB in swb against 92 MiB in Chromium; 73 MiB of it is
+  compiled code, and three quarters of that belongs to functions that
+  never run.
+- The owner confirmed the works list (no Lottie animations, no chips:
+  the page shows neither to a visitor who is not signed in) and chose the
+  full heap fix: compilation at the first call, one key index per key
+  list, a limit of 512 MiB per runtime.
+- Learned: `performance.memory` without precise memory info rounds, so
+  the survey's 20 MB was 100 to 120 MB. A page's HTML can hold the
+  capturing machine's IP address: check every fixture before a commit.
+- Next: step 2, `CDATASection` and the other gaps.
+
 ## 2026-12-09: target 13 accepted; end of M19
 
 - The owner played the strategy game in the GUI and accepted target 13.

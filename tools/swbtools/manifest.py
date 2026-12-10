@@ -5,10 +5,12 @@ The format specification is the module documentation of
 the same entry order, the same JSON formatting and the same body file names.
 """
 
+import gzip
 import hashlib
 import json
 import os
 import re
+import zlib
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
@@ -20,6 +22,7 @@ from swbtools.mime import extract_essence
 MANIFEST_FILE = "manifest.json"
 META_FILE = "fixture.json"
 REPLAY_PATTERNS_KEY = "replay_patterns"
+BODY_IGNORE_KEY = "request_body_ignore"
 FILES_DIR = "files"
 MANIFEST_VERSION = 1
 STORED_HEADERS = ("content-type", "location")
@@ -135,6 +138,69 @@ def request_body_hash(body: bytes) -> str:
     """The `request_body` value for a request body: the first 16 hex digits
     of its SHA-256 hash."""
     return hashlib.sha256(body).hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class BodyIgnore:
+    """A rule of `fixture.json` (`request_body_ignore`) for requests whose
+    body holds a value that changes with every visit (a time stamp): the
+    request body hash of the requests whose URL matches `url` (`re.search`)
+    is the hash of the body without the JSON members named in `keys`, at any
+    depth. A gzip body is decompressed first. A body that is not JSON (after
+    that) keeps its plain hash. Only the Python tools know the rule: swb's
+    replay hashes the plain body."""
+
+    url: re.Pattern[str]
+    keys: frozenset[str]
+
+    def normalize(self, body: bytes) -> bytes | None:
+        """The canonical body without the ignored members, or None if the
+        body is not JSON (also a corrupt or truncated gzip body, and JSON
+        nested too deeply for Python's recursion limit)."""
+        try:
+            if body[:2] == b"\x1f\x8b":
+                body = gzip.decompress(body)
+            data = json.loads(body)
+            return json.dumps(_without(data, self.keys), sort_keys=True).encode("utf-8")
+        except (OSError, EOFError, ValueError, zlib.error, RecursionError):
+            return None
+
+
+def _without(data: Any, keys: frozenset[str]) -> Any:
+    if isinstance(data, dict):
+        return {k: _without(v, keys) for k, v in data.items() if k not in keys}
+    if isinstance(data, list):
+        return [_without(v, keys) for v in data]
+    return data
+
+
+def body_ignore_of(data: object, source: Path) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """The `request_body_ignore` rules of the parsed `fixture.json` from
+    `source`: `[{"url": REGEX, "keys": [NAME, ...]}, ...]` as pairs (empty if
+    the key is missing)."""
+    rules = data.get(BODY_IGNORE_KEY, []) if isinstance(data, dict) else []
+    if not isinstance(rules, list) or not all(
+        isinstance(r, dict)
+        and isinstance(r.get("url"), str)
+        and isinstance(r.get("keys"), list)
+        and all(isinstance(k, str) for k in r["keys"])
+        for r in rules
+    ):
+        raise ValueError(f"{source}: {BODY_IGNORE_KEY} must be a list of {{url, keys}}")
+    return tuple((r["url"], tuple(r["keys"])) for r in rules)
+
+
+def read_body_ignore(fixture: Path) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Reads the `request_body_ignore` rules of `fixture.json` (empty if the
+    file or the key is missing)."""
+    path = fixture / META_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return ()
+    except json.JSONDecodeError as error:
+        raise ValueError(f"{path}: {error}") from error
+    return body_ignore_of(data, path)
 
 
 def entry_url(url: str) -> str:
@@ -261,9 +327,23 @@ class Fixture:
         self.replay_patterns = tuple(
             (pattern, pattern_regex(pattern)) for pattern in read_replay_patterns(path)
         )
+        self.body_ignore = [
+            BodyIgnore(re.compile(url), frozenset(keys)) for url, keys in read_body_ignore(path)
+        ]
         if (path / MANIFEST_FILE).exists():
             for entry in read_manifest(path):
                 self.entries.setdefault(entry.key, entry)
+
+    def body_hash(self, url: str, body: bytes) -> str:
+        """The `request_body` value of a request body: the plain hash, or,
+        if a `request_body_ignore` rule matches the URL and the body is JSON,
+        the hash of the body without the ignored members."""
+        for rule in self.body_ignore:
+            if rule.url.search(url):
+                normalized = rule.normalize(body)
+                if normalized is not None:
+                    return request_body_hash(normalized)
+        return request_body_hash(body)
 
     def get(self, url: str, method: str = "GET", request_body: bytes | None = None) -> Entry | None:
         """Returns the entry for a request (the fragment is ignored). An
@@ -271,7 +351,7 @@ class Fixture:
         body and comes first; an entry without one matches any body."""
         url, method = entry_url(url), method.upper()
         if request_body:
-            hashed = self.entries.get((url, method, request_body_hash(request_body)))
+            hashed = self.entries.get((url, method, self.body_hash(url, request_body)))
             if hashed is not None:
                 return hashed
         return self.entries.get((url, method, ""))
@@ -293,7 +373,7 @@ class Fixture:
             return exact
         wanted = entry_url(url)
         method = method.upper()
-        wanted_hash = request_body_hash(request_body) if request_body else ""
+        wanted_hash = self.body_hash(wanted, request_body) if request_body else ""
         for _, regex in self.replay_patterns:
             if not regex.fullmatch(wanted):
                 continue
@@ -342,7 +422,7 @@ class Fixture:
             status=status,
             headers=stored_headers(headers),
             body=f"{FILES_DIR}/{file_name}",
-            request_body=request_body_hash(request_body) if request_body else "",
+            request_body=self.body_hash(url, request_body) if request_body else "",
         )
         self.entries[entry.key] = entry
         return entry

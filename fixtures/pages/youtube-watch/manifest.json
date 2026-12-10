@@ -1,0 +1,258 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "method": "GET",
+      "url": "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Den%26next%3D%252Fsignin_passive%26feature%3Dpassive&hl=en",
+      "status": 302,
+      "headers": [
+        [
+          "content-type",
+          "application/binary"
+        ],
+        [
+          "location",
+          "https://accounts.google.com/v3/signin/identifier?continue=https://www.youtube.com/signin?action_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Den%26next%3D%252Fsignin_passive%26feature%3Dpassive&hl=en&passive=true&service=youtube&uilel=3&flowName=GlifWebSignIn&flowEntry=ServiceLogin&dsh=S-248087699:1796851938045894"
+        ]
+      ],
+      "body": "files/e3b0c44298fc1c14.bin"
+    },
+    {
+      "method": "GET",
+      "url": "https://accounts.google.com/v3/signin/identifier?continue=https://www.youtube.com/signin?action_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Den%26next%3D%252Fsignin_passive%26feature%3Dpassive&hl=en&passive=true&service=youtube&uilel=3&flowName=GlifWebSignIn&flowEntry=ServiceLogin&dsh=S-248087699:1796851938045894",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/html; charset=utf-8"
+        ]
+      ],
+      "body": "files/cd7729be553ffdfa.html"
+    },
+    {
+      "method": "GET",
+      "url": "https://accounts.google.com/v3/signin/identifier?continue=https://www.youtube.com/signin?action_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Den%26next%3D%252Fsignin_passive%26feature%3Dpassive&hl=en&passive=true&service=youtube&uilel=3&flowName=WebLiteSignIn&flowEntry=ServiceLogin&dsh=S-2044780521:1796851934717571",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/html; charset=utf-8"
+        ]
+      ],
+      "body": "files/fbe6923270fd153b.html"
+    },
+    {
+      "method": "GET",
+      "url": "https://accounts.google.com/v3/signin/rejected?continue=https://www.youtube.com/signin?action_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Den%26next%3D%252Fsignin_passive%26feature%3Dpassive&dsh=S-2044780521:1796851934717571&flowEntry=ServiceLogin&flowName=WebLiteSignIn&hl=en&rhlk=js&rrk=47&service=youtube",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/html; charset=utf-8"
+        ]
+      ],
+      "body": "files/ddeaff1d79523813.html"
+    },
+    {
+      "method": "GET",
+      "url": "https://accounts.google.com/v3/signin/rejected?continue=https://www.youtube.com/signin?action_handle_signin%3Dtrue%26app%3Ddesktop%26hl%3Den%26next%3D%252Fsignin_passive%26feature%3Dpassive&dsh=S-248087699:1796851938045894&flowEntry=ServiceLogin&flowName=GlifWebSignIn&hl=en&rhlk=js&rrk=47&service=youtube",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/html; charset=utf-8"
+        ]
+      ],
+      "body": "files/49b9c7eeace217ab.html"
+    },
+    {
+      "method": "GET",
+      "url": "https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&family=YouTube+Marquee:opsz,wdth,wght@9..72,25..125,300..800&display=swap",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/css; charset=utf-8"
+        ]
+      ],
+      "body": "files/9a18cc6cb398ee5f.css"
+    },
+    {
+      "method": "GET",
+      "url": "https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&family=YouTube+Sans:wght@300..900&display=swap",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/css; charset=utf-8"
+        ]
+      ],
+      "body": "files/c5366f6f7f05c4c1.css"
+    },
+    {
+      "method": "GET",
+      "url": "https://fonts.gstatic.com/s/googlesans/v62/4UaRrENHsxJlGDuGo1OIlJfC6l_24rlCK1Yo_Iq2vgCI.woff2",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "font/woff2"
+        ]
+      ],
+      "body": "files/047b9cdf422e4759.woff2"
+    },
+    {
+      "method": "GET",
+      "url": "https://fonts.gstatic.com/s/roboto/v51/KFO7CnqEu92Fr1ME7kSn66aGLdTylUAMa3yUBA.woff2",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "font/woff2"
+        ]
+      ],
+      "body": "files/1404ca348bd75ef8.woff2"
+    },
+    {
+      "method": "GET",
+      "url": "https://i.ytimg.com/generate_204",
+      "status": 204,
+      "headers": [],
+      "body": "files/e3b0c44298fc1c14.bin"
+    },
+    {
+      "method": "GET",
+      "url": "https://i.ytimg.com/vi/9RKrSF9d2SE/hqdefault.jpg",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "image/jpeg"
+        ]
+      ],
+      "body": "files/73ed8c9a2e0bc203.jpg"
+    },
+    {
+      "method": "GET",
+      "url": "https://rr1---sn-uiu-15bz.googlevideo.com/generate_204",
+      "status": 204,
+      "headers": [],
+      "body": "files/e3b0c44298fc1c14.bin"
+    },
+    {
+      "method": "GET",
+      "url": "https://rr5---sn-aj4g55-51.c.youtube.com/generate_204",
+      "status": 204,
+      "headers": [],
+      "body": "files/e3b0c44298fc1c14.bin"
+    },
+    {
+      "method": "GET",
+      "url": "https://ssl.gstatic.com/images/branding/googlelogo/2x/googlelogo_color_74x24dp.png",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "image/png"
+        ]
+      ],
+      "body": "files/1bc3da1603769e82.png"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.gstatic.com/images/branding/googleg_gradient/svg/googleg_gradient_standard_48px.svg",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "image/svg+xml"
+        ]
+      ],
+      "body": "files/0bb5e5d227d14a5d.svg"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.youtube.com/s/_/ytmainappweb/_/ss/k=ytmainappweb.base_module_set.giug1fmJqEs.L.W.O/am=AAAAAAAgwACAAOwP/d=0/br=1/rs=AGKMywHmJvcrVaN6Zg1iZMrlJqMTB3rrDw",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/css; charset=UTF-8"
+        ]
+      ],
+      "body": "files/ac15bd154b4ee336.css"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.youtube.com/s/_/ytmainappweb/_/ss/k=ytmainappweb.kevlar_base.ung7assI5SI.L.B1.O/am=AAAAACAAwACAAOwJ/d=0/br=1/rs=AGKMywEpkYZiEvbh4nuzLdI6SyizdhGAlw",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/css; charset=UTF-8"
+        ]
+      ],
+      "body": "files/444d6a8e09f7faa0.css"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.youtube.com/s/desktop/f20cf4c8/cssbin/www-main-desktop-player-skeleton.css",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/css"
+        ]
+      ],
+      "body": "files/eda5dc20ecd1a942.css"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.youtube.com/s/desktop/f20cf4c8/cssbin/www-main-desktop-watch-page-skeleton.css",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/css"
+        ]
+      ],
+      "body": "files/81889b3c60c1b7d8.css"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.youtube.com/s/desktop/f20cf4c8/cssbin/www-onepick.css",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/css"
+        ]
+      ],
+      "body": "files/3dacee68a2b41011.css"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.youtube.com/s/player/98ec7f09/www-player.css",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/css"
+        ]
+      ],
+      "body": "files/070199acbf58a300.css"
+    },
+    {
+      "method": "GET",
+      "url": "https://www.youtube.com/watch?v=9RKrSF9d2SE",
+      "status": 200,
+      "headers": [
+        [
+          "content-type",
+          "text/html; charset=utf-8"
+        ]
+      ],
+      "body": "files/d1f7f62e00ac2c07.html"
+    }
+  ]
+}

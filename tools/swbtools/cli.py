@@ -65,6 +65,14 @@ def _names(args: argparse.Namespace) -> list[str] | None:
     return args.names or None
 
 
+def parse_body_ignore(text: str) -> tuple[str, tuple[str, ...]]:
+    """`URLREGEX=KEY,KEY` of `--body-ignore` as (regex, keys)."""
+    url, _, keys = text.rpartition("=")
+    if not url or not keys:
+        raise SystemExit(f"--body-ignore: expected URLREGEX=KEY,KEY, got {text!r}")
+    return url, tuple(keys.split(","))
+
+
 def cmd_capture(args: argparse.Namespace) -> int:
     return capture(
         args.url,
@@ -79,6 +87,8 @@ def cmd_capture(args: argparse.Namespace) -> int:
         args.pause_ms,
         args.hls_all,
         args.no_writes,
+        args.allow_write,
+        [parse_body_ignore(rule) for rule in args.body_ignore],
     )
 
 
@@ -521,6 +531,25 @@ def _add_capture(commands: Commands) -> None:
         action="store_true",
         help="fail every request that is not GET, HEAD or OPTIONS (a POST of scores or "
         "records never reaches the live server) and log it; such requests are not recorded",
+    )
+    p.add_argument(
+        "--allow-write",
+        action="append",
+        default=[],
+        metavar="REGEX",
+        help="with --no-writes: a request whose 'METHOD URL' matches REGEX (re.search) still "
+        "goes to the server and is recorded (repeatable): the reads of a page that asks its "
+        "query service with POST",
+    )
+    p.add_argument(
+        "--body-ignore",
+        action="append",
+        default=[],
+        metavar="URLREGEX=KEY,KEY",
+        help="for requests whose URL matches URLREGEX (re.search), the request body hash "
+        "leaves out the JSON members named KEY (any depth; a gzip body is decompressed): "
+        "a body with a time stamp that changes in every visit (fixture.json "
+        "request_body_ignore; the Python replays only)",
     )
     p.set_defaults(func=cmd_capture)
 

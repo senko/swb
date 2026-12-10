@@ -70,5 +70,11 @@
     "pixels": 0.9948,
     "relative": 0.9977,
     "size": 0.9977
+  },
+  "youtube-watch": {
+    "geometry": 1.0,
+    "pixels": 0.995,
+    "relative": 1.0,
+    "size": 1.0
   }
 }

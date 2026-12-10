@@ -312,3 +312,24 @@ Measurements of the target pages are in the roadmap (M17, "Survey of
   frames while the page paints its terrain in scripts (about 15 s on the
   default map), and the interpreter is not tuned for the game. The frame
   rate and the CPU are measured against Chromium for the record.
+
+## Decisions from 2026-12-09: the strategy game (M19)
+
+- The 5 s limit of one script task stays, also for animation frame
+  callbacks. The owner plays in the default window, where the first frame
+  after a map change takes about 4 s; from 1600 × 900 on, that frame
+  passes the limit and the game stops.
+- The owner added step 5b to M19: a cache of rendered box shadows (the
+  filter results) in the raster.
+- The owner played the game in the GUI after the maintenance of M19 and
+  accepted target 13.
+
+## Decisions from 2026-12-10: the YouTube watch page (M20)
+
+- The owner confirmed the works list of M20 (roadmap, "M20 plan") after
+  step 1: the Lottie animations and the chips of the related list are not
+  in it (the page plays no animation and shows no chips to a visitor who
+  is not signed in), and the player area keeps swb's error box until M21.
+- The script heap (step 3) gets the full fix: function bodies compile at
+  their first call, one key index per key list, and a larger heap limit
+  (512 MiB per runtime, 1 GiB per page).

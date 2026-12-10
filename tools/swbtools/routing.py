@@ -14,6 +14,7 @@ import base64
 import logging
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -383,7 +384,11 @@ class Recorder(Interceptor):
 
     With `block_writes`, a request with a method other than `GET`, `HEAD`
     and `OPTIONS` fails without a fetch: for a page that sends scores or
-    records to a live server (`capture --no-writes`).
+    records to a live server (`capture --no-writes`). `allow_writes` (regular
+    expressions, `--allow-write`) names the writes that still go through: a
+    request whose `METHOD URL` matches one (`re.search`) is fetched and
+    recorded as usual, for a page whose reads are `POST` requests (a query
+    service that answers with the data and stores nothing).
     """
 
     def __init__(
@@ -394,6 +399,7 @@ class Recorder(Interceptor):
         max_responses: int | None = None,
         reuse_get: bool = False,
         block_writes: bool = False,
+        allow_writes: Sequence[str] = (),
     ) -> None:
         super().__init__(fixture)
         self.context = context
@@ -401,6 +407,7 @@ class Recorder(Interceptor):
         self.max_responses = max_responses
         self.reuse_get = reuse_get
         self.block_writes = block_writes
+        self.allow_writes = [re.compile(pattern) for pattern in allow_writes]
         self.blocked: list[str] = []
         """`METHOD URL` of the requests that `block_writes` failed."""
         self.reused = 0
@@ -423,7 +430,11 @@ class Recorder(Interceptor):
             if entry is not None:
                 await self.fulfill(event, entry, self.fixture.read_body(entry))
                 return
-        if self.block_writes and method not in ("GET", "HEAD", "OPTIONS"):
+        if (
+            self.block_writes
+            and method not in ("GET", "HEAD", "OPTIONS")
+            and not any(pattern.search(f"{method} {url}") for pattern in self.allow_writes)
+        ):
             # Never reaches the live server: no record, no entry in the fixture.
             log.warning("blocked %s %s", method, url)
             self.blocked.append(f"{method} {url}")
@@ -439,9 +450,11 @@ class Recorder(Interceptor):
             for name, value in request.get("headers", {}).items()
             if name.lower() not in _DROPPED_REQUEST_HEADERS
         }
-        fetched = await self._fetch(
-            url, method, headers, request.get("postData"), request_body_of(request)
-        )
+        # Bytes, not a string: Playwright encodes a string body again as JSON
+        # when the request's `Content-Type` is `application/json` (YouTube's
+        # queries then got "Root element must be a message", status 400).
+        body = request_body_of(request)
+        fetched = await self._fetch(url, method, headers, body, body)
         if fetched is None:
             await self.fail(event)
             return
@@ -461,7 +474,7 @@ class Recorder(Interceptor):
         url: str,
         method: str,
         headers: dict[str, str],
-        post_data: str | None,
+        post_data: bytes | None,
         request_body: bytes | None,
     ) -> tuple[Entry, bytes] | None:
         """The fetch and the record of `handle`. None: refused or failed."""

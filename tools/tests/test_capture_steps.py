@@ -25,6 +25,7 @@ from swbtools.routing import Replayer
 
 PAGE = b"""<!DOCTYPE html><meta name=csrf content=tok1>
 <button id=b1>one</button><button id=b2>two</button><button id=b3>static</button>
+<button id=b4>json</button>
 <p id=out>none</p><p id=hash></p>
 <script>
 document.getElementById('hash').textContent = location.hash;
@@ -32,6 +33,8 @@ document.getElementById('b3').onclick = () =>
   fetch('/static').then((r) => r.text()).then((t) => {
     document.getElementById('out').textContent = t;
   });
+document.getElementById('b4').onclick = () =>
+  fetch('/json', {method: 'POST', body: '{"a":1}', headers: {'Content-Type': 'application/json'}});
 for (const [id, body] of [['b1', 'q=1'], ['b2', 'q=2']]) {
   document.getElementById(id).onclick = () =>
     fetch('/api', {method: 'POST', body, headers: {'X-Token': 'tok1'}})
@@ -70,6 +73,10 @@ class _Site(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        if self.path == "/json":
+            self.seen.append(("POST", self.path, 200))
+            self._send(200, b"json:" + body)
+            return
         cookie_ok = "sid=abc" in (self.headers.get("Cookie") or "")
         token_ok = self.headers.get("X-Token") == "tok1"
         status = 200 if cookie_ok and token_ok else 403
@@ -221,6 +228,60 @@ def test_blocked_writes_never_reach_the_server(tmp_path, site, caplog):
     assert [m for m, _, _ in seen] == ["GET", "GET"]
     assert all(key[1] != "POST" for key in fixture.entries)
     assert "2 writes blocked: POST" in caplog.text
+
+
+@pytest.mark.usefixtures("chromium")
+def test_allowed_writes_go_through_with_no_writes(tmp_path, site):
+    base, seen = site
+    fixture = Fixture(tmp_path)
+    asyncio.run(
+        chromium_pass(
+            fixture,
+            f"{base}/",
+            False,
+            True,
+            javascript=True,
+            groups=GROUPS,
+            pause_ms=50,
+            block_writes=True,
+            allow_writes=[r"^POST http://127\.0\.0\.1:\d+/api$"],
+        )
+    )
+    assert [(m, s) for m, _, s in seen if m == "POST"] == [("POST", 200), ("POST", 200)]
+    assert sum(key[1] == "POST" for key in fixture.entries) == 2
+
+
+@pytest.mark.usefixtures("chromium")
+def test_a_json_post_reaches_the_server_unchanged(tmp_path, site):
+    base, seen = site
+    fixture = Fixture(tmp_path)
+    group = StepGroup("json", ({"click": "#b4"}, {"wait": 100}))
+    asyncio.run(
+        chromium_pass(
+            fixture, f"{base}/", False, True, javascript=True, groups=[group], pause_ms=50
+        )
+    )
+    assert ("POST", "/json", 200) in seen
+    # Playwright encodes a string body again as JSON for this content type:
+    # the server must see the page's body byte for byte.
+    (entry,) = [e for k, e in fixture.entries.items() if k[1] == "POST"]
+    assert fixture.read_body(entry) == b'json:{"a":1}'
+
+
+def test_allow_write_is_a_capture_option():
+    args = cli.build_parser().parse_args(
+        [
+            "capture",
+            "https://a.test/",
+            "a",
+            "--no-writes",
+            "--allow-write",
+            "^POST x",
+            "--allow-write",
+            "y",
+        ]
+    )
+    assert args.allow_write == ["^POST x", "y"]
 
 
 def test_no_writes_is_a_capture_option():

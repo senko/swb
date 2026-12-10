@@ -22,6 +22,7 @@ that the user gave: Playwright's request URLs have no fragment.
 
 import asyncio
 import logging
+import re
 import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -34,7 +35,7 @@ from playwright.async_api import Error, Page
 
 from swbtools import browser, paths, swb
 from swbtools.hls import fetch_playlist_uris
-from swbtools.manifest import FILES_DIR, MANIFEST_FILE, Fixture
+from swbtools.manifest import FILES_DIR, MANIFEST_FILE, BodyIgnore, Fixture
 from swbtools.pages import META_FILE, REFERENCE_DIR, FixtureMeta, read_meta, write_meta
 from swbtools.probe import run_steps
 from swbtools.probe_cases import ProbeError
@@ -143,6 +144,7 @@ async def chromium_pass(
     max_responses: int | None = None,
     hls_all: bool = False,
     block_writes: bool = False,
+    allow_writes: Sequence[str] = (),
 ) -> tuple[str, str]:
     """Loads `url` in Chromium and records what it fetches. With
     `block_writes`, a request that is not `GET`, `HEAD` or `OPTIONS` fails
@@ -168,6 +170,7 @@ async def chromium_pass(
             max_responses=max_responses,
             reuse_get=bool(groups),
             block_writes=block_writes,
+            allow_writes=allow_writes,
         )
         await recorder.attach(context, page)
         tracker = browser.PendingRequests(page)
@@ -244,9 +247,15 @@ def capture(
     pause_ms: int = DEFAULT_PAUSE_MS,
     hls_all: bool = False,
     block_writes: bool = False,
+    allow_writes: Sequence[str] = (),
+    body_ignore: Sequence[tuple[str, tuple[str, ...]]] = (),
 ) -> int:
     """Runs the capture. `block_writes` (`--no-writes`) fails every request
-    that is not `GET`, `HEAD` or `OPTIONS` in the first Chromium pass.
+    that is not `GET`, `HEAD` or `OPTIONS` in the first Chromium pass, except
+    those that match a regular expression of `allow_writes` (`--allow-write`,
+    matched against `METHOD URL`). `body_ignore` (`--body-ignore`) are the
+    `request_body_ignore` rules of the fixture (`manifest.BodyIgnore`): they
+    apply from the first request and go into `fixture.json`.
     `with_swb=None` means: use swb if it exists, but not
     for a JavaScript capture (swb runs no scripts yet). `steps` (a steps
     file, JavaScript captures only) makes the page run the step groups after
@@ -286,6 +295,7 @@ def capture(
             return 1
 
     fixture = Fixture(directory)
+    fixture.body_ignore = [BodyIgnore(re.compile(u), frozenset(k)) for u, k in body_ignore]
     first_url, version = asyncio.run(
         chromium_pass(
             fixture,
@@ -298,6 +308,7 @@ def capture(
             max_responses,
             hls_all=hls_all,
             block_writes=block_writes,
+            allow_writes=allow_writes,
         )
     )
     captured = datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -309,6 +320,7 @@ def capture(
             viewport=browser.PAGE_VIEWPORT,
             chromium=version,
             javascript=javascript,
+            body_ignore=tuple(body_ignore),
         ),
     )
 

@@ -5,7 +5,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from swbtools import paths
-from swbtools.manifest import MANIFEST_FILE, META_FILE, REPLAY_PATTERNS_KEY, replay_patterns_of
+from swbtools.manifest import (
+    BODY_IGNORE_KEY,
+    MANIFEST_FILE,
+    META_FILE,
+    REPLAY_PATTERNS_KEY,
+    body_ignore_of,
+    replay_patterns_of,
+)
 
 REFERENCE_DIR = "reference"
 REFERENCE_BOXES = "boxes.json"
@@ -27,6 +34,8 @@ class FixtureMeta:
     """True for a fixture in `fixtures/js/`: captured with JavaScript on."""
     replay_patterns: tuple[str, ...] = ()
     """URL patterns for requests that the fixture lacks (`Fixture.lookup`)."""
+    body_ignore: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    """`request_body_ignore` rules: (URL regex, JSON member names) (`BodyIgnore`)."""
 
 
 def read_meta(fixture: Path) -> FixtureMeta:
@@ -41,6 +50,7 @@ def read_meta(fixture: Path) -> FixtureMeta:
         chromium=data.get("chromium", ""),
         javascript=bool(data.get("javascript", False)),
         replay_patterns=replay_patterns_of(data, path),
+        body_ignore=body_ignore_of(data, path),
     )
 
 
@@ -56,6 +66,8 @@ def write_meta(fixture: Path, meta: FixtureMeta) -> None:
         data["javascript"] = True
     if meta.replay_patterns:
         data[REPLAY_PATTERNS_KEY] = list(meta.replay_patterns)
+    if meta.body_ignore:
+        data[BODY_IGNORE_KEY] = [{"url": url, "keys": list(keys)} for url, keys in meta.body_ignore]
     text = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
     (fixture / META_FILE).write_text(text, encoding="utf-8")
 
