@@ -1,5 +1,5 @@
-//! M29 step 4, the exit test: each of the 7 works items of M29 (`docs/roadmap.md`, "M29:
-//! multi-column layout"; ADR 0079; the devlog entries "M29 step 1" to "M29 step 3") against its
+//! M29 step 4, the exit test: each of the 7 works items of M29 (`docs/milestone-records.md`,
+//! "M29", "M29 plan"; ADR 0079; the devlog entries "M29 step 1" to "M29 step 3") against its
 //! tests, one module per item, with the verdict of the item. A module starts with the map: the
 //! tests, the probe cases, the hostile cases, the departures with their backlog lines, and what no
 //! test checks. The pattern is `m28_exit.rs`; the helpers of the guards are in

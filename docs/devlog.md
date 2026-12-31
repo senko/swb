@@ -4,6 +4,14 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2026-12-31: M29 accepted; the M29 records
+
+- The owner accepted M29 and the four decisions of its review as recommended: all four stay in the
+  backlog. The M29 plan and its exit results move from the roadmap to the milestone records ("M29",
+  the text of 5fa4f574); the roadmap keeps a summary. `m29_exit.rs` cites the milestone records.
+- The five milestones from the fork swb-macos (M25 to M29) are done.
+- Next: no milestone is planned. The owner chooses.
+
 ## 2026-12-31: M29 maintenance, the exit test and the exit measurements; M29 done
 
 - Two read-only reviews gave 34 items. The cleanups change no rendering (`just snapshot` byte

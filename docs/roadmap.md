@@ -695,8 +695,8 @@ Details: devlog, 2026-12-24 to 2026-12-26. Works list and step results:
 The fork swb-macos (Emanuel Blagonic, see
 [CONTRIBUTORS.md](../CONTRIBUTORS.md)) ported swb to macOS and added
 many features in shared code. The owner chose to take the shared-code
-features in five milestones (2026-12-26). No new target pages. Rules for
-the five milestones:
+features in five milestones (2026-12-26). No new target pages. All five
+are done and accepted (2026-12-31). Rules for the five milestones:
 
 - The code comes from the fork's commit
   `71049cec3e36f46e1d2f7dd7412c94b52e249ce0`, for its provenance, and is
@@ -857,96 +857,31 @@ CSS and rendering features from the fork. The owner accepted M28 on
 Details: devlog, 2026-12-29. Works list and step results:
 [milestone records](milestone-records.md#m28).
 
-## M29: multi-column layout (done; the owner's review is open)
+## M29: multi-column layout — done
 
 Multi-column layout from the fork ([CSS Multicol
 1](https://www.w3.org/TR/css-multicol-1/), the breaks of [CSS
-Fragmentation 3](https://www.w3.org/TR/css-break-3/)). Base: 1c5b9728; the
-scores of the base are those of the M28 exit (the commits after it changed
-no rendering). The rules of M25 to M29 above apply. ADR 0079.
+Fragmentation 3](https://www.w3.org/TR/css-break-3/); ADR 0079). The owner
+accepted M29 on 2026-12-31.
 
-Target: Wikipedia at the widths where Chromium 148 sets the references in 2
-columns (1024 px, and 1422 px and more: a wide window, or 1280 px at a zoom
-of 50 to 90 % and 125 %). Its geometry scores 0.41 there and 0.998 at 1280
-px.
+- The content is laid out once in one long column; the finished fragments
+  are cut into the columns: breaks between and in boxes, balancing,
+  `column-span: all`, tables, flex and grid items, floats, positioned
+  boxes, columns in columns.
+- A box in several columns paints as one box that is cut; the readers of
+  the layout (rectangles, hit tests, observers, selection, caret keys)
+  know the pieces.
+- Exit: `crates/automation/tests/m29_exit.rs`. Item 3 met, the others met
+  with listed departures: 127 of 130 pages as on real sites equal Chromium
+  148. The scores and the speed equal the base; Wikipedia's geometry score at
+  the widths of the zoom levels rose from 0.41 to 0.996; the hostile sets
+  pass with the known failure `nest-div-100000`.
+- The M29 review (2026-12-31): the owner accepted the four decisions of the
+  devlog entry "M29 maintenance, the exit test and the exit measurements;
+  M29 done" as recommended; what they leave open is in the backlog.
 
-Before the plan (2026-12-31): the 406 pages of the fork, measured in Chrome
-159 on macOS, ran three times in Chromium 148 with equal results. 403 have
-the same values; two differ by the font; in the third Chromium 148 does not
-make columns in a `button`.
-
-Works list:
-
-1. Properties: `column-fill`, `column-rule` and its longhands and
-   `column-span` get values (`column-count`, `column-width`, `break-*`,
-   `orphans` and `widows` have them), the `-webkit-column-*` names, the
-   texts of `getComputedStyle`, the interpolation of those that
-   Chromium 148 interpolates.
-2. Layout as the fork does it: the content is laid out once in one long
-   column (the strip); the finished fragments are cut into columns. Breaks
-   between lines, blocks, table rows, flex lines and grid rows; forced
-   breaks, `avoid`, `orphans` and `widows`; margins at breaks; balancing;
-   `column-fill: auto`; columns that overflow; `column-span: all`;
-   absolutely positioned boxes; columns in columns; the content sizes of a
-   container.
-3. Bounds: the columns of a container, the fragments that cuts add, the
-   work of balancing, the containers in each other. A page without columns
-   pays nothing that `just perf` shows. Hostile cases: columns in columns, a
-   column height of 1 px, thousands of columns of a table with collapsed
-   borders, spanners in deep blocks, extreme sizes.
-4. Paint: the column rules; a box in several columns paints as one box that
-   is cut (`box-decoration-break: slice`): backgrounds, gradients, radii,
-   shadows, borders; clips, transforms, masks and `clip-path` of pieces. The
-   frame damage and the scroll that moves pixels stay exact.
-5. The readers of the layout: `getClientRects()`, the bounding box, the
-   offset, client and scroll members, `elementFromPoint()`, the observers,
-   `scrollIntoView()`, the selection, the caret keys, find in page.
-6. Accuracy: the fork lists 9 kinds of departures from Chrome, and 72 of its
-   304 random pages differ. New pages (like real pages, and hard ones),
-   written for swb and measured in Chromium 148, show what is left. The
-   departures that a real page can show are fixed.
-7. Exit, as for M25 to M29 above, and: Wikipedia at the target's widths has
-   the geometry score of 1280 px.
-
-Not in M29 (Chromium 148 has them; no target page uses them; they go to the
-backlog): `column-height` and `column-wrap`, the pseudo-element `::column`,
-`box-decoration-break: clone`. Not in swb: printing.
-
-Steps (each: an implementer, one `reviewer`, the full checks in main).
-Steps 2 and 3 change separate crates (step 2: `paint`, `engine`, `web`; step
-3: `layout`), so they run beside each other, on top of the reviewed step 1.
-
-1. Works items 1 to 3, `implementer-hard`. Fork: 6dba543a
-   (`layout/src/columns/`, its hooks in `block.rs`, `box_tree.rs`,
-   `intrinsic.rs`, `positioned.rs`, `inline/`, `table/cells.rs`; the
-   properties in `style`).
-2. Works items 4 and 5, `implementer`. Fork: 6dba543a
-   (`paint/src/display_list/builder/columns.rs` and the slices in
-   `paint`, `engine/src/document/geometry.rs`, `editing/lines.rs`,
-   `web/src/intersection_observer.rs`, `engine/tests/multi_column.rs`).
-3. Works item 6, `implementer-hard`.
-4. Works item 7 and the cleanup (CLAUDE.md, "Maintenance").
-
-M29 also measures the workflow of ADR 0078: after step 2 and at the end.
-
-### M29 exit: results (2026-12-31)
-
-- Measured at f2e53fd0 (`out/m29/exit/`): the 14 page fixtures equal the
-  base (the M28 exit); 15 of the 17 JavaScript fixtures too, the other two
-  (js-ars-technica, js-senko-rts) vary from run to run at the base as well.
-- Wikipedia at the widths of the target (`compare --scale Z --width-only`
-  for 50, 67, 75, 80, 90 and 125 %): geometry 0.9964 to 0.9978, 0.41 before.
-  At the page zoom itself 0.9978 at 125 %, but 0.70 to 0.77 below 100 %: all
-  48 references are in Chromium's column, and the page drifts by at most 4.7
-  px over 9,600 px, from margins and paddings that swb does not truncate to
-  1/64 device px (backlog, "Layout units for the other lengths"; rule B of
-  M24 step 4d).
-- The hostile sets: default build 1,037 cases, 993 ok, the known failure
-  `nest-div-100000`, 43 skipped; media build 42 of 42; WebGL build 10 of 10.
-- The exit test `crates/automation/tests/m29_exit.rs`: item 3 met, the others
-  met with listed departures. It pins the 4 probe files of M29 (1,243 cases),
-  the departure tables, the 15 hostile cases, the backlog lines and the
-  scores.
+Details: devlog, 2026-12-31. Works list and results:
+[milestone records](milestone-records.md#m29).
 
 ## Backlog
 
