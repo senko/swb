@@ -883,6 +883,105 @@ accepted M29 on 2026-12-31.
 Details: devlog, 2026-12-31. Works list and results:
 [milestone records](milestone-records.md#m29).
 
+## M30: speed (in progress)
+
+The owner's goal (2026-12-31): heavy pages load and scroll better on slower
+machines, by realistic improvements across the board, not by work on one
+function or one page. No JIT and no WebAssembly. Base: 5f0413a8.
+
+Before the plan, a diagnosis (2026-12-31; release build; "slow cores" are
+the efficiency cores of the development machine, 1.7 to 2.1 times slower
+than its fast ones, as a stand-in for weaker hardware):
+
+- No regression in the loads of 9 JavaScript fixtures against the builds of
+  M20 and M24. Scrolling and live pages of old builds were not compared.
+- The time limits stop pages that work. The longest task, fast and slow
+  cores: a second strategy game 8.3 and 20.9 s (never starts), the first one
+  3.7 and 11.7 s, the racing game 2.2 and 5.6 s, a Craigslist posting 2.4
+  and 5.1 s; the limit is 5 s. The load of YouTube on slow cores uses 11 of
+  the 30 s that a document has for its whole life.
+- The CPU time of a load: scripts and their compile 72 %, style 10 %, layout
+  and text 9 %, raster below 1 %.
+- The interpreter is 2.1 times slower than V8 without its JIT (geometric
+  mean of the 119 programs of `vm_bench`): calls 2.2 to 2.5 times, objects,
+  arrays and closures 3 to 4, string joins 7. The time is spread: no single
+  hot place. Copies, loads of constants and a compare with its jump are a
+  third of the executed instructions.
+- The compile is 8 to 47 % of a load. The parse, 9 to 24 % of the load of
+  GitHub, Ars Technica, videojs and OpenStreetMap, can run on another
+  thread. Nested functions are parsed again at their first call.
+- Scrolling after the load, slow cores, a wheel trace of 2.5 s: Ars Technica
+  11 frames a second with 52 full layouts, BBC 17 with 46, YouTube 8 with 12
+  (and a render median of 39 ms), GitHub 20. Each layout lays out the whole
+  page. Text shaping is a quarter of it, and its results go after each pass.
+- Garbage collection: 0.8 of the 11.7 s of YouTube's load (slow cores).
+
+Decisions of the owner (2027-01-01): the order below; the limit of a task
+goes from 5 to 30 s, and the limit for the life of a document counts recent
+work only. What is accepted: a page that hangs can hold the window for up to
+30 s, until pages run on a thread of their own (not in M30).
+
+Works list:
+
+1. Limits. A task may take 30 s. The budget of long tasks (30 s) fills
+   with the part of each task above 50 ms and drains while time passes, so
+   that a page that hangs stops after about 30 s and a page that works in
+   slow steps goes on. The bounds for the frames of a page follow. Tools and
+   tests can set the limits, so that the checks do not take longer. The
+   second strategy game becomes target 17, with fixtures; a tool in
+   `swbtools` measures load times and the longest tasks on chosen cores.
+2. Instructions. Fewer and cheaper instructions for the same script: results
+   of bit operators are integers; a compare with its jump, constant
+   operands, and results that go directly to their place; cheaper checks for
+   each instruction.
+3. Calls. Cheaper calls of script functions, of methods and of native
+   functions, arguments and returns, callbacks from natives.
+4. Objects. Cheaper objects, arrays and closures; property caches for
+   several shapes at one place; string joins; less work for the collector.
+5. The compile. Classic scripts and modules are parsed on another thread
+   while they load; nothing is parsed twice where that can be avoided.
+6. Shaped text stays cached from one layout pass to the next, within a bound.
+7. Layout of what changed. A layout after a change lays out the parts that
+   the change can affect and keeps the fragments of the rest. The result
+   equals a full layout exactly (an oracle compares them on the fixtures and
+   on random changes).
+8. Scrolling and animation, measured again after items 6 and 7 on the slow
+   cores; the largest general causes that are left get fixed (YouTube's
+   render time is a candidate).
+9. A release build with link-time optimization for daily use (3 to 5 %
+   measured). Test and tool builds stay as they are.
+10. Exit, measured on the slow cores and compared with the base:
+    - no script of a target page reaches a limit; the second strategy game
+      starts, in at most 6 s on the fast cores;
+    - `vm_bench`: 1.5 times faster (geometric mean);
+    - the loads of YouTube, BBC, Craigslist, GitHub and Ars Technica: 1.4
+      times faster (geometric mean), none slower;
+    - the wheel trace after the load: Ars Technica and BBC at least 30 frames
+      a second, GitHub and YouTube at least 1.5 times the base;
+    - no score of the page fixtures or the JavaScript fixtures is lower, the
+      hostile sets pass, test262 has the same passes, and no page needs more
+      than 10 % more memory.
+
+Steps (each: an implementer, one `reviewer`, the full checks in main). Two
+lines run beside each other, because they change separate crates: the engine
+line (steps 2, 3, 4, then 5; `js`, `js-syntax`) and the layout line (steps 1,
+6, 7, 8; `web`, `engine`, `layout`, `text`). Step 5 also changes `web` and
+`engine`, so it is rebased on the layout line.
+
+1. Works item 1, `implementer`.
+2. Works item 2, `implementer-hard`.
+3. Works item 3, `implementer-hard`.
+4. Works item 4, `implementer-hard`.
+5. Works item 5, `implementer-hard`.
+6. Works item 6, `implementer`.
+7. Works item 7, `implementer-hard`.
+8. Works items 8 and 9.
+9. Works item 10 and the cleanup (CLAUDE.md, "Maintenance").
+
+Not in M30: the page on a thread of its own, an incremental collector
+(a decision after M30), profile-guided optimization (5 to 6 % with link-time
+optimization, 10 % slower alone).
+
 ## Backlog
 
 Open work that no milestone has planned yet, grouped by area. Each item

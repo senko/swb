@@ -440,3 +440,16 @@ Measurements of the target pages are in `docs/milestone-records.md` (M17,
 - When the zoom is not 100 %, the toolbar shows it as a button with the
   percentage at the right end of the address field, as Firefox; a click
   resets the zoom to 100 %.
+
+## Decisions from 2027-01-01: speed (M30)
+
+- M30 makes heavy pages faster, above all on weaker hardware: realistic
+  improvements across the board, not work on one function or one page. No
+  JIT and no WebAssembly.
+- A script task may take 30 s (5 s before). The second limit, on the long
+  tasks of a document, counts recent work only, not the whole life of the
+  document. Accepted: a page that hangs can hold the window for up to 30 s,
+  until pages get a thread of their own. That step is decided after M30.
+- The second strategy game,
+  https://senko.net/vibecode-bench/2026/rts-gpt-6.3-astra.html, is target
+  17. Its fixtures are committed (the owner's page).
