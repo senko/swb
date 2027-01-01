@@ -791,6 +791,30 @@ impl ComputedStyle {
         self.modal_inert = parent.modal_inert;
     }
 
+    /// True if a child of an element takes the same values from this style as
+    /// from `other`, apart from the custom properties and as long as it takes no
+    /// value of a non-inherited property with `inherit`
+    /// ([`ComputedStyle::inherits_reset`]): what `copy_inherited_from` copies,
+    /// and the `user-select` that `auto` takes from the parent.
+    pub(crate) fn passes_same_longhands(&self, other: &ComputedStyle) -> bool {
+        static INHERITED: LazyLock<Vec<crate::properties::LonghandId>> = LazyLock::new(|| {
+            crate::properties::LonghandId::ALL
+                .iter()
+                .copied()
+                .filter(|id| id.is_inherited() && !id.is_rare())
+                .collect()
+        });
+        let user_select = |s: &ComputedStyle| {
+            matches!(s.user_select, UserSelect::None | UserSelect::All).then_some(s.user_select)
+        };
+        self.font_size_origin == other.font_size_origin
+            && self.modal_inert == other.modal_inert
+            && user_select(self) == user_select(other)
+            && self.rare_inherited.same(&other.rare_inherited)
+            && self.set_keywords.same(&other.set_keywords)
+            && INHERITED.iter().all(|id| id.same_value(self, other))
+    }
+
     /// The computed values of the not inherited properties that few elements
     /// set.
     pub fn rare(&self) -> &RareStyle {

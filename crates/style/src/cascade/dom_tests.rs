@@ -38,7 +38,7 @@ type Edit<'a> = Box<dyn FnOnce(&mut Document) + 'a>;
 /// Styles `html` with `css`, applies `edit`, and runs the targeted restyle;
 /// a targeted result must equal a full restyle. Returns the result and the
 /// targeted map.
-fn dom_change<'a>(
+pub(super) fn dom_change<'a>(
     html: &str,
     css: &str,
     edit: impl FnOnce(&mut Document) + 'a,
@@ -82,6 +82,7 @@ fn dom_changes_in_drains(
                 panic!("{css}: {difference}");
             }
             assert!(map.same_result(&full), "{css}: the maps differ");
+            assert_eq!(map.missing_read(&full), None, "{css}");
         }
         Restyle::Full(_) => assert!(map.same_result(&before), "a fallback keeps the map"),
     }

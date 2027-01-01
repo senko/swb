@@ -211,8 +211,9 @@ them a bounded fixed-point loop in `DocumentState::update_layout`:
    for each container whose size changed, evaluate its logged conditions
    again; the log holds if no result changed and no unit read a changed
    size. If it holds, stop.
-4. Else keep the new sizes, compute the styles again (whole document), and
-   if no style changed (`StyleMap::same_styles`) stop; else lay out again
+4. Else keep the new sizes, compute the styles again (the whole document
+   until M30 step 8b; since then the readers of the containers with other
+   answers, by the targeted restyle of ADR 0041), and if no style changed (`StyleMap::same_styles`) stop; else lay out again
    and go to 3.
 
 **Bound**: at most `MAX_CONTAINER_PASSES` = 4 extra style and layout runs
@@ -242,9 +243,7 @@ layout reaches the container): layout takes a complete `StyleMap` and a box
 tree built before it; restyling and rebuilding box subtrees in the middle of
 layout would change the central layout files and every formatting context.
 The loop reuses the existing stages and costs nothing when no result
-changes. A partial restyle (recompute only the subtrees of containers whose
-results changed, copy the other styles) is a later optimization, if the
-measured cost of the extra pass asks for it.
+changes.
 
 ### 5. Containment in layout
 

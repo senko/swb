@@ -10,7 +10,6 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
-static LAYOUT_ENABLED: AtomicBool = AtomicBool::new(false);
 static CHECKS: AtomicU64 = AtomicU64::new(0);
 static PAINT_CHECKS: AtomicU64 = AtomicU64::new(0);
 static LAYOUT_CHECKS: AtomicU64 = AtomicU64::new(0);
@@ -18,13 +17,6 @@ static LAYOUT_CHECKS: AtomicU64 = AtomicU64::new(0);
 /// Turns the check mode on or off (for the whole process).
 pub fn set_restyle_check(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
-}
-
-/// Turns the check of the layouts alone on or off (ADR 0080 section 9): it is
-/// also on with [`set_restyle_check`]. Pages whose restyles that check does not
-/// accept need this one.
-pub fn set_layout_check(on: bool) {
-    LAYOUT_ENABLED.store(on, Ordering::Relaxed);
 }
 
 /// The number of targeted restyles that the check mode compared.
@@ -54,10 +46,6 @@ pub(crate) fn count_paint() {
 
 pub(crate) fn enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
-}
-
-pub(crate) fn layout_enabled() -> bool {
-    enabled() || LAYOUT_ENABLED.load(Ordering::Relaxed)
 }
 
 pub(crate) fn count() {

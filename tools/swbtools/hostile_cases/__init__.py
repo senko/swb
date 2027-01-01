@@ -104,6 +104,7 @@ MODULES = (
     "scroll_shift",
     "text_cache",
     "layout_store",
+    "restyle_scope",
     "border_image",
     "transforms_3d",
     "smooth_scrolling",

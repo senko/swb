@@ -699,3 +699,89 @@ back), the existing container tests, the style fixtures with container sizes,
 of section 1 ("Keys") are an ID, a class, a local name, or, for a compound
 with none of these, the name of its first attribute selector; only a compound
 without any of them has no key.
+
+## Amendment (M30 step 8b, 2027-01-01): containers, and what children take
+
+On the wheel trace of the YouTube watch page the style took 1.2 s: 208 targeted
+restyles of 22,036 elements and 29 full restyles, 16 of them for a query
+container. This amendment replaces section 2 "Descendants", section 2 "The
+container log", section 4 item 5 and the amendment of M20 step 7 above.
+
+**Query containers.** `FullReason::Containers` is gone: no case is left in which
+the rule is not exact.
+
+- A container changes the answers of the elements below it when its style changes
+  its type, its names, its display (it can lose its box), its writing mode or,
+  if a query read font units, its fonts (`ContainerLog::changes_answers`), when it
+  appears or goes, and when the layout gives it a size with which a logged
+  condition has another result or a logged unit another value
+  (`ContainerLog::outdated`). Another change changes no answer.
+- Below such a container the pass restyles the elements that looked for a
+  container before (`StyleMap::container_readers`: also those that found none),
+  and goes to them through the elements between. An element that reads a container
+  for the first time does so because its own rules changed, so it is restyled
+  anyway.
+- The log of the map is exact after each pass: the entries of containers whose
+  readers are all gone stay until the next full restyle, all others have the sizes
+  of the pass (`ContainerLog::update`). Before, a size that changed no answer
+  was left out (the second of the two failures of the check in M30 step 7).
+- The extra passes of ADR 0038 section 4 use the same path.
+
+**What the children take.** Before, each child of an element with any changed
+value was restyled. Now the change of a style says which children it concerns
+(`Children`):
+
+- None: no value changed.
+- Dependent: no value that is inherited changed. Only the children that take a
+  not inherited value with `inherit` (`ComputedStyle::inherits_reset`) or that
+  have animations are restyled.
+- Custom: of the inherited values, only custom properties changed. An element
+  whose rules declare no custom property and read no `var()`
+  (`StyleMap::custom_readers` holds the others, also for its pseudo-elements) is
+  not matched: its old style is copied once with the new map, and the elements
+  that shared the old style share the copy (`pass_on_custom`). It is not
+  counted as restyled.
+- All: another inherited value changed, the box of the element changed in
+  what its children read (the fix-up of `display` of flex and grid items), or the
+  style has transitions or animations that keep a parent style (ADR 0044 section
+  20).
+
+`passes_same_longhands` decides between them over the inherited longhands.
+
+*Not done: the matched rules of each element.* The plan was to keep them, so that
+an element that only inherits new values does not match again. On the YouTube
+load, with the rules above, 482 of about 5,800 restyled elements were restyled only
+because of their parent; the lists would save at most 2 % of the style time there
+and cost memory on every page.
+
+**`use` instances.** Three defects of the instance trees, found by the new oracle
+(all older than this step): an instance took the query container and the tree scope
+of the element that the pass styled last; the cascade of an instance started the
+transitions of its original; and an instance whose original is below
+`display: none` was not made again when a rule reached the original. The
+instances are made again only if the restyle touched a `use` element, an original or an
+ancestor of one that is not rendered (`uses_outdated`), not after every restyle of
+a page with a `use`.
+
+**The fixed cost.** These stay from one pass to the next: the results of the media
+queries (`Stylist::evaluate_media`), the key sets of each list of index entries
+(`PreparedCache`), the custom-property maps that declarations make
+(`CustomMemo`, weak references). The ancestor filter takes the ancestors only
+when an element below them is matched. The flag of hidden contents is computed
+again only if it was set.
+
+**Hash maps.** The tables that the cascade reads per element (rule buckets, index
+keys, custom properties, node sets, the sharing cache) use the hasher of
+`crates/style/src/hash.rs` in place of SipHash, which was a third of the
+instructions of a restyle. Its keys are random per process, and class names reach
+it only through these keys.
+
+Tests: `restyle_scope_tests.rs` (the numbers of restyled elements for each kind of
+change, `passes_same_longhands` against `inherit_from`), `targeted_tests.rs`
+(containers that appear, go and change, fonts, sizes of a later layout, instances in
+containers), the oracle `restyle_oracle_inherit.rs`; the check now also
+compares the marks of the readers of custom properties and containers (in documents
+without animation records). It accepts a difference in the style without the effects
+of scripts (`ComputedStyle::unscripted`): only a style change event computes the values of
+CSS animations in it, and the full restyle of the check is none. Numbers:
+docs/performance.md, "M30 step 8b".

@@ -122,10 +122,15 @@ pub struct DependencyView<'s, 'a> {
     pub anchor: Option<(StateReach, &'s [BucketKey<'a>])>,
     /// E has one of these keys; empty means any element.
     pub element_keys: &'s [BucketKey<'a>],
+    /// For [`StateReach::FOLLOWING_SIBLING_DESCENDANTS`]: only the
+    /// descendants of the following siblings that have one of these keys
+    /// count; empty means any sibling. In `.a + .b .c` the sibling has the
+    /// class `b`. Empty for the other reaches.
+    pub sibling_keys: &'s [BucketKey<'a>],
 }
 
-/// Keys shared by the occurrences of one compound.
-type Keys<'a> = SmallVec<[BucketKey<'a>; 2]>;
+/// The keys of a compound: an element that matches it has one of them.
+pub(super) type Keys<'a> = SmallVec<[BucketKey<'a>; 2]>;
 
 /// An occurrence: the dependency, its reach (relative to the subject of the
 /// components it was found in), the keys of E and the anchor (kind and
@@ -135,7 +140,28 @@ struct Occurrence<'a> {
     key: DependencyKey<'a>,
     reach: StateReach,
     keys: Keys<'a>,
+    /// See [`DependencyView::sibling_keys`].
+    sibling: Keys<'a>,
     anchor: Option<(StateReach, Keys<'a>)>,
+}
+
+/// The position of a compound: its reach (from its element to the subject)
+/// and the keys of the following sibling on the way
+/// ([`DependencyView::sibling_keys`]).
+#[derive(Clone, Debug)]
+struct Place<'a> {
+    reach: StateReach,
+    sibling: Keys<'a>,
+}
+
+impl Place<'_> {
+    /// `reach` with any sibling on the way.
+    fn of(reach: StateReach) -> Self {
+        Place {
+            reach,
+            sibling: no_keys(),
+        }
+    }
 }
 
 /// The reaches that combinator positions give (the first five flags).
@@ -188,7 +214,7 @@ impl Selector {
                 found.extend(
                     outer
                         .into_iter()
-                        .map(|o| compose(o, StateReach::DESCENDANTS)),
+                        .map(|o| compose(o, &Place::of(StateReach::DESCENDANTS))),
                 );
             }
             Some(ShadowPseudo::Part { after, .. }) => {
@@ -199,7 +225,7 @@ impl Selector {
                 found.extend(
                     outer
                         .into_iter()
-                        .map(|o| compose(o, StateReach::DESCENDANTS)),
+                        .map(|o| compose(o, &Place::of(StateReach::DESCENDANTS))),
                 );
             }
         }
@@ -227,6 +253,11 @@ impl Selector {
                         .as_ref()
                         .map(|(kind, keys)| (*kind, &keys[..])),
                     element_keys: &occurrence.keys,
+                    sibling_keys: if flag == StateReach::FOLLOWING_SIBLING_DESCENDANTS {
+                        &occurrence.sibling
+                    } else {
+                        &[]
+                    },
                 });
             }
         }
@@ -291,11 +322,24 @@ fn then(first: StateReach, second: StateReach) -> StateReach {
     out
 }
 
-/// `occurrence` followed by the reach `second`: an anchored occurrence
+/// `occurrence` followed by the position `second`: an anchored occurrence
 /// keeps its anchor and composes the reach after it.
-fn compose(occurrence: Occurrence<'_>, second: StateReach) -> Occurrence<'_> {
+fn compose<'a>(occurrence: Occurrence<'a>, second: &Place<'a>) -> Occurrence<'a> {
+    let sibling = if occurrence.reach == StateReach::FOLLOWING_SIBLING_DESCENDANTS {
+        // The step down is in the first part, after its sibling.
+        occurrence.sibling
+    } else if occurrence
+        .reach
+        .intersects(StateReach::FOLLOWING_SIBLINGS | StateReach::FOLLOWING_SIBLING_DESCENDANTS)
+    {
+        no_keys()
+    } else {
+        // Only a first part that stays at the element leads to siblings.
+        second.sibling.clone()
+    };
     Occurrence {
-        reach: then(occurrence.reach, second),
+        reach: then(occurrence.reach, second.reach),
+        sibling,
         ..occurrence
     }
 }
@@ -306,7 +350,7 @@ fn compose(occurrence: Occurrence<'_>, second: StateReach) -> Occurrence<'_> {
 /// arguments all have subject keys ([`Selector::invalidation_key`]), those
 /// keys; else the name of the first attribute selector (ADR 0042, the
 /// amendment of M20 step 7b).
-fn compound_keys(compound: &[Component]) -> Keys<'_> {
+pub(super) fn compound_keys(compound: &[Component]) -> Keys<'_> {
     let mut class = None;
     let mut local_name = None;
     for component in compound {
@@ -345,8 +389,13 @@ fn compound_keys(compound: &[Component]) -> Keys<'_> {
 fn occurrences<'a>(components: &'a [Component], out: &mut Vec<Occurrence<'a>>) {
     let (mut compound, mut rest) = split_compound(components);
     let mut combinators: Vec<Combinator> = Vec::new();
+    let mut sibling = no_keys();
     loop {
-        let here = position(&combinators);
+        let here = Place {
+            reach: position(&combinators),
+            sibling: sibling.clone(),
+        };
+        let here = &here;
         let keys: Keys<'a> = compound_keys(compound);
         plain(out, DependencyKey::Presence, here, keys.clone());
         // An element inserted or removed between this compound's element
@@ -375,6 +424,13 @@ fn occurrences<'a>(components: &'a [Component], out: &mut Vec<Occurrence<'a>>) {
         }
         match rest.split_first() {
             Some((Component::Combinator(c), after)) => {
+                if is_down(*c) {
+                    sibling = no_keys();
+                } else if combinators.last().is_some_and(|&c| is_down(c)) {
+                    // This compound matches the last sibling before the step
+                    // down.
+                    sibling = keys;
+                }
                 combinators.push(*c);
                 (compound, rest) = split_compound(after);
             }
@@ -392,13 +448,14 @@ fn no_keys<'a>() -> Keys<'a> {
 fn plain<'a>(
     out: &mut Vec<Occurrence<'a>>,
     key: DependencyKey<'a>,
-    reach: StateReach,
+    place: &Place<'a>,
     keys: Keys<'a>,
 ) {
     out.push(Occurrence {
         key,
-        reach,
+        reach: place.reach,
         keys,
+        sibling: place.sibling.clone(),
         anchor: None,
     });
 }
@@ -412,13 +469,16 @@ fn attribute_key(name: &'static str) -> DependencyKey<'static> {
 /// whose element has `keys`.
 fn pseudo_class<'a>(
     pc: &'a PseudoClass,
-    here: StateReach,
+    here: &Place<'a>,
     keys: &Keys<'a>,
     out: &mut Vec<Occurrence<'a>>,
 ) {
     // The nearest `lang` or `dir` of an ancestor-or-self decides: E is the
     // element or one of its ancestors.
-    let inherited = then(StateReach::SELF | StateReach::DESCENDANTS, here);
+    let inherited = Place {
+        reach: then(StateReach::SELF | StateReach::DESCENDANTS, here.reach),
+        sibling: here.sibling.clone(),
+    };
     match pc {
         // A change of the custom states restyles the document, as a change of
         // `:defined` does.
@@ -434,8 +494,8 @@ fn pseudo_class<'a>(
         PseudoClass::Link | PseudoClass::Visited | PseudoClass::AnyLink => {
             plain(out, attribute_key("href"), here, keys.clone());
         }
-        PseudoClass::Lang(_) => plain(out, attribute_key("lang"), inherited, no_keys()),
-        PseudoClass::Dir(_) => plain(out, attribute_key("dir"), inherited, no_keys()),
+        PseudoClass::Lang(_) => plain(out, attribute_key("lang"), &inherited, no_keys()),
+        PseudoClass::Dir(_) => plain(out, attribute_key("dir"), &inherited, no_keys()),
         PseudoClass::Empty => plain(out, DependencyKey::Empty, here, keys.clone()),
         PseudoClass::FirstChild
         | PseudoClass::LastChild
@@ -458,6 +518,7 @@ fn pseudo_class<'a>(
                     key: o.key,
                     reach: StateReach::EVERYTHING,
                     keys: o.keys,
+                    sibling: no_keys(),
                     anchor: None,
                 }));
             }
@@ -474,7 +535,7 @@ fn pseudo_class<'a>(
             occurrences(&selector.components, &mut inner);
             for o in inner {
                 let reach = if o.reach == StateReach::SELF && o.anchor.is_none() {
-                    then(StateReach::SELF | StateReach::DESCENDANTS, here)
+                    inherited.reach
                 } else {
                     StateReach::EVERYTHING
                 };
@@ -482,6 +543,7 @@ fn pseudo_class<'a>(
                     key: o.key,
                     reach,
                     keys: o.keys,
+                    sibling: here.sibling.clone(),
                     anchor: None,
                 });
             }
@@ -506,7 +568,7 @@ fn pseudo_class<'a>(
 /// compound's keys apply too.
 fn argument<'a>(
     selector: &'a Selector,
-    here: StateReach,
+    here: &Place<'a>,
     keys: &Keys<'a>,
     out: &mut Vec<Occurrence<'a>>,
 ) {
@@ -534,7 +596,7 @@ fn argument<'a>(
 fn has<'a>(
     leading: Combinator,
     components: &'a [Component],
-    here: StateReach,
+    here: &Place<'a>,
     keys: &Keys<'a>,
     out: &mut Vec<Occurrence<'a>>,
 ) {
@@ -551,8 +613,9 @@ fn has<'a>(
     if adjacent {
         out.push(Occurrence {
             key: DependencyKey::Presence,
-            reach: here,
+            reach: here.reach,
             keys: no_keys(),
+            sibling: here.sibling.clone(),
             anchor: Some((
                 if is_down(leading) {
                     StateReach::HAS_ANCESTORS
@@ -579,8 +642,9 @@ fn has<'a>(
             if o.reach == StateReach::SELF && o.anchor.is_none() {
                 out.push(Occurrence {
                     key: o.key,
-                    reach: here,
+                    reach: here.reach,
                     keys: o.keys,
+                    sibling: here.sibling.clone(),
                     anchor: Some((kind, keys.clone())),
                 });
             } else {
@@ -588,6 +652,7 @@ fn has<'a>(
                     key: o.key,
                     reach: StateReach::EVERYTHING,
                     keys: o.keys,
+                    sibling: no_keys(),
                     anchor: None,
                 });
             }
@@ -707,6 +772,47 @@ mod tests {
         );
         assert_eq!(deps("li:hover::before"), one(R::SELF, &["li"], "li"));
         assert_eq!(deps(".a:focus .b"), vec![]);
+    }
+
+    /// The sibling keys of the dependencies of `css` on `:hover`.
+    fn sibling_keys(css: &str) -> Vec<(R, Vec<String>)> {
+        let list = SelectorList::parse_str(css).expect("valid selector");
+        let mut out = Vec::new();
+        list.selectors()[0].for_each_dependency(|d| {
+            if d.key == DependencyKey::State(ElementState::HOVER) {
+                out.push((d.reach, d.sibling_keys.iter().map(key).collect()));
+            }
+        });
+        out
+    }
+
+    #[test]
+    fn keys_of_the_sibling_on_the_way() {
+        let below = R::FOLLOWING_SIBLING_DESCENDANTS;
+        for (css, keys) in [
+            (".a:hover + .b .c", vec![".b"]),
+            (".a:hover ~ .b > :first-child", vec![".b"]),
+            // The last sibling before the step down.
+            (".a:hover + .x + label > .b > .c", vec!["label"]),
+            (".a:hover + .x > .y + .z", vec![".x"]),
+            (".a:hover + :not(.b) .c", vec![]),
+            (".a:hover + :is(.b, #d) .c", vec![".b", "#d"]),
+            // Inside arguments.
+            (":is(.a:hover + .b .d) .c", vec![".b"]),
+            (".x:is(.a:hover) + .b .c", vec![".b"]),
+            // The sibling also matches the compound outside the argument: no
+            // key is known here.
+            (".x:is(.a:hover + .b) .c", vec![]),
+            (".a:hover + slot::slotted(p)", vec![]),
+            (".a:hover + .b slot::slotted(p)", vec![".b"]),
+        ] {
+            let keys: Vec<String> = keys.into_iter().map(str::to_owned).collect();
+            assert_eq!(sibling_keys(css), vec![(below, keys)], "{css}");
+        }
+        assert_eq!(
+            sibling_keys(":host-context(:hover) + .b .c"),
+            vec![(R::DESCENDANTS, vec![]), (below, vec![".b".to_owned()])]
+        );
     }
 
     #[test]

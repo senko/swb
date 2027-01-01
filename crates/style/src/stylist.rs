@@ -3,17 +3,18 @@
 //!
 //! Each selector of a style rule becomes one [`Rule`]. Rules are put in
 //! buckets by the key of their rightmost compound selector
-//! ([`swb_css::Selector::bucket_key`]): ID, class, local name, or
-//! universal. A class rule goes under the first class of its subject; once
-//! that class holds 16 rules ([`SMALL_BUCKET`]), under the rarest class of
-//! the subject so far (`RuleMap::rarest_class`, M25 step 4, ADR 0067), because
-//! an element that matches has all the classes. To find the rules that can
-//! match an element, the cascade looks up the element's ID, classes and local
-//! name, plus the universal bucket. Rules for `::before`, `::after`, `::marker`
-//! and `::placeholder` have their own maps; rules for other pseudo-elements
-//! are dropped. The
-//! pseudo-elements of `details` get their styles in `style_details_pseudos`
-//! (in the cascade), without rules.
+//! ([`swb_css::Selector::lookup_keys`]): ID, class, local name, attribute
+//! name, or universal. A rule whose subject is `:is()` or `:where()` of such
+//! compounds is in the bucket of each argument. A class rule goes under the
+//! first class of its subject; once that class holds 16 rules
+//! ([`SMALL_BUCKET`]), under the rarest class of the subject so far
+//! (`RuleMap::rarest_class`, M25 step 4, ADR 0067), because an element that
+//! matches has all the classes. To find the rules that can match an element,
+//! the cascade looks up the element's ID, classes, local name and attribute
+//! names, plus the universal bucket. Rules for `::before`, `::after`,
+//! `::marker` and `::placeholder` have their own maps; rules for other
+//! pseudo-elements are dropped. The pseudo-elements of `details` get their
+//! styles in `style_details_pseudos` (in the cascade), without rules.
 //!
 //! `@media` conditions are evaluated when styles are computed (the
 //! environment can change); `@supports` conditions are evaluated when a
@@ -40,7 +41,6 @@
 //! `::slotted()` rules: they match nothing there.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError};
 
 use log::{debug, trace, warn};
@@ -57,9 +57,11 @@ use crate::animation::KeyframeSet;
 use crate::bloom::{AncestorFilter, MAX_ANCESTOR_HASHES, ancestor_hashes};
 use crate::container::Containers;
 use crate::cssom::sheet::{Hold, RuleKind, RuleRef, StyleSheet};
+use crate::custom::CustomMemo;
 use crate::element::DomElement;
 use crate::font_face::FontFace;
-use crate::invalidation::InvalidationIndex;
+use crate::hash::HashMap;
+use crate::invalidation::{InvalidationIndex, attribute_names};
 use crate::layers::{LayerTree, UNLAYERED};
 use crate::parse::ParserContext;
 use crate::properties::{DeclarationBlock, is_supported};
@@ -173,12 +175,38 @@ struct RuleMap {
     classes: HashMap<Box<str>, Vec<u32>>,
     html_names: HashMap<Box<str>, Vec<u32>>,
     other_names: HashMap<Box<str>, Vec<u32>>,
+    /// By attribute name: in lowercase for HTML elements, as written for
+    /// others (as the matcher reads it).
+    html_attributes: HashMap<Box<str>, Vec<u32>>,
+    other_attributes: HashMap<Box<str>, Vec<u32>>,
     universal: Vec<u32>,
     len: usize,
+    /// True if a rule is under several keys: the candidates can hold it more
+    /// than once.
+    several_keys: bool,
 }
 
 impl RuleMap {
-    fn insert(&mut self, key: BucketKey<'_>, index: u32, quirks: bool) {
+    /// Adds the rule `index` with the subject `selector`: under each of its
+    /// keys, or under the universal rules if it has none.
+    fn insert(&mut self, selector: &Selector, index: u32, quirks: bool) {
+        self.len += 1;
+        match &selector.lookup_keys()[..] {
+            [] => self.universal.push(index),
+            [BucketKey::Class(first)] => {
+                let class = self.rarest_class(first, selector.subject_classes(), quirks);
+                self.insert_key(BucketKey::Class(class), index, quirks);
+            }
+            keys => {
+                self.several_keys |= keys.len() > 1;
+                for &key in keys {
+                    self.insert_key(key, index, quirks);
+                }
+            }
+        }
+    }
+
+    fn insert_key(&mut self, key: BucketKey<'_>, index: u32, quirks: bool) {
         let fold = |s: &str| -> Box<str> {
             if quirks {
                 s.to_ascii_lowercase().into_boxed_str()
@@ -196,11 +224,18 @@ impl RuleMap {
                     .push(index);
                 self.other_names.entry(name.into()).or_default().push(index);
             }
-            // `bucket_key` gives no attribute keys; if one came, the rule
-            // would still be found among the universal rules.
-            BucketKey::Attribute { .. } | BucketKey::Universal => self.universal.push(index),
+            BucketKey::Attribute { name, lower_name } => {
+                self.html_attributes
+                    .entry(lower_name.into())
+                    .or_default()
+                    .push(index);
+                self.other_attributes
+                    .entry(name.into())
+                    .or_default()
+                    .push(index);
+            }
+            BucketKey::Universal => self.universal.push(index),
         }
-        self.len += 1;
     }
 
     /// The class of a selector's subject with the fewest rules so far, or
@@ -246,7 +281,7 @@ impl RuleMap {
             out.extend(found.into_iter().flatten());
         }
         if !self.classes.is_empty() {
-            let mut seen: Vec<&str> = Vec::new();
+            let mut seen: SmallVec<[&str; 8]> = SmallVec::new();
             for class in data.classes() {
                 if seen.contains(&class) {
                     continue;
@@ -260,12 +295,17 @@ impl RuleMap {
                 out.extend(found.into_iter().flatten());
             }
         }
-        let names = if data.is_html() {
-            &self.html_names
+        let (names, attributes) = if data.is_html() {
+            (&self.html_names, &self.html_attributes)
         } else {
-            &self.other_names
+            (&self.other_names, &self.other_attributes)
         };
         out.extend(names.get(&**data.local_name()).into_iter().flatten());
+        if !attributes.is_empty() {
+            for name in attribute_names(data) {
+                out.extend(attributes.get(name).into_iter().flatten());
+            }
+        }
         out.extend(&self.universal);
     }
 }
@@ -389,6 +429,10 @@ pub struct Stylist {
     /// Chains of media query lists (nested `@media`); each rule refers to
     /// one chain.
     media_chains: Vec<Vec<u32>>,
+    /// The last result of [`Stylist::evaluate_media`].
+    media_cache: Mutex<Option<(MediaEnvironment, Arc<[bool]>)>>,
+    /// See [`CustomMemo`].
+    custom_memo: Arc<Mutex<CustomMemo>>,
     /// Chains of `@container` conditions (nested `@container`); each rule
     /// inside `@container` refers to one chain (ADR 0038).
     container_chains: Vec<Arc<[Arc<ContainerCondition>]>>,
@@ -431,9 +475,52 @@ pub struct Stylist {
     /// The dependencies of the selectors on the element states and the
     /// DOM (ADR 0041, ADR 0042), built at the first targeted restyle.
     invalidation_index: OnceLock<InvalidationIndex>,
+    /// The index of the stylist that this one replaces, until the index is
+    /// built ([`Stylist::keep_index`]).
+    kept_index: Mutex<Option<KeptIndex>>,
     /// The `@keyframes` rules in document order (ADR 0044, M13 feature
     /// 3a), with their keyframe sets once built.
     keyframes: Keyframes,
+}
+
+/// The invalidation index of a stylist that was replaced, with the selectors
+/// that it holds: most replacements add a sheet, and the next index then
+/// needs the dependencies of the new selectors only.
+#[derive(Debug)]
+pub struct KeptIndex {
+    index: InvalidationIndex,
+    /// The selectors of the index: while they live, no other selector has
+    /// their identity.
+    selectors: Vec<Selector>,
+    quirks: bool,
+}
+
+impl KeptIndex {
+    /// The index of `selectors`, and how many of them were new: the kept one
+    /// with the selectors that it does not have, or a new one if a selector of
+    /// the kept one is gone or at another place.
+    fn extended<'a, I>(self, selectors: impl Fn() -> I, quirks: bool) -> (InvalidationIndex, usize)
+    where
+        I: Iterator<Item = &'a Selector>,
+    {
+        // Both lists are in the order of the sheets: where they differ, the new
+        // one has more, or the kept index does not serve.
+        let mut held = self.selectors.iter().map(Selector::identity).peekable();
+        let mut new = Vec::new();
+        for selector in selectors() {
+            if held.next_if_eq(&selector.identity()).is_none() {
+                new.push(selector);
+            }
+        }
+        if held.peek().is_some() || quirks != self.quirks {
+            let index = InvalidationIndex::new(selectors(), quirks);
+            return (index, selectors().count());
+        }
+        let count = new.len();
+        let mut index = self.index;
+        index.extend(new.into_iter(), quirks);
+        (index, count)
+    }
 }
 
 /// The `@keyframes` rules of a stylist and their resolved sets.
@@ -541,6 +628,8 @@ impl Stylist {
             no_rules: RuleMap::default(),
             media_lists: Vec::new(),
             media_chains: Vec::new(),
+            media_cache: Mutex::new(None),
+            custom_memo: Arc::default(),
             container_chains: Vec::new(),
             container_units: false,
             pseudo_transitions: false,
@@ -557,10 +646,11 @@ impl Stylist {
             scoped: true,
             shadow_maps: None,
             scopes: Vec::new(),
-            scope_of_root: HashMap::new(),
+            scope_of_root: HashMap::default(),
             scoped_targets: 0,
             scope_holds: Vec::new(),
             invalidation_index: OnceLock::new(),
+            kept_index: Mutex::new(None),
             keyframes: Keyframes::default(),
         }
     }
@@ -664,24 +754,61 @@ impl Stylist {
 
     /// The dependencies of all selectors (of the scoped stylists too) on
     /// the element states and the DOM (ADR 0041, ADR 0042), built at the
-    /// first call.
+    /// first call: from the index of the replaced stylist if this one only has
+    /// more rules ([`Stylist::keep_index`]).
     pub(crate) fn invalidation_index(&self) -> &InvalidationIndex {
         self.invalidation_index.get_or_init(|| {
-            let selectors = self
-                .rules
-                .iter()
-                .chain(self.scopes.iter().flat_map(|s| s.rules.iter()))
-                .map(|r| &r.selector);
             let started = std::time::Instant::now();
-            let index = InvalidationIndex::new(selectors, self.quirks);
+            let kept = self
+                .kept_index
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            let (index, new) = match kept {
+                Some(kept) => kept.extended(|| self.selectors(), self.quirks),
+                None => (
+                    InvalidationIndex::new(self.selectors(), self.quirks),
+                    self.rules.len(),
+                ),
+            };
             log::debug!(
-                "style: invalidation index of {} rules in {:?} ({} entries)",
+                "style: invalidation index of {} rules, {new} of them new, in {:?} ({} entries)",
                 self.rules.len(),
                 started.elapsed(),
                 index.len()
             );
             index
         })
+    }
+
+    /// The selectors of all rules, of the scoped stylists too.
+    fn selectors(&self) -> impl Iterator<Item = &Selector> {
+        self.rules
+            .iter()
+            .chain(self.scopes.iter().flat_map(|s| s.rules.iter()))
+            .map(|r| &r.selector)
+    }
+
+    /// What a stylist that replaces this one can use of its invalidation
+    /// index; `None` if the index was never built.
+    pub fn into_kept_index(mut self) -> Option<KeptIndex> {
+        let Some(index) = self.invalidation_index.take() else {
+            let kept = self.kept_index.get_mut();
+            return kept.unwrap_or_else(PoisonError::into_inner).take();
+        };
+        Some(KeptIndex {
+            index,
+            selectors: self.selectors().cloned().collect(),
+            quirks: self.quirks,
+        })
+    }
+
+    /// Gives the stylist the index of the one that it replaces.
+    pub fn keep_index(&mut self, kept: Option<KeptIndex>) {
+        *self
+            .kept_index
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner) = kept;
     }
 
     /// True in quirks mode.
@@ -982,7 +1109,7 @@ impl Stylist {
     ) -> Option<Arc<KeyframeSet>> {
         let k = &self.keyframes;
         let by_name = k.by_name.get_or_init(|| {
-            let mut map: HashMap<Arc<str>, Vec<usize>> = HashMap::new();
+            let mut map: HashMap<Arc<str>, Vec<usize>> = HashMap::default();
             for (i, entry) in k.rules.iter().enumerate() {
                 map.entry(Arc::from(entry.rule.name.as_str()))
                     .or_default()
@@ -1200,15 +1327,7 @@ impl Stylist {
             let quirks = self.quirks;
             for &set in &sets {
                 let map = self.map_mut(set, target);
-                let key = match selector.bucket_key() {
-                    BucketKey::Class(first) => BucketKey::Class(map.rarest_class(
-                        first,
-                        selector.subject_classes(),
-                        quirks,
-                    )),
-                    key => key,
-                };
-                map.insert(key, index, quirks);
+                map.insert(selector, index, quirks);
             }
             self.state_dependencies |= selector.state_dependencies();
             self.container_units |= block.uses_container_units;
@@ -1341,7 +1460,7 @@ impl Stylist {
         }
         // In quirks mode, two classes that differ only in case look up the
         // same bucket.
-        if self.quirks {
+        if self.quirks || map.several_keys {
             let mut found = out.split_off(start);
             found.sort_unstable();
             found.dedup();
@@ -1350,13 +1469,31 @@ impl Stylist {
     }
 
     /// Evaluates the media conditions for an environment. The result is
-    /// indexed by media chain.
-    pub(crate) fn evaluate_media(&self, env: &MediaEnvironment) -> Vec<bool> {
+    /// indexed by media chain. Every restyle asks for it: the last one stays.
+    pub(crate) fn evaluate_media(&self, env: &MediaEnvironment) -> Arc<[bool]> {
+        let mut cache = self
+            .media_cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some((cached, media)) = cache.as_ref()
+            && cached == env
+            && media.len() == self.media_chains.len()
+        {
+            return Arc::clone(media);
+        }
         let lists: Vec<bool> = self.media_lists.iter().map(|m| m.matches(env)).collect();
-        self.media_chains
+        let media: Arc<[bool]> = self
+            .media_chains
             .iter()
             .map(|chain| chain.iter().all(|&i| lists[i as usize]))
-            .collect()
+            .collect();
+        *cache = Some((env.clone(), Arc::clone(&media)));
+        media
+    }
+
+    /// The memo of the custom-property maps that the declarations make.
+    pub(crate) fn custom_memo(&self) -> Arc<Mutex<CustomMemo>> {
+        Arc::clone(&self.custom_memo)
     }
 
     /// The rank of each layer node for the evaluated `@media` conditions
@@ -1455,8 +1592,8 @@ impl Stylist {
             }
         }
         out.sort_unstable_by_key(|&i| self.rules[i as usize].cascade_key(layer_ranks));
-        // In quirks mode, two classes that differ only in case look up the
-        // same bucket.
+        // A rule can be under several keys of the element; in quirks mode, two
+        // classes that differ only in case look up the same bucket.
         out.dedup();
     }
 }
@@ -1482,6 +1619,65 @@ mod tests {
             assert_eq!(largest, Some(SMALL_BUCKET));
             assert_eq!(classes.values().map(Vec::len).sum::<usize>(), 1000);
         }
+    }
+
+    /// The index of a stylist that replaces another one is the index that it
+    /// would build: with one more sheet at each place, and with one gone.
+    #[test]
+    fn a_kept_index_is_the_same_index() {
+        let base = Url::parse("https://example.com/").expect("url");
+        let sheets = [
+            ".a .b { top: 0 } .a:hover > i { top: 0 } :is(.a, .c) + p b { top: 0 }",
+            ".b:has(.c) { top: 0 } .a .b { top: 1px } [data-x] ~ .b { top: 0 }",
+            "#x:focus .b, .a + .b:hover { top: 0 }",
+        ]
+        .map(parse_stylesheet);
+        let make = |picked: &[usize]| {
+            let mut stylist = Stylist::new(swb_dom::QuirksMode::NoQuirks);
+            for &i in picked {
+                stylist.add_author_sheet(&sheets[i], &base);
+            }
+            stylist
+        };
+        let orders: [(&[usize], &[usize]); 7] = [
+            (&[0, 1], &[0, 1, 2]),
+            (&[0, 2], &[0, 1, 2]),
+            (&[1, 2], &[0, 1, 2]),
+            (&[], &[0]),
+            (&[0, 1, 2], &[0, 2]),
+            (&[0, 1], &[1, 0]),
+            (&[0, 1], &[0, 1, 0]),
+        ];
+        for (old, new) in orders {
+            let old_stylist = make(old);
+            old_stylist.invalidation_index();
+            let mut kept = make(new);
+            kept.keep_index(old_stylist.into_kept_index());
+            let fresh = make(new);
+            assert_eq!(
+                kept.invalidation_index().describe(),
+                fresh.invalidation_index().describe(),
+                "{old:?} -> {new:?}"
+            );
+        }
+    }
+
+    /// A stylist that never needed its index passes on the one before it.
+    #[test]
+    fn a_kept_index_outlives_a_stylist_that_did_not_use_it() {
+        let base = Url::parse("https://example.com/").expect("url");
+        let sheet = parse_stylesheet(".a .b { top: 0 }");
+        let make = || {
+            let mut stylist = Stylist::new(swb_dom::QuirksMode::NoQuirks);
+            stylist.add_author_sheet(&sheet, &base);
+            stylist
+        };
+        assert!(make().into_kept_index().is_none());
+        let first = make();
+        first.invalidation_index();
+        let mut second = make();
+        second.keep_index(first.into_kept_index());
+        assert!(second.into_kept_index().is_some());
     }
 
     /// One rule for each selector of each nested rule and one for the declarations after them.
@@ -1625,8 +1821,8 @@ mod tests {
             viewport_width: 1000.0,
             ..MediaEnvironment::default()
         };
-        assert_eq!(stylist.evaluate_media(&narrow), vec![false, false]);
-        assert_eq!(stylist.evaluate_media(&medium), vec![true, true]);
-        assert_eq!(stylist.evaluate_media(&wide), vec![true, false]);
+        assert_eq!(*stylist.evaluate_media(&narrow), [false, false]);
+        assert_eq!(*stylist.evaluate_media(&medium), [true, true]);
+        assert_eq!(*stylist.evaluate_media(&wide), [true, false]);
     }
 }

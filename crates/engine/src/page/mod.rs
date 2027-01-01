@@ -192,6 +192,9 @@ pub struct FlushCounters {
     /// The paths of the restyles after DOM changes (ADR 0042; the state
     /// changes since the styles are part of them).
     pub dom_restyles: RestylePaths,
+    /// The paths of the restyles for new sizes of query containers (ADR
+    /// 0038 section 4): those of `container_passes`.
+    pub container_restyles: RestylePaths,
 }
 
 /// The restyles after a change of the element states (ADR 0041) or of the
@@ -213,8 +216,6 @@ pub struct RestylePaths {
     pub everything: u32,
     /// Full restyles: the root's font size changed.
     pub root_font_size: u32,
-    /// Full restyles: query containers.
-    pub containers: u32,
     /// Full restyles: counters.
     pub counters: u32,
     /// Full restyles: too many DOM changes, or a marking larger than a full
@@ -233,7 +234,6 @@ impl RestylePaths {
             R::OtherStates => &mut self.other_states,
             R::Everything => &mut self.everything,
             R::RootFontSize => &mut self.root_font_size,
-            R::Containers => &mut self.containers,
             R::Counters => &mut self.counters,
             R::TooLarge => &mut self.too_large,
             R::Structure => &mut self.structure,
@@ -269,7 +269,6 @@ impl RestylePaths {
             other_states: f(self.other_states, other.other_states),
             everything: f(self.everything, other.everything),
             root_font_size: f(self.root_font_size, other.root_font_size),
-            containers: f(self.containers, other.containers),
             counters: f(self.counters, other.counters),
             too_large: f(self.too_large, other.too_large),
             structure: f(self.structure, other.structure),

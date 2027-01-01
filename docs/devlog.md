@@ -4,6 +4,31 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-01: M30 step 8b: cheaper restyles
+
+- A query container that changes restyles its readers, not the document. A changed style restyles only
+  the children that take something from it, and other custom properties pass through elements that do
+  not read them. Rules with `:is()` or an attribute as subject are found by key, and the invalidation
+  index stays when style sheets come (ADR 0041 and 0042, amendments).
+- Style time of a load (fast core): YouTube 851 to 376 ms, GitHub 280 to 110 ms, Ars Technica 54 to
+  35 ms, BBC 48 to 37 ms. In the wheel trace on slow cores: YouTube 2,765 to 968 ms, GitHub 903 to
+  371 ms. The snapshots are byte equal. The frame rate of YouTube did not clearly change: its scripts
+  decide it.
+- The new oracle for containers and inheritance found older defects in the copies of `use` and in the
+  number of a `details` list item; both are repaired. Of the two failures of the restyle check known
+  from step 7, one was a container log with old sizes, the other a comparison that was too strict.
+- The review compared about 50 pages with a forced full restyle, the base and Chromium: no stale
+  style. Its findings: a style without the effects of scripts could keep old custom properties (no
+  page showed it), and a cache counted only part of its size.
+- The whole hostile set after step 3: ten cases passed a time limit on the busy machine. Nine do the
+  same with the code before steps 2, 3 and 7. `streams-transform-enqueues-without-end` is really slower since
+  step 3 (2.9 to 5.2 s): browser functions in a loop. Profiles of three loads then showed the cost of
+  entering any native function: step 3b.
+- Two tests that depended on the speed of the machine are repaired: `websocket_probe` `closing` (the fake
+  server sends its message and its close frame in one write) and `hostile_nested_roots_with_different_keys`.
+- `gpu_process_flag` failed once in the full check: when the child process ends before the browser writes
+  to it, the error message does not name the cause (code of M23). The repair comes with the next commit.
+
 ## 2027-01-01: M30 step 3: cheaper calls
 
 - A call of a script function has a short path in the interpreter loop: its frame record is written in

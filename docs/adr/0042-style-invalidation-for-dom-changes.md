@@ -1,6 +1,6 @@
 # ADR 0042: Style invalidation for DOM changes
 
-- Status: accepted (2026-11-17). Amended by M20 step 7b (section "Amendment", 2026-12-15).
+- Status: accepted (2026-11-17). Amended by M20 step 7b (2026-12-15) and M30 step 8b (2027-01-01), see the sections at the end.
 - Date: 2026-11-17
 
 ## Context
@@ -820,3 +820,39 @@ check mode; the second fails without the fix of section 3 above) and
 `attribute_only_compounds` (`damage_oracle.rs`); `dom_tests.rs`
 `removed_keys_hold_changes_and_moves_after_the_removal` (classes, IDs and
 attributes, in one drain and in two).
+
+## Amendment (M30 step 8b, 2027-01-01): sibling keys, and an index that stays
+
+**Keys of the sibling on the way.** For `.a + .b .c`, a change at `.a` marked the
+`.c` elements below every following sibling. A dependency now also names the keys
+of the last sibling before the step down (`DependencyView::sibling_keys`, here
+`.b`), and the planner makes roots only of the siblings that have one of them
+(`Planner::below_siblings`). On the YouTube watch page the rule
+`input:checked + label > .x > :first-child` has no key for the subject and, with the
+insertion of a `script` at the end of `body`, restyled everything below its
+siblings: the load went from 22,100 to 7,924 restyled elements with this and
+the amendment of ADR 0041.
+
+**The index stays when sheets come.** A page that adds sheets while it loads
+built the index again for each (10 ms for 28,000 rules). The stylist that is
+dropped gives its index to the next one (`Stylist::into_kept_index`,
+`keep_index`). Both lists of selectors are in the order of the sheets; if the new
+one is the old one with more selectors between, the index gets these, else it is
+built new. Selectors are compared by identity: a copy of a selector shares its
+components (`Selector::identity`), and the kept index holds them alive.
+
+**The limit of inserted elements** (section 5, item 6) is four times the number
+of styled elements, not half of it: a targeted restyle of an inserted element costs
+what it costs in a full one, and the other elements stay. Below it, the fallback
+was 15 of the restyles of the YouTube load and 100 ms.
+
+**Rule lookup** (ADR 0067). A rule whose subject has no ID, class or type was tried
+on every element. It is now under each key of the arguments of its `:is()` or
+`:where()` if all have one, else under the name of its attribute selector
+(`Selector::lookup_keys`): the keys that the index already used. On GitHub this is 40
+% of the style time of the load.
+
+Tests: `reach.rs` `keys_of_the_sibling_on_the_way`; `restyle_scope_tests.rs`
+`siblings_on_the_way_bound_the_reach`; `stylist.rs` `a_kept_index_is_the_same_index`
+(sheets added at each place, removed, reordered, repeated: equal to a new index);
+`rule_lookup.rs` `arguments_and_attribute_names_find_their_rules`.

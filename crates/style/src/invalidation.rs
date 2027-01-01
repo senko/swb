@@ -12,17 +12,18 @@
 //! changes is in `dom_changes.rs`; the restyle itself is in
 //! `cascade/targeted.rs`.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::collections::hash_map::Entry;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use swb_css::{BucketKey, DependencyKey, ElementState, Selector, StateReach};
 use swb_dom::{Document, ElementData, NodeId};
 
 use crate::element::{CONTROL_STATES, ElementStates};
+use crate::hash::{HashMap, HashSet};
 
 mod keys;
 
-pub(crate) use keys::{AttributeKeys, ElementKeys, Key, KeySet};
+pub(crate) use keys::{AttributeKeys, ElementKeys, Key, KeySet, attribute_names};
 use keys::{ReachMap, fold, lowercase, push_folded};
 
 /// The state flags whose changes the targeted restyle handles: the five
@@ -70,18 +71,22 @@ pub(crate) const DOM_STATES: ElementState = ElementState::DISABLED
 /// One dependency: a reach (one flag), the subject's key, and the `:has()`
 /// anchors (their kind and keys) if the reach starts at them.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Entry {
+struct Dependent {
     reach: StateReach,
     /// The subject key (shared by the entries of one selector).
     subject: Arc<Key>,
     anchor: Option<(StateReach, Box<[Key]>)>,
+    /// The keys of the following sibling whose descendants the reach holds
+    /// ([`swb_css::DependencyView::sibling_keys`]); empty for any sibling and
+    /// for the other reaches.
+    sibling: Box<[Key]>,
 }
 
 /// The dependencies of a stylist's selectors (ADR 0041 section 1, ADR 0042
 /// section 1).
 #[derive(Debug, Default)]
 pub(crate) struct InvalidationIndex {
-    entries: Vec<Entry>,
+    entries: Vec<Dependent>,
     /// By state flag (the flag's bits).
     states: HashMap<u32, ReachMap>,
     /// By class name and ID (folded in quirks mode): the element has (or
@@ -98,32 +103,75 @@ pub(crate) struct InvalidationIndex {
     presence: ReachMap,
     /// True if a presence entry has `:has()` anchors.
     presence_anchors: bool,
+    /// The key sets of the entry lists that restyles looked up.
+    prepared: Mutex<PreparedCache>,
+}
+
+/// The most entry numbers that the lists of a [`PreparedCache`] hold
+/// together. Each list counts as [`LIST_IDS`] more, for its key sets.
+const MAX_CACHED_IDS: usize = 1 << 18;
+const LIST_IDS: usize = 32;
+
+/// The key sets by entry list: a page changes the same kinds of elements again
+/// and again.
+#[derive(Debug, Default)]
+struct PreparedCache {
+    map: HashMap<Box<[u32]>, Arc<Prepared>>,
+    /// The size of all lists, in entry numbers.
+    ids: usize,
 }
 
 impl InvalidationIndex {
     /// Builds the index of `selectors`.
     pub(crate) fn new<'a>(selectors: impl Iterator<Item = &'a Selector>, quirks: bool) -> Self {
         let mut index = InvalidationIndex::default();
+        index.extend(selectors, quirks);
+        index
+    }
+
+    /// Adds the dependencies of `selectors`.
+    pub(crate) fn extend<'a>(
+        &mut self,
+        selectors: impl Iterator<Item = &'a Selector>,
+        quirks: bool,
+    ) {
+        let index = self;
         for selector in selectors {
             let subject = Arc::new(Key::of(selector.invalidation_key()));
             // The entries without anchors of this selector differ only in
             // their reach: each is looked up once.
             let mut plain: [Option<u32>; 9] = [None; 9];
+            // The keys of the sibling of the last entry that has some.
+            let mut last_sibling: Box<[Key]> = Box::default();
             selector.for_each_dependency(|dependency| {
                 let anchored = dependency.anchor.is_some();
+                let sibling = dependency.sibling_keys;
+                let same_sibling = sibling.len() == last_sibling.len()
+                    && sibling.iter().zip(&last_sibling).all(|(a, b)| b.is(*a));
                 let slot = (!anchored)
                     .then(|| dependency.reach.bits().trailing_zeros() as usize)
                     .filter(|&i| i < plain.len());
+                if dependency.reach == StateReach::FOLLOWING_SIBLING_DESCENDANTS && !same_sibling {
+                    last_sibling = sibling.iter().map(|&k| Key::of(k)).collect();
+                    if let Some(cell) = slot.and_then(|i| plain.get_mut(i)) {
+                        *cell = None;
+                    }
+                }
                 let cached = slot.and_then(|i| plain.get(i).copied().flatten());
                 let id = if let Some(id) = cached {
                     id
                 } else {
-                    let entry = Entry {
+                    let entry = Dependent {
                         reach: dependency.reach,
                         subject: Arc::clone(&subject),
                         anchor: dependency
                             .anchor
                             .map(|(kind, keys)| (kind, keys.iter().map(|&k| Key::of(k)).collect())),
+                        sibling: if sibling.is_empty() {
+                            Box::default()
+                        } else {
+                            last_sibling.clone()
+                        },
                     };
                     let id = u32::try_from(index.entries.len()).unwrap_or(u32::MAX);
                     index.entries.push(entry);
@@ -166,24 +214,137 @@ impl InvalidationIndex {
                 }
             });
         }
-        for map in index
-            .states
-            .values_mut()
-            .chain(index.attributes.values_mut())
-            .chain([&mut index.empty, &mut index.structural, &mut index.presence])
-        {
-            map.finish();
+    }
+
+    /// The key sets of the entries `ids`, from the cache if it has them.
+    fn prepared(&self, ids: &[u32], quirks: bool) -> Arc<Prepared> {
+        let mut cache = self.prepared.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(prepared) = cache.map.get(ids) {
+            return Arc::clone(prepared);
         }
-        for list in index.classes.values_mut().chain(index.ids.values_mut()) {
-            list.sort_unstable();
-            list.dedup();
+        let prepared = Arc::new(self.prepare(ids, quirks));
+        let size = ids.len() + LIST_IDS;
+        if cache.ids + size > MAX_CACHED_IDS {
+            *cache = PreparedCache::default();
         }
-        index
+        if size <= MAX_CACHED_IDS {
+            cache.ids += size;
+            cache.map.insert(ids.into(), Arc::clone(&prepared));
+        }
+        prepared
+    }
+
+    /// The key sets of the entries `ids`.
+    fn prepare(&self, ids: &[u32], quirks: bool) -> Prepared {
+        let mut prepared = Prepared {
+            ids: ids.into(),
+            ..Prepared::default()
+        };
+        // The places in `prepared.siblings` by the siblings' keys.
+        let mut by_sibling: HashMap<&[Key], usize> = HashMap::default();
+        for &id in ids {
+            let Some(entry) = self.entries.get(id as usize) else {
+                continue;
+            };
+            if entry.reach == StateReach::EVERYTHING {
+                prepared.everything = true;
+                return prepared;
+            }
+            let Some(slot) = POSITIONS.iter().position(|&r| r == entry.reach) else {
+                continue;
+            };
+            let subject = &*entry.subject;
+            Arc::make_mut(&mut prepared.subjects).add(subject, quirks);
+            match &entry.anchor {
+                Some((kind, keys)) => {
+                    let Some(k) = ANCHOR_KINDS.iter().position(|r| r == kind) else {
+                        continue;
+                    };
+                    if let Some(used) = prepared.kinds.get_mut(k) {
+                        *used = true;
+                    }
+                    let known = prepared
+                        .anchors
+                        .iter()
+                        .position(|a| a.kind == k && a.position == slot);
+                    let at = known.unwrap_or_else(|| {
+                        prepared.anchors.push(AnchorKeys {
+                            kind: k,
+                            position: slot,
+                            keys: KeySet::default(),
+                            subjects: KeySet::default(),
+                        });
+                        prepared.anchors.len() - 1
+                    });
+                    if let Some(anchors) = prepared.anchors.get_mut(at) {
+                        if keys.is_empty() {
+                            anchors.keys.add(&Key::Any, quirks);
+                        }
+                        for key in keys {
+                            anchors.keys.add(key, quirks);
+                        }
+                        anchors.subjects.add(subject, quirks);
+                    }
+                }
+                None if entry.sibling.is_empty() => {
+                    if let Some(set) = prepared.plain.get_mut(slot) {
+                        Arc::make_mut(set).add(subject, quirks);
+                    }
+                }
+                None => {
+                    let i = *by_sibling.entry(&*entry.sibling).or_insert_with(|| {
+                        let mut keys = KeySet::default();
+                        for key in &entry.sibling {
+                            keys.add(key, quirks);
+                        }
+                        prepared.siblings.push((keys, Arc::default()));
+                        prepared.siblings.len() - 1
+                    });
+                    if let Some((_, subjects)) = prepared.siblings.get_mut(i) {
+                        Arc::make_mut(subjects).add(subject, quirks);
+                    }
+                }
+            }
+        }
+        prepared
     }
 
     /// The number of distinct entries.
     pub(crate) fn len(&self) -> usize {
         self.entries.len()
+    }
+
+    /// What the index holds, for the comparison of two in tests: each
+    /// dependency with its place (the numbers of the entries do not count).
+    #[cfg(test)]
+    pub(crate) fn describe(&self) -> std::collections::BTreeSet<String> {
+        let mut out = std::collections::BTreeSet::new();
+        let mut add = |place: &str, key: &str, entries: &[u32]| {
+            for &entry in entries {
+                let dependent = &self.entries[entry as usize];
+                out.insert(format!("{place} {key}: {dependent:?}"));
+            }
+        };
+        for (place, map) in [("class", &self.classes), ("id", &self.ids)] {
+            for (key, entries) in map {
+                add(place, key, entries);
+            }
+        }
+        let attributes = self.attributes.iter();
+        let attributes = attributes.map(|(name, map)| (format!("attribute {name}"), map));
+        let states = self.states.iter();
+        let states = states.map(|(flag, map)| (format!("state {flag}"), map));
+        let others = [
+            ("empty", &self.empty),
+            ("structural", &self.structural),
+            ("presence", &self.presence),
+        ];
+        let others = others.map(|(place, map)| (place.to_owned(), map));
+        for (place, map) in attributes.chain(states).chain(others) {
+            map.each(|key, entries| add(&place, key, entries));
+        }
+        out.insert(format!("anchors: {}", self.presence_anchors));
+        out
     }
 
     /// The entries of the state flags `flags` for an element with `data`.
@@ -301,12 +462,15 @@ pub(crate) struct Plan {
     /// Elements to restyle.
     pub(crate) marked: HashSet<NodeId>,
     /// Roots whose descendants with one of the keys are restyled.
-    pub(crate) roots: HashMap<NodeId, KeySet>,
+    pub(crate) roots: HashMap<NodeId, Arc<KeySet>>,
     /// The flat ancestors of the marked elements and of the roots: the
     /// walk enters them.
     pub(crate) below: HashSet<NodeId>,
     /// The roots of inserted subtrees (also roots in `roots`).
     pub(crate) inserted: HashSet<NodeId>,
+    /// The query containers whose new sizes give other answers: the elements
+    /// below them that read a container are restyled.
+    pub(crate) containers: HashSet<NodeId>,
     /// A dependency that the analysis does not handle: restyle all.
     pub(crate) everything: bool,
     /// The marking did more work than a full restyle would.
@@ -321,16 +485,26 @@ pub(crate) struct Plan {
 impl Plan {
     /// True if nothing is restyled.
     pub(crate) fn is_empty(&self) -> bool {
-        self.marked.is_empty() && self.roots.is_empty() && !self.everything && !self.too_large
+        self.marked.is_empty()
+            && self.roots.is_empty()
+            && self.containers.is_empty()
+            && !self.everything
+            && !self.too_large
     }
 
-    /// Marks the flat ancestors of the marked elements and of the roots:
-    /// each ancestor once.
+    /// The marked elements and the roots (an element can be both).
+    pub(crate) fn targets(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.marked.iter().chain(self.roots.keys()).copied()
+    }
+
+    /// Marks the flat ancestors of the marked elements, of the roots and of
+    /// the containers: each ancestor once.
     fn mark_ancestors(&mut self, doc: &Document) {
         let starts: Vec<NodeId> = self
             .marked
             .iter()
             .chain(self.roots.keys())
+            .chain(&self.containers)
             .copied()
             .collect();
         for start in starts {
@@ -349,7 +523,7 @@ impl Plan {
 /// hover, active and focus chains.
 fn chain(doc: &Document, node: Option<NodeId>) -> HashSet<NodeId> {
     let Some(node) = node.filter(|&n| doc.get(n).is_some()) else {
-        return HashSet::new();
+        return HashSet::default();
     };
     std::iter::once(node)
         .chain(doc.flat_ancestors(node))
@@ -359,7 +533,7 @@ fn chain(doc: &Document, node: Option<NodeId>) -> HashSet<NodeId> {
 
 /// The hosts whose shadow trees hold `focus` (they match `:focus`).
 fn focus_hosts(doc: &Document, focus: Option<NodeId>) -> HashSet<NodeId> {
-    let mut hosts = HashSet::new();
+    let mut hosts = HashSet::default();
     let Some(mut at) = focus.filter(|&n| doc.get(n).is_some()) else {
         return hosts;
     };
@@ -374,8 +548,8 @@ fn focus_hosts(doc: &Document, focus: Option<NodeId>) -> HashSet<NodeId> {
 
 /// The control states that differ between two maps, per element.
 fn control_flips(
-    a: &HashMap<NodeId, ElementState>,
-    b: &HashMap<NodeId, ElementState>,
+    a: &std::collections::HashMap<NodeId, ElementState>,
+    b: &std::collections::HashMap<NodeId, ElementState>,
     add: &mut dyn FnMut(NodeId, ElementState),
 ) {
     for (&node, &state) in a {
@@ -403,7 +577,7 @@ pub(crate) fn flipped(
     new: &ElementStates,
     changed: ElementState,
 ) -> Vec<(NodeId, ElementState)> {
-    let mut flips: HashMap<NodeId, ElementState> = HashMap::new();
+    let mut flips: HashMap<NodeId, ElementState> = HashMap::default();
     let mut add = |node: NodeId, flag: ElementState| {
         *flips.entry(node).or_default() |= flag;
     };
@@ -491,18 +665,33 @@ struct Anchors {
     /// (the start is an anchor candidate itself, and its children are
     /// preceding siblings).
     starts: Vec<(NodeId, bool)>,
-    slots: [(KeySet, KeySet); 5],
+    slots: [(KeySet, Arc<KeySet>); 5],
 }
 
 /// The key sets of a list of entries, for [`Planner::apply`]: the subject
 /// keys per position, all subject keys, and the anchor kinds used.
 #[derive(Debug, Default)]
 struct Prepared {
-    ids: Vec<u32>,
-    plain: [KeySet; 5],
-    subjects: KeySet,
+    ids: Box<[u32]>,
+    plain: [Arc<KeySet>; 5],
+    /// The subject keys below the following siblings that have given keys.
+    siblings: Vec<(KeySet, Arc<KeySet>)>,
+    subjects: Arc<KeySet>,
     kinds: [bool; 3],
+    /// The keys of the anchors and of their subjects, by anchor kind and
+    /// position.
+    anchors: Vec<AnchorKeys>,
     everything: bool,
+}
+
+/// The anchor keys and the subject keys of an anchor kind and a position
+/// (slots of [`Planner`]).
+#[derive(Debug)]
+struct AnchorKeys {
+    kind: usize,
+    position: usize,
+    keys: KeySet,
+    subjects: KeySet,
 }
 
 /// Turns changes into a [`Plan`] (ADR 0041 section 2, ADR 0042 section 2).
@@ -521,7 +710,9 @@ pub(crate) struct Planner<'a> {
     pub(crate) scratch: Vec<u32>,
     /// The key sets of the last entry list: the children of one parent
     /// often have the same entries.
-    last: Option<Prepared>,
+    last: Option<Arc<Prepared>>,
+    /// The key sets whose anchor keys are in `anchors`, by address.
+    anchored: HashMap<usize, Arc<Prepared>>,
 }
 
 impl<'a> Planner<'a> {
@@ -542,6 +733,7 @@ impl<'a> Planner<'a> {
             budget,
             scratch: Vec::new(),
             last: None,
+            anchored: HashMap::default(),
         }
     }
 
@@ -565,9 +757,19 @@ impl<'a> Planner<'a> {
     }
 
     /// Makes `n` a root whose descendants with one of `keys` are restyled.
-    pub(crate) fn root(&mut self, n: NodeId, keys: &KeySet) {
+    pub(crate) fn root(&mut self, n: NodeId, keys: &Arc<KeySet>) {
         self.count(1);
-        self.plan.roots.entry(n).or_default().merge(keys);
+        match self.plan.roots.entry(n) {
+            Entry::Vacant(entry) => {
+                entry.insert(Arc::clone(keys));
+            }
+            Entry::Occupied(mut entry) => {
+                let held = entry.get_mut();
+                if !Arc::ptr_eq(held, keys) && !held.contains_all(keys) {
+                    Arc::make_mut(held).merge(keys);
+                }
+            }
+        }
     }
 
     /// Marks `n` if it has one of `keys`.
@@ -600,57 +802,6 @@ impl<'a> Planner<'a> {
         self.scratch = ids;
     }
 
-    /// The key sets of the entries `ids`; their anchor keys are added to
-    /// the anchors of the plan.
-    fn prepare(&mut self, ids: &[u32]) -> Prepared {
-        let quirks = self.quirks;
-        let mut prepared = Prepared {
-            ids: ids.to_vec(),
-            ..Prepared::default()
-        };
-        for &id in ids {
-            let Some(entry) = self.index.entries.get(id as usize) else {
-                continue;
-            };
-            if entry.reach == StateReach::EVERYTHING {
-                prepared.everything = true;
-                return prepared;
-            }
-            let Some(slot) = POSITIONS.iter().position(|&r| r == entry.reach) else {
-                continue;
-            };
-            let subject = &*entry.subject;
-            prepared.subjects.add(subject, quirks);
-            match &entry.anchor {
-                Some((kind, keys)) => {
-                    let Some(k) = ANCHOR_KINDS.iter().position(|r| r == kind) else {
-                        continue;
-                    };
-                    if let Some(used) = prepared.kinds.get_mut(k) {
-                        *used = true;
-                    }
-                    if let Some(anchors) = self.anchors.get_mut(k)
-                        && let Some((anchor_keys, subject_keys)) = anchors.slots.get_mut(slot)
-                    {
-                        if keys.is_empty() {
-                            anchor_keys.add(&Key::Any, quirks);
-                        }
-                        for key in keys {
-                            anchor_keys.add(key, quirks);
-                        }
-                        subject_keys.add(subject, quirks);
-                    }
-                }
-                None => {
-                    if let Some(set) = prepared.plain.get_mut(slot) {
-                        set.add(subject, quirks);
-                    }
-                }
-            }
-        }
-        prepared
-    }
-
     /// Applies the entries `ids` to a change at `node` (ADR 0041 section 2,
     /// "Marking"; ADR 0042 section 2).
     pub(crate) fn apply(&mut self, node: NodeId, ids: &[u32], at: At) {
@@ -658,11 +809,33 @@ impl<'a> Planner<'a> {
             return;
         }
         let prepared = match self.last.take() {
-            Some(last) if last.ids == ids => last,
-            _ => self.prepare(ids),
+            Some(last) if *last.ids == *ids => last,
+            _ => {
+                let prepared = self.index.prepared(ids, self.quirks);
+                self.add_anchor_keys(&prepared);
+                prepared
+            }
         };
         self.apply_prepared(node, &prepared, at);
         self.last = Some(prepared);
+    }
+
+    /// Adds the anchor keys of `prepared` to those of the plan, once.
+    fn add_anchor_keys(&mut self, prepared: &Arc<Prepared>) {
+        if prepared.anchors.is_empty() {
+            return;
+        }
+        if let Entry::Vacant(entry) = self.anchored.entry(Arc::as_ptr(prepared).addr()) {
+            entry.insert(Arc::clone(prepared));
+            for added in &prepared.anchors {
+                if let Some(anchors) = self.anchors.get_mut(added.kind)
+                    && let Some((keys, subjects)) = anchors.slots.get_mut(added.position)
+                {
+                    keys.merge(&added.keys);
+                    Arc::make_mut(subjects).merge(&added.subjects);
+                }
+            }
+        }
     }
 
     /// [`Planner::apply`] with the key sets of the entries.
@@ -683,6 +856,9 @@ impl<'a> Planner<'a> {
                         self.position(node, reach, keys);
                     }
                 }
+                if !prepared.siblings.is_empty() {
+                    self.below_siblings(self.doc.next_sibling_element(node), prepared);
+                }
                 if at == At::Subtree && !prepared.subjects.is_empty() {
                     self.root(node, &prepared.subjects);
                 }
@@ -690,6 +866,9 @@ impl<'a> Planner<'a> {
             At::RemovedChild => {
                 // The removed element's position is gone: its following
                 // siblings are among all children of `node`.
+                if !prepared.siblings.is_empty() {
+                    self.below_siblings(self.doc.first_element_child(node), prepared);
+                }
                 let [_, _, _, following, following_descendants] = &prepared.plain;
                 if !following.is_empty() || !following_descendants.is_empty() {
                     let mut child = self.doc.first_element_child(node);
@@ -707,8 +886,28 @@ impl<'a> Planner<'a> {
         }
     }
 
+    /// Makes `first` and its following siblings roots of the subject keys that
+    /// `prepared` has for siblings with their keys.
+    fn below_siblings(&mut self, first: Option<NodeId>, prepared: &Prepared) {
+        let mut sibling = first;
+        while let Some(s) = sibling {
+            if self.plan.too_large {
+                return;
+            }
+            self.count(prepared.siblings.len());
+            if let Some(data) = self.doc.element(s) {
+                for (keys, subjects) in &prepared.siblings {
+                    if keys.matches(data, self.quirks) {
+                        self.root(s, subjects);
+                    }
+                }
+            }
+            sibling = self.doc.next_sibling_element(s);
+        }
+    }
+
     /// Marks the elements at `reach` from `node` that have one of `keys`.
-    fn position(&mut self, node: NodeId, reach: StateReach, keys: &KeySet) {
+    fn position(&mut self, node: NodeId, reach: StateReach, keys: &Arc<KeySet>) {
         let doc = self.doc;
         match reach {
             StateReach::SELF => self.mark(node, keys),
@@ -783,7 +982,7 @@ impl<'a> Planner<'a> {
             };
             let mut anchors = std::mem::take(slot);
             let starts = std::mem::take(&mut anchors.starts);
-            let mut visited = HashSet::new();
+            let mut visited = HashSet::default();
             for (start, below) in starts {
                 if self.done() {
                     return;

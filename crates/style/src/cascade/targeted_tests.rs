@@ -44,7 +44,8 @@ fn change_with(
     let full = compute_styles_with_containers(doc, stylist, &env, new, &base(), sizes);
     match &result {
         Restyle::Done { changed, .. } => {
-            if let Some(difference) = map.first_difference(&full) {
+            let reads = || map.missing_read(&full);
+            if let Some(difference) = map.first_difference(&full).or_else(reads) {
                 panic!("{old:?} -> {new:?}: {difference}");
             }
             assert_eq!(*changed, !before.same_styles(&full), "the change flag");
@@ -254,22 +255,25 @@ fn query_containers() {
     let on = |id: &str| hover(Some(node(&doc, id)));
     // The reader of the container.
     let (result, _) = change_with(&doc, &st, &sizes, &hover(None), &on("x"));
-    assert_eq!(result, Restyle::Full(FullReason::Containers));
+    assert_eq!(restyled(&result), 1);
     // Outside the container: targeted; the log keeps its entries.
     let (result, _) = change_with(&doc, &st, &sizes, &hover(None), &on("y"));
     assert!(restyled(&result) > 0);
     // The container itself changes.
     let css = ".c { container-type: inline-size } .c:hover { color: red }";
     let (result, _) = change_with(&doc, &stylist(&doc, css), &sizes, &hover(None), &on("c"));
-    assert_eq!(result, Restyle::Full(FullReason::Containers));
+    assert_eq!(
+        restyled(&result),
+        2,
+        "the container and the child of a new color"
+    );
 }
 
-/// An element that read a container is restyled by the targeted pass when its
-/// reads are in the log (the reads of the full pass before); one that reads
-/// something that the log lacks makes the pass fall back (ADR 0041, amendment
-/// of M20 step 7).
+/// An element that reads a container is restyled by the targeted pass, and the
+/// log then has its reads, also those that it did not have before (ADR 0041,
+/// amendment of M30 step 8b).
 #[test]
-fn a_reader_that_reads_what_the_log_holds() {
+fn readers_of_containers() {
     let doc = parse_html(
         "<!DOCTYPE html><div id=c class=c><p id=x class=x>x</p><p id=z class=x>z</p></div>",
     );
@@ -286,62 +290,172 @@ fn a_reader_that_reads_what_the_log_holds() {
         ".c { container-type: inline-size } .x { width: 10cqw } .x:hover { margin-left: 3px }";
     let (result, _) = change_with(&doc, &stylist(&doc, css), &sizes, &hover(None), &on("x"));
     assert!(restyled(&result) > 0, "{result:?}");
-    // The hovered element matches a rule with another condition, which the
-    // old log does not hold (the rule did not match, so nothing read it).
+    // The hovered element matches a rule with another condition, which nothing
+    // read before.
     let css = ".c { container-type: inline-size } \
                @container (width > 300px) { .z { color: red } } \
                @container (width > 100px) { .x:hover { margin-left: 3px } }";
     let (result, _) = change_with(&doc, &stylist(&doc, css), &sizes, &hover(None), &on("x"));
-    assert_eq!(result, Restyle::Full(FullReason::Containers));
+    assert_eq!(restyled(&result), 1);
     // Units that the old pass did not read.
     let css = ".c { container-type: inline-size } .x:hover { width: 10cqw }";
     let (result, _) = change_with(&doc, &stylist(&doc, css), &sizes, &hover(None), &on("x"));
-    assert_eq!(result, Restyle::Full(FullReason::Containers));
+    assert_eq!(restyled(&result), 1);
 }
 
-/// Styles left at the bound of the container passes: the log does not hold
-/// the sizes of the last layout, so even a change outside the container
-/// restyles in full (a targeted pass would record the new sizes and keep
-/// the out-of-date query result of `.x`).
+/// A container that appears, goes, or becomes another one restyles the readers
+/// below it, also those that found no container before; the other elements stay.
 #[test]
-fn container_sizes_that_the_log_does_not_hold() {
+fn containers_that_change_restyle_their_readers() {
+    let doc = parse_html(
+        "<!DOCTYPE html><div id=o class=o><div id=c class=c><div><p id=x class=x>x</p><p>-</p></div>\
+         <p id=z class=z>z</p></div></div><p id=y class=x>y</p>",
+    );
+    let mut sizes = ContainerSizes::new();
+    sizes.insert(node(&doc, "o"), 200.0, 100.0);
+    sizes.insert(node(&doc, "c"), 500.0, 100.0);
+    let on = hover(Some(node(&doc, "c")));
+    let query = "@container (width > 300px) { .x { color: red } } .z { width: 10cqw }";
+    for (rest, hovered) in [
+        ("", "container-type: inline-size"),
+        ("container-type: inline-size", "container-type: normal"),
+        ("container-type: inline-size", "container-type: size"),
+        ("container-type: inline-size", "display: inline"),
+        ("container-type: inline-size", "container-name: n"),
+    ] {
+        for outer in ["", ".o { container-type: inline-size }"] {
+            let css = format!("{query} {outer} .c {{ {rest} }} .c:hover {{ {hovered} }}");
+            let st = stylist(&doc, &css);
+            let there = change_with(&doc, &st, &sizes, &hover(None), &on).0;
+            let back = change_with(&doc, &st, &sizes, &on, &hover(None)).0;
+            assert_eq!((restyled(&there), restyled(&back)), (3, 3), "{css}");
+        }
+    }
+    // No container for the query: a change that makes none restyles no reader.
+    let css = format!("{query} .c:hover {{ margin-left: 3px }}");
+    let (result, _) = change_with(&doc, &stylist(&doc, &css), &sizes, &hover(None), &on);
+    assert_eq!(restyled(&result), 1);
+}
+
+/// The fonts of a container count only if a query reads them.
+#[test]
+fn a_container_with_other_fonts() {
     let doc = parse_html(
         "<!DOCTYPE html><div id=c class=c><p id=x class=x>x</p></div><p id=y class=y>y</p>",
     );
-    let css = ".c { container-type: inline-size } \
-               @container (width > 300px) { .x { color: red } } .y:hover { color: red }";
+    let mut sizes = ContainerSizes::new();
+    sizes.insert(node(&doc, "c"), 500.0, 100.0);
+    let on = hover(Some(node(&doc, "c")));
+    for (query, count) in [
+        ("width > 300px", 1),
+        ("width > 20em", 2),
+        ("width > 1em", 1),
+    ] {
+        let css = format!(
+            ".c {{ container-type: inline-size }} .c:hover {{ font-size: 40px }} \
+             p {{ font-size: 9px; line-height: 1 }} @container ({query}) {{ .x {{ color: red }} }}"
+        );
+        let (result, _) = change_with(&doc, &stylist(&doc, &css), &sizes, &hover(None), &on);
+        assert!(restyled(&result) >= count, "{query}: {result:?}");
+    }
+}
+
+/// Readers in a subtree that loses its box: their marks go, and they come back
+/// with the box.
+#[test]
+fn readers_that_lose_their_style() {
+    let doc = parse_html(
+        "<!DOCTYPE html><div id=c class=c><div id=h class=h><p id=x class=x>x</p></div></div>",
+    );
+    let mut sizes = ContainerSizes::new();
+    sizes.insert(node(&doc, "c"), 500.0, 100.0);
+    let css = ".c { container-type: inline-size } .h:hover { display: none } \
+               @container (width > 300px) { .x { color: red } }";
+    assert!(!matches!(
+        change_with(
+            &doc,
+            &stylist(&doc, css),
+            &sizes,
+            &hover(None),
+            &hover(Some(node(&doc, "x")))
+        )
+        .0,
+        Restyle::Full(_)
+    ));
+}
+
+/// The sizes of a later layout: a container whose queries or units get other
+/// answers restyles its readers and its own pseudo-elements; the log has the
+/// new sizes afterwards, also if nothing was restyled.
+#[test]
+fn container_sizes_of_a_later_layout() {
+    let doc = parse_html(
+        "<!DOCTYPE html><div id=c class=c><p id=x class=x>x</p><p class=u>u</p></div>\
+         <p id=y class=y>y</p><div id=d class=d></div>",
+    );
+    let css = ".c, .d { container-type: inline-size } .y:hover { color: red } \
+               .d::before { content: 'a'; width: 10cqw } \
+               @container (width > 300px) { .x { color: red } }";
     let st = stylist(&doc, css);
     let env = MediaEnvironment::default();
-    let mut old_sizes = ContainerSizes::new();
-    old_sizes.insert(node(&doc, "c"), 500.0, 100.0);
-    let mut map =
-        compute_styles_with_containers(&doc, &st, &env, &hover(None), &base(), &old_sizes);
+    let boxes = |c: f32, d: f32| {
+        let mut sizes = ContainerSizes::new();
+        sizes.insert(node(&doc, "c"), c, 100.0);
+        sizes.insert(node(&doc, "d"), d, 100.0);
+        sizes
+    };
+    for (new, hovered, count) in [
+        ((500.0, 50.0), None, 0),
+        ((400.0, 50.0), None, 0),
+        ((200.0, 50.0), None, 1),
+        ((200.0, 50.0), Some("y"), 2),
+        ((400.0, 50.0), Some("y"), 1),
+        ((400.0, 60.0), None, 1),
+    ] {
+        let (old, sizes) = (boxes(500.0, 50.0), boxes(new.0, new.1));
+        let mut map = compute_styles_with_containers(&doc, &st, &env, &hover(None), &base(), &old);
+        let states = hover(hovered.map(|id| node(&doc, id)));
+        let inputs = RestyleInputs {
+            doc: &doc,
+            stylist: &st,
+            env: &env,
+            base_url: &base(),
+            sizes: &sizes,
+        };
+        let result = restyle_states(&inputs, &hover(None), &states, &mut map);
+        assert_eq!(restyled(&result), count, "{new:?} {hovered:?}");
+        let full = compute_styles_with_containers(&doc, &st, &env, &states, &base(), &sizes);
+        assert_eq!(map.first_difference(&full), None, "{new:?} {hovered:?}");
+        assert!(map.container_log().holds(&sizes));
+    }
+}
+
+/// The copies of a `use` element take the query containers and the tree scope
+/// of their place, not those of the element that the pass styled last.
+#[test]
+fn use_instances_in_containers_and_after_shadow_trees() {
+    let mut doc = parse_html(
+        "<!DOCTYPE html><div id=c class=c><svg><defs><g id=sym><rect id=r class=r /></g></defs>\
+         <use id=u href=#sym /></svg></div><p id=y class=y>y</p><div id=last class=last><p id=h></p></div>",
+    );
+    let host = node(&doc, "h");
+    attach(&mut doc, host, "<b>b</b>");
     let mut sizes = ContainerSizes::new();
     sizes.insert(node(&doc, "c"), 200.0, 100.0);
-    let new = hover(Some(node(&doc, "y")));
-    let inputs = RestyleInputs {
-        doc: &doc,
-        stylist: &st,
-        env: &env,
-        base_url: &base(),
-        sizes: &sizes,
-    };
-    let result = restyle_states(&inputs, &hover(None), &new, &mut map);
-    assert_eq!(result, Restyle::Full(FullReason::Containers));
-    // With sizes that the log holds, the same change is targeted.
-    let mut map =
-        compute_styles_with_containers(&doc, &st, &env, &hover(None), &base(), &old_sizes);
-    let mut sizes = ContainerSizes::new();
-    sizes.insert(node(&doc, "c"), 400.0, 100.0);
-    let inputs = RestyleInputs {
-        doc: &doc,
-        stylist: &st,
-        env: &env,
-        base_url: &base(),
-        sizes: &sizes,
-    };
-    let result = restyle_states(&inputs, &hover(None), &new, &mut map);
-    assert!(restyled(&result) > 0);
+    sizes.insert(node(&doc, "last"), 500.0, 100.0);
+    let css = ".c, .last { container-type: inline-size } .y:hover, .c:hover { color: red } \
+               .r { fill: blue } @container (width > 300px) { .r { fill: red } }";
+    let st = stylist(&doc, css);
+    for id in ["y", "c"] {
+        let on = hover(Some(node(&doc, id)));
+        let (_, styles) = change_with(&doc, &st, &sizes, &hover(None), &on);
+        let instance = styles
+            .use_instance(None, node(&doc, "u"))
+            .expect("an instance");
+        let copy = styles.style_in(Some(instance), node(&doc, "r"));
+        let original = styles.get(node(&doc, "r"));
+        assert_eq!(copy.expect("a style").fill, original.expect("a style").fill);
+    }
 }
 
 #[test]
@@ -549,11 +663,7 @@ fn hostile_nested_roots_with_different_keys() {
     let env = MediaEnvironment::default();
     let sizes = ContainerSizes::new();
     let on = hover(Some(end));
-    let mut map = compute_styles_with_containers(&doc, &st, &env, &hover(None), &base(), &sizes);
-    let started = Instant::now();
-    let full = compute_styles_with_containers(&doc, &st, &env, &on, &base(), &sizes);
-    let full_took = started.elapsed();
-    let started = Instant::now();
+    let before = compute_styles_with_containers(&doc, &st, &env, &hover(None), &base(), &sizes);
     let inputs = RestyleInputs {
         doc: &doc,
         stylist: &st,
@@ -561,14 +671,22 @@ fn hostile_nested_roots_with_different_keys() {
         base_url: &base(),
         sizes: &sizes,
     };
-    let result = restyle_states(&inputs, &hover(None), &on, &mut map);
-    let took = started.elapsed();
-    assert!(matches!(result, Restyle::Done { .. }), "{result:?}");
-    assert!(map.first_difference(&full).is_none());
-    assert!(
-        took < full_took * 2 + Duration::from_millis(200),
-        "targeted {took:?}, full {full_took:?}"
-    );
+    // On a busy machine one of the two can wait for the CPU: then both again.
+    for attempt in 1.. {
+        let started = Instant::now();
+        let full = compute_styles_with_containers(&doc, &st, &env, &on, &base(), &sizes);
+        let full_took = started.elapsed();
+        let mut map = before.clone();
+        let started = Instant::now();
+        let result = restyle_states(&inputs, &hover(None), &on, &mut map);
+        let took = started.elapsed();
+        assert!(matches!(result, Restyle::Done { .. }), "{result:?}");
+        assert!(map.first_difference(&full).is_none());
+        if took < full_took * 2 + Duration::from_millis(200) {
+            break;
+        }
+        assert!(attempt < 5, "targeted {took:?}, full {full_took:?}");
+    }
 }
 
 /// A long list of siblings: `~` restyles all following siblings (as a full

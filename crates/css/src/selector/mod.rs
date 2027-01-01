@@ -39,6 +39,10 @@ pub use nesting::NestingParent;
 pub use reach::{DependencyKey, DependencyView, StateReach};
 pub use specificity::Specificity;
 
+use std::sync::Arc;
+
+use smallvec::SmallVec;
+
 use crate::cursor::ParseError;
 use crate::values::ComponentValue;
 
@@ -104,7 +108,8 @@ impl<'a> IntoIterator for &'a SelectorList {
     }
 }
 
-/// A complex selector, for example `nav > a.active:hover::before`.
+/// A complex selector, for example `nav > a.active:hover::before`. A copy
+/// shares the components.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Selector {
     /// Simple selectors and combinators, right to left. Compound selectors
@@ -113,9 +118,9 @@ pub struct Selector {
     /// pseudo-element (`::before`: no implicit `*` is stored). With
     /// [`Selector::shadow`], they match the slot (`::slotted()`) or the
     /// shadow host (`::part()`), not the subject.
-    components: Box<[Component]>,
+    components: Arc<[Component]>,
     /// `::slotted()` or `::part()`, which cross a shadow boundary.
-    shadow: Option<Box<ShadowPseudo>>,
+    shadow: Option<Arc<ShadowPseudo>>,
     pseudo_element: Option<PseudoElement>,
     specificity: Specificity,
 }
@@ -129,11 +134,18 @@ impl Selector {
         let specificity =
             specificity::compute(&components, shadow.as_ref(), pseudo_element.is_some());
         Selector {
-            components: components.into_boxed_slice(),
-            shadow: shadow.map(Box::new),
+            components: components.into(),
+            shadow: shadow.map(Arc::new),
             pseudo_element,
             specificity,
         }
+    }
+
+    /// An identity that the selector shares with its copies only, while one of
+    /// them lives: an equal selector that was parsed apart has another one.
+    pub fn identity(&self) -> (usize, usize) {
+        let shadow = self.shadow.as_ref().map_or(0, |s| Arc::as_ptr(s).addr());
+        (Arc::as_ptr(&self.components).cast::<()>().addr(), shadow)
     }
 
     /// Which shadow pseudo-element (`::slotted()` or `::part()`) the
@@ -238,6 +250,18 @@ impl Selector {
         self.subject_compound()
             .and_then(compound_attribute_key)
             .unwrap_or(BucketKey::Universal)
+    }
+
+    /// The keys for rule lookup tables that know more than
+    /// [`Selector::bucket_key`]: an element can match the selector only if it
+    /// has one of them; empty means any element. A subject compound with no
+    /// ID, class or type selector has the keys of the arguments of its first
+    /// `:is()` or `:where()` whose arguments all have one, else the name of
+    /// its first attribute selector without `*|`.
+    pub fn lookup_keys(&self) -> SmallVec<[BucketKey<'_>; 2]> {
+        self.subject_compound()
+            .map(reach::compound_keys)
+            .unwrap_or_default()
     }
 
     /// The compound whose element the keys describe: the subject
@@ -437,7 +461,7 @@ pub enum HostRelation {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ShadowPseudo {
     /// `::slotted(<compound-selector>)`: the compound, in written order.
-    Slotted(Box<[Component]>),
+    Slotted(Arc<[Component]>),
     /// `::part(<ident>+)` and the pseudo-classes after it (written order).
     Part {
         names: Box<[Box<str>]>,

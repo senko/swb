@@ -106,11 +106,12 @@ fn flushes_json(c: &FlushCounters) -> serde_json::Value {
         "container_pass_limits": c.container_pass_limits,
         "state_restyles": restyle_paths_json(&c.state_restyles),
         "dom_restyles": restyle_paths_json(&c.dom_restyles),
+        "container_restyles": restyle_paths_json(&c.container_restyles),
     })
 }
 
-/// The paths of the restyles after state changes (ADR 0041) or after DOM
-/// changes (ADR 0042).
+/// The paths of the restyles after state changes (ADR 0041), after DOM
+/// changes (ADR 0042) or for new container sizes.
 fn restyle_paths_json(r: &RestylePaths) -> serde_json::Value {
     json!({
         "targeted": r.targeted,
@@ -119,7 +120,6 @@ fn restyle_paths_json(r: &RestylePaths) -> serde_json::Value {
         "full_other_states": r.other_states,
         "full_everything": r.everything,
         "full_root_font_size": r.root_font_size,
-        "full_containers": r.containers,
         "full_counters": r.counters,
         "full_too_large": r.too_large,
         "full_structure": r.structure,

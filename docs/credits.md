@@ -579,6 +579,9 @@ Format: source, license (for code), what it influenced.
 - Donald E. Knuth, The Art of Computer Programming, vol. 3, §6.4
   (multiplicative hashing with the golden ratio) — the name cache of
   `js-syntax/src/interner.rs`.
+- The hash of `style/src/hash.rs`: folded multiplication (the two halves of
+  a 128-bit product combined), the idea of wyhash (Wang Yi, public domain)
+  and its relatives; our own code from the idea, no code read or copied.
 - The handle hash of `js-text/src/hash.rs`: the multiply-rotate step of
   the FxHash scheme (Firefox, rustc; MIT/Apache-2.0) and the 64-bit
   finalizer of MurmurHash3 (Austin Appleby, public domain), written from

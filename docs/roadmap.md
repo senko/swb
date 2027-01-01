@@ -972,14 +972,19 @@ line (steps 2, 3, 4, then 5; `js`, `js-syntax`) and the layout line (steps 1,
 
 1. Works item 1, `implementer`.
 2. Works item 2, `implementer-hard`.
-3. Works item 3, `implementer-hard`.
+3. Works item 3, `implementer-hard`. 3b (added 2027-01-01): a cheap entry for
+   all built-in and browser functions. Each call of one costs about 650
+   instructions besides its own work, BBC makes 2 million in a load, and
+   step 3 made browser functions 10 to 40 % slower, which no benchmark showed.
 4. Works item 4, `implementer-hard`.
 5. Works item 5, `implementer-hard`.
 6. Works item 6, `implementer`.
 7. Works item 7, `implementer-hard`.
 8. Works items 8 and 9. 8a: raster on several threads, and scaled images
    that move with a scroll (both are drawn again in nearly every scroll
-   frame). 8b: the style work of YouTube's scroll. Then the release build.
+   frame). 8b: the style work of YouTube's scroll. 8c (added 2027-01-01): one
+   fast keyed hash for the tables of all crates; SipHash takes 5 % of the
+   loads of YouTube and GitHub. Then the release build.
 9. Works item 10 and the cleanup (CLAUDE.md, "Maintenance").
 
 Not in M30: the page on a thread of its own, an incremental collector
@@ -1434,22 +1439,6 @@ findings to the area where they belong.
   148 (`getComputedStyle`). Found by `queryCommandValue`
   (`justifyRight`, the row `query-066` of `query_departures.json`, M27 step 5).
 
-- The targeted restyle differs from a full restyle in two cases. The check mode
-  (`swb_engine::set_restyle_check(true)`, `check_targeted_restyle` in
-  `engine/src/document/pipeline.rs`) finds both; no test has it on for these pages. Both
-  are older than M30 step 7 (seen in 8edd927f).
-  (1) Scripted animations: with the check on in
-  `script_animations::the_probe_cases_match_chromium`, the cases `animate` and `stack` of
-  `tools/probes/web-animations.json` stop the test: an absolutely positioned element has
-  `left: 50px` after the targeted restyle and `left: auto` after the full one. Not known: which
-  of the two is right (the values that the test compares with Chromium are), and if a page
-  can show it.
-  (2) Container queries: when a container gets a new size and the answer of its conditions
-  stays the same, the log of container sizes (`ContainerLog`) of the targeted restyle keeps the
-  old size (892 x 44 against 889 x 60 px). The styles are equal. To see it, call
-  `set_restyle_check(true)` in the page of `crates/engine/tests/layout_oracle.rs` (seeds 3
-  and 7); that test uses `set_layout_check` for this reason. (M30 step 7)
-
 #### Selectors, parsing and the cascade
 
 - Selector parsing: `CSS.supports('selector(...)')` parses `:is()` and
@@ -1735,11 +1724,17 @@ findings to the area where they belong.
   changes does. A state change alone, while the form controls are out of
   date, then depends on a later `sync()`. The oracles pass. (M11 maintenance
   review, not tested)
-- Container queries (ADR 0038): an extra container pass restyles the whole
-  document; a partial restyle (only the subtrees of containers whose results
-  changed) would save part of one extra pass (GitHub JS on: 23.8 ms style
-  and 4.8 ms layout; Wikipedia with a true container rule: +20.3 ms). One
-  layout flush can do up to 5 style runs and 20 layouts. Not supported:
+- A value that comes from `@container` starts a transition at the first load, which Chromium does
+  not do: `.t { container-type: inline-size } .c { color: black; transition: color 100s steps(1, end) }
+  @container (width > 200px) { .c { color: red } }` with `.t` 400 px wide is red in Chromium and black
+  in swb. Older than M30. (M30 step 8b)
+- Restyles, what is left (M30 step 8b): on YouTube 2,075 of 2,531 elements with a changed attribute or
+  child keep their style, so an attribute that no rule, hint or pseudo-class reads could leave its
+  element unmarked; `Winners` clears about 6 KB for each cascade (2 % of a targeted restyle);
+  `counters::resolve` and `expand_uses` walk the whole document when they run; the index after a removed
+  style sheet is built again instead of losing its entries.
+- Container queries (ADR 0038): one layout flush can do up to 5 style runs
+  and 20 layouts. Not supported:
   style queries (`@container style(--x: y)`), scroll-state containers and
   queries (`container-type: scroll-state` acts as `normal`), `@supports
   at-rule(...)`, `rlh` in conditions; container units inside a condition use
@@ -5553,16 +5548,6 @@ findings to the area where they belong.
   matched for every element (about 5 % of a GitHub style run), also when no
   rule that matches can set `content`; an index of the pseudo-element rules
   with `sets_content` would skip most of the matching. (M11 feature 4)
-- `Styler::new` evaluates all `@media` lists on each targeted restyle (0.12
-  ms of a 1.2 ms GitHub pass); a cache per environment would remove it. (M11
-  feature 5)
-- Query containers in targeted restyle: a restyled element that reads a
-  query container makes the whole document restyle (ADR 0041 section 4; 0.9
-  % of the restyles of the GitHub owner trace, 3.5 to 4 % of a dense hover
-  grid); per-element container reads would make the log exact without the
-  fallback. (M20 step 7a already fixed the case where elements read query
-  containers after DOM changes; check whether this fallback remains.) (M11
-  feature 5)
 - Full restyles that stay: GitHub's Tab steps (8 of 35 restyles) and two
   typing steps take a full restyle at the early check of the targeted
   restyle (adopted sheets out of date or image sources outdated) after a

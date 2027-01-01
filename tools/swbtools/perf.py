@@ -115,7 +115,6 @@ RESTYLE_PATHS = [
     "full_other_states",
     "full_everything",
     "full_root_font_size",
-    "full_containers",
     "full_counters",
     "full_too_large",
     "full_structure",

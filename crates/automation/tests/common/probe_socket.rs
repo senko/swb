@@ -452,6 +452,8 @@ struct State {
     messages: u64,
     dead: bool,
     close_sent: bool,
+    /// The frame of a message that goes out together with the close frame.
+    before_close: Vec<u8>,
     echo: bool,
     reset: bool,
     frames: Vec<Value>,
@@ -881,7 +883,11 @@ impl Session {
     }
 
     fn actions(&self, lead: usize) {
-        for action in &self.spec.actions[lead..] {
+        let actions = &self.spec.actions[lead..];
+        for (action, next) in actions
+            .iter()
+            .zip(actions.iter().skip(1).map(Some).chain([None]))
+        {
             if self.send_failed() {
                 break;
             }
@@ -889,7 +895,19 @@ impl Session {
                 return;
             }
             self.sleep(action.get("delay_ms").and_then(Value::as_u64).unwrap_or(0));
-            if self.dead() || self.stopped() || !self.action(action) {
+            if self.dead() || self.stopped() {
+                return;
+            }
+            // A message and a close frame right after it go out in one write: a page that closes in
+            // its `message` handler has the server's close frame then, also on a busy machine.
+            if let (Some(text), Some(next)) = (action.get("send").and_then(Value::as_str), next)
+                && next.get("close").is_some()
+                && next.get("delay_ms").is_none()
+            {
+                lock(&self.state).before_close = frame(1, text.as_bytes());
+                continue;
+            }
+            if !self.action(action) {
                 return;
             }
         }
@@ -1025,8 +1043,13 @@ impl Session {
 
     /// Sends a close frame and waits for the client's, then ends the connection.
     fn close(&self, spec: &Value, timeout_ms: u64) {
-        lock(&self.state).close_sent = true;
-        self.send(&frame(8, &close_payload(spec)));
+        let mut data = {
+            let mut state = lock(&self.state);
+            state.close_sent = true;
+            std::mem::take(&mut state.before_close)
+        };
+        data.extend(frame(8, &close_payload(spec)));
+        self.send(&data);
         let end = Instant::now() + Duration::from_millis(timeout_ms);
         let mut state = lock(&self.state);
         while !state.dead && !self.stopped() {

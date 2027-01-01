@@ -2,7 +2,8 @@
 //! (`Stylist::add_author_sheet`). The cascade result must not change: of
 //! the matching rules, the one with the highest specificity and then the
 //! last one wins, whichever class holds the rule, also in quirks mode (classes
-//! match ASCII case-insensitively) and for sheets added later.
+//! match ASCII case-insensitively) and for sheets added later. Nor does it
+//! change for the rules whose subject has several keys or an attribute name.
 
 use std::fmt::Write as _;
 
@@ -84,6 +85,53 @@ fn a_small_sheet_gives_the_same_result() {
     // Under 16 rules, the first class keeps them.
     let found = lefts("", None, 10);
     assert_eq!(found, [px(1000.0), px(2000.0), px(3000.0), AUTO, AUTO]);
+}
+
+/// The keys of `:is()` and `:where()`, and attribute names: the same elements
+/// match as by the definition, each rule counts once, and the order of the
+/// rules decides.
+#[test]
+fn arguments_and_attribute_names_find_their_rules() {
+    let css = ":is(.a, i, [data-k]) { left: 1px } :is(#b, u) { left: 1px } :where(.a, .b) { top: 1px } \
+               :is(.a, *) { right: 1px } [data-k] { bottom: 1px } [DATA-K=v] { bottom: 2px } \
+               :is(.a, .b):not(.c) { left: 2px } :is(.a:is(.b, .c), b[title]) { left: 3px } \
+               :is(:hover, .a) { margin-left: 1px } :is() { left: 9px } \
+               [viewBox] { left: 4px } [CLASS~=z] { left: 5px } a:is([href]) { left: 6px } \
+               :is(.a, :is(.q, [data-q])) { bottom: 7px }";
+    for (markup, sides) in [
+        ("<p class=a>", "2 1 1 7"),
+        ("<p class='a b c'>", "3 1 1 7"),
+        ("<p id=b>", "1 - 1 -"),
+        ("<p class=b>", "2 1 1 -"),
+        ("<i>", "1 - 1 -"),
+        ("<p data-k>", "1 - 1 1"),
+        ("<p DATA-K=v>", "1 - 1 2"),
+        ("<b title>", "3 - 1 -"),
+        ("<p class=z>", "5 - 1 -"),
+        ("<a href>", "6 - 1 -"),
+        ("<p data-q>", "- - 1 7"),
+        ("<svg viewBox='0 0 1 1'>", "4 - 1 -"),
+        ("<p>", "- - 1 -"),
+    ] {
+        let (doc, _) = swb_dom::parse_html_bytes(
+            format!("<!DOCTYPE html><body>{markup}x").as_bytes(),
+            Some("utf-8"),
+        );
+        let url = Url::parse("https://example.com/").expect("url");
+        let mut stylist = Stylist::new(doc.quirks_mode);
+        stylist.add_author_sheet(&swb_css::parse_stylesheet(css), &url);
+        let env = MediaEnvironment::default();
+        let styles = compute_styles(&doc, &stylist, &env, &ElementStates::default(), &url);
+        let body = doc.body().expect("a body");
+        let node = doc.element_children(body).next().expect("an element");
+        let style = styles.get(node).expect("a style");
+        let side = |value: &LengthPercentageOrAuto| match value {
+            LengthPercentageOrAuto::LengthPercentage(LengthPercentage::Px(v)) => v.to_string(),
+            _ => "-".to_owned(),
+        };
+        let found = [&style.left, &style.top, &style.right, &style.bottom].map(side);
+        assert_eq!(found.join(" "), sides, "{markup}");
+    }
 }
 
 /// The page of the problem: the class `dir` on every element and in every

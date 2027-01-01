@@ -28,7 +28,7 @@
 //! whether units read its size. The engine compares it with the sizes of
 //! the next layout ([`ContainerLog::holds`]).
 
-use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
 use swb_css::{ComponentValue, ContainerCondition, ContainerSize, MediaEnvironment};
@@ -36,6 +36,8 @@ use swb_dom::NodeId;
 
 use crate::ComputedStyle;
 use crate::font_units::FontUnits;
+use crate::hash::{HashMap, HashSet};
+use crate::style_map::StyleMap;
 use crate::values::ContainerBasis;
 
 /// The inputs of the cascade that layout gives: the content boxes of query
@@ -135,7 +137,7 @@ impl ContainerLog {
             if entry.units {
                 return false;
             }
-            let size = self.container_size(new, entry);
+            let size = self.query_of(new, entry.axes, entry.fonts);
             entry
                 .conditions
                 .iter()
@@ -143,23 +145,126 @@ impl ContainerLog {
         })
     }
 
-    /// Sets the size of each logged container to `size(container)`: what a
-    /// new pass with the current sizes records (ADR 0041 section 2).
-    pub(crate) fn refresh_sizes(&mut self, size: impl Fn(NodeId) -> Option<(f32, f32)>) {
-        for (&node, entry) in &mut self.entries {
-            entry.size = size(node);
+    /// The containers whose queries or units, as this log records them, give
+    /// something else with the sizes `sizes` and the styles of `styles` than
+    /// what the styles read (ADR 0041, amendment of M30 step 8b): a targeted
+    /// restyle styles their readers again. Containers without a style are
+    /// not in the list: nothing below them has a style.
+    pub(crate) fn outdated(&self, sizes: &ContainerSizes, styles: &StyleMap) -> Vec<NodeId> {
+        let mut nodes: Vec<NodeId> = self
+            .entries
+            .keys()
+            .copied()
+            .filter(|&node| {
+                styles
+                    .get(node)
+                    .is_some_and(|style| !self.answers_hold(node, style, sizes))
+            })
+            .collect();
+        nodes.sort_unstable();
+        nodes
+    }
+
+    /// True if the container `node` with the style `style` and the sizes
+    /// `sizes` gives every logged condition its logged result and the units
+    /// the logged size (also if the log has nothing of it).
+    fn answers_hold(&self, node: NodeId, style: &ComputedStyle, sizes: &ContainerSizes) -> bool {
+        let Some(entry) = self.entries.get(&node) else {
+            return true;
+        };
+        let size = current_size(node, style, sizes);
+        let fonts = Fonts::of(style);
+        if size == entry.size && fonts == entry.fonts {
+            return true;
+        }
+        if entry.units && size != entry.size {
+            return false;
+        }
+        let query = self.query_of(size, style.size_container_axes(), fonts);
+        entry
+            .conditions
+            .iter()
+            .all(|(condition, result)| condition.evaluate(&query) == *result)
+    }
+
+    /// True if the elements below `node` get other answers from the query
+    /// containers because its style changed from `old` to `new`: it became
+    /// another container (or one appeared, or went), or a logged condition
+    /// gives another result with its new fonts.
+    pub(crate) fn changes_answers(
+        &self,
+        node: NodeId,
+        old: &ComputedStyle,
+        new: &ComputedStyle,
+        sizes: &ContainerSizes,
+    ) -> bool {
+        let (was, is) = (old.is_query_container(), new.is_query_container());
+        if !was && !is {
+            return false;
+        }
+        was != is
+            || old.size_container_axes() != new.size_container_axes()
+            || old.container_name != new.container_name
+            || old.size_containment_applies() != new.size_containment_applies()
+            || !self.answers_hold(node, new, sizes)
+    }
+
+    /// Brings the log up to date after a targeted restyle: each container
+    /// has its current size, axes and fonts and the results of its
+    /// conditions for them, the reads `walk` of the restyle are in, and
+    /// elements that are no longer containers are out. The result can have
+    /// reads that no element makes any more.
+    pub(crate) fn update<'s>(
+        &mut self,
+        walk: ContainerLog,
+        sizes: &ContainerSizes,
+        style: impl Fn(NodeId) -> Option<&'s ComputedStyle>,
+    ) {
+        let (root_font_size, viewport) = (self.root_font_size, self.viewport);
+        self.entries.retain(|&node, entry| {
+            let Some(style) = style(node).filter(|s| s.is_query_container()) else {
+                return false;
+            };
+            let size = current_size(node, style, sizes);
+            let (axes, fonts) = (style.size_container_axes(), Fonts::of(style));
+            if size == entry.size && axes == entry.axes && fonts == entry.fonts {
+                return true;
+            }
+            (entry.size, entry.axes, entry.fonts) = (size, axes, fonts);
+            let query = query_size(size, axes, fonts, root_font_size, viewport);
+            for (condition, result) in &mut entry.conditions {
+                *result = condition.evaluate(&query);
+            }
+            true
+        });
+        for (node, read) in walk.entries {
+            match self.entries.entry(node) {
+                Entry::Vacant(slot) => {
+                    slot.insert(read);
+                }
+                Entry::Occupied(mut slot) => {
+                    let entry = slot.get_mut();
+                    entry.units |= read.units;
+                    if read.conditions.is_empty() {
+                        continue;
+                    }
+                    let address = |(c, _): &(Arc<ContainerCondition>, bool)| Arc::as_ptr(c);
+                    let known: HashSet<_> = entry.conditions.iter().map(address).collect();
+                    let new = read.conditions.into_iter();
+                    entry
+                        .conditions
+                        .extend(new.filter(|c| !known.contains(&address(c))));
+                }
+            }
         }
     }
 
     /// True if this log records every read of `other` (the container, a
     /// unit read if `other` has one, and each condition with its result),
-    /// and perhaps more. A targeted restyle (ADR 0041, amendment of M20 step
-    /// 7) restyles elements that read containers: the log that the map
-    /// keeps must hold what they read, and may hold what they no longer
-    /// read (a later size change then restyles in full, which is right).
-    /// The sizes are not compared: the pass ran with sizes that the old log
-    /// holds, so the results equal.
-    pub(crate) fn holds_reads_of(&self, other: &ContainerLog) -> bool {
+    /// and perhaps more: a targeted restyle keeps the reads that an element
+    /// no longer makes ([`ContainerLog::update`]). The sizes are not
+    /// compared.
+    fn holds_reads_of(&self, other: &ContainerLog) -> bool {
         other.entries.iter().all(|(node, b)| {
             self.entries.get(node).is_some_and(|a| {
                 (a.units || !b.units)
@@ -187,15 +292,23 @@ impl ContainerLog {
                 .all(|(node, b)| self.entries.get(node).is_some_and(|a| a.size == b.size))
     }
 
-    fn container_size(&self, size: Option<(f32, f32)>, entry: &LogEntry) -> ContainerSize {
-        query_size(
-            size,
-            entry.axes,
-            entry.fonts,
-            self.root_font_size,
-            self.viewport,
-        )
+    fn query_of(
+        &self,
+        size: Option<(f32, f32)>,
+        axes: (bool, bool),
+        fonts: Fonts,
+    ) -> ContainerSize {
+        query_size(size, axes, fonts, self.root_font_size, self.viewport)
     }
+}
+
+/// The content box of the container `node` with the style `style`, if its box
+/// has one.
+fn current_size(node: NodeId, style: &ComputedStyle, sizes: &ContainerSizes) -> Option<(f32, f32)> {
+    style
+        .size_containment_applies()
+        .then(|| sizes.get(node))
+        .flatten()
 }
 
 /// The font size and line height of a container, in px.
@@ -240,15 +353,18 @@ fn query_size(
 }
 
 /// A query container on the walk's stack.
-struct Entry {
+struct StackEntry {
     node: NodeId,
     style: Arc<ComputedStyle>,
 }
 
+/// The stack that [`Containers::enter`] replaced.
+pub(crate) struct Stack(Vec<StackEntry>);
+
 /// The container state of one style walk.
 pub(crate) struct Containers<'a> {
     sizes: &'a ContainerSizes,
-    stack: Vec<Entry>,
+    stack: Vec<StackEntry>,
     /// The result of the lookup per (stack entry node, condition address):
     /// the node of the container, or `None`.
     lookups: HashMap<(NodeId, usize), Option<NodeId>>,
@@ -258,9 +374,12 @@ pub(crate) struct Containers<'a> {
     bases: HashMap<NodeId, ContainerBasis>,
     log: ContainerLog,
     viewport: ContainerBasis,
-    /// True once a condition or a container unit read a container, until
-    /// [`Containers::take_read`] (ADR 0041: the readers of a style pass).
+    /// True once a condition or a container unit looked for a container, also
+    /// if it found none, until [`Containers::take_read`] (ADR 0041: the
+    /// readers of a style pass).
     read: bool,
+    /// The same for the container units alone.
+    units_read: bool,
 }
 
 impl<'a> Containers<'a> {
@@ -269,11 +388,11 @@ impl<'a> Containers<'a> {
         Containers {
             sizes,
             stack: Vec::new(),
-            lookups: HashMap::new(),
-            results: HashMap::new(),
-            bases: HashMap::new(),
+            lookups: HashMap::default(),
+            results: HashMap::default(),
+            bases: HashMap::default(),
             log: ContainerLog {
-                entries: HashMap::new(),
+                entries: HashMap::default(),
                 root_font_size: env.root_font_size,
                 viewport: (env.viewport_width, env.viewport_height),
             },
@@ -282,13 +401,48 @@ impl<'a> Containers<'a> {
                 height: env.viewport_height,
             },
             read: false,
+            units_read: false,
         }
     }
 
-    /// True if a condition or a container unit read a query container
-    /// since the last call.
+    /// True if a condition or a container unit looked for a query container
+    /// since the last call (also if it found none: a container that appears
+    /// gives it another answer).
     pub(crate) fn take_read(&mut self) -> bool {
+        self.units_read = false;
         std::mem::take(&mut self.read)
+    }
+
+    /// Notes a unit read for [`Containers::take_read`]: an element that takes a
+    /// shared style reads the sizes that the style has. (The conditions of an
+    /// element's rules are read for each element.)
+    pub(crate) fn note_units_read(&mut self) {
+        self.read = true;
+        self.units_read = true;
+    }
+
+    /// True if a container unit looked for a container since the last
+    /// [`Containers::take_read`].
+    pub(crate) fn has_units_read(&self) -> bool {
+        self.units_read
+    }
+
+    /// Replaces the stack by the containers `chain` (outermost first) and
+    /// returns the old one, for [`Containers::restore`].
+    pub(crate) fn enter(
+        &mut self,
+        chain: impl Iterator<Item = (NodeId, Arc<ComputedStyle>)>,
+    ) -> Stack {
+        let old = std::mem::take(&mut self.stack);
+        for (node, style) in chain {
+            self.push(node, &style);
+        }
+        Stack(old)
+    }
+
+    /// Puts back the stack of [`Containers::enter`].
+    pub(crate) fn restore(&mut self, stack: Stack) {
+        self.stack = stack.0;
     }
 
     /// Sets the root font size (for `rem` in queries) once the root is
@@ -303,7 +457,7 @@ impl<'a> Containers<'a> {
         if !style.is_query_container() {
             return false;
         }
-        self.stack.push(Entry {
+        self.stack.push(StackEntry {
             node,
             style: Arc::clone(style),
         });
@@ -323,9 +477,9 @@ impl<'a> Containers<'a> {
         self.stack.last().map(|e| e.node)
     }
 
-    /// True if `log` records every read of this walk so far.
-    pub(crate) fn reads_are_in(&self, log: &ContainerLog) -> bool {
-        log.holds_reads_of(&self.log)
+    /// The container sizes of the walk.
+    pub(crate) fn sizes(&self) -> &'a ContainerSizes {
+        self.sizes
     }
 
     /// Takes the log of the walk.
@@ -343,10 +497,10 @@ impl<'a> Containers<'a> {
         if condition.has_unknown() {
             return false;
         }
+        self.read = true;
         let Some(index) = self.lookup(condition) else {
             return false;
         };
-        self.read = true;
         let Some(entry) = self.stack.get(index) else {
             return false;
         };
@@ -356,10 +510,7 @@ impl<'a> Containers<'a> {
             return result;
         }
         let style = &entry.style;
-        let size = style
-            .size_containment_applies()
-            .then(|| self.sizes.get(node))
-            .flatten();
+        let size = current_size(node, style, self.sizes);
         let axes = style.size_container_axes();
         let fonts = Fonts::of(style);
         let query = query_size(
@@ -430,10 +581,10 @@ impl<'a> Containers<'a> {
     /// The sizes of the container units for an element whose ancestors are
     /// on the stack (and, for a pseudo-element, its originating element).
     pub(crate) fn unit_basis(&mut self) -> ContainerBasis {
+        self.note_units_read();
         let Some(top) = self.nearest() else {
             return self.viewport;
         };
-        self.read = true;
         if let Some(&basis) = self.bases.get(&top) {
             return basis;
         }
@@ -515,7 +666,7 @@ mod tests {
     fn the_log_holds_until_a_result_or_a_unit_changes() {
         let condition = Arc::new(ContainerCondition::parse_str("(width > 300px)").unwrap());
         let mut log = ContainerLog {
-            entries: HashMap::new(),
+            entries: HashMap::default(),
             root_font_size: 16.0,
             viewport: (800.0, 600.0),
         };
@@ -555,7 +706,7 @@ mod tests {
         units: bool,
     ) -> ContainerLog {
         let mut log = ContainerLog {
-            entries: HashMap::new(),
+            entries: HashMap::default(),
             root_font_size: 16.0,
             viewport: (800.0, 600.0),
         };

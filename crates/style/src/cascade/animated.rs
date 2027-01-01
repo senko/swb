@@ -84,8 +84,13 @@ pub(crate) struct AnimationTarget<'t> {
     /// `::after`, `::marker` or `::placeholder` sets a `transition-*`
     /// longhand): styles that inherit from its style.
     pub(crate) children: bool,
-    /// The element whose style the owner inherits from (`None`: the root).
+    /// The element whose style the owner inherits from (`None`: the root, and
+    /// an element of an instance tree of a `use` element).
     pub(crate) parent: Option<NodeId>,
+    /// True if the cascade styles the owner in an instance tree of a `use`
+    /// element: the style that the owner keeps for its children stays that of
+    /// the document tree.
+    pub(crate) instance: bool,
 }
 
 /// The style that the after-change styles of the children of `node`

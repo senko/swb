@@ -16,7 +16,6 @@
 //! written (Chromium makes `url()` absolute and computes the lengths).
 //! <https://www.w3.org/TR/css-properties-values-api-1/>
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -27,6 +26,7 @@ use swb_css::{
 
 use crate::cssom::format_number;
 use crate::cssom::resolved::length_percentage_text;
+use crate::hash::HashMap;
 use crate::parse::color::parse_color;
 use crate::parse::length::{LengthOptions, parse_length_percentage};
 use crate::parse::{ParseResult, parse_angle, parse_integer, parse_number};
@@ -579,7 +579,7 @@ pub(crate) struct Registry {
 impl Registry {
     /// The registry of `registrations` in document order.
     pub(crate) fn new<'a>(registrations: impl Iterator<Item = &'a Registration>) -> Registry {
-        let mut by_name: HashMap<Arc<str>, Registration> = HashMap::new();
+        let mut by_name: HashMap<Arc<str>, Registration> = HashMap::default();
         for registration in registrations {
             by_name.insert(Arc::clone(&registration.name), registration.clone());
         }

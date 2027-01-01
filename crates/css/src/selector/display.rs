@@ -67,7 +67,7 @@ impl Writer {
         match selector.shadow.as_deref() {
             Some(ShadowPseudo::Slotted(argument)) => {
                 out.push_str("::slotted(");
-                for component in argument {
+                for component in argument.iter() {
                     self.component(component, out);
                 }
                 out.push(')');

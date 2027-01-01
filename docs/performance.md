@@ -134,11 +134,12 @@ sample shows the keys; the numbers of `animation`, `render` and
   the restyles of all hover steps: `targeted`, `nothing` (a targeted
   restyle that found no element to restyle), `restyled_elements`, and the
   full restyles by reason (`full_other_states`, `full_everything`,
-  `full_root_font_size`, `full_containers`, `full_counters`,
+  `full_root_font_size`, `full_counters`,
   `full_too_large`, `full_structure`; the last two since M11 feature 6,
-  ADR 0042); the same counts of the load are in `flushes.state_restyles`,
-  and `flushes.dom_restyles` has the paths of the restyles after DOM
-  changes with the same keys. The hover stage reports the state paths
+  ADR 0042; `full_containers` until M30 step 8b); the same counts of the load are in
+  `flushes.state_restyles`, `flushes.dom_restyles` has the paths of the
+  restyles after DOM changes with the same keys, and
+  `flushes.container_restyles` those of the container passes. The hover stage reports the state paths
   only. `swbtools perf` prints them as a third table.
 - Scroll: `Page::wheel` of 100 px down at the middle of the viewport,
   from the top of the page, until the page does not scroll any more or 20
@@ -4033,3 +4034,104 @@ tree, and the boxes themselves. Now `store::trim` runs at the end of the pass, s
 boxes keep nothing inside, and the vectors have no spare room: 305 to 308 MiB.
 The last three rows are hostile cases. The 100,000 containers take 11 % more: their
 boxes and results stay after the layout.
+
+## M30 step 8b: cheaper restyles (2027-01-01)
+
+Base: the tree with step 7. The amendments of M30 step 8b in ADR 0041 and ADR 0042 have the
+design. Release builds, base and new in turn. Other programs used other cores (a
+game, builds of other agents), so the times are higher than in the sections above;
+compare only within a row.
+
+Restyles in the trace `wheel-burst` with JavaScript (`swbtools gui-latency NAME --js --trace
+wheel-burst --window 1280x840 --settle 12`, for ars-technica `--settle 1`), load included, two slow
+cores (14,15), the run with the median total of three:
+
+| Page | Restyles | Base: number, ms, elements | New: number, ms, elements |
+|------|----------|---------------------------:|--------------------------:|
+| youtube-watch | targeted after DOM changes | 233, 1,250, 24,813 | 266, 710, 9,047 |
+| youtube-watch | full (containers) | 17, 613 | none |
+| youtube-watch | targeted after container sizes | none | 17, 21, 40 |
+| youtube-watch | full, other (new sheets; base: also the container passes) | 32, 693 | 16, 188 |
+| youtube-watch | full (too large) | 14, 173 | 3, 38 |
+| youtube-watch | all | 2,765 ms | 968 ms |
+| github-swb | targeted after a state change | 52, 318, 720 | 47, 118, 632 |
+| github-swb | targeted after DOM changes | 13, 76, 463 | 13, 25, 414 |
+| github-swb | all | 903 ms | 371 ms |
+| bbc | targeted after a state change | 65, 29, 503 | 68, 18, 237 |
+| bbc | all | 205 ms | 186 ms |
+| ars-technica | targeted after a state change | 361, 186, 535 | 352, 133, 444 |
+| ars-technica | all | 262 ms | 197 ms |
+
+The two full restyles in one frame on YouTube were one for a container whose style changed and
+one in the container pass after the layout (ADR 0038 section 4). Both are targeted now.
+
+Frames per second and wheel to frame (median) of youtube-watch, five runs on two slow cores,
+sorted: 2.8, 2.8, 4.8, 4.8, 5.6 → 3.6, 3.6, 5.2, 8.0, 8.4; 125, 139, 172, 276, 307 ms → 81, 102, 170,
+197, 272 ms. The script tasks of the page (100 to 200 ms each) decide both, and their time
+changed from run to run with the load of the machine; three other runs on the cores 14,15 gave
+4.0, 4.0, 3.2 → 3.2, 2.8, 6.0. github-swb stays at 17 to 18 frames per second, bbc 16.0, 11.6,
+24.0 → 21.2, 15.2, 26.4, ars-technica 38.8, 43.6, 47.2 → 45.2, 44.0, 49.2.
+
+Load with JavaScript to the end, one fast core, the least of seven (style: the sum over all
+runs of the stage), and the median of the peak memory:
+
+| Page | Style (ms) | CPU (s) | Peak (MiB) |
+|------|-----------:|--------:|-----------:|
+| youtube-watch | 851 → 376 | 6.81 → 6.71 | 706 → 703 |
+| github-swb | 280 → 110 | 1.14 → 1.03 | 281 → 285 |
+| bbc | 48 → 37 | 0.56 → 0.46 | 524 → 524 |
+| ars-technica | 54 → 35 | 1.13 → 0.99 | 180 → 178 |
+| wikipedia-web-browser | 72 → 58 | 0.31 → 0.30 | 105 → 105 |
+| osm-zagreb | 12.2 → 9.3 | 0.23 → 0.23 | 126 → 125 |
+
+`swbtools perf --js` (`--bench 10`): a full restyle, and the style time of a hover step that
+changes the hovered element, in ms. The least of two to five medians. Pages with less than 0.5 ms
+in both are left out:
+
+| Page | Full, fast | Hover, fast | Full, slow | Hover, slow |
+|------|-----------:|------------:|-----------:|------------:|
+| ars-technica | 15.12 → 10.96 | 0.24 → 0.22 | 21.72 → 16.79 | 0.32 → 0.32 |
+| bbc | 6.67 → 5.68 | 0.38 → 0.52 | 13.08 → 11.00 | 0.59 → 0.79 |
+| craigslist-posting | 1.05 → 0.96 | 0.11 → 0.13 | 1.96 → 2.21 | 0.18 → 0.25 |
+| git-kernel-org | 28.75 → 19.10 | 0.65 → 0.23 | 25.73 → 19.74 | 0.26 → 0.27 |
+| github-swb | 37.08 → 17.05 | 1.09 → 0.63 | 88.02 → 45.12 | 2.83 → 1.67 |
+| hacker-news | 2.08 → 1.70 | 0.01 → 0.01 | 6.10 → 4.99 | 0.07 → 0.08 |
+| onefm-chilloutlounge | 2.08 → 1.68 | 0.33 → 0.19 | 4.86 → 4.06 | 0.30 → 0.32 |
+| osm-zagreb | 3.11 → 2.39 | 0.36 → 0.16 | 5.46 → 4.66 | 0.16 → 0.16 |
+| rts-astra | 0.74 → 0.67 | 0.11 → 0.12 | 1.05 → 1.10 | 0.15 → 0.16 |
+| senko-rts | 0.83 → 0.53 | 0.01 → 0.01 | 1.21 → 1.20 | 0.02 → 0.02 |
+| videojs | 4.04 → 4.11 | 0.17 → 0.14 | 7.75 → 7.03 | 0.25 → 0.25 |
+| videojs-player | 7.09 → 9.54 | 0.41 → 0.31 | 7.83 → 7.00 | 0.25 → 0.25 |
+| wikipedia-web-browser | 26.23 → 23.77 | 0.13 → 0.18 | 23.84 → 21.24 | 0.12 → 0.11 |
+| youtube-watch | 53.44 → 47.87 | 0.35 → 0.59 | not measured | not measured |
+
+The hover number of bbc is one step: it builds the invalidation index after `--bench` made
+the stylist again from sheets that it parsed again. The index from before then does not
+serve, and the step also compares and frees it. In a page this happens when a sheet goes
+away. The same stage with JavaScript off (`--bench 20`, fast core, least of three, a
+quieter machine): bbc 6.29 → 5.63, ars-technica 9.86 → 8.65, wikipedia-web-browser 13.30 →
+11.74; step 7 had added 0.5 to 1 ms to these.
+
+What gave the time (instructions inside the targeted restyles of a load, callgrind):
+
+| | youtube-watch | github-swb |
+|---|---:|---:|
+| Base | 4,314 M | 565 M |
+| Containers, what the children take, sibling keys | 3,544 M | 565 M |
+| Rule lookup by `:is()` arguments and attribute names | not measured | 453 M |
+| The index, the key sets and the media results stay | 2,357 M | 239 M |
+| The hasher, `use` instances only when needed | 1,832 M | not measured |
+
+The last row of github-swb is mostly the first build of the index (131 M, once per page).
+The limit of inserted elements (ADR 0042 section 5, item 6) moved work from full restyles to
+targeted ones after this: 589 → 524 ms of style on a slow core. The memo of the custom-property
+maps: 337 → 329 ms; the ancestor filter that fills late and the faster hasher of the sharing
+cache: 455 → 400 ms (with other load on the machine).
+
+What did not pay: to keep the matched rules of each element. Of about 5,800 elements that the
+load of youtube-watch restyles, 482 are restyled only because of their parent; 2,494 are
+inserted, 2,531 have a changed attribute or child (2,075 of these keep their style).
+
+Hostile cases (one run each, base and new, s): a custom property on the root of 100,000
+elements 1.87 → 1.46; 1,000 nested containers that change their type 0.20 → 0.15; 2,000
+containers with 20 readers 1.61 → 1.37; 300 style sheets one at a time 4.24 → 1.87.

@@ -465,6 +465,8 @@ pub struct DocumentState {
     /// The editor of editable content (ADR 0073).
     pub(crate) editor: crate::editing::Editor,
     pub(crate) stylist: Option<Stylist>,
+    /// What the next stylist can use of the last one.
+    kept_index: Option<swb_style::KeptIndex>,
     /// The CSS animations of the document and its timeline (ADR 0044
     /// section 1). A cell: the style passes update the records while they
     /// read the stylist and the DOM.
@@ -706,6 +708,7 @@ impl DocumentState {
             display_caret: None,
             editor: crate::editing::Editor::default(),
             stylist: None,
+            kept_index: None,
             animations: RefCell::new(init.animations.records()),
             animations_enabled: init.animations.enabled,
             animation_visibility: None,
@@ -1939,6 +1942,7 @@ impl DocumentState {
         self.media.clear();
         self.release_fonts_in_task();
         self.stylist = None;
+        self.kept_index = None;
         self.styles = None;
         self.stale_styles = None;
         self.owed_marks.clear();

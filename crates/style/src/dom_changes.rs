@@ -10,16 +10,18 @@
 //! plan and clears the styles of the nodes that left the document or are
 //! no longer rendered.
 
-use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use swb_dom::{Change, Document, ElementData, LocalName, NodeId, local_name};
 
 use crate::cascade::targeted::FullReason;
 use crate::element::ElementStates;
+use crate::hash::{HashMap, HashSet};
 use crate::invalidation::{
     At, AttributeKeys, CHAIN_STATES, DOM_STATES, ElementKeys, InvalidationIndex, Key, KeySet,
     Planner,
 };
+use crate::style_map::UseSources;
 
 /// More connected entries than this since the styles: a full restyle
 /// (ADR 0042 section 5; the click steps of the fixtures have at most 493).
@@ -92,16 +94,16 @@ impl Default for DomChanges {
     fn default() -> Self {
         DomChanges {
             full: None,
-            attributes: HashMap::new(),
-            parents: HashSet::new(),
+            attributes: HashMap::default(),
+            parents: HashSet::default(),
             added: Vec::new(),
-            removal_parents: HashSet::new(),
+            removal_parents: HashSet::default(),
             removed_keys: ElementKeys::default(),
-            removed_nodes: HashSet::new(),
+            removed_nodes: HashSet::default(),
             roots: Vec::new(),
-            root_set: HashSet::new(),
-            text_parents: HashSet::new(),
-            top_layer: HashSet::new(),
+            root_set: HashSet::default(),
+            text_parents: HashSet::default(),
+            top_layer: HashSet::default(),
             entries: 0,
             walked: 0,
             layout_free: true,
@@ -340,13 +342,13 @@ impl DomChanges {
         &self.roots
     }
 
-    /// True if more elements were inserted than half of `styled` (a full
-    /// restyle is cheaper; ADR 0042 section 5, item 6). Counts at most up
-    /// to the limit.
+    /// True if more elements were inserted than four times `styled`: then
+    /// a full restyle costs about the same and is simpler (ADR 0042
+    /// section 5, item 6). Counts at most up to the limit.
     pub(crate) fn too_many_added(&self, doc: &Document, styled: usize) -> bool {
-        let limit = styled / 2;
+        let limit = styled * 4;
         let mut count = 0usize;
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for &root in &self.added {
             if !seen.insert(root) || !connected(doc, root) {
                 continue;
@@ -446,14 +448,14 @@ fn disables_subtree(data: &ElementData) -> bool {
 }
 
 /// Marks what the DOM changes `changes` restyle (ADR 0042 section 2).
-/// `old` are the states of the styles, `new` the current ones; `uses` says
-/// whether the document has `use` elements.
+/// `old` are the states of the styles, `new` the current ones; `uses` is what
+/// the instance trees depend on, if the document has `use` elements.
 pub(crate) fn plan_dom(
     planner: &mut Planner<'_>,
     changes: &DomChanges,
     old: &ElementStates,
     new: &ElementStates,
-    uses: bool,
+    uses: Option<&UseSources>,
 ) {
     let mut marking = Marking {
         ids: std::mem::take(&mut planner.scratch),
@@ -462,8 +464,10 @@ pub(crate) fn plan_dom(
     marking.attributes(planner, changes, new, uses);
     marking.top_layer(planner, changes);
     marking.parents(planner, changes);
-    if uses && !changes.parents.is_empty() {
-        planner.plan.uses = true;
+    if let Some(uses) = uses
+        && !planner.plan.uses
+    {
+        planner.plan.uses = tree_changes_reach(uses, changes, planner.doc);
     }
     marking.inserted(planner, changes);
     marking.removed(planner, changes);
@@ -471,6 +475,27 @@ pub(crate) fn plan_dom(
         marking.moved_chains(planner, changes, old, new);
     }
     planner.scratch = marking.ids;
+}
+
+/// True if the changes of the tree can change an instance of a `use` element
+/// without a restyle of an element that the instance copies: children changed
+/// below a copied element (also one that is not rendered itself), or an element
+/// with an ID that a `use` refers to was inserted or removed. (A `use` that was
+/// inserted or removed is among the restyled elements or those that lost their
+/// style.)
+fn tree_changes_reach(uses: &UseSources, changes: &DomChanges, doc: &Document) -> bool {
+    let refers = |n: NodeId| {
+        doc.element(n)
+            .and_then(ElementData::id)
+            .is_some_and(|id| uses.ids.contains(id))
+    };
+    changes.parents.iter().any(|&p| uses.nodes.contains(p))
+        || uses.ids.iter().any(|id| changes.removed_keys.has_id(id))
+        || changes
+            .added
+            .iter()
+            .filter(|&&root| connected(doc, root))
+            .any(|&root| doc.descendants(root).any(refers))
 }
 
 /// The state of [`plan_dom`]: a list of entries for the lookups, and the
@@ -511,7 +536,7 @@ impl Marking {
         planner: &mut Planner<'_>,
         changes: &DomChanges,
         new: &ElementStates,
-        uses: bool,
+        uses: Option<&UseSources>,
     ) {
         let (doc, quirks) = (planner.doc, planner.quirks);
         for (&element, attributes) in &changes.attributes {
@@ -532,11 +557,11 @@ impl Marking {
             }
             if let Some(OldValue(old)) = &attributes.old_id {
                 for id in [old.as_deref(), data.attr("id")].into_iter().flatten() {
+                    planner.plan.uses |= uses.is_some_and(|u| u.ids.contains(id));
                     self.lookup(planner, element, At::Element, |i, ids| {
                         i.id(id, quirks, ids);
                     });
                 }
-                planner.plan.uses |= uses;
             }
             // The element has (or had) the key of each changed name.
             let keys = AttributeKeys::new(data, &attributes.names);
@@ -546,7 +571,7 @@ impl Marking {
                 });
                 self.read_by_others(planner, element, data, name);
                 if &**name == "href" {
-                    planner.plan.uses |= uses;
+                    planner.plan.uses |= uses.is_some();
                 }
             }
             self.lookup(planner, element, At::Element, |i, ids| {
@@ -573,10 +598,12 @@ impl Marking {
         match read_by_others(data, name) {
             Some(ReadByOthers::Links) => {
                 if let Some(root) = planner.doc.document_element() {
-                    planner.root(root, &names(&["a", "area"], quirks));
+                    planner.root(root, &Arc::new(names(&["a", "area"], quirks)));
                 }
             }
-            Some(ReadByOthers::Cells) => planner.root(element, &names(&["td", "th"], quirks)),
+            Some(ReadByOthers::Cells) => {
+                planner.root(element, &Arc::new(names(&["td", "th"], quirks)));
+            }
             Some(ReadByOthers::SubtreeStates) => self.subtree(planner, element),
             Some(ReadByOthers::Counters) => planner.plan.counter_inputs = true,
             None => {}
@@ -664,7 +691,8 @@ impl Marking {
     /// `:has()` anchors above them (section 2, items 1, 5 and 6).
     fn inserted(&mut self, planner: &mut Planner<'_>, changes: &DomChanges) {
         let (doc, quirks) = (planner.doc, planner.quirks);
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
+        let any = Arc::new(KeySet::any());
         for &root in &changes.added {
             if planner.done() {
                 return;
@@ -675,7 +703,7 @@ impl Marking {
             let Some(data) = doc.element(root) else {
                 continue;
             };
-            planner.root(root, &KeySet::any());
+            planner.root(root, &any);
             planner.mark_one(root);
             planner.plan.inserted.insert(root);
             if !planner.index.has_presence() {
@@ -737,7 +765,7 @@ impl Marking {
         new: &ElementStates,
     ) {
         let (doc, quirks) = (planner.doc, planner.quirks);
-        let mut visited = HashSet::new();
+        let mut visited = HashSet::default();
         let current = [
             old.hover, old.active, old.focus, new.hover, new.active, new.focus,
         ];

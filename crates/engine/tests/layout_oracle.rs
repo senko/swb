@@ -140,7 +140,7 @@ fn from_the_browser(page: &mut Page, number: u32) {
 
 #[test]
 fn layouts_after_random_changes_equal_full_layouts() {
-    swb_engine::set_layout_check(true);
+    swb_engine::set_restyle_check(true);
     let runs = on_page_threads((1..=8).map(|seed| move || session(seed, 60)));
     assert!(runs.into_iter().all(|layouts| layouts > 60));
     assert!(swb_engine::layout_checks() > 300);

@@ -32,6 +32,8 @@
 //! - `counters`: CSS counters and list item ordinal values, resolved
 //!   after the cascade; `counter_style`: the text of a counter value.
 //! - `cssom`: the declaration blocks of `element.style` and `CSS.supports`.
+//! - `hash`: the hasher of the hot tables.
+//! - `node_set`: a set of nodes as bits.
 //! - `style_map`: the result for a document; `content`: the text of
 //!   generated content.
 //!
@@ -56,9 +58,11 @@ mod font_cycle;
 mod font_face;
 mod font_settings;
 mod font_units;
+mod hash;
 mod hints;
 mod invalidation;
 mod layers;
+mod node_set;
 mod paint;
 mod parse;
 mod properties;
@@ -108,6 +112,6 @@ pub use properties::rare::{RareInherited, RareStyle, SnapType};
 pub use query::{Matcher, parse_selectors};
 pub use set_keywords::SetKeywords;
 pub use style_map::{InstanceId, PseudoKind, StyleMap};
-pub use stylist::{SCOPE_BYTES, SCOPE_RULE_BYTES, Stylist};
+pub use stylist::{KeptIndex, SCOPE_BYTES, SCOPE_RULE_BYTES, Stylist};
 pub use transform_list::{TransformListError, TransformOp, parse_transform_list};
 pub use values::*;

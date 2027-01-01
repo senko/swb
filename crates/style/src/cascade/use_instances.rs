@@ -19,7 +19,7 @@
 //! and has no instance. The layout draws nothing for a `use` without an
 //! instance.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use swb_dom::{NodeId, ns};
@@ -27,6 +27,7 @@ use swb_dom::{NodeId, ns};
 use super::Styler;
 use crate::ComputedStyle;
 use crate::element::DomElement;
+use crate::hash::{HashMap, HashSet};
 use crate::style_map::{InstanceId, StyleMap, UseInstance};
 use crate::values::Display;
 
@@ -50,30 +51,59 @@ struct Pending {
     node: NodeId,
     /// The elements copied by the enclosing instances, outermost first.
     chain: Arc<[NodeId]>,
+    /// The `use` element of the document tree that the instance is in.
+    outermost: NodeId,
 }
 
 impl Styler<'_> {
     /// Computes the instance trees of all `use` elements of the document.
     pub(super) fn expand_uses(&mut self, map: &mut StyleMap) {
-        let mut queue: VecDeque<Pending> = self
-            .doc
-            .descendants(NodeId::DOCUMENT)
-            .filter(|&n| self.doc.element(n).is_some_and(is_svg_use))
-            .map(|node| Pending {
-                scope: None,
-                node,
-                chain: Arc::from([]),
-            })
-            .collect();
-        map.set_use_elements(!queue.is_empty());
+        let mut queue: VecDeque<Pending> = VecDeque::new();
+        let mut with_id: Vec<(&str, NodeId)> = Vec::new();
+        for node in self.doc.descendants(NodeId::DOCUMENT) {
+            let Some(data) = self.doc.element(node) else {
+                continue;
+            };
+            with_id.extend(data.id().map(|id| (id, node)));
+            if is_svg_use(data) {
+                queue.push_back(Pending {
+                    scope: None,
+                    node,
+                    chain: Arc::from([]),
+                    outermost: node,
+                });
+            }
+        }
         if queue.is_empty() {
+            map.set_use_ids(None);
             return;
         }
-        let ids = self.doc.element_ids();
+        let referred: HashSet<Box<str>> = queue
+            .iter()
+            .filter_map(|pending| self.referred_id(pending.node))
+            .map(Box::from)
+            .collect();
+        // The first element with each ID that a `use` refers to.
+        let mut ids: HashMap<&str, NodeId> = HashMap::default();
+        for (id, node) in with_id {
+            if referred.contains(id) {
+                ids.entry(id).or_insert(node);
+            }
+        }
         let mut budget = MAX_INSTANCE_ELEMENTS;
         // The Bloom filter holds the ancestors of the element that the
         // main pass styles: it cannot serve an instance tree.
         let filter = self.filter.take();
+        // The same for the query containers and the tree scope: those of the last
+        // element that the pass styled, which differ between a full and a
+        // targeted pass.
+        let scope = self.scope;
+        let containers = self.containers.enter(std::iter::empty());
+        // The originals have the animation records: a copy reads them, and its
+        // values are no style change of its original.
+        let (animations, change) = (self.animations, self.change.take());
+        self.animations = animations.map(|(a, _)| (a, false));
+        self.instance = true;
         while let Some(pending) = queue.pop_front() {
             if budget == 0 {
                 log::warn!(
@@ -84,7 +114,13 @@ impl Styler<'_> {
             }
             self.expand_use(map, &ids, pending, &mut budget, &mut queue);
         }
+        self.instance = false;
+        self.animations = animations;
+        self.change = change;
+        self.containers.restore(containers);
+        self.scope = scope;
         self.filter = filter;
+        map.set_use_ids(Some(referred));
     }
 
     /// Makes the instance tree of one `use` element, if it is valid, and
@@ -97,7 +133,12 @@ impl Styler<'_> {
         budget: &mut usize,
         queue: &mut VecDeque<Pending>,
     ) {
-        let Pending { scope, node, chain } = pending;
+        let Pending {
+            scope,
+            node,
+            chain,
+            outermost,
+        } = pending;
         let Some(use_style) = map.style_in(scope, node).cloned() else {
             return;
         };
@@ -117,9 +158,10 @@ impl Styler<'_> {
         }
         let mut instance = UseInstance {
             target,
-            styles: HashMap::new(),
-            uses: HashMap::new(),
+            styles: HashMap::default(),
+            uses: HashMap::default(),
         };
+        self.enter_instance(map, target, outermost);
         let uses = self.style_instance(target, &use_style, &mut instance, budget);
         let id = map.add_instance(instance);
         map.set_use_instance(scope, node, id);
@@ -129,16 +171,43 @@ impl Styler<'_> {
                 scope: Some(id),
                 node,
                 chain: Arc::clone(&inner),
+                outermost,
             });
         }
     }
 
-    /// The element that `use` element `node` references: an SVG element
-    /// found by the fragment of a local `href`.
-    fn use_target(&self, node: NodeId, ids: &HashMap<&str, NodeId>) -> Option<NodeId> {
+    /// Sets what the styles of an instance of `target` depend on besides the
+    /// elements: the tree scope of `target`, whose rules match it, and the
+    /// query containers above `outermost`, where the copy is.
+    fn enter_instance(&mut self, map: &StyleMap, target: NodeId, outermost: NodeId) {
+        if self.doc.has_shadow_state() {
+            self.scope = self.doc.root(target);
+        }
+        if !self.cx.stylist.has_container_dependence() && !self.attribute_units {
+            return;
+        }
+        let mut chain = Vec::new();
+        let mut current = self.doc.flat_parent(outermost);
+        while let Some(node) = current {
+            if let Some(style) = map.get(node).filter(|s| s.is_query_container()) {
+                chain.push((node, Arc::clone(style)));
+            }
+            current = self.doc.flat_parent(node);
+        }
+        self.containers.enter(chain.into_iter().rev());
+    }
+
+    /// The ID that the `use` element `node` refers to: the fragment of a local
+    /// `href`.
+    fn referred_id(&self, node: NodeId) -> Option<&str> {
         let href = self.doc.element(node)?.svg_href()?.trim();
-        let id = href.strip_prefix('#')?;
-        let target = *ids.get(id)?;
+        href.strip_prefix('#')
+    }
+
+    /// The element that `use` element `node` references: an SVG element with
+    /// its [`Styler::referred_id`].
+    fn use_target(&self, node: NodeId, ids: &HashMap<&str, NodeId>) -> Option<NodeId> {
+        let target = *ids.get(self.referred_id(node)?)?;
         let e = self.doc.element(target)?;
         (e.name.ns == ns!(svg)).then_some(target)
     }

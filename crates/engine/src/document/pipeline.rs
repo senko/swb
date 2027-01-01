@@ -86,6 +86,8 @@ enum RestylePath {
     State,
     /// DOM changes, and the state changes since the styles (ADR 0042).
     Dom,
+    /// New sizes of query containers from a layout (ADR 0038 section 4).
+    Containers,
 }
 
 impl RestylePath {
@@ -94,6 +96,7 @@ impl RestylePath {
         match self {
             RestylePath::State => "a state change",
             RestylePath::Dom => "DOM changes",
+            RestylePath::Containers => "container sizes",
         }
     }
 }
@@ -124,9 +127,16 @@ impl DocumentState {
     /// Drops the stylist, the styles and everything after them (the
     /// stylist is dirty). The parsed sheets stay.
     pub(crate) fn invalidate_style(&mut self) {
-        self.stylist = None;
+        self.drop_stylist();
         self.web_fonts.env = None;
         self.invalidate_styles();
+    }
+
+    /// Drops the stylist. What the next one can use of it stays.
+    fn drop_stylist(&mut self) {
+        if let Some(stylist) = self.stylist.take() {
+            self.kept_index = stylist.into_kept_index();
+        }
     }
 
     /// Drops the styles and everything after them (the styles are dirty);
@@ -263,6 +273,7 @@ impl DocumentState {
         match path {
             RestylePath::State => &mut self.flushes.state_restyles,
             RestylePath::Dom => &mut self.flushes.dom_restyles,
+            RestylePath::Containers => &mut self.flushes.container_restyles,
         }
     }
 
@@ -308,14 +319,14 @@ impl DocumentState {
         marked.extend(std::mem::take(&mut self.owed_marks));
         let none = swb_style::DomChanges::default();
         let dom = match path {
-            RestylePath::State => &none,
+            RestylePath::State | RestylePath::Containers => &none,
             RestylePath::Dom => &self.dom_changes,
         };
         // A restyle for the animation ticks alone is a style change event
         // only for the elements whose parent's style changed in it (ADR 0044
         // sections 3 and 20): the animated elements themselves start no
         // transition.
-        let event = path == RestylePath::Dom
+        let event = path != RestylePath::State
             || !self.style_states.changes(&self.states).is_empty()
             || !self.queried_styles.is_empty();
         let transitions = Some(swb_style::TransitionInputs {
@@ -475,7 +486,11 @@ impl DocumentState {
             &self.animations,
             None,
         );
-        if let Some(difference) = map.first_difference(&full) {
+        let reads = || {
+            let animated = !self.animations.borrow().is_empty();
+            (!animated).then(|| map.missing_read(&full)).flatten()
+        };
+        if let Some(difference) = map.first_difference(&full).or_else(reads) {
             panic!(
                 "the targeted restyle of {} differs from a full restyle: {difference}",
                 self.url.as_str()
@@ -779,8 +794,8 @@ impl DocumentState {
         // Container queries (ADR 0038 section 4): a layout that gives the
         // query containers sizes that change a query result or a unit
         // makes the styles and the layout run again, at most
-        // `MAX_CONTAINER_PASSES` times. Each pass is a whole restyle and
-        // layout; a page whose styles read no container never loops.
+        // `MAX_CONTAINER_PASSES` times. A page whose styles read no container
+        // never loops.
         let mut passes = 0;
         while laid_out && self.fragments.is_some() && self.containers_changed() {
             if passes == MAX_CONTAINER_PASSES {
@@ -794,20 +809,14 @@ impl DocumentState {
             }
             passes += 1;
             self.flushes.container_passes = self.flushes.container_passes.saturating_add(1);
-            let Some(old) = self.styles.take() else {
-                break;
-            };
-            self.compute_styles_from(Some(&old));
-            if self
-                .styles
-                .as_ref()
-                .is_some_and(|new| new.same_styles(&old))
-            {
+            if !self.restyle_for_containers() {
                 break;
             }
-            self.invalidate_layout();
             self.update_web_font_faces(fonts);
-            if !self.lay_out_with_fonts(fonts) {
+            self.update_font_units(fonts);
+            // (A change of paint properties only keeps the layout, and with it
+            // the sizes.)
+            if self.fragments.is_some() || !self.lay_out_with_fonts(fonts) {
                 break;
             }
         }
@@ -828,6 +837,31 @@ impl DocumentState {
             }
             self.snap_after_layout();
         }
+    }
+
+    /// Brings the styles up to date for new container sizes: the elements that
+    /// read the containers whose answers changed, or the whole document when
+    /// the targeted restyle cannot do it. False if no style changed; else the
+    /// layout is gone or has the new paint properties.
+    fn restyle_for_containers(&mut self) -> bool {
+        let Some(mut old) = self.styles.take() else {
+            return false;
+        };
+        if let Some(layout) = self.run_targeted(&mut old, RestylePath::Containers) {
+            self.styles = Some(old);
+            let changed = !matches!(layout, LayoutAfter::Keep);
+            self.after_targeted(layout, RestylePath::Containers);
+            return changed || self.fragments.is_none();
+        }
+        self.compute_styles_from(Some(&old));
+        let changed = !self
+            .styles
+            .as_ref()
+            .is_some_and(|new| new.same_styles(&old));
+        if changed {
+            self.invalidate_layout();
+        }
+        changed
     }
 
     /// Lays out the document, up to [`MAX_LAYOUT_PASSES`] times while web
@@ -1136,7 +1170,7 @@ impl DocumentState {
     /// is parsed once, at its first use).
     pub(super) fn ensure_stylist(&mut self, env: &MediaEnvironment) {
         if self.stylist.is_some() && self.adopted.out_of_date(&self.dom) {
-            self.stylist = None;
+            self.drop_stylist();
         }
         if self.stylist.is_some() {
             return;
@@ -1191,6 +1225,7 @@ impl DocumentState {
         if !in_shadow_trees.is_empty() || !adopted_roots.is_empty() {
             self.add_shadow_scopes(&mut stylist, &in_shadow_trees, adopted_roots, env);
         }
+        stylist.keep_index(self.kept_index.take());
         self.stylist = Some(stylist);
         self.timings.stylesheets = started.elapsed();
         self.flushes.stylist(self.timings.stylesheets);

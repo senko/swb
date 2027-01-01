@@ -87,7 +87,7 @@ a box out several times. The results went away with the pass.
 
 9. **The check mode** (`engine/src/document/layout_check.rs`) is on where the restyle check is on, in
    builds with debug assertions: after each layout that used the store it makes a full layout and
-   panics with the first difference. `swb_engine::set_layout_check` turns it on alone.
+   panics with the first difference.
 
 ## Consequences
 

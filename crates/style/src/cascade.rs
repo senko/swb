@@ -71,6 +71,8 @@ mod fullscreen_tests;
 mod kept_style_tests;
 #[cfg(test)]
 mod pseudo_content_tests;
+#[cfg(test)]
+mod restyle_scope_tests;
 mod scoping;
 #[cfg(test)]
 mod scoping_tests;
@@ -98,8 +100,7 @@ use scoping::{DOCUMENT_STYLIST, ScopeCascade, ScopedMatch};
 use transition_styles::{ChangeSource, compute_with_animations};
 pub use transition_styles::{TransitionInputs, sweep_animations};
 
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use swb_css::{MatchingContext, MediaEnvironment, parse_style_attribute};
@@ -116,6 +117,7 @@ use crate::custom::{
 };
 use crate::element::{DomElement, ElementStates, StateSet};
 use crate::font_cycle::{Property as FontProperty, cycle_names};
+use crate::hash::{HashMap, HashSet};
 use crate::hints::{HintContext, collect_hints};
 use crate::parse::ParserContext;
 use crate::properties::compute::{ComputeContext, apply, is_monospace};
@@ -238,7 +240,6 @@ pub fn compute_styles_animated(
         parent_changed: false,
     });
     let mut map = styler.run();
-    sweep_animations(&map, animations);
     if let Some(previous) = previous {
         map.keep_objects(previous);
     }
@@ -476,6 +477,12 @@ struct SharedStyle {
     /// The parent's kept style that the key names by its address, held so
     /// that the address is not reused while the cache lives.
     _kept_parent: Option<Arc<ComputedStyle>>,
+    /// True if the style has container units: an element that takes it reads
+    /// the containers too ([`Containers::take_read`]).
+    units_read: bool,
+    /// True if the style declares or reads custom properties
+    /// ([`CascadeContext::custom_read`]).
+    custom_read: bool,
 }
 
 /// Settings shared by all cascades of one document.
@@ -500,6 +507,11 @@ struct CascadeContext<'a> {
     /// The custom-property maps of the previous style pass and of this one,
     /// so that equal maps are shared (ADR 0007).
     custom_pool: CustomPool,
+    /// Set by a cascade whose result depends on the custom properties that the
+    /// element inherits in another way than to pass them on: it declares some,
+    /// or a value has `var()`. The walks clear it before each element and read
+    /// it after its pseudo-elements (ADR 0041, amendment of M30 step 8b).
+    custom_read: Cell<bool>,
 }
 
 impl CascadeContext<'_> {
@@ -543,12 +555,15 @@ struct Styler<'a> {
     doc: &'a Document,
     states: &'a StateSet<'a>,
     cx: CascadeContext<'a>,
-    media: Vec<bool>,
+    media: Arc<[bool]>,
     matching: MatchingContext,
     hints: HintContext,
     author: ParserContext,
     /// The ancestors of the element being styled (see [`crate::bloom`]).
     filter: Option<AncestorFilter>,
+    /// The ancestors that the targeted walk did not add to `filter` yet: it
+    /// passes many elements without a restyle below them.
+    filter_due: Vec<NodeId>,
     /// Styles that elements with the same inputs share.
     shared: HashMap<SharingKey, SharedStyle>,
     /// The last style of an element in the top layer and the last
@@ -599,6 +614,10 @@ struct Styler<'a> {
     /// The before-change styles if the pass is a style change event (ADR
     /// 0044 section 3); `None` if it only reads the transitions.
     change: Option<ChangeSource<'a>>,
+    /// True while the pass styles the instance trees of `use` elements: their
+    /// elements take the values of the animations and transitions of the
+    /// originals and change no record.
+    instance: bool,
     /// True if a rule for a pseudo-element sets a `transition-*` longhand
     /// ([`Stylist::has_pseudo_transitions`]).
     pseudo_transitions: bool,
@@ -623,7 +642,7 @@ impl<'a> Styler<'a> {
         previous: Option<&StyleMap>,
     ) -> Self {
         let quirks = stylist.quirks();
-        let custom_pool = CustomPool::default();
+        let custom_pool = CustomPool::with_memo(stylist.custom_memo());
         if let Some(previous) = previous {
             previous.seed_custom_pool(&custom_pool);
         }
@@ -656,6 +675,7 @@ impl<'a> Styler<'a> {
                 layer_ranks: stylist.layer_ranks(&media),
                 registry,
                 custom_pool,
+                custom_read: Cell::new(false),
             },
             media,
             matching: MatchingContext::new(if quirks {
@@ -666,7 +686,8 @@ impl<'a> Styler<'a> {
             hints: HintContext::new(doc, author.clone(), quirks),
             author,
             filter: use_filter.then(AncestorFilter::new),
-            shared: HashMap::new(),
+            filter_due: Vec::new(),
+            shared: HashMap::default(),
             last_top_layer: [None, None],
             blocked: doc.blocking_dialog(),
             fullscreen: doc.has_fullscreen(),
@@ -677,12 +698,13 @@ impl<'a> Styler<'a> {
             found: Vec::new(),
             shadow_rules: doc.has_shadow_state() && stylist.has_shadow_rules(),
             scope_cascades: Vec::new(),
-            depths: HashMap::new(),
+            depths: HashMap::default(),
             containers: Containers::new(sizes, env),
             container_units: stylist.has_container_units(),
             attribute_units: false,
             animations: None,
             change: None,
+            instance: false,
             pseudo_transitions: stylist.has_pseudo_transitions(),
             _font_units: crate::font_units::enter(sizes.font_units()),
         }
@@ -727,6 +749,7 @@ impl<'a> Styler<'a> {
             let is_root = node == root;
             self.scope = scope;
             self.containers.take_read();
+            self.cx.custom_read.set(false);
             let style = self.style_element(&el, &parent, layout_parent, is_root);
             if is_root {
                 self.cx.root_font_size = style.font_size;
@@ -772,14 +795,50 @@ impl<'a> Styler<'a> {
                 }
             }
             if self.containers.take_read() {
-                map.add_container_reader(node);
+                map.set_container_reader(node, true);
+            }
+            if self.cx.custom_read.get() {
+                map.set_custom_reader(node, true);
             }
             map.set(node, style);
         }
+        self.sweep(&map);
         self.expand_uses(&mut map);
         let _ = crate::counters::resolve(self.doc, &mut map);
         map.set_container_log(self.containers.take_log());
         map
+    }
+
+    /// The custom properties of an element that declares none, whose parent has
+    /// `parent`.
+    fn inherited_custom(
+        &self,
+        parent: Option<&Arc<CustomProperties>>,
+    ) -> Option<Arc<CustomProperties>> {
+        let lengths = parent_lengths(
+            &self.cx,
+            &self.cx.initial,
+            false,
+            ContainerBasis {
+                width: self.cx.env.viewport_width,
+                height: self.cx.env.viewport_height,
+            },
+        );
+        let registered = self.cx.registry.as_ref().map(|registry| Registered {
+            registry,
+            // (No declaration, no length to compute.)
+            lengths: &lengths,
+            font_cycle: &[],
+        });
+        compute_custom_properties(parent, &[], registered, &self.cx.custom_pool)
+    }
+
+    /// [`sweep_animations`] after the walk, before the instance trees of `use`
+    /// elements, whose styles read the records that stay.
+    fn sweep(&self, map: &StyleMap) {
+        if let Some((animations, true)) = self.animations {
+            sweep_animations(map, animations);
+        }
     }
 
     fn style_element(
@@ -937,7 +996,7 @@ impl<'a> Styler<'a> {
     /// ([`Self::may_take_shared`]); `owner` then keeps the style of the
     /// cache for its children, or drops a stale one.
     fn take_shared(
-        &self,
+        &mut self,
         sharing: &SharingInput,
         owner: AnimationOwner,
     ) -> Option<Arc<ComputedStyle>> {
@@ -945,15 +1004,23 @@ impl<'a> Styler<'a> {
         if !self.may_take_shared(owner, &shared.style, sharing.kept_parent.is_some()) {
             return None;
         }
-        self.set_kept_style(owner.node, shared.kept.clone());
-        Some(Arc::clone(&shared.style))
+        let (style, kept) = (Arc::clone(&shared.style), shared.kept.clone());
+        let (units_read, custom_read) = (shared.units_read, shared.custom_read);
+        self.set_kept_style(owner.node, kept);
+        if units_read {
+            self.containers.note_units_read();
+        }
+        if custom_read {
+            self.cx.custom_read.set(true);
+        }
+        Some(style)
     }
 
     /// The style that the after-change styles of the transitions of the
     /// element `node` inherit from, if its parent keeps one (ADR 0044
     /// section 20).
     fn kept_parent_style(&self, node: NodeId) -> Option<Arc<ComputedStyle>> {
-        let (animations, _) = self.animations?;
+        let (animations, _) = self.animations.filter(|_| !self.instance)?;
         let animations = animations.try_borrow().ok()?;
         if !animations.keeps_transition_parents() {
             return None;
@@ -970,7 +1037,7 @@ impl<'a> Styler<'a> {
     /// Keeps `kept` as the style of `node` for its children (`None`: drops a
     /// stale one).
     fn set_kept_style(&self, node: NodeId, kept: Option<Arc<ComputedStyle>>) {
-        if let Some((animations, _)) = self.animations
+        if let Some((animations, _)) = self.animations.filter(|_| !self.instance)
             && let Ok(mut animations) = animations.try_borrow_mut()
         {
             animations.set_transition_parent(node, kept);
@@ -1152,6 +1219,21 @@ impl<'a> Styler<'a> {
         })
     }
 
+    /// True if the style of the element `node` can change with its parent's
+    /// although its parent passes on the same inherited values: a keyframe or the
+    /// style that a transition goes to can have `inherit`, and a style change
+    /// event ends the set of completed transitions.
+    fn has_animations(&self, node: NodeId) -> bool {
+        let owner = AnimationOwner { node, pseudo: None };
+        self.animations.is_some_and(|(animations, _)| {
+            animations.try_borrow().is_ok_and(|a| {
+                a.has_script_effects(owner)
+                    || a.has_completed(owner)
+                    || (!a.is_empty() && (!a.ids_of(owner).is_empty() || a.has_transitions(owner)))
+            })
+        })
+    }
+
     /// True if `owner` has running transitions.
     fn has_transitions(&self, owner: AnimationOwner) -> bool {
         self.animations.is_some_and(|(animations, _)| {
@@ -1209,8 +1291,12 @@ impl<'a> Styler<'a> {
                         fixup,
                         prefers: self.cx.env.prefers_color_scheme,
                     }),
-                children: owner.pseudo.is_none() && self.has_dependents(owner.node),
+                children: owner.pseudo.is_none()
+                    && !self.instance
+                    && self.has_dependents(owner.node),
+                instance: self.instance,
                 parent: match owner.pseudo {
+                    None if self.instance => None,
                     None => self.doc.flat_parent_element(owner.node),
                     Some(_) => Some(owner.node),
                 },
@@ -1221,7 +1307,7 @@ impl<'a> Styler<'a> {
         // Without container units in the rules or in the `style` attribute
         // of the element or an ancestor no value can use one: no flag to
         // read.
-        if !self.units_possible() || self.containers.nearest().is_none() {
+        if !self.units_possible() {
             return cascade(
                 &self.cx, rules, extra, parent, element, is_root, viewport, target,
             );
@@ -1263,6 +1349,8 @@ impl<'a> Styler<'a> {
                 style: Arc::clone(&style),
                 kept: self.kept_style(node),
                 _kept_parent: kept_parent,
+                units_read: self.containers.has_units_read(),
+                custom_read: self.cx.custom_read.get(),
             };
             self.shared.insert(key, shared);
         }
@@ -1639,8 +1727,8 @@ impl<'d> Winners<'d> {
             layer_floor: [Position::MAX; LonghandId::COUNT],
             other_floors: None,
             custom: Vec::new(),
-            custom_seen: HashSet::new(),
-            custom_floor: HashMap::new(),
+            custom_seen: HashSet::default(),
+            custom_floor: HashMap::default(),
             font_cycle: Vec::new(),
             keywords: None,
         }
@@ -1672,7 +1760,7 @@ impl<'d> Winners<'d> {
         } else {
             let other = self
                 .other_floors
-                .get_or_insert_with(HashMap::new)
+                .get_or_insert_with(HashMap::default)
                 .entry((index, context_of(position)))
                 .or_insert(position);
             *other = position.min(*other);
@@ -2116,6 +2204,9 @@ fn compute(
             apply_winner(id, &ccx, &mut style);
         }
     }
+    if !declared_custom.is_empty() || !resolved.entries.is_empty() {
+        cx.custom_read.set(true);
+    }
     finish_computed(cx, parent, &mut style);
     crate::set_keywords::apply(winners.keywords.as_deref(), parent, &mut style);
     style
@@ -2335,6 +2426,15 @@ fn adjust_legacy_box(style: &mut ComputedStyle) {
     };
 }
 
+/// True if the boxes of the children of a box with the display `parent` are flex
+/// or grid items: all that [`apply_fixups`] takes from the parent box.
+fn has_items(parent: Option<Display>) -> bool {
+    matches!(
+        parent,
+        Some(Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid)
+    )
+}
+
 /// Computed-value fixups that depend on several properties and on the
 /// parent box.
 fn apply_fixups(style: &mut ComputedStyle, is_root: bool, layout_parent: Option<Display>) {
@@ -2346,10 +2446,7 @@ fn apply_fixups(style: &mut ComputedStyle, is_root: bool, layout_parent: Option<
     if is_root && style.display == Display::Contents {
         style.display = Display::Block;
     }
-    let in_flex_or_grid = matches!(
-        layout_parent,
-        Some(Display::Flex | Display::InlineFlex | Display::Grid | Display::InlineGrid)
-    );
+    let in_flex_or_grid = has_items(layout_parent);
     adjust_legacy_box(style);
     style.original_display = style.display;
     style.flex_or_grid_item = in_flex_or_grid;

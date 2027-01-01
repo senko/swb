@@ -167,6 +167,7 @@ fn run_case(case: &'static Value, results: &'static Value) -> Vec<String> {
 
 #[test]
 fn the_probe_cases_match_chromium() {
+    swb_engine::set_restyle_check(true);
     let cases = load_cases(
         "tools/probes/web-animations.json",
         include_str!("data/web-animations.json"),

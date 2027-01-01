@@ -18,7 +18,7 @@ impl DocumentState {
         stats: StoreStats,
         fonts: &mut FontContext,
     ) {
-        if stats.reused == 0 || !super::restyle_check::layout_enabled() {
+        if stats.reused == 0 || !super::restyle_check::enabled() {
             return;
         }
         let full = self.layout_with(styles, fonts, None);

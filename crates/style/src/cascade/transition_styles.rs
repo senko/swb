@@ -371,7 +371,7 @@ impl TransitionStyles {
 /// Keeps `kept` as the style that the after-change styles of the children
 /// of the element of `target` inherit from (`None`: its style).
 fn set_kept_style(target: &animated::AnimationTarget<'_>, kept: Option<Arc<ComputedStyle>>) {
-    if target.owner.pseudo.is_none() {
+    if target.owner.pseudo.is_none() && !target.instance {
         animated::set_transition_parent(target, kept);
     }
 }

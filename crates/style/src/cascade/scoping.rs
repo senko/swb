@@ -13,7 +13,7 @@ use super::{
 /// The evaluated `@media` conditions and the layer ranks of a scoped
 /// stylist.
 pub(super) struct ScopeCascade {
-    pub(super) media: Vec<bool>,
+    pub(super) media: Arc<[bool]>,
     pub(super) ranks: Arc<[u32]>,
 }
 

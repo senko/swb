@@ -1,16 +1,17 @@
 //! The result of style computation for a document: one computed style per
 //! element, plus styles for generated pseudo-elements.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use swb_dom::NodeId;
 
 use crate::ComputedStyle;
-use crate::container::ContainerLog;
+use crate::container::{ContainerLog, ContainerSizes};
 use crate::content::content_text;
 use crate::counter_style::marker_text;
 use crate::custom::{CustomPool, CustomProperties};
+use crate::hash::{HashMap, HashSet};
+use crate::node_set::NodeSet;
 use crate::values::{Content, Image, ListStyleType, MaskImage};
 
 /// A pseudo-element that generates a box.
@@ -86,19 +87,34 @@ pub struct StyleMap {
     /// True if a stored style skips its contents (set when the cascade
     /// stores it, so that layout does not scan the styles).
     hidden_contents: bool,
-    /// The elements whose style or pseudo-element styles read a query
-    /// container (ADR 0041 section 2).
-    container_readers: HashSet<NodeId>,
+    /// The elements whose style or pseudo-element styles looked for a query
+    /// container, also if there was none (ADR 0041 section 2).
+    container_readers: NodeSet,
+    /// The elements whose style or pseudo-element styles declare custom
+    /// properties or have `var()`: another inherited value can change more in
+    /// them than what they pass on (ADR 0041, amendment of M30 step 8b).
+    custom_readers: NodeSet,
     /// True if `counters::resolve` wrote the text of a counter into a
     /// pseudo-element's content (ADR 0041 section 2). It can stay true
     /// after a targeted restyle removed that content.
     counter_text: bool,
     /// True if `counters::resolve` reached the limit of counter text.
     counter_limit: bool,
-    /// True if the document had `use` elements when the instance trees
-    /// were made (ADR 0042 section 4: a change of an ID or of the tree can
-    /// change them).
-    use_elements: bool,
+    /// What the instance trees were made from; `None` if the document had no
+    /// `use` elements (ADR 0042 section 4: a change of an ID or of the tree
+    /// can change them).
+    use_sources: Option<UseSources>,
+}
+
+/// What the instance trees of `use` elements depend on besides the styles.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct UseSources {
+    /// The IDs that the `use` elements of the document refer to, also those
+    /// without an element.
+    pub(crate) ids: HashSet<Box<str>>,
+    /// The `use` elements that have an instance and the elements that an
+    /// instance copies.
+    pub(crate) nodes: NodeSet,
 }
 
 /// The identity of the instance tree of one SVG `use` element (SVG 2 §5.6).
@@ -183,16 +199,17 @@ impl StyleMap {
     pub(crate) fn with_capacity(node_count: usize) -> Self {
         StyleMap {
             elements: vec![None; node_count],
-            pseudos: HashMap::new(),
-            ordinals: HashMap::new(),
+            pseudos: HashMap::default(),
+            ordinals: HashMap::default(),
             instances: Vec::new(),
-            root_uses: HashMap::new(),
+            root_uses: HashMap::default(),
             container_log: ContainerLog::default(),
             hidden_contents: false,
-            container_readers: HashSet::new(),
+            container_readers: NodeSet::default(),
+            custom_readers: NodeSet::default(),
             counter_text: false,
             counter_limit: false,
-            use_elements: false,
+            use_sources: None,
         }
     }
 
@@ -209,26 +226,60 @@ impl StyleMap {
         }
     }
 
-    /// Notes whether the document has `use` elements.
-    pub(crate) fn set_use_elements(&mut self, any: bool) {
-        self.use_elements = any;
+    /// Notes the IDs that the `use` elements of the document refer to (`None`:
+    /// it has no `use` elements) and the nodes of the instance trees, which
+    /// are complete.
+    pub(crate) fn set_use_ids(&mut self, ids: Option<HashSet<Box<str>>>) {
+        self.use_sources = ids.map(|ids| {
+            let mut nodes = NodeSet::default();
+            let copies = self
+                .instances
+                .iter()
+                .flat_map(|i| i.styles.keys().chain(i.uses.keys()));
+            for &node in self.root_uses.keys().chain(copies) {
+                nodes.insert(node);
+            }
+            UseSources { ids, nodes }
+        });
     }
 
-    /// True if the document had `use` elements at the last instance pass.
-    pub(crate) fn has_use_elements(&self) -> bool {
-        self.use_elements
+    /// What the instance trees depend on; `None` if the document had no `use`
+    /// elements at the last instance pass.
+    pub(crate) fn use_sources(&self) -> Option<&UseSources> {
+        self.use_sources.as_ref()
     }
 
-    /// Notes that the style of `node` or of its pseudo-elements read a
-    /// query container.
-    pub(crate) fn add_container_reader(&mut self, node: NodeId) {
-        self.container_readers.insert(node);
+    /// Notes whether the style of `node` or of its pseudo-elements looked
+    /// for a query container.
+    pub(crate) fn set_container_reader(&mut self, node: NodeId, reads: bool) {
+        if reads {
+            self.container_readers.insert(node);
+        } else {
+            self.container_readers.remove(node);
+        }
     }
 
-    /// True if the style of `node` or of its pseudo-elements read a query
+    /// Notes whether the style of `node` or of its pseudo-elements declares or
+    /// reads custom properties.
+    pub(crate) fn set_custom_reader(&mut self, node: NodeId, reads: bool) {
+        if reads {
+            self.custom_readers.insert(node);
+        } else {
+            self.custom_readers.remove(node);
+        }
+    }
+
+    /// True if the style of `node` stays as it is, apart from the custom
+    /// properties, when its parent passes on other custom properties only, and
+    /// if it has no pseudo-elements.
+    pub(crate) fn only_passes_custom(&self, node: NodeId) -> bool {
+        !self.custom_readers.contains(node) && !self.pseudos.contains_key(&node)
+    }
+
+    /// The elements whose style or pseudo-element styles looked for a query
     /// container.
-    pub(crate) fn is_container_reader(&self, node: NodeId) -> bool {
-        !self.container_readers.is_empty() && self.container_readers.contains(&node)
+    pub(crate) fn container_readers(&self) -> &NodeSet {
+        &self.container_readers
     }
 
     /// Records what `counters::resolve` did: it wrote counter text, and it
@@ -243,9 +294,12 @@ impl StyleMap {
         (self.counter_text, self.counter_limit)
     }
 
-    /// The container log, for the targeted restyle.
-    pub(crate) fn container_log_mut(&mut self) -> &mut ContainerLog {
-        &mut self.container_log
+    /// Brings the container log up to date after a targeted restyle that
+    /// read `walk` ([`ContainerLog::update`]).
+    pub(crate) fn update_container_log(&mut self, walk: ContainerLog, sizes: &ContainerSizes) {
+        let elements = &self.elements;
+        self.container_log
+            .update(walk, sizes, |node| elements.get(node.index())?.as_deref());
     }
 
     /// Removes the style of `node` and of its pseudo-elements, its ordinal
@@ -256,7 +310,8 @@ impl StyleMap {
         }
         self.remove_pseudos(node);
         self.ordinals.remove(&node);
-        self.container_readers.remove(&node);
+        self.container_readers.remove(node);
+        self.custom_readers.remove(node);
     }
 
     /// Removes the pseudo-element styles of `node`.
@@ -286,17 +341,6 @@ impl StyleMap {
     /// True if the map has instance trees of `use` elements.
     pub(crate) fn has_instances(&self) -> bool {
         !self.instances.is_empty() || !self.root_uses.is_empty()
-    }
-
-    /// The `use` elements of the document tree and the elements that some
-    /// instance tree copies.
-    pub(crate) fn instance_nodes(&self) -> HashSet<NodeId> {
-        let mut nodes: HashSet<NodeId> = self.root_uses.keys().copied().collect();
-        for instance in &self.instances {
-            nodes.extend(instance.styles.keys().copied());
-            nodes.extend(instance.uses.keys().copied());
-        }
-        nodes
     }
 
     /// Removes the instance trees (before `expand_uses` runs again) and
@@ -343,6 +387,7 @@ impl StyleMap {
             .iter()
             .flatten()
             .chain(self.pseudo_styles())
+            .chain(self.instances.iter().flat_map(|i| i.styles.values()))
             .any(|s| s.skips_contents());
         self.hidden_contents = hidden;
     }
@@ -378,7 +423,7 @@ impl StyleMap {
     #[doc(hidden)]
     pub fn first_difference(&self, other: &StyleMap) -> Option<String> {
         let same = |a: Option<&Arc<ComputedStyle>>, b: Option<&Arc<ComputedStyle>>| match (a, b) {
-            (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b,
+            (Some(a), Some(b)) => same_values(a, b),
             (None, None) => true,
             _ => false,
         };
@@ -406,21 +451,63 @@ impl StyleMap {
             }
         }
         if self.ordinals != other.ordinals {
-            return Some("the ordinals".to_owned());
+            let (a, b) = (&self.ordinals, &other.ordinals);
+            let node = a.keys().chain(b.keys()).find(|n| a.get(n) != b.get(n))?;
+            return Some(format!(
+                "the ordinals: {node:?} has {:?} against {:?}",
+                a.get(node),
+                b.get(node)
+            ));
         }
         if !self.same_instances(&other.instances, &other.root_uses) {
-            return Some("the use instances".to_owned());
+            return Some(self.instance_difference(other));
         }
+        if self.hidden_contents != other.hidden_contents {
+            return Some("the hidden contents flag".to_owned());
+        }
+        None
+    }
+
+    /// What the styles of `other` read of query containers or of custom
+    /// properties and those of this map do not, for the messages of tests. (In a document with animations a
+    /// full restyle can read more: it computes the style that a transition would
+    /// start from, for which the units of values that do not show count.)
+    #[doc(hidden)]
+    pub fn missing_read(&self, other: &StyleMap) -> Option<String> {
         if !self.container_log.same_or_wider(&other.container_log) {
             return Some(format!(
                 "the container log: {:?} against {:?}",
                 self.container_log, other.container_log
             ));
         }
-        if self.hidden_contents != other.hidden_contents {
-            return Some("the hidden contents flag".to_owned());
+        if let Some(node) = other
+            .container_readers
+            .iter()
+            .find(|&n| !self.container_readers.contains(n))
+        {
+            return Some(format!("{node:?} is no reader of query containers"));
         }
-        None
+        other
+            .custom_readers
+            .iter()
+            .find(|&n| !self.custom_readers.contains(n))
+            .map(|node| format!("{node:?} is no reader of custom properties"))
+    }
+
+    /// The first difference of the instance trees.
+    fn instance_difference(&self, other: &StyleMap) -> String {
+        for (at, (a, b)) in self.instances.iter().zip(&other.instances).enumerate() {
+            for node in a.styles.keys().chain(b.styles.keys()) {
+                let (x, y) = (a.styles.get(node), b.styles.get(node));
+                if x != y {
+                    return format!(
+                        "{node:?} in the use instance {at}: {}",
+                        style_difference(x, y)
+                    );
+                }
+            }
+        }
+        "the use instances".to_owned()
     }
 
     /// True if both maps have the same `use` instances and styles
@@ -531,7 +618,7 @@ impl StyleMap {
             old: usize,
             equal: bool,
         }
-        let mut compared: HashMap<usize, Compared> = HashMap::new();
+        let mut compared: HashMap<usize, Compared> = HashMap::default();
         let mut keep = |new: &mut Arc<ComputedStyle>, old: &Arc<ComputedStyle>| {
             if Arc::ptr_eq(new, old) {
                 return;
@@ -616,7 +703,7 @@ impl StyleMap {
     /// once (the elements that inherit a map share its `Arc`).
     pub(crate) fn seed_custom_pool(&self, pool: &CustomPool) {
         let mut last: Option<&Arc<CustomProperties>> = None;
-        let mut seen: HashSet<*const CustomProperties> = HashSet::new();
+        let mut seen: HashSet<*const CustomProperties> = HashSet::default();
         let styles = self.elements.iter().flatten().chain(self.pseudo_styles());
         for style in styles {
             let Some(map) = &style.custom_properties else {
@@ -642,6 +729,24 @@ impl StyleMap {
     /// styles (in no particular order).
     pub fn image_urls(&self) -> Vec<Arc<str>> {
         image_urls_of(self.elements.iter().flatten().chain(self.pseudo_styles()))
+    }
+}
+
+/// True if the styles are equal, whether or not each was computed in a style
+/// change event. Only an event computes the values of CSS animations in the
+/// style without the effects of scripts ([`crate::ComputedStyle::unscripted`]),
+/// and the full restyle of a check is none.
+fn same_values(a: &Arc<ComputedStyle>, b: &Arc<ComputedStyle>) -> bool {
+    if Arc::ptr_eq(a, b) || a == b {
+        return true;
+    }
+    match (&a.unscripted, &b.unscripted) {
+        (Some(x), Some(y)) if x.longhands == y.longhands && x.custom == y.custom => {
+            let mut b = (**b).clone();
+            b.unscripted.clone_from(&a.unscripted);
+            **a == b
+        }
+        _ => false,
     }
 }
 
@@ -674,9 +779,9 @@ fn style_difference(a: Option<&Arc<ComputedStyle>>, b: Option<&Arc<ComputedStyle
 pub(crate) fn image_urls_of<'a>(
     styles: impl Iterator<Item = &'a Arc<ComputedStyle>>,
 ) -> Vec<Arc<str>> {
-    let mut seen: HashSet<Arc<str>> = HashSet::new();
+    let mut seen: HashSet<Arc<str>> = HashSet::default();
     let mut urls = Vec::new();
-    let mut visited: HashSet<*const ComputedStyle> = HashSet::new();
+    let mut visited: HashSet<*const ComputedStyle> = HashSet::default();
     for style in styles {
         if !visited.insert(Arc::as_ptr(style)) {
             continue;
