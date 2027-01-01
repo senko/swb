@@ -7,11 +7,11 @@
 
 use serde_json::{Value as Json, json};
 use std::time::Duration;
-use swb_engine::{AgentLimits, ClockMode, FrameId, Page, PageClock};
+use swb_engine::{AgentLimits, FrameId, Page};
 
-use super::scripted::{compare_case, compare_queries, evaluate, evaluate_in};
-use super::{MAIN, OTHER, Res, frame, open, open_case, url};
-use crate::common::{finish_loading, on_page_thread};
+use super::scripted::{compare_case, compare_case_in_virtual_time, evaluate, evaluate_in};
+use super::{MAIN, OTHER, Res, frame, open, open_case};
+use crate::common::on_page_thread;
 
 /// A row where swb departs on purpose: (case, query, path of the value, why).
 const DEPARTURES: &[(&str, usize, &str, &str)] = &[
@@ -212,12 +212,7 @@ case_test!(the_probe_of_post_message, "post-message");
 #[test]
 fn the_probe_of_message_channel() {
     on_page_thread(|| {
-        let (mut page, _sim) = open_case("message-channel");
-        // The clock is that of the documents that commit after the call.
-        page.set_clock(PageClock::new(ClockMode::Virtual, None));
-        page.navigate(url(&format!("{MAIN}/case/case.html")));
-        finish_loading(&mut page, Duration::from_secs(60));
-        let failures = compare_queries(&mut page, "message-channel", DEPARTURES);
+        let failures = compare_case_in_virtual_time("message-channel", DEPARTURES);
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     });
 }

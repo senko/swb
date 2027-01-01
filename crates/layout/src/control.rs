@@ -72,6 +72,7 @@ use crate::fragment::{BoxContent, BoxFragment, ControlContent, Fragment};
 use crate::geom::{Point, Rect, clamp_length};
 use crate::inline;
 use crate::intrinsic::{self, ContentSizes};
+use crate::store::Derivation;
 
 /// The states of form controls, supplied by the engine.
 pub trait FormControls {
@@ -305,7 +306,7 @@ pub(crate) fn build(
             _ => ControlContents::Flow(build_block_container(ctx, base, state)),
         },
         _ => {
-            let style = text_style(ctx, node, &base.style, &control);
+            let style = text_style(ctx, node, &base.style, &control, state);
             let selectable = !control.placeholder
                 && matches!(
                     control.kind,
@@ -329,6 +330,7 @@ fn text_style(
     node: NodeId,
     style: &Arc<ComputedStyle>,
     control: &Control,
+    state: &mut BuildState,
 ) -> Arc<ComputedStyle> {
     let source = if control.placeholder {
         ctx.styles
@@ -337,13 +339,17 @@ fn text_style(
     } else {
         style
     };
-    let mut text = ComputedStyle::anonymous_from(source);
-    text.white_space = match control.kind {
+    let white_space = match control.kind {
         ControlKind::TextArea { .. } if control.placeholder => WhiteSpace::PreWrap,
         ControlKind::TextArea { .. } => style.white_space,
         _ => WhiteSpace::Pre,
     };
-    Arc::new(text)
+    let how = Derivation::ControlText(white_space);
+    state.styles.get(source, how, |source| {
+        let mut text = ComputedStyle::anonymous_from(source);
+        text.white_space = white_space;
+        text
+    })
 }
 
 /// The min-content and max-content widths of a control's content box.

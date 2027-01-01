@@ -916,11 +916,14 @@ impl DocumentState {
     }
 
     /// The layout of the document with the styles `styles`, at the current
-    /// viewport, images, form values and focus.
+    /// viewport, images, form values and focus. With a `store`, the boxes
+    /// that did not change since the layout before keep their results (ADR
+    /// 0080).
     pub(super) fn layout_with(
         &self,
         styles: &swb_style::StyleMap,
         fonts: &mut FontContext,
+        store: Option<&mut swb_layout::LayoutStore>,
     ) -> swb_layout::FragmentTree {
         let controls = LayoutControls {
             doc: &self.dom,
@@ -938,7 +941,10 @@ impl DocumentState {
             controls: &controls,
             smil: animations.as_ref().map(|a| a.smil()),
         };
-        swb_layout::layout(&input, fonts)
+        match store {
+            Some(store) => swb_layout::layout_with_store(&input, fonts, store),
+            None => swb_layout::layout(&input, fonts),
+        }
     }
 
     /// Lays out the document, if it has styles. Returns false if not.
@@ -947,10 +953,17 @@ impl DocumentState {
             return false;
         };
         let started = Instant::now();
-        let fragments = self.layout_with(styles, fonts);
+        let mut store = std::mem::take(&mut self.layout_store);
+        let fragments = self.layout_with(styles, fonts, Some(&mut store));
         self.timings.layout = started.elapsed();
         self.flushes.layout(self.timings.layout, self.in_query);
+        // The tools read this line and the one of the style (`load_times.py`,
+        // `gui_latency.py`).
         log::debug!("layout: {:?}", self.timings.layout);
+        log::debug!("results of the layout before: {:?}", store.stats());
+        #[cfg(debug_assertions)]
+        self.check_layout(styles, &fragments, store.stats(), fonts);
+        self.layout_store = store;
         self.scrollers.update(&fragments, self.view.scale);
         self.fragments = Some(fragments);
         self.layout_serial += 1;
@@ -1277,6 +1290,7 @@ impl DocumentState {
         for slot in self.sheets.iter_mut() {
             slot.parse_again();
         }
+        self.layout_store.clear();
         self.invalidate_style();
     }
 

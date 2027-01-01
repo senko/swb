@@ -103,6 +103,7 @@ MODULES = (
     "css_small_properties",
     "scroll_shift",
     "text_cache",
+    "layout_store",
     "border_image",
     "transforms_3d",
     "smooth_scrolling",

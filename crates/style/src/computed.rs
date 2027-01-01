@@ -61,7 +61,7 @@ impl PartialEq for Unscripted {
 /// Lengths are in CSS px. Percentages are kept where layout resolves them.
 /// Each field is the CSS property of the same name (with `_` for `-`),
 /// unless its documentation says otherwise.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct ComputedStyle {
     // ----- Inherited properties -----
     pub color: Rgba,
@@ -414,6 +414,88 @@ pub struct ComputedStyle {
     /// value now. Not a CSS property and not inherited: the before-change
     /// style of the transitions (ADR 0076).
     pub unscripted: Option<Arc<Unscripted>>,
+}
+
+/// The comparison of shared values: first by their address, then by value.
+trait SameShared {
+    fn same(&self, other: &Self) -> bool;
+}
+
+impl<T: PartialEq + ?Sized> SameShared for Arc<T> {
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(self, other) || **self == **other
+    }
+}
+
+impl<T: PartialEq + ?Sized> SameShared for Option<Arc<T>> {
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Some(a), Some(b)) => a.same(b),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+}
+
+/// `derive(PartialEq)`, but with [`SameShared`] for the `shared` fields: a
+/// restyle compares each style with the one before, and most lists are the
+/// same object. A field that is missing here does not compile.
+macro_rules! compare_styles {
+    (shared: $($shared:ident),+; plain: $($plain:ident),+ $(,)?) => {
+        impl PartialEq for ComputedStyle {
+            fn eq(&self, other: &Self) -> bool {
+                let ComputedStyle { $($shared,)+ $($plain,)+ } = self;
+                $(*$plain == other.$plain &&)+ $($shared.same(&other.$shared) &&)+ true
+            }
+        }
+    };
+}
+
+compare_styles! {
+    shared:
+        color_scheme, font_family, text_shadow, stroke_dasharray, custom_properties,
+        set_keywords, transform, box_shadow, background_image, background_position_x,
+        background_position_y, background_size, background_repeat, background_origin,
+        background_clip, background_attachment, mask_image, mask_mode, mask_position_x,
+        mask_position_y, mask_size, mask_repeat, mask_origin, mask_clip, mask_composite,
+        grid_template_areas, grid_auto_columns, grid_auto_rows, inert, rare, rare_inherited,
+        animations, transitions, unscripted;
+    plain:
+        color, color_exact, font_size, font_size_origin, font_weight, font_style, font_stretch,
+        font_variant_caps, font_variant_ligatures, font_variant_numeric, tap_highlight_color,
+        text_size_adjust, font_smoothing, line_break, overflow_anchor, overscroll_behavior_x,
+        overscroll_behavior_y, overscroll_behavior_inline, overscroll_behavior_block,
+        line_clamp, box_orient, font_variation_settings, font_feature_settings, line_height,
+        text_align, text_indent, text_transform, white_space, text_wrap_style,
+        text_stroke_width, text_stroke_color, text_fill_color, letter_spacing, word_spacing,
+        word_break, overflow_wrap, hyphens, tab_size, visibility, list_style_type,
+        list_style_position, list_style_image, cursor, direction, border_collapse,
+        border_spacing_horizontal, border_spacing_vertical, caption_side, empty_cells,
+        pointer_events, fill, fill_rule, clip_rule, shape_rendering, image_rendering,
+        text_anchor, clip_path, filter, backdrop_filter, fill_opacity, stroke, stroke_width,
+        stroke_linecap, stroke_linejoin, stroke_miterlimit, stroke_dashoffset, stroke_opacity,
+        modal_inert, display, original_display, legacy_box, position, float, clear, top, right,
+        bottom, left, z_index, flex_or_grid_item, inherits_reset, transform_origin, translate,
+        rotate, scale, isolation, interpolate_size, corner_top_left_shape,
+        corner_top_right_shape, corner_bottom_right_shape, corner_bottom_left_shape, clip,
+        width, height, min_width, min_height, max_width, max_height, box_sizing, aspect_ratio,
+        margin_top, margin_right, margin_bottom, margin_left, padding_top, padding_right,
+        padding_bottom, padding_left, border_top_width, border_right_width, border_bottom_width,
+        border_left_width, border_top_style, border_right_style, border_bottom_style,
+        border_left_style, border_top_color, border_right_color, border_bottom_color,
+        border_left_color, border_top_left_radius, border_top_right_radius,
+        border_bottom_right_radius, border_bottom_left_radius, outline_width, outline_style,
+        outline_color, outline_offset, background_color, overflow_x, overflow_y, text_overflow,
+        opacity, vertical_align, text_decoration_line, text_decoration_color,
+        text_decoration_style, flex_direction, flex_wrap, flex_grow, flex_shrink, flex_basis,
+        order, justify_content, align_items, align_self, align_content, row_gap, column_gap,
+        column_width, column_count, justify_items, justify_self, grid_template_columns,
+        grid_template_rows, grid_auto_flow, grid_row_start, grid_row_end, grid_column_start,
+        grid_column_end, table_layout, content, counter_reset, counter_increment, counter_set,
+        contain, container_type, field_sizing, appearance, content_visibility, container_name,
+        contain_intrinsic_width, contain_intrinsic_height, object_fit, mix_blend_mode,
+        dominant_baseline, vector_effect, resize, scrollbar_width, overlay, object_position,
+        user_select, unicode_bidi, contents_hidden
 }
 
 static INITIAL: LazyLock<Arc<ComputedStyle>> =

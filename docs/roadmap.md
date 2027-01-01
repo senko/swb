@@ -1434,6 +1434,22 @@ findings to the area where they belong.
   148 (`getComputedStyle`). Found by `queryCommandValue`
   (`justifyRight`, the row `query-066` of `query_departures.json`, M27 step 5).
 
+- The targeted restyle differs from a full restyle in two cases. The check mode
+  (`swb_engine::set_restyle_check(true)`, `check_targeted_restyle` in
+  `engine/src/document/pipeline.rs`) finds both; no test has it on for these pages. Both
+  are older than M30 step 7 (seen in 8edd927f).
+  (1) Scripted animations: with the check on in
+  `script_animations::the_probe_cases_match_chromium`, the cases `animate` and `stack` of
+  `tools/probes/web-animations.json` stop the test: an absolutely positioned element has
+  `left: 50px` after the targeted restyle and `left: auto` after the full one. Not known: which
+  of the two is right (the values that the test compares with Chromium are), and if a page
+  can show it.
+  (2) Container queries: when a container gets a new size and the answer of its conditions
+  stays the same, the log of container sizes (`ContainerLog`) of the targeted restyle keeps the
+  old size (892 x 44 against 889 x 60 px). The styles are equal. To see it, call
+  `set_restyle_check(true)` in the page of `crates/engine/tests/layout_oracle.rs` (seeds 3
+  and 7); that test uses `set_layout_check` for this reason. (M30 step 7)
+
 #### Selectors, parsing and the cascade
 
 - Selector parsing: `CSS.supports('selector(...)')` parses `:is()` and
@@ -1851,7 +1867,7 @@ findings to the area where they belong.
   times, `min`, `max`, `animateMotion`, the members of
   `SVGAnimationElement` and `animVal`; the computed value of a
   `currentColor` mix as `rgb(...)`; `inherit` as a color value; paint
-  servers. A geometry animation lays out the whole page in each frame
+  servers. A geometry animation builds the box tree of the page in each frame
   (rebuild only the SVG content); SMIL animations off screen still ask for
   frames (no viewport test, ADR 0044 section 8). (M17 step 3b)
 - SMIL: `transform_matrix` (`crates/style/src/svg_attributes.rs`) widens the
@@ -3529,8 +3545,8 @@ findings to the area where they belong.
   border; `wrap=hard`; IME composition events in text controls (M27 step 6: the control gets the
   result only); middle-click paste into a field;
   mouse-wheel scrolling of a text area; ArrowUp/Down in a text area move by
-  logical lines; `dir=auto` for `dirname`; every keystroke lays out the page
-  again, and select option labels are measured again on every layout (cache
+  logical lines; `dir=auto` for `dirname`; a keystroke builds the box tree
+  of the page again, and select option labels are measured again with it (cache
   their widths); the native look is decided from computed values (an author
   value equal to the default keeps the native look). (M2)
 
@@ -3774,8 +3790,8 @@ findings to the area where they belong.
   per rule; a rule with a long selector takes more (up to 10 times; the
   sheet itself is also charged). (M10 5c-1)
 - Shadow DOM, found in 5d: `autofocus` is not processed (the focus delegate
-  reads it). A focus change restyles and lays out the whole document (about
-  0.9 s for 300,000 nodes), so `shadow-tab-scopes-100000` presses Tab 30
+  reads it). A focus change restyles the whole document and builds its box tree
+  again (about 0.9 s for 300,000 nodes before M30), so `shadow-tab-scopes-100000` presses Tab 30
   times, not 200. With a `slotchange` listener, the events of a chain of N
   pass-through slots cost N^2 path structs (about 600 instructions each);
   without a listener they cost nothing. The set of listened event types
@@ -5608,12 +5624,14 @@ findings to the area where they belong.
   and 70 % later, so about 50 ms per frame then against 23 ms. The log
   does not show what the page showed then; the cause in the page's work
   is not measured. (M23 maintenance)
-- Layout is not incremental: after a change of one `span`, a layout run lays
-  out the page again (10 ms, 8,800 elements; 224 runs and 2.2 s in the 25 s
-  session on the YouTube page). The owner left this and the next cause for a
-  later milestone. (M20 step 7a) Later list: GPU rasterization if needed;
+- Layout takes the results of unchanged boxes from the layout before (ADR
+  0080, M30 step 7), but builds and compares the whole box tree, and blocks
+  in normal flow are laid out again. What is left for a second part: skip
+  the build of unchanged subtrees (60 % of a pass on Ars Technica; it needs
+  the set of changed nodes, and the comparison can check it), then blocks in
+  normal flow without floats. Later list: GPU rasterization if needed;
   incremental style is done (M11 features 5 and 6). A Craigslist search page
-  (M8 "Later") also needs incremental layout: its result grid creates and
+  (M8 "Later") also needs that second part: its result grid creates and
   removes about 140,000 elements, and Chromium lays it out 1,119 times while
   it loads and scrolls; replay of its credentialed API requests is missing
   too.

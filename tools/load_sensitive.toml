@@ -20,18 +20,6 @@
 # --- swb-engine ---
 
 [[test]]
-program = "engine/fetch_network"
-name = "bodies_past_the_limits_do_not_hold_the_places"
-note = "8 endless bodies fill the budget in some 100 ms; a page that is slower than that reads too late and gets their network error. A delay of 700 ms before the read gives the failure on 8edd927f. The repair is ready and comes with M30 step 7."
-seen = ["M30 step 2"]
-
-[[test]]
-program = "engine/frames"
-name = "storage::events_stay_in_their_origin"
-note = "The case waits 60 ms of real time for an event that passes three documents. A stall of 200 ms in a handler gives the failure on 8edd927f. The repair (virtual time) is ready and comes with M30 step 7."
-seen = ["M30 step 2"]
-
-[[test]]
 program = "engine/frame_outdated"
 name = "images_and_lazy_images_arrive_later"
 note = "A run of 50 ms of real time after a lazy image."
@@ -60,9 +48,3 @@ program = "engine/held_completions"
 name = "the_completion_of_a_request_in_real_time_does_not_wait"
 note = "The thread of the fake server must answer before the next frame, 16.7 ms of real time. 30 of 30 runs passed alone."
 seen = ["M30 step 6"]
-
-[[test]]
-program = "web/message_channel"
-name = "a_ping_pong_leaves_room_for_timers"
-note = "10 ticks of a timer in 300 ms of real time. With 15 % of a CPU it fails on 8edd927f too. The repair (it waits for the counts) is ready and comes with M30 step 7."
-seen = ["M30 step 2"]

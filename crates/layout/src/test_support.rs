@@ -3,7 +3,7 @@
 
 use swb_css::MediaEnvironment;
 use swb_dom::{Document, NodeId, local_name, parse_html};
-use swb_style::{ElementStates, StyleMap, Stylist, compute_styles};
+use swb_style::{ElementStates, StyleMap, Stylist, compute_styles, compute_styles_reusing};
 use swb_text::FontContext;
 
 use crate::{
@@ -124,7 +124,7 @@ pub(crate) fn layout_html_at(html: &str, scale: f32) -> TestLayout {
 
 /// Lays out a document at the page scale `scale`.
 fn layout_document_at(doc: Document, scale: f32) -> TestLayout {
-    let styles = styles_at(&doc, scale);
+    let styles = styles_at(&doc, scale, Size::new(800.0, 600.0), None);
     let mut fonts = FontContext::for_tests();
     let mut ctx = LayoutContext::new(&mut fonts);
     let input = LayoutInput {
@@ -149,7 +149,7 @@ fn layout_document_at(doc: Document, scale: f32) -> TestLayout {
 /// Form controls from the attributes of `input`, `textarea`, `select`
 /// and `button` elements (the value is the `value` attribute), for tests.
 /// The engine keeps the real state of controls.
-struct TestControls<'a>(&'a Document);
+pub(crate) struct TestControls<'a>(pub(crate) &'a Document);
 
 impl FormControls for TestControls<'_> {
     fn is_control(&self, node: NodeId) -> bool {
@@ -249,11 +249,17 @@ impl FormControls for TestControls<'_> {
 /// Computed styles with the user-agent stylesheet and the document's
 /// `<style>` elements.
 pub(crate) fn styles_for(doc: &Document) -> StyleMap {
-    styles_at(doc, 1.0)
+    styles_at(doc, 1.0, Size::new(800.0, 600.0), None)
 }
 
-/// [`styles_for`] at the device pixel ratio `scale`.
-fn styles_at(doc: &Document, scale: f32) -> StyleMap {
+/// [`styles_for`] at the device pixel ratio `scale` and in a viewport, as a
+/// restyle of `previous` if given.
+pub(crate) fn styles_at(
+    doc: &Document,
+    scale: f32,
+    viewport: Size,
+    previous: Option<&StyleMap>,
+) -> StyleMap {
     let mut stylist = Stylist::new(doc.quirks_mode);
     let base = url::Url::parse("about:blank").expect("valid URL");
     let root = doc.document_element().expect("the document has a root");
@@ -263,17 +269,21 @@ fn styles_at(doc: &Document, scale: f32) -> StyleMap {
             stylist.add_author_sheet(&swb_css::parse_stylesheet(&css), &base);
         }
     }
-    compute_styles(
-        doc,
-        &stylist,
-        &MediaEnvironment {
-            scripting: doc.scripting(),
-            device_pixel_ratio: scale,
-            ..MediaEnvironment::default()
-        },
-        &ElementStates::default(),
-        &base,
-    )
+    let env = MediaEnvironment {
+        viewport_width: viewport.width,
+        viewport_height: viewport.height,
+        scripting: doc.scripting(),
+        device_pixel_ratio: scale,
+        ..MediaEnvironment::default()
+    };
+    let states = ElementStates::default();
+    match previous {
+        None => compute_styles(doc, &stylist, &env, &states, &base),
+        Some(previous) => {
+            let sizes = swb_style::ContainerSizes::new();
+            compute_styles_reusing(doc, &stylist, &env, &states, &base, &sizes, previous)
+        }
+    }
 }
 
 /// A no-quirks document whose body has no margin and the font

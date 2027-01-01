@@ -697,6 +697,36 @@ pub struct BoxFragment {
     /// The data of a box in a multi-column container, and of the container
     /// (ADR 0079).
     pub fragmentation: Option<Arc<crate::Fragmentation>>,
+    /// What the passes after layout look for in the subtree.
+    pub(crate) marks: Marks,
+}
+
+/// What a box fragment or its descendants have. The passes that change the
+/// tree after layout skip the other subtrees, which the results of the boxes
+/// share (`store.rs`). A mark can be set without cause after a column break.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Marks {
+    /// The placeholder of an absolutely positioned box (`positioned.rs`).
+    pub(crate) placeholder: bool,
+    /// Hidden contents ([`ComputedStyle::skips_contents`]).
+    pub(crate) hidden: bool,
+}
+
+impl Marks {
+    /// The marks of a box with `style` and `children`.
+    pub(crate) fn of(style: &ComputedStyle, children: &[Fragment]) -> Self {
+        let mut marks = Marks {
+            placeholder: false,
+            hidden: style.skips_contents(),
+        };
+        for child in children {
+            if let Fragment::Box(b) = child {
+                marks.placeholder |= b.marks.placeholder;
+                marks.hidden |= b.marks.hidden;
+            }
+        }
+        marks
+    }
 }
 
 impl BoxFragment {

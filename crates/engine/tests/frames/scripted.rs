@@ -8,11 +8,11 @@
 use std::time::{Duration, Instant};
 
 use serde_json::Value as Json;
-use swb_engine::{Evaluation, JsonForm, Page, Size};
+use swb_engine::{ClockMode, Evaluation, JsonForm, Page, PageClock, Size};
 
 use super::{MAIN, OTHER, Res, Sim, case_html, case_resource, open, open_at, probe_file, results};
 pub(super) use crate::common::evaluate_json as evaluate;
-use crate::common::{json_differences, new_page, on_page_thread};
+use crate::common::{finish_loading, json_differences, new_page, on_page_thread};
 
 /// A row where swb departs on purpose: (case, query, path of the value, why).
 /// An empty path is the whole value of the query.
@@ -262,6 +262,20 @@ pub(super) fn compare_case_at(
         .replace("$OTHER", OTHER)
         .replace("$FOLDER", "case");
     let (mut page, _sim) = open_at(top, &html, &list, true);
+    compare_queries(&mut page, name, departures)
+}
+
+/// [`compare_case`] in virtual time, for a case that waits some milliseconds for events: on a busy
+/// machine they come later than that in real time.
+pub(super) fn compare_case_in_virtual_time(
+    name: &str,
+    departures: &[(&str, usize, &str, &str)],
+) -> Vec<String> {
+    let (mut page, _sim) = super::open_case(name);
+    // The clock is that of the documents that commit after the call.
+    page.set_clock(PageClock::new(ClockMode::Virtual, None));
+    page.navigate(super::url(&format!("{MAIN}/case/case.html")));
+    finish_loading(&mut page, Duration::from_secs(60));
     compare_queries(&mut page, name, departures)
 }
 

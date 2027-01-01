@@ -32,7 +32,7 @@ impl DocumentState {
         else {
             return;
         };
-        let full = self.layout_with(styles, fonts);
+        let full = self.layout_with(styles, fonts, None);
         let difference = refreshed.first_difference(&full);
         assert!(
             difference.is_none(),

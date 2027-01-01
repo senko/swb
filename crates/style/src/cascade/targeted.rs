@@ -854,6 +854,9 @@ impl Styler<'_> {
             let instances_changed = !map.same_instances(&instances, &root_uses);
             changed |= instances_changed;
             structural |= instances_changed;
+            if !instances_changed {
+                map.put_instances((instances, root_uses));
+            }
         }
         for &node in &changes.readers {
             map.add_container_reader(node);

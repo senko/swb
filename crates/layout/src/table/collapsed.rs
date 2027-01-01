@@ -40,6 +40,24 @@ pub(crate) struct EdgeBudget {
     warned: bool,
 }
 
+impl EdgeBudget {
+    /// The edges of the pass so far.
+    pub(crate) fn used(&self) -> u64 {
+        self.used as u64
+    }
+
+    /// Adds the edges of a result of an earlier pass.
+    pub(crate) fn charge(&mut self, edges: u64) {
+        let edges = usize::try_from(edges).unwrap_or(usize::MAX);
+        self.used = self.used.saturating_add(edges);
+    }
+
+    /// True if the limit could be reached.
+    pub(crate) fn is_limited(&self) -> bool {
+        self.warned || self.used > MAX_EDGES
+    }
+}
+
 /// The width, style and color of a border.
 type Border = (f32, BorderStyle, Rgba);
 

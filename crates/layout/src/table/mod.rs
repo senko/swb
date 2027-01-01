@@ -125,6 +125,93 @@ impl TableBox {
     }
 }
 
+/// The comparison with the last box tree (`reuse.rs`).
+mod inherit {
+    use super::{CellBox, ColumnBox, RowBox, SectionBox, TableBox};
+    use crate::reuse::{Identity, Inherit, inherit_list, same_base};
+
+    impl TableBox {
+        /// See [`Inherit::inherit`].
+        pub(crate) fn inherit(&mut self, old: &mut Self) -> bool {
+            let TableBox {
+                captions,
+                columns,
+                sections,
+            } = self;
+            let captions = inherit_list(captions, &mut old.captions);
+            let columns = inherit_list(columns, &mut old.columns);
+            let sections = inherit_list(sections, &mut old.sections);
+            captions && columns && sections
+        }
+    }
+
+    impl Inherit for ColumnBox {
+        fn identity(&self) -> Identity {
+            (self.base.node, self.base.pseudo)
+        }
+
+        fn inherit(&mut self, old: &mut Self) -> bool {
+            let ColumnBox {
+                base,
+                span,
+                is_group,
+                children,
+            } = self;
+            inherit_list(children, &mut old.children)
+                && same_base(base, &old.base)
+                && *span == old.span
+                && *is_group == old.is_group
+        }
+    }
+
+    impl Inherit for SectionBox {
+        fn identity(&self) -> Identity {
+            (self.base.node, self.base.pseudo)
+        }
+
+        fn inherit(&mut self, old: &mut Self) -> bool {
+            let SectionBox {
+                base,
+                rows,
+                is_body,
+            } = self;
+            inherit_list(rows, &mut old.rows)
+                && same_base(base, &old.base)
+                && *is_body == old.is_body
+        }
+    }
+
+    impl Inherit for RowBox {
+        fn identity(&self) -> Identity {
+            (self.base.node, self.base.pseudo)
+        }
+
+        fn inherit(&mut self, old: &mut Self) -> bool {
+            let RowBox { base, cells } = self;
+            inherit_list(cells, &mut old.cells) && same_base(base, &old.base)
+        }
+    }
+
+    impl Inherit for CellBox {
+        fn identity(&self) -> Identity {
+            self.inner.identity()
+        }
+
+        fn inherit(&mut self, old: &mut Self) -> bool {
+            let CellBox {
+                inner,
+                colspan,
+                rowspan,
+                nowrap,
+            } = self;
+            inner.inherit(&mut old.inner)
+                && *colspan == old.colspan
+                && *rowspan == old.rowspan
+                && *nowrap == old.nowrap
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use crate::fragment::CollapsedEdge;

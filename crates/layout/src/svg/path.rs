@@ -12,6 +12,7 @@
 //! Basic shapes: <https://svgwg.org/svg2-draft/shapes.html>. Ellipses and
 //! rounded corners are drawn with one cubic Bézier per quarter.
 
+use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use svgtypes::{PathParser, PathSegment as Token, PointsParser};
@@ -48,7 +49,8 @@ pub struct SvgPath {
 /// Two paths are equal if their segments are: `fill_bounds` is a cache.
 impl PartialEq for SvgPath {
     fn eq(&self, other: &SvgPath) -> bool {
-        self.segments == other.segments && self.bounds == other.bounds
+        std::ptr::eq(self, other)
+            || (self.segments == other.segments && self.bounds == other.bounds)
     }
 }
 
@@ -491,6 +493,51 @@ pub fn path_segments(data: &str, max: usize) -> Vec<PathSegment> {
     let mut builder = PathBuilder::new(&mut budget);
     parse_path_data(data, &mut builder);
     builder.segments
+}
+
+/// The parsed path data of the `path` elements of a document. They stay from
+/// one box tree to the next (ADR 0080): a path that no element of a tree has
+/// goes with the next tree.
+#[derive(Debug, Default)]
+pub(crate) struct ParsedPaths {
+    last: HashMap<Box<str>, ParsedPath>,
+    now: HashMap<Box<str>, ParsedPath>,
+}
+
+#[derive(Clone, Debug)]
+struct ParsedPath {
+    path: Arc<SvgPath>,
+    /// What parsing the data takes from the segment budget.
+    segments: usize,
+}
+
+impl ParsedPaths {
+    /// The path of `data`, if it was parsed before and its segments fit into
+    /// `budget`, which then pays for them.
+    pub(crate) fn get(&mut self, data: &str, budget: &mut usize) -> Option<Arc<SvgPath>> {
+        if !self.now.contains_key(data) {
+            let (data, parsed) = self.last.remove_entry(data)?;
+            self.now.insert(data, parsed);
+        }
+        let parsed = self.now.get(data)?;
+        *budget = budget.checked_sub(parsed.segments)?;
+        Some(Arc::clone(&parsed.path))
+    }
+
+    /// Keeps the path of `data`, which took `segments` from the budget and was
+    /// within it.
+    pub(crate) fn insert(&mut self, data: &str, path: &Arc<SvgPath>, segments: usize) {
+        let path = Arc::clone(path);
+        self.now.insert(data.into(), ParsedPath { path, segments });
+    }
+
+    /// The paths for the next box tree: those that this one used.
+    pub(crate) fn finish(self) -> Self {
+        ParsedPaths {
+            last: self.now,
+            now: HashMap::new(),
+        }
+    }
 }
 
 /// Parses path data into `builder`, up to the first error.

@@ -28,6 +28,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::FontId;
 use crate::cache::QueryCache;
@@ -39,6 +40,10 @@ use crate::query::{FamilyName, FontQuery, FontStyle};
 use crate::shape::Feature;
 
 mod script;
+
+/// The last [`FontContext::web_font_state`]. 0 is the state of a set of
+/// faces without changes: an empty one.
+static WEB_FONT_STATES: AtomicU64 = AtomicU64::new(1);
 
 /// The most faces of one web family that font matching considers; later
 /// faces are ignored.
@@ -247,6 +252,8 @@ pub(crate) struct WebFonts {
     /// The results of font queries against these faces (see `cache.rs`);
     /// cleared with the composite fonts.
     pub(crate) queries: QueryCache,
+    /// See [`FontContext::web_font_state`].
+    state: u64,
 }
 
 /// The web font faces of a document that is not the current one of its
@@ -300,6 +307,8 @@ impl WebFonts {
         self.composite_ids.clear();
         self.wishes.clear();
         self.queries.0.clear();
+        // Unique among all sets, so that no state comes back.
+        self.state = WEB_FONT_STATES.fetch_add(1, Ordering::Relaxed);
     }
 
     pub(crate) fn wish_count(&self) -> usize {
@@ -315,8 +324,13 @@ impl FontContext {
     /// Replaces the web font faces with `faces` (the document's
     /// `@font-face` rules, in order). A face equal to a current one keeps
     /// its id and its loading state; faces that are no longer present are
-    /// unloaded. The faces of scripts stay.
+    /// unloaded. The faces of scripts stay. Nothing changes if the faces are
+    /// the current ones: a page that inserts other rules keeps its text.
     pub fn set_web_fonts(&mut self, faces: Vec<WebFontFace>) {
+        let current = self.web.faces.iter().filter(|face| !face.script);
+        if current.map(|face| &face.desc).eq(&faces) {
+            return;
+        }
         let mut old: HashMap<usize, Vec<usize>> = HashMap::new();
         let (old_faces, scripts): (Vec<_>, Vec<_>) = std::mem::take(&mut self.web.faces)
             .into_iter()
@@ -404,6 +418,13 @@ impl FontContext {
         self.retain_script_faces(|_| false);
         self.set_web_fonts(Vec::new());
         self.web.loads = 0;
+    }
+
+    /// A number that changes with each change of the current web font faces
+    /// or their load states, and differs between two sets of faces that had
+    /// changes: with an equal number, the same text gets the same fonts.
+    pub fn web_font_state(&self) -> u64 {
+        self.web.state
     }
 
     /// Exchanges the current web font faces with `set`: text, requests and

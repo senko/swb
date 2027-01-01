@@ -1202,7 +1202,12 @@ runtime (ADR 0028 section 15).
 
 ## Layout details
 
-- The box tree (`layout/src/box_tree.rs`) is rebuilt for every layout.
+- The box tree (`layout/src/box_tree.rs`) is rebuilt for every layout. The
+  document keeps the last one with the results of its boxes
+  (`LayoutStore`, `layout/src/store.rs`): `reuse.rs` compares the two trees,
+  and a box whose subtree is equal takes its old results, so a pass lays out
+  the changed boxes and those around them (ADR 0080). `layout` is the full
+  layout, `layout_with_store` the one that documents use.
   Inline content is a flat list of items (text, inline box start/end,
   atomic inlines, line breaks); white space is collapsed when the inline
   formatting context is finished, because spaces collapse across inline

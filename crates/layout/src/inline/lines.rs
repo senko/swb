@@ -1024,7 +1024,7 @@ impl LineBuilder<'_, '_> {
         // The static-position rectangle has no width; it gets the height
         // of the line box in `move_placeholders`.
         let extent = crate::geom::Size::default();
-        let fragment = placeholder(self.ctx, ib, at, StaticParent::Inline, extent);
+        let fragment = placeholder(ib, at, StaticParent::Inline, extent);
         state.push_child(fragment);
         state.placeholders.push(if inline_level {
             StaticRule::Inline
@@ -1254,6 +1254,7 @@ impl LineBuilder<'_, '_> {
             _ => (None, None),
         };
         let mut fragment = BoxFragment {
+            marks: crate::fragment::Marks::of(&open.style, &children),
             node,
             pseudo,
             style: open.style,

@@ -169,9 +169,10 @@ fn a_shared_style_is_taken_only_without_a_change_of_a_listed_value() {
     // `c2` changed its opacity: its own style and a transition.
     assert_eq!(f.transitions("c2").len(), 1);
     assert!(!Arc::ptr_eq(f.style("c1"), f.style("c2")));
-    // `c3` changed a value that its list does not name: shared.
+    // `c3` changed a value that its list does not name: the style of `c1`,
+    // which did not change and keeps its object.
     assert_eq!(f.transitions("c3"), []);
-    assert!(Arc::ptr_eq(f.style("c1"), f.style("c3")));
+    assert_eq!(f.style("c1"), f.style("c3"));
 }
 
 #[test]

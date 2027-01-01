@@ -56,6 +56,7 @@ mod media;
 mod paint_restyle;
 mod positioned;
 mod replaced;
+mod reuse;
 #[cfg(test)]
 mod scale_tests;
 mod scroll;
@@ -68,6 +69,9 @@ mod source_map;
 mod static_css_tests;
 #[cfg(test)]
 mod static_position_tests;
+mod store;
+#[cfg(test)]
+mod store_tests;
 pub mod svg;
 mod table;
 #[cfg(test)]
@@ -77,6 +81,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use swb_dom::{Document, NodeId, local_name};
 use swb_style::{ComputedStyle, Overflow, StyleMap};
@@ -111,9 +116,11 @@ pub use shape::{
     CornerRadii, ShapeGeometry, box_geometry, has_rounded_corner, rounded_path, shape_geometry,
 };
 pub use snap::{SnapArea, SnapContainer, is_snap_container, snap_containers};
+pub use store::{LayoutStore, StoreStats};
 
 use block::ContainingBlock;
-use box_tree::{BuildContext, InlineFormattingContext};
+use box_tree::{BoxTree, BuildContext, BuildState, InlineFormattingContext};
+use store::{Derived, Globals, Meter, Work};
 
 /// Natural sizes of replaced elements (images, video posters), supplied by
 /// the engine.
@@ -176,15 +183,10 @@ pub(crate) struct LayoutContext<'a> {
     /// Shaped text per inline formatting context, keyed by its number and
     /// whether its container's text wraps.
     shaped: HashMap<(usize, bool), Rc<inline::ShapedText>>,
-    /// Laid-out boxes per box and constraints: flex items (see
-    /// [`block::layout_flex_item`]), grid items and table cells.
-    pub(crate) layouts: LayoutCache,
-    /// The number of flex item and table cell layouts that were not in the
-    /// cache.
+    /// The use of the results of boxes (`store.rs`).
+    pub(crate) meter: Meter,
+    /// The number of flex item and table cell layouts that were computed.
     pub(crate) uncached_layouts: usize,
-    /// The number of placeholders of absolutely positioned boxes created
-    /// (see `positioned.rs`).
-    pub(crate) placeholders: usize,
     /// The number of block boxes, independent boxes and line boxes laid
     /// out: a measure of layout work (see `block::fit_independent`).
     pub(crate) layout_units: u64,
@@ -227,9 +229,8 @@ impl<'a> LayoutContext<'a> {
             quirks: false,
             line_height_quirks: false,
             shaped: HashMap::new(),
-            layouts: LayoutCache::default(),
+            meter: Meter::default(),
             uncached_layouts: 0,
-            placeholders: 0,
             layout_units: 0,
             tables: table::TableCache::default(),
             grids: grid::GridCache::default(),
@@ -242,6 +243,46 @@ impl<'a> LayoutContext<'a> {
             skip_spanners: false,
             column_budget: columns::ColumnBudget::default(),
         }
+    }
+
+    /// The work of this pass so far.
+    pub(crate) fn spent(&self) -> Work {
+        let floats = match self.bfc_depth.checked_sub(1) {
+            Some(innermost) => self.bfcs[innermost].budget,
+            None => self.float_budget,
+        };
+        let (fragments, steps) = self.column_budget.used();
+        Work {
+            floats: floats::WORK_BUDGET - floats,
+            units: self.layout_units,
+            fragments,
+            steps,
+            spans: self.grids.spans_used(),
+            edges: self.tables.collapsed_edges.used(),
+        }
+    }
+
+    /// Takes the work of a result of an earlier pass from the budgets.
+    pub(crate) fn charge(&mut self, work: Work) {
+        let floats = match self.bfc_depth.checked_sub(1) {
+            Some(innermost) => &mut self.bfcs[innermost].budget,
+            None => &mut self.float_budget,
+        };
+        *floats = floats.saturating_sub(work.floats);
+        self.layout_units = self.layout_units.saturating_add(work.units);
+        self.column_budget.charge(work.fragments, work.steps);
+        self.grids.charge(work.spans);
+        self.tables.collapsed_edges.charge(work.edges);
+    }
+
+    /// True if the pass reached one of the limits of [`Work`], so that its
+    /// result can depend on the order of the work.
+    fn is_limited(&self) -> bool {
+        self.float_budget == 0
+            || self.float_budget_spent
+            || self.column_budget.is_spent()
+            || self.grids.is_limited()
+            || self.tables.collapsed_edges.is_limited()
     }
 
     /// The innermost block formatting context.
@@ -310,101 +351,115 @@ impl<'a> LayoutContext<'a> {
     }
 }
 
-/// The layout cache of flex items and table cells, which their containers
-/// lay out several times. Entries are cheap: a fragment's children are
-/// shared (`Arc`), so a nested subtree is stored once, not once per level,
-/// and a cache hit copies only the top fragment.
-#[derive(Default)]
-pub(crate) struct LayoutCache {
-    entries: HashMap<LayoutKey, BoxFragment>,
-}
-
-impl LayoutCache {
-    pub(crate) fn get(&self, key: &LayoutKey) -> Option<&BoxFragment> {
-        self.entries.get(key)
-    }
-
-    pub(crate) fn insert(&mut self, key: LayoutKey, fragment: BoxFragment) {
-        self.entries.insert(key, fragment);
-    }
-
-    pub(crate) fn clear(&mut self) {
-        self.entries.clear();
-    }
-}
-
-/// A box (by its number) and the constraints it is laid out with: the key
-/// of the layout cache. Sizes are compared by their bits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct LayoutKey {
-    box_id: usize,
-    content_width: u32,
-    content_height: Option<u32>,
-    cb_width: u32,
-    cb_height: Option<u32>,
-    /// True in the columns of a multi-column container: the fragments keep
-    /// their lines then (`columns/flow.rs`), and the other ones do not.
-    in_columns: bool,
-}
-
-impl LayoutKey {
-    pub(crate) fn new(
-        ctx: &LayoutContext<'_>,
-        box_id: usize,
-        content_width: f32,
-        content_height: Option<f32>,
-        cb: ContainingBlock,
-    ) -> Self {
-        LayoutKey {
-            box_id,
-            content_width: content_width.to_bits(),
-            content_height: content_height.map(f32::to_bits),
-            cb_width: cb.width.to_bits(),
-            cb_height: cb.height.map(f32::to_bits),
-            in_columns: ctx.columns.is_some(),
-        }
-    }
-}
-
 /// Lays out a document.
 pub fn layout(input: &LayoutInput<'_>, fonts: &mut FontContext) -> FragmentTree {
     layout_with(input, &mut LayoutContext::new(fonts))
 }
 
-/// Lays out a document with an existing layout context.
+/// Lays out a document. The boxes that did not change since the last layout
+/// with `store` keep their results, where their constraints are equal. The
+/// fragment tree is equal to that of [`layout`]; the store only saves time.
+/// A store belongs to one document.
+pub fn layout_with_store(
+    input: &LayoutInput<'_>,
+    fonts: &mut FontContext,
+    store: &mut LayoutStore,
+) -> FragmentTree {
+    let globals = Globals {
+        scale: swb_style::sane_scale(input.scale),
+        quirks: input.document.quirks_mode,
+        fonts: fonts.web_font_state(),
+    };
+    let last = store.globals.replace(globals);
+    if last != Some(globals) {
+        log::debug!("a full layout: {last:?} is now {globals:?}");
+        store.clear();
+    }
+    let mut state = BuildState::new(store.last_id, std::mem::take(&mut store.derived));
+    let started = Instant::now();
+    let mut boxes = build(input, &mut state);
+    let built = Instant::now();
+    (store.last_id, store.derived) = state.into_parts();
+    let last = store.boxes.take();
+    let reuse = last.is_some();
+    if let Some(last) = last {
+        reuse::inherit(&mut boxes, last);
+    }
+    let compared = Instant::now();
+    let mut run = |reuse: bool| {
+        store.pass += 1;
+        let mut ctx = LayoutContext::new(fonts);
+        ctx.meter = Meter::new(store.pass, reuse);
+        let tree = layout_boxes(input, &mut ctx, &boxes);
+        (tree, ctx.meter.stats, ctx.is_limited())
+    };
+    let (mut tree, mut stats, limited) = run(reuse);
+    if limited && reuse {
+        (tree, stats, _) = run(false);
+        stats.repeated = true;
+    }
+    log::debug!(
+        "box tree: {:?}, comparison: {:?}, layout: {:?}",
+        built - started,
+        compared - built,
+        compared.elapsed()
+    );
+    store.stats = stats;
+    if !limited && stats.computed > 0 {
+        store::trim(&boxes, store.keep_small);
+    }
+    if !limited {
+        store.boxes = Some(boxes);
+    }
+    tree
+}
+
+/// Lays out a document with a new layout context, without a store.
 pub(crate) fn layout_with(input: &LayoutInput<'_>, ctx: &mut LayoutContext<'_>) -> FragmentTree {
-    ctx.scale = swb_style::sane_scale(input.scale);
-    ctx.quirks = input.document.quirks_mode == swb_dom::QuirksMode::Quirks;
-    ctx.line_height_quirks = input.document.quirks_mode != swb_dom::QuirksMode::NoQuirks;
-    let viewport_overflow = viewport_overflow(input.document, input.styles);
+    let boxes = build(input, &mut BuildState::new(0, Derived::default()));
+    layout_boxes(input, ctx, &boxes)
+}
+
+/// Builds the box tree of a document.
+fn build(input: &LayoutInput<'_>, state: &mut BuildState) -> BoxTree {
     let build = BuildContext {
         doc: input.document,
         styles: input.styles,
         replaced: input.replaced,
         controls: input.controls,
         smil: input.smil,
-        overflow_source: viewport_overflow.map(|(node, _, _)| node),
+        overflow_source: viewport_overflow(input.document, input.styles).map(|(node, _, _)| node),
         top_layer: input
             .document
             .top_layer()
             .is_some_and(|t| !t.layer().is_empty()),
         reached: std::cell::RefCell::default(),
     };
-    let boxes = box_tree::build_boxes(&build);
+    box_tree::build_boxes(&build, state)
+}
+
+/// Lays out the boxes of a document.
+fn layout_boxes(
+    input: &LayoutInput<'_>,
+    ctx: &mut LayoutContext<'_>,
+    boxes: &BoxTree,
+) -> FragmentTree {
+    ctx.scale = swb_style::sane_scale(input.scale);
+    ctx.quirks = input.document.quirks_mode == swb_dom::QuirksMode::Quirks;
+    ctx.line_height_quirks = input.document.quirks_mode != swb_dom::QuirksMode::NoQuirks;
+    let viewport_overflow = viewport_overflow(input.document, input.styles);
     let icb = ContainingBlock {
         width: input.viewport.width,
         height: Some(input.viewport.height),
     };
-    let mut root = boxes.root.map(|root_box| {
-        let mut root = block::layout_root(ctx, &root_box, icb);
+    let mut root = boxes.root.as_ref().map(|root_box| {
+        let mut root = block::layout_root(ctx, root_box, icb);
         root.is_root = true;
-        positioned::place_out_of_flow(ctx, &root_box, &mut root, input.viewport);
+        positioned::place_out_of_flow(ctx, root_box, &mut root, input.viewport);
         root
     });
     let mut top_layer = positioned::lay_out_top_layer(ctx, &boxes.top_layer, input.viewport);
     if input.styles.has_hidden_contents() {
-        // The cached fragments share their children with the tree.
-        ctx.layouts.clear();
         for b in root.iter_mut().chain(&mut top_layer) {
             hide_contents(b);
         }
@@ -436,7 +491,12 @@ pub(crate) fn layout_with(input: &LayoutInput<'_>, ctx: &mut LayoutContext<'_>) 
 /// [`BoxFragment::hidden`], so that only the walks that ask for them see
 /// them. Runs after the out-of-flow pass, which places the boxes in the
 /// hidden contents. The recursion depth is bounded by the box tree depth.
+/// Only the boxes around hidden contents change: the results in the store
+/// share the children of the others.
 fn hide_contents(b: &mut BoxFragment) {
+    if !b.marks.hidden {
+        return;
+    }
     if b.style.skips_contents() {
         b.hidden = Some(std::mem::take(&mut b.children));
         return;

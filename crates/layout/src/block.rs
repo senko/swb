@@ -25,18 +25,19 @@ use swb_style::{BoxSizing, Clear, ComputedStyle, Display, LengthPercentageOrAuto
 
 use crate::aspect::GivenHeight;
 use crate::box_tree::{
-    BlockContainer, BlockLevelBox, BoxBase, IndependentBox, IndependentContents, Marker,
+    BlockContainer, BlockLevelBox, BoxBase, IndependentBox, IndependentContents, Marker, Replaced,
 };
 use crate::floats::{
     EPSILON, FloatBox, Opportunity, PendingFloat, PlacedFloat, Side, move_fragment,
 };
-use crate::fragment::{BoxContent, BoxFragment, Fragment};
+use crate::fragment::{BoxContent, BoxFragment, Fragment, Marks};
 use crate::geom::{Edges, Point, Rect, clamp_length};
 use crate::inline::text_align_offset;
 use crate::intrinsic::keyword_width;
 use crate::list_marker::{PendingMarker, markers_at_baseline, shift_markers};
 use crate::positioned::{StaticParent, placeholder};
-use crate::{LayoutContext, LayoutKey, inline};
+use crate::store::{Mode, cached_layout};
+use crate::{LayoutContext, inline};
 
 /// The containing block of a box: the content box of its parent.
 #[derive(Clone, Copy, Debug)]
@@ -811,6 +812,7 @@ fn layout_block_children<'a>(
                 base,
                 contents,
                 marker,
+                cache: _,
             } => {
                 let forced = c.force_clearance(ctx, flow, base.style.clear);
                 let place = ChildPlace {
@@ -821,7 +823,7 @@ fn layout_block_children<'a>(
                     ctx,
                     base,
                     contents,
-                    marker.as_ref(),
+                    marker.as_deref(),
                     cb,
                     markers,
                     place,
@@ -855,7 +857,7 @@ fn layout_block_children<'a>(
                     (0.0, cb.width, StaticParent::Flow)
                 };
                 let extent = crate::geom::Size::new(width, 0.0);
-                fragments.push(placeholder(ctx, ib, Point::new(x, y), parent, extent));
+                fragments.push(placeholder(ib, Point::new(x, y), parent, extent));
                 continue;
             }
             // Box construction never nests these.
@@ -1479,6 +1481,7 @@ pub(crate) fn finish_fragment(
         child.move_by(offset.left, offset.top);
     }
     BoxFragment {
+        marks: Marks::of(&base.style, &children),
         node: base.node,
         pseudo: base.pseudo,
         style: Arc::clone(&base.style),
@@ -1547,7 +1550,28 @@ fn contained_grid_height(style: &ComputedStyle, cb: ContainingBlock, edges: f32)
 /// (final, not clamped); else the specified height, else the content
 /// height, clamped by `min-height` and `max-height`. The returned fragment
 /// is at (0, 0).
+///
+/// Flex and grid layout and the placement next to floats lay a box out several
+/// times. The box keeps the results (`store.rs`), so that nested containers
+/// do not take exponential time.
 pub(crate) fn layout_sized(
+    ctx: &mut LayoutContext<'_>,
+    ib: &IndependentBox,
+    content_width: f32,
+    content_height: Option<f32>,
+    cb: ContainingBlock,
+) -> BoxFragment {
+    if matches!(ib.contents, IndependentContents::Replaced(_)) {
+        return layout_sized_box(ctx, ib, content_width, content_height, cb);
+    }
+    let size = (content_width, content_height);
+    cached_layout(ctx, ib, Mode::Sized, size, cb, |ctx| {
+        layout_sized_box(ctx, ib, content_width, content_height, cb)
+    })
+}
+
+/// [`layout_sized`] without the results of the box.
+fn layout_sized_box(
     ctx: &mut LayoutContext<'_>,
     ib: &IndependentBox,
     content_width: f32,
@@ -1608,7 +1632,13 @@ pub(crate) fn layout_sized(
         .map(|marker| PendingMarker { marker, inset: 0.0 })
         .collect();
     let mut children = layout_contents(ctx, ib, child_cb, limits, &mut markers);
-    place_unplaced_markers(ctx, ib.marker.as_ref(), style, &mut markers, &mut children);
+    place_unplaced_markers(
+        ctx,
+        ib.marker.as_deref(),
+        style,
+        &mut markers,
+        &mut children,
+    );
     let inflow = children.inflow;
     // Size containment (`contain: size`, `container-type: size`, skipped
     // contents): the content height is `contain-intrinsic-block-size`
@@ -1645,25 +1675,33 @@ pub(crate) fn layout_sized(
     );
     fragment.record_flow(flow, specified_height.is_some() && !grows);
     if let IndependentContents::Replaced(r) = &ib.contents {
-        fragment.content = match (r.media, &r.svg) {
-            (Some(media), _) => BoxContent::Media(Arc::new(crate::media::content(
-                ctx,
-                r.node,
-                media,
-                crate::geom::Size::new(content_width, height),
-            ))),
-            (None, Some(svg)) => {
-                BoxContent::Svg(crate::svg::SvgContent::with_text_shaped(svg, ctx.fonts))
-            }
-            // A canvas paints its bitmap as the image of its node (ADR
-            // 0051): nothing while it has no context.
-            (None, None) if r.frame => BoxContent::Frame(r.node),
-            (None, None) => BoxContent::Image(r.node),
-        };
+        let size = crate::geom::Size::new(content_width, height);
+        fragment.content = replaced_content(ctx, r, size);
     } else if crate::scroll::is_scroll_container(style) {
         crate::scroll::set_scrollable_overflow(&mut fragment, inflow);
     }
     fragment
+}
+
+/// What a replaced element with the content box `size` shows.
+fn replaced_content(
+    ctx: &mut LayoutContext<'_>,
+    replaced: &Replaced,
+    size: crate::geom::Size,
+) -> BoxContent {
+    let node = replaced.node;
+    match (replaced.media, &replaced.svg) {
+        (Some(media), _) => {
+            BoxContent::Media(Arc::new(crate::media::content(ctx, node, media, size)))
+        }
+        (None, Some(svg)) => {
+            BoxContent::Svg(crate::svg::SvgContent::with_text_shaped(svg, ctx.fonts))
+        }
+        // A canvas paints its bitmap as the image of its node (ADR 0051):
+        // nothing while it has no context.
+        (None, None) if replaced.frame => BoxContent::Frame(node),
+        (None, None) => BoxContent::Image(node),
+    }
 }
 
 /// Lays out the contents of an independent box in its content box `cb`,
@@ -1731,19 +1769,17 @@ pub(crate) fn layout_independent_block_level(
     ib: &IndependentBox,
     cb: ContainingBlock,
 ) -> LaidOutBlock {
-    layout_independent_in(ctx, ib, cb, cb.width, false)
+    layout_independent_in(ctx, ib, cb, cb.width)
 }
 
 /// [`layout_independent_block_level`] in a space `available` px wide (a
 /// layout opportunity next to floats, with the box's margins); percentages
-/// still resolve against `cb`. With `cache`, the layout is cached per box
-/// and size (it is tried at several opportunities).
+/// still resolve against `cb`.
 fn layout_independent_in(
     ctx: &mut LayoutContext<'_>,
     ib: &IndependentBox,
     cb: ContainingBlock,
     available: f32,
-    cache: bool,
 ) -> LaidOutBlock {
     if let IndependentContents::Table(table) = &ib.contents {
         return crate::table::layout_block_level(ctx, ib, table, cb, available);
@@ -1779,18 +1815,7 @@ fn layout_independent_in(
                 block_width_and_margins(style, cb, available, &edges, keyword.or(ratio_width));
             (w, ml, None)
         };
-    let mut fragment = if cache {
-        let key = LayoutKey::new(ctx, ib.base.id, width, content_height, cb);
-        if let Some(fragment) = ctx.layouts.get(&key) {
-            fragment.clone()
-        } else {
-            let fragment = layout_sized(ctx, ib, width, content_height, cb);
-            ctx.layouts.insert(key, fragment.clone());
-            fragment
-        }
-    } else {
-        layout_sized(ctx, ib, width, content_height, cb)
-    };
+    let mut fragment = layout_sized(ctx, ib, width, content_height, cb);
     fragment.border_rect.x = margin_left;
     LaidOutBlock {
         fragment,
@@ -1913,12 +1938,12 @@ fn fit_independent(
     origin: f32,
 ) -> (LaidOutBlock, f32) {
     let (cx0, cx1) = (container.flow.x, container.flow.x + container.cb.width);
-    let mut attempts = 0;
+    let mut tried = Vec::new();
     let mut y = origin;
     'positions: loop {
         let mut candidate = ctx.bfc().opportunity_at(y, cx0, cx1);
         while let Some(o) = candidate {
-            let (laid_out, fits_width) = try_opportunity(ctx, ib, container, &o, &mut attempts);
+            let (laid_out, fits_width) = try_opportunity(ctx, ib, container, &o, &mut tried);
             let height = laid_out.fragment.border_rect.height;
             if fits_width {
                 match ctx.bfc().narrowing_below(&o, height, cx0, cx1, None) {
@@ -1938,7 +1963,7 @@ fn fit_independent(
                 // The other opportunities at this position are narrower.
                 candidate = None;
             }
-            if attempts >= MAX_ATTEMPTS {
+            if tried.len() >= MAX_ATTEMPTS {
                 break 'positions;
             }
         }
@@ -1948,7 +1973,7 @@ fn fit_independent(
         }
     }
     let top = ctx.bfc().exclusions.below_all(origin, cx0, cx1).top;
-    let mut laid_out = layout_independent_in(ctx, ib, container.cb, container.cb.width, true);
+    let mut laid_out = layout_independent_in(ctx, ib, container.cb, container.cb.width);
     laid_out.fragment.border_rect.x +=
         cx0 + webkit_align_offset(container.style, &laid_out.fragment, container.cb);
     (laid_out, top)
@@ -1956,10 +1981,10 @@ fn fit_independent(
 
 /// Lays out a box that establishes a BFC for the width of the layout
 /// opportunity `o`, and positions it there horizontally. Returns the box
-/// and whether its border box fits beside the floats. `attempts` counts
-/// the layouts that did work (were not cached); each one after the first
-/// is charged to the work budget, so that nested boxes and boxes with much
-/// content do not take unbounded time and memory.
+/// and whether its border box fits beside the floats. `tried` holds the
+/// widths that the box was laid out with; each one after the first is charged
+/// to the work budget, so that nested boxes and boxes with much content do
+/// not take unbounded time and memory.
 ///
 /// Parts of this function are derived from Chromium's
 /// `third_party/blink/renderer/core/layout/block_layout_algorithm.cc`
@@ -1970,7 +1995,7 @@ fn try_opportunity(
     ib: &IndependentBox,
     container: Container<'_>,
     o: &Opportunity,
-    attempts: &mut usize,
+    tried: &mut Vec<f32>,
 ) -> (LaidOutBlock, bool) {
     let Container {
         cb,
@@ -1995,15 +2020,15 @@ fn try_opportunity(
     };
     let available = ((line_right - line_left).max(0.0) + margin_left + margin_right).max(0.0);
     let before = ctx.layout_units;
-    let mut laid_out = layout_independent_in(ctx, ib, cb, available, true);
+    let mut laid_out = layout_independent_in(ctx, ib, cb, available);
     let work = ctx.layout_units.saturating_sub(before);
-    if work > 0 {
-        if *attempts > 0 {
+    let size = laid_out.fragment.border_rect;
+    if !tried.contains(&size.width) {
+        if !tried.is_empty() {
             ctx.bfc().charge(work.saturating_mul(RETRY_COST));
         }
-        *attempts += 1;
+        tried.push(size.width);
     }
-    let size = laid_out.fragment.border_rect;
     let x = line_left - margin_left
         + size.x
         + webkit_align_offset_in(parent_style, style, size.width, cb, available);
@@ -2107,9 +2132,7 @@ fn shrink_to_fit_width(
 /// Lays out a flex or grid item with a fixed content-box width and,
 /// optionally, a fixed content-box height. The fragment is at (0, 0).
 ///
-/// Flex and grid layout lay out an item several times (to measure it, then
-/// at its final size). Results are cached per item and constraints, so that
-/// nested containers do not take exponential time.
+/// A replaced item without a given height gets that of its ratio.
 pub(crate) fn layout_flex_item(
     ctx: &mut LayoutContext<'_>,
     item: &IndependentBox,
@@ -2117,11 +2140,6 @@ pub(crate) fn layout_flex_item(
     content_height: Option<f32>,
     cb: ContainingBlock,
 ) -> BoxFragment {
-    let key = LayoutKey::new(ctx, item.base.id, content_width, content_height, cb);
-    if let Some(fragment) = ctx.layouts.get(&key) {
-        return fragment.clone();
-    }
-    ctx.uncached_layouts += 1;
     let height = match &item.contents {
         IndependentContents::Replaced(r) if content_height.is_none() => {
             let style = &item.base.style;
@@ -2136,9 +2154,14 @@ pub(crate) fn layout_flex_item(
         }
         _ => content_height,
     };
-    let fragment = layout_sized(ctx, item, content_width, height, cb);
-    ctx.layouts.insert(key, fragment.clone());
-    fragment
+    if matches!(item.contents, IndependentContents::Replaced(_)) {
+        return layout_sized_box(ctx, item, content_width, height, cb);
+    }
+    let size = (content_width, height);
+    cached_layout(ctx, item, Mode::Sized, size, cb, |ctx| {
+        ctx.uncached_layouts += 1;
+        layout_sized_box(ctx, item, content_width, height, cb)
+    })
 }
 
 #[cfg(test)]

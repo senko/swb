@@ -178,7 +178,9 @@ pub fn compute_styles_with_containers(
 /// maps of `previous` are reused for equal maps, so that an unchanged
 /// element has a pointer-equal map and the comparison of the two style maps
 /// ([`StyleMap::same_styles`]) is cheap (ADR 0007, "Sharing of
-/// custom-property maps"). The result equals that of a fresh
+/// custom-property maps"). An element whose style is equal to that in
+/// `previous` keeps the object: layout finds the unchanged boxes by it (ADR
+/// 0080). The result equals that of a fresh
 /// [`compute_styles_with_containers`].
 pub fn compute_styles_reusing(
     doc: &Document,
@@ -235,8 +237,11 @@ pub fn compute_styles_animated(
         all: true,
         parent_changed: false,
     });
-    let map = styler.run();
+    let mut map = styler.run();
     sweep_animations(&map, animations);
+    if let Some(previous) = previous {
+        map.keep_objects(previous);
+    }
     map
 }
 
@@ -257,7 +262,11 @@ fn compute_styles_with_options(
     let mut styler = Styler::new(
         doc, &state_set, stylist, env, base_url, use_filter, sizes, previous,
     );
-    styler.run()
+    let mut map = styler.run();
+    if let Some(previous) = previous {
+        map.keep_objects(previous);
+    }
+    map
 }
 
 /// Computes the styles of the element `node` and of its ancestor elements,

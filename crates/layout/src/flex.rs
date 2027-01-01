@@ -214,7 +214,7 @@ fn layout_flex_items(
         &axes,
         cb,
     );
-    add_placeholders(ctx, children, &mut layout.fragments, StaticParent::Flex);
+    add_placeholders(children, &mut layout.fragments, StaticParent::Flex);
     layout
 }
 

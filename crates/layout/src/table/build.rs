@@ -356,7 +356,7 @@ impl TableBuilder {
 /// The box base of an element or pseudo-element item; `None` for text.
 fn element_base(ctx: &BuildContext<'_>, item: Item<'_>, state: &mut BuildState) -> Option<BoxBase> {
     match item {
-        Item::Element(node, style) => Some(state.numbered(ctx.element_base(node, style))),
+        Item::Element(node, style) => Some(state.element_base(ctx, node, style)),
         Item::Pseudo(base) => Some(base),
         Item::Text(..) | Item::Generated(..) => None,
     }
@@ -516,6 +516,7 @@ impl RowBuilder {
                 base,
                 contents: crate::box_tree::IndependentContents::Flow(content.finish(state)),
                 marker: None,
+                cache: crate::store::BoxCache::default(),
             };
             self.cells.push(CellBox {
                 inner,
@@ -584,7 +585,7 @@ fn build_column(ctx: &BuildContext<'_>, base: BoxBase, state: &mut BuildState) -
             if style.display != Display::TableColumn {
                 continue;
             }
-            let child_base = state.numbered(ctx.element_base(child, style));
+            let child_base = state.element_base(ctx, child, style);
             if let Some(column) = deeper(state, 0, |state| build_column(ctx, child_base, state)) {
                 children.push(column);
             }

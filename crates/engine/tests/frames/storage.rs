@@ -13,7 +13,10 @@ use std::time::Duration;
 use serde_json::{Value as Json, json};
 use swb_engine::Page;
 
-use super::scripted::{compare_case, compare_case_at, compare_queries, evaluate, evaluate_in};
+use super::scripted::{
+    compare_case, compare_case_at, compare_case_in_virtual_time, compare_queries, evaluate,
+    evaluate_in,
+};
 use super::{OTHER, Res, frame, open};
 use crate::common::{finish_loading, on_page_thread};
 
@@ -96,6 +99,19 @@ macro_rules! case_test {
     };
 }
 
+/// A case that waits 60 ms for the events of each step.
+macro_rules! event_test {
+    ($test:ident, $case:literal) => {
+        #[test]
+        fn $test() {
+            on_page_thread(|| {
+                let failures = compare_case_in_virtual_time($case, DEPARTURES);
+                assert!(failures.is_empty(), "{}", failures.join("\n"));
+            });
+        }
+    };
+}
+
 /// Runs the pages of a chain of top-level navigations (`window.result` is set by the
 /// last) and returns the result.
 fn run_chain(name: &str) -> Json {
@@ -138,18 +154,18 @@ chain_test!(
 // A cross-site ancestor above a same-site parent counts: the whole chain gives the key.
 chain_test!(the_whole_chain_of_ancestors_counts, "storage-key-chain");
 
-case_test!(
+event_test!(
     events_reach_the_other_documents_of_a_key,
     "storage-event-basic"
 );
-case_test!(events_run_as_tasks, "storage-event-order");
-case_test!(handlers_and_the_event_interface, "storage-event-handlers");
-case_test!(documents_that_retire_get_no_event, "storage-event-retire");
-case_test!(
+event_test!(events_run_as_tasks, "storage-event-order");
+event_test!(handlers_and_the_event_interface, "storage-event-handlers");
+event_test!(documents_that_retire_get_no_event, "storage-event-retire");
+event_test!(
     events_follow_the_key_and_not_the_nesting,
     "storage-event-nested"
 );
-case_test!(events_stay_in_their_origin, "storage-event-cross-origin");
+event_test!(events_stay_in_their_origin, "storage-event-cross-origin");
 case_test!(a_retired_document_has_no_storage, "storage-retired-write");
 case_test!(frames_set_cookies_by_the_site_rule, "cookies-frames-script");
 case_test!(

@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::LayoutContext;
-use crate::fragment::{BoxFragment, Fragment};
+use crate::fragment::{BoxFragment, Fragment, Marks};
 use crate::geom::{Point, Rect};
 
 use super::facts::FactMap;
@@ -296,8 +296,11 @@ impl Moved {
                 placed |= Moved::insert_in(moved, child);
             }
         }
-        if placed && let Some(overflow) = b.scrollable_overflow {
-            b.scrollable_overflow = Some(crate::scroll::with_out_of_flow(b, overflow));
+        if placed {
+            b.marks = Marks::of(&b.style, &b.children);
+            if let Some(overflow) = b.scrollable_overflow {
+                b.scrollable_overflow = Some(crate::scroll::with_out_of_flow(b, overflow));
+            }
         }
         placed
     }

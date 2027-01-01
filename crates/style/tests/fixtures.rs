@@ -13,7 +13,7 @@ use swb_css::MediaEnvironment;
 use swb_dom::{Document, NodeId};
 use swb_style::{
     ComputedStyle, ContainerSizes, Display, DomChanges, ElementStates, FontFamily, GenericFamily,
-    LengthPercentage, Restyle, RestyleInputs, Rgba, StyleMap, Stylist, compute_styles,
+    LengthPercentage, PseudoKind, Restyle, RestyleInputs, Rgba, StyleMap, Stylist, compute_styles,
     compute_styles_reusing, compute_styles_with_containers, restyle_states, restyle_targeted,
 };
 use url::Url;
@@ -306,7 +306,8 @@ fn state_series(nodes: &[NodeId]) -> Vec<ElementStates> {
 /// gives the same styles as a fresh one, after a series of hover, active
 /// and focus changes, and an element whose custom properties did not
 /// change keeps the very same map (ADR 0007, "Sharing of custom-property
-/// maps"). `same_styles` compares every element's and pseudo-element's
+/// maps"). An element or pseudo-element whose style is equal keeps the object
+/// (ADR 0080). `same_styles` compares every element's and pseudo-element's
 /// style deeply, so this covers the reuse on all page fixtures.
 #[test]
 fn restyle_reuse_matches_a_fresh_restyle() {
@@ -341,6 +342,17 @@ fn restyle_reuse_matches_a_fresh_restyle() {
                 let (Some(old), Some(new)) = (previous.get(node), reused.get(node)) else {
                     continue;
                 };
+                assert!(
+                    Arc::ptr_eq(old, new) || old != new,
+                    "{name}: an equal style"
+                );
+                for kind in [PseudoKind::Before, PseudoKind::After] {
+                    if let (Some(old), Some(new)) =
+                        (previous.pseudo(node, kind), reused.pseudo(node, kind))
+                    {
+                        assert!(Arc::ptr_eq(old, new) || old != new, "{name}: {kind:?}");
+                    }
+                }
                 match (&old.custom_properties, &new.custom_properties) {
                     (Some(a), Some(b)) if **a == **b => {
                         assert!(Arc::ptr_eq(a, b), "{name}: an unchanged map is not shared");

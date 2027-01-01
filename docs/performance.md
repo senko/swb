@@ -1521,7 +1521,7 @@ after): the game's pixels vary between runs.
    `swb-css` (`reach.rs`) and in `KeySet` would restyle only the elements that have
    the attribute. Gain: style 4.8 s to about 1 s in the session, and the large
    restyles' layout runs; size 150 to 250 lines in two crates with tests.
-2. *Layout is not incremental.* 224 layout runs of 10 ms each (8,800 elements)
+2. *Layout is not incremental* (since M30 step 7 it is, see there). 224 layout runs of 10 ms each (8,800 elements)
    after changes of one span. Gain: about 2 s in the session; size: large.
 3. *The interpreter and the collector.* Rounds of 100 to 170 ms in animation
    frame callbacks and handlers, 18 collections of 85 to 117 ms. The idle CPU (3
@@ -3867,3 +3867,87 @@ changes of the source move such merges, and single small loops change by
 `-C llvm-args=-enable-tail-merge=false` 17 such programs took 0.96 of the
 time of an earlier build of this step. It is a flag for the whole build: the step
 on the release build decides it.
+
+## M30 step 7: a layout takes the results of the layout before (2027-01-01)
+
+Base: the tree with step 6. ADR 0080 has the design. Release builds, base and
+new in turn; other agents used other cores.
+
+Layout passes of the page in the trace `wheel-burst` with
+JavaScript (`swbtools gui-latency NAME --js --trace wheel-burst --window
+1280x840 --settle 5`), in ms; the sum is over the whole run, load included:
+
+| Page | Core | Median | 90 % | Sum | Frames per second |
+|------|------|-------:|-----:|----:|------------------:|
+| ars-technica | slow | 8.08 → 1.98 | 8.79 → 2.66 | 605 → 171 | 41.2 → 47.6 |
+| bbc | slow | 12.08 → 2.65 | 14.93 → 3.28 | 854 → 245 | 19.6 → 28.4 |
+| youtube-watch | slow | 2.40 → 1.12 | 9.09 → 3.00 | 656 → 293 | 5.2 → 5.6 |
+| github-swb | slow | 8.15 → 3.80 | 8.67 → 8.81 | 97 → 47 | 19.2 → 19.2 |
+| onefm-chilloutlounge | slow | 1.55 → 0.86 | 2.19 → 1.21 | 951 → 526 | 60.0 → 60.0 |
+| ars-technica | fast | 4.66 → 1.19 | 5.22 → 1.37 | 407 → 117 | 54.4 → 54.8 |
+| bbc | fast | 7.10 → 1.98 | 7.97 → 2.24 | 634 → 190 | 31.6 → 41.6 |
+| youtube-watch | fast | 1.59 → 0.77 | 7.10 → 2.99 | 708 → 381 | 7.6 → 8.4 |
+| github-swb | fast | 4.67 → 2.20 | 5.07 → 4.37 | 61 → 33 | 18.8 → 20.4 |
+
+Slow cores: three runs each of the final code (the medians over all passes, the
+least sum, the most frames). Fast core: one run each, before the review fixes.
+GitHub has 12 layouts per run. Before the review fixes the median of
+onefm was 0.60 ms; the probable reason is the rule for small boxes (ADR 0080
+section 8), which computes more again.
+
+Where the time of a pass goes now (medians on the slow cores, in µs, before the review fixes;
+`RUST_LOG=swb_layout=debug` prints them for each pass):
+
+| Page | Box tree | Comparison with the last one | Layout |
+|------|---------:|-----------------------------:|-------:|
+| ars-technica | 1,083 | 319 | 452 |
+| bbc | 1,477 | 493 | 634 |
+| youtube-watch | 421 | 137 | 458 |
+| github-swb | 928 | 402 | 1,925 |
+| onefm-chilloutlounge | 264 | 90 | 219 |
+
+The path data of inline SVG was 21 % of the box tree build on ars-technica
+(callgrind); parsed paths stay now. The rest of the build is mostly the
+white space processing of texts, allocations and small SVG content.
+
+Stages of `--bench 20` (best of eight, fast core, ms):
+
+| Page | Layout (full) | Style (full) |
+|------|--------------:|-------------:|
+| bbc | 6.67 → 6.00 | 5.56 → 6.07 |
+| ars-technica | 3.94 → 3.63 | 8.28 → 8.80 |
+| wikipedia-web-browser | 8.00 → 7.42 | 10.42 → 11.46 |
+
+A full layout did not get slower. Probable reasons: equal paths of a document are
+parsed once, and the steps after the layout skip subtrees. A full restyle compares
+each new style with the old one to keep the object (`StyleMap::keep_objects`).
+The comparison takes shared parts of a style by address first and compares each
+pair of objects once; on bbc that halved its instructions (callgrind: 36.9 M to
+18.0 M).
+
+Peak memory (`ru_maxrss`, least and most of 3 to 5 runs, MiB) and CPU time
+(least, s), load with JavaScript to the end, fast core:
+
+| Page | Peak | CPU |
+|------|-----:|----:|
+| onefm-chilloutlounge | 104-112 → 112-113 | 0.47 → 0.38 |
+| wikipedia-web-browser | 103-105 → 105-108 | 0.34 → 0.31 |
+| ars-technica | 176-184 → 179-183 | 0.93 → 0.87 |
+| github-swb | 275-287 → 282-288 | 1.17 → 1.22 |
+| bbc | 410-529 → 526-528 | 2.90 → 2.81 |
+| youtube-watch | 711-721 → 713-720 | 6.87 → 6.62 |
+| 3,000 flex rows, 30 times `innerHTML`, then 30 changes of one text | 319-329 → 326-344 | 6.34 → 4.04 |
+| a change in each of 100,000 flex containers | 923-936 → 1030-1038 | 2.52 → 2.65 |
+| 400 new widths of a container with 3,000 flex items | 66-86 → 71-73 | 5.61 → 5.47 |
+| 400 nested flex containers, changes at both ends | 49 → 49 | 3.00 → 0.41 |
+
+The lowest value of bbc is rare: 12 more runs each gave 513 to 530 and 521 to 529 MiB.
+
+The page with the flex rows had 480 to 528 MiB before the review fixes. The live
+memory at the peak (jemalloc without decay) was 352 MiB against 301 MiB: 15 MiB
+of results (a vector with its first entry has room for four, of 340 bytes each;
+entries of measuring passes stayed), 15 MiB of spare room in the vectors of the box
+tree, and the boxes themselves. Now `store::trim` runs at the end of the pass, small
+boxes keep nothing inside, and the vectors have no spare room: 305 to 308 MiB.
+The last three rows are hostile cases. The 100,000 containers take 11 % more: their
+boxes and results stay after the layout.

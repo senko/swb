@@ -64,6 +64,7 @@ use crate::fragment::{BoxFragment, Fragment};
 use crate::geom::Rect;
 use crate::intrinsic::{self, ContentSizes};
 use crate::positioned::{StaticParent, add_placeholders};
+use crate::store::{Shared, Work};
 use placement::{Area, AxisLines, Placement};
 use sizing::{Constraint, Contribution, SizingInput, SizingItem};
 use template::{LineNameIndex, Template};
@@ -83,13 +84,32 @@ const SPAN_BUDGET: usize = 4_000_000;
 #[derive(Default)]
 pub(crate) struct GridCache {
     /// The placement of each grid, by box and automatic repetitions.
-    placements: HashMap<(usize, u32, u32), Rc<Placement>>,
-    /// The content sizes of each grid container.
-    content_sizes: HashMap<usize, ContentSizes>,
+    placements: HashMap<(usize, u32, u32), Shared<Rc<Placement>>>,
     /// The extra tracks that items spanned so far (see [`SPAN_BUDGET`]).
     spans_used: usize,
+    /// True once items did not get the tracks that they span, because the
+    /// pass spent its budget.
+    spans_denied: bool,
     /// True once a limit was logged.
     warned: bool,
+}
+
+impl GridCache {
+    /// The extra tracks of the pass so far.
+    pub(crate) fn spans_used(&self) -> u64 {
+        self.spans_used as u64
+    }
+
+    /// Adds the extra tracks of a result of an earlier pass.
+    pub(crate) fn charge(&mut self, spans: u64) {
+        let spans = usize::try_from(spans).unwrap_or(usize::MAX);
+        self.spans_used = self.spans_used.saturating_add(spans);
+    }
+
+    /// True if the budget of extra tracks could be spent.
+    pub(crate) fn is_limited(&self) -> bool {
+        self.spans_denied || self.spans_used > SPAN_BUDGET
+    }
 }
 
 /// The in-flow items of a grid container, in order-modified document
@@ -197,8 +217,8 @@ fn placement(
     row_repeat: u32,
 ) -> Rc<Placement> {
     let key = (base.id, column_repeat, row_repeat);
-    if let Some(p) = ctx.grids.placements.get(&key) {
-        return Rc::clone(p);
+    if let Some(p) = ctx.grids.placements.get_mut(&key) {
+        return Rc::clone(ctx.meter.use_shared(p));
     }
     let style = &base.style;
     let areas = style.grid_template_areas.as_deref();
@@ -226,32 +246,32 @@ fn placement(
         },
         &mut budget,
     );
-    ctx.grids.spans_used += before - budget;
+    let spans = before - budget;
+    ctx.grids.spans_used += spans;
+    ctx.grids.spans_denied |= warnings.spans;
     let limited = warnings.spans || warnings.work || row_names.exhausted || column_names.exhausted;
     if limited && !ctx.grids.warned {
         ctx.grids.warned = true;
         log::warn!("grid limits reached: some grid items are not placed as specified");
     }
     let placed = Rc::new(placed);
-    ctx.grids.placements.insert(key, Rc::clone(&placed));
+    let work = Work {
+        spans: spans as u64,
+        ..Work::default()
+    };
+    let shared = ctx.meter.share(Rc::clone(&placed), work);
+    ctx.grids.placements.insert(key, shared);
     placed
 }
 
 /// The min-content and max-content widths of the content box of grid
-/// container `base` (cached per layout pass).
+/// container `base`.
 pub(crate) fn content_sizes(
     ctx: &mut LayoutContext<'_>,
     base: &BoxBase,
     children: &[IndependentBox],
 ) -> ContentSizes {
-    if let Some(sizes) = ctx.grids.content_sizes.get(&base.id) {
-        return *sizes;
-    }
-    let sizes = crate::table::TableCache::percent_free(ctx, |ctx| {
-        compute_content_sizes(ctx, base, children)
-    });
-    ctx.grids.content_sizes.insert(base.id, sizes);
-    sizes
+    crate::table::TableCache::percent_free(ctx, |ctx| compute_content_sizes(ctx, base, children))
 }
 
 /// A grid item during layout.
@@ -867,7 +887,7 @@ pub(crate) fn layout_contents(
         let (mut fragments, baselines) = place_items(ctx, &grid, style);
         // Absolutely positioned children are laid out after the document
         // (`positioned.rs`).
-        add_placeholders(ctx, children, &mut fragments, StaticParent::Grid);
+        add_placeholders(children, &mut fragments, StaticParent::Grid);
         GridContents {
             fragments,
             content_height: grid.content_height,

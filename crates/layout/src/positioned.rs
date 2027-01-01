@@ -66,11 +66,9 @@ use crate::block::{
     BoxEdges, ContainingBlock, clamp_height, clamp_width, finish_fragment, layout_sized,
     margin_or_zero, resolve_size,
 };
-use crate::box_tree::{
-    BlockContainer, BlockLevelBox, BoxBase, IndependentBox, IndependentContents, InlineItem,
-};
+use crate::box_tree::{BlockContainer, BoxBase, IndependentBox, IndependentContents, Part, walk};
 use crate::columns::{CutBlock, Moved, Slice, place_absolute};
-use crate::fragment::{BoxContent, BoxFragment, Fragment};
+use crate::fragment::{BoxContent, BoxFragment, Fragment, Marks};
 use crate::geom::{Edges, Matrix, Point, Rect, Size, clamp_length};
 
 /// Where the static position of an absolutely positioned box comes from.
@@ -135,13 +133,11 @@ impl Placeholder {
 /// the container's other children), with the static-position rectangle
 /// `extent` (see [`Placeholder::extent`]).
 pub(crate) fn placeholder(
-    ctx: &mut LayoutContext<'_>,
     ib: &IndependentBox,
     at: Point,
     parent: StaticParent,
     extent: Size,
 ) -> Fragment {
-    ctx.placeholders += 1;
     let base = BoxBase {
         node: None,
         pseudo: None,
@@ -162,6 +158,7 @@ pub(crate) fn placeholder(
         extent,
         reach: (0.0, 0.0),
     });
+    fragment.marks.placeholder = true;
     Fragment::Box(fragment)
 }
 
@@ -172,7 +169,6 @@ pub(crate) fn placeholder(
 /// reverse direction, the item fragments are not in document order; the
 /// placeholders then keep their position among the fragments.
 pub(crate) fn add_placeholders(
-    ctx: &mut LayoutContext<'_>,
     children: &[IndependentBox],
     fragments: &mut Vec<Fragment>,
     parent: StaticParent,
@@ -188,7 +184,6 @@ pub(crate) fn add_placeholders(
     for child in children {
         if child.base.style.is_absolutely_positioned() {
             merged.push(placeholder(
-                ctx,
                 child,
                 Point::default(),
                 parent,
@@ -524,14 +519,11 @@ pub(crate) fn place_out_of_flow(
     root: &mut BoxFragment,
     viewport: Size,
 ) {
-    if ctx.placeholders == 0 {
+    if !root.marks.placeholder {
         return;
     }
-    // The cached fragments share their children with the tree; without
-    // the cache, the walk below changes the tree without copies.
-    ctx.layouts.clear();
     let pass = OutOfFlow {
-        boxes: out_of_flow_boxes(Item::Box(root_box)),
+        boxes: out_of_flow_boxes(Part::Box(root_box)),
         moved: RefCell::default(),
         measuring: false,
     };
@@ -561,11 +553,11 @@ pub(crate) fn measure_in_columns(
     container: &BlockContainer,
     root: &mut BoxFragment,
 ) {
-    if ctx.placeholders == 0 || !has_placeholder(root) {
+    if !root.marks.placeholder || !has_placeholder(root) {
         return;
     }
     let pass = OutOfFlow {
-        boxes: out_of_flow_boxes(Item::Container(container)),
+        boxes: out_of_flow_boxes(Part::Container(container)),
         moved: RefCell::default(),
         measuring: true,
     };
@@ -581,6 +573,7 @@ pub(crate) fn measure_in_columns(
 /// container.
 fn has_placeholder(b: &BoxFragment) -> bool {
     b.children.iter().any(|child| match child {
+        Fragment::Box(b) if !b.marks.placeholder => false,
         Fragment::Box(b) => {
             matches!(b.content, BoxContent::Placeholder(_))
                 || b.strip().is_none() && has_placeholder(b)
@@ -589,78 +582,15 @@ fn has_placeholder(b: &BoxFragment) -> bool {
     })
 }
 
-/// A part of a box tree to walk.
-enum Item<'t> {
-    Box(&'t IndependentBox),
-    Container(&'t BlockContainer),
-}
-
 /// The absolutely positioned boxes of a box tree, by box number.
-fn out_of_flow_boxes(root: Item<'_>) -> HashMap<usize, &IndependentBox> {
+fn out_of_flow_boxes<'t>(root: Part<'t>) -> HashMap<usize, &'t IndependentBox> {
     let mut boxes = HashMap::new();
-    let mut stack = vec![root];
-    while let Some(item) = stack.pop() {
-        match item {
-            Item::Box(ib) => {
-                if ib.base.style.is_absolutely_positioned() {
-                    boxes.insert(ib.base.id, ib);
-                }
-                match &ib.contents {
-                    IndependentContents::Flow(c) => stack.push(Item::Container(c)),
-                    IndependentContents::Flex(items) | IndependentContents::Grid(items) => {
-                        stack.extend(items.iter().map(Item::Box));
-                    }
-                    IndependentContents::Table(table) => {
-                        table.for_each_box(|b| stack.push(Item::Box(b)));
-                    }
-                    IndependentContents::Control(control) => match &control.contents {
-                        crate::control::ControlContents::Flow(c) => {
-                            stack.push(Item::Container(c));
-                        }
-                        crate::control::ControlContents::Flex(items)
-                        | crate::control::ControlContents::Grid(items) => {
-                            stack.extend(items.iter().map(Item::Box));
-                        }
-                        crate::control::ControlContents::None
-                        | crate::control::ControlContents::Text { .. } => {}
-                    },
-                    IndependentContents::Replaced(_) => {}
-                }
-            }
-            Item::Container(BlockContainer::Blocks(children)) => {
-                for child in children {
-                    let child = match child {
-                        BlockLevelBox::InInline(b) => &b.block,
-                        other => other,
-                    };
-                    match child {
-                        BlockLevelBox::Block { contents, .. } => {
-                            stack.push(Item::Container(contents));
-                        }
-                        BlockLevelBox::Independent(ib)
-                        | BlockLevelBox::Float(ib)
-                        | BlockLevelBox::AbsolutelyPositioned(ib) => stack.push(Item::Box(ib)),
-                        // Box construction never nests these.
-                        BlockLevelBox::InInline(_) => {}
-                    }
-                }
-            }
-            Item::Container(BlockContainer::Inline(ifc)) => {
-                for item in &ifc.items {
-                    match item {
-                        InlineItem::Atomic { inner, .. } => stack.push(Item::Box(inner)),
-                        InlineItem::Float(ib) | InlineItem::AbsolutelyPositioned(ib) => {
-                            stack.push(Item::Box(ib));
-                        }
-                        InlineItem::StartBox { .. }
-                        | InlineItem::EndBox { .. }
-                        | InlineItem::Text { .. }
-                        | InlineItem::LineBreak(_) => {}
-                    }
-                }
-            }
+    let mut each = |ib: &'t IndependentBox, ()| {
+        if ib.base.style.is_absolutely_positioned() {
+            boxes.insert(ib.base.id, ib);
         }
-    }
+    };
+    walk(root, (), &mut each, |_, ()| {});
     boxes
 }
 
@@ -677,7 +607,12 @@ impl OutOfFlow<'_> {
     /// Visits `f` and its descendants. `outer` are the containing blocks
     /// of `f`'s ancestors, relative to `f`. Returns true if it placed a box
     /// (the scrollable overflow of the scroll containers above can grow).
+    /// It changes only the boxes around placeholders: the results of the boxes
+    /// share the other subtrees.
     fn visit(&self, ctx: &mut LayoutContext<'_>, f: &mut BoxFragment, outer: Scope<'_>) -> bool {
+        if !f.marks.placeholder {
+            return false;
+        }
         let mut scope = outer;
         let slice = f.slice().cloned();
         scope.enter(f, slice.as_ref());
@@ -759,6 +694,9 @@ impl OutOfFlow<'_> {
         }
         if placed && let Some(overflow) = f.scrollable_overflow {
             f.scrollable_overflow = Some(crate::scroll::with_out_of_flow(f, overflow));
+        }
+        if !self.measuring {
+            f.marks = Marks::of(&f.style, &f.children);
         }
         placed
     }
@@ -1178,14 +1116,10 @@ pub(crate) fn lay_out_top_layer(
     boxes
         .iter()
         .map(|ib| {
-            let placeholders = ctx.placeholders;
             let mut fragment = layout_absolute(ctx, ib, icb, position);
-            if ctx.placeholders != placeholders {
-                // As in `place_out_of_flow`: the walk changes the fragments
-                // in place, without copies of cached children.
-                ctx.layouts.clear();
+            if fragment.marks.placeholder {
                 let pass = OutOfFlow {
-                    boxes: out_of_flow_boxes(Item::Box(ib)),
+                    boxes: out_of_flow_boxes(Part::Box(ib)),
                     moved: RefCell::default(),
                     measuring: false,
                 };

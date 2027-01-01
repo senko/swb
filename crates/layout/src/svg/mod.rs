@@ -79,8 +79,8 @@ use swb_style::{ComputedStyle, Display, InstanceId, LengthPercentage, Overflow, 
 pub(crate) use clip::ClipDef;
 pub use clip::{ClipPath, ClipRegion, ClipShape};
 pub use draw::{HitShape, StrokeStyle, SvgDrawItem};
+pub(crate) use path::{ParsedPaths, ellipse_segments, rounded_rect_segments};
 pub use path::{PathSegment, SvgPath, path_from_data, path_segments};
-pub(crate) use path::{ellipse_segments, rounded_rect_segments};
 pub(crate) use viewport::natural_size;
 pub(crate) use viewport::{PreserveAspectRatio, view_box_transform};
 
@@ -189,6 +189,19 @@ impl SvgContent {
         Ok(())
     }
 
+    /// True if `other` is the same content with the same style objects.
+    pub(crate) fn same_content(&self, other: &SvgContent) -> bool {
+        let styles = |content: &SvgContent| {
+            let mut styles = Vec::new();
+            content.any_style(|_, style| {
+                styles.push(Arc::as_ptr(style));
+                false
+            });
+            styles
+        };
+        styles(self) == styles(other) && self == other
+    }
+
     /// True if one of the styles of the content satisfies `pred`, which
     /// gets the element of the group or shape (`None` in the copy of a
     /// `use`) and its style.
@@ -214,9 +227,11 @@ impl SvgContent {
 
     /// The content with the characters of its `<text>` elements shaped with
     /// `fonts`; `content` itself without text. Layout calls it for each
-    /// layout of the box; the first call of a box tree shapes, the others
-    /// get the same copy. Each layout builds a new box tree, so a new font
-    /// gives new glyphs.
+    /// layout of the box; the first call shapes, the others get the same
+    /// copy. A box tree of a later layout takes `content` from the last one if
+    /// it is equal (`reuse.rs`), with the shaped copy. A new font still gives
+    /// new glyphs: when the web fonts or the scale change, the last box tree is
+    /// gone (`store::Globals`).
     pub(crate) fn with_text_shaped(
         content: &Arc<SvgContent>,
         fonts: &mut swb_text::FontContext,
@@ -465,6 +480,8 @@ pub(crate) struct SvgBudget {
     clips: HashMap<NodeId, Option<Arc<ClipDef>>>,
     /// The `clipPath` elements being built (to cut cycles).
     clip_stack: Vec<NodeId>,
+    /// The parsed path data, also of the last box tree.
+    pub(crate) paths: ParsedPaths,
 }
 
 impl Default for SvgBudget {
@@ -480,6 +497,7 @@ impl Default for SvgBudget {
             ids: None,
             clips: HashMap::new(),
             clip_stack: Vec::new(),
+            paths: ParsedPaths::default(),
         }
     }
 }
@@ -921,18 +939,25 @@ impl Builder<'_> {
         };
         Some(match &**e.local_name() {
             "path" => {
-                let mut b = path::PathBuilder::new(&mut self.budget.segments.left);
-                if let Some(d) = animated_attr(smil, node, e, "d") {
-                    path::parse_path_data(d, &mut b);
+                let d = animated_attr(smil, node, e, "d").unwrap_or("");
+                let left = &mut self.budget.segments.left;
+                if let Some(path) = self.budget.paths.get(d, left) {
+                    return Some(Geometry::Path(path));
                 }
+                let before = *left;
+                let mut b = path::PathBuilder::new(left);
+                path::parse_path_data(d, &mut b);
                 let exhausted = b.exhausted;
                 let point = b.lone_point();
-                let path = b.finish();
+                let path = b.finish().map(Arc::new);
                 if exhausted {
                     self.budget.segments_ran_out();
+                } else if let Some(path) = &path {
+                    let used = before - self.budget.segments.left;
+                    self.budget.paths.insert(d, path, used);
                 }
                 match path {
-                    Some(path) => Geometry::Path(Arc::new(path)),
+                    Some(path) => Geometry::Path(path),
                     None => Geometry::Point(point),
                 }
             }

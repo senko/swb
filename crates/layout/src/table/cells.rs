@@ -25,10 +25,12 @@ use super::TableCache;
 use super::columns::{CellWidths, cell_border_padding, sizes_from_style};
 use super::grid::GridCell;
 use super::rows::{RowData, RowspanCell};
+use crate::LayoutContext;
 use crate::block::{BoxEdges, ContainingBlock, SizeLimits, finish_fragment, layout_contents};
+use crate::box_tree::IndependentBox;
 use crate::fragment::{BoxFragment, Fragment};
 use crate::geom::{Edges, Rect, clamp_length};
-use crate::{LayoutContext, LayoutKey};
+use crate::store::{Mode, cached_layout};
 
 /// The width constraints of a cell (Chromium's
 /// `CreateCellInlineConstraint`). In fixed layout the min-content width is
@@ -110,17 +112,27 @@ pub(crate) fn layout_cell(
     content_height: Option<f32>,
 ) -> BoxFragment {
     let ib = &cell.cell.inner;
-    let sum = edges.sum();
-    let content_width = (width - sum.horizontal()).max(0.0);
     let cb = ContainingBlock {
         width: basis,
         height: None,
     };
-    let key = LayoutKey::new(ctx, ib.base.id, content_width, content_height, cb);
-    if let Some(fragment) = ctx.layouts.get(&key) {
-        return fragment.clone();
-    }
-    ctx.uncached_layouts += 1;
+    let mode = Mode::cell(&edges.border);
+    cached_layout(ctx, ib, mode, (width, content_height), cb, |ctx| {
+        ctx.uncached_layouts += 1;
+        layout_cell_contents(ctx, ib, edges, width, content_height)
+    })
+}
+
+/// [`layout_cell`] of the cell box `ib`, without its results.
+fn layout_cell_contents(
+    ctx: &mut LayoutContext<'_>,
+    ib: &IndependentBox,
+    edges: &BoxEdges,
+    width: f32,
+    content_height: Option<f32>,
+) -> BoxFragment {
+    let sum = edges.sum();
+    let content_width = (width - sum.horizontal()).max(0.0);
     let content_cb = ContainingBlock {
         width: content_width,
         height: content_height,
@@ -139,7 +151,6 @@ pub(crate) fn layout_cell(
         children.baselines.offset(sum.top),
     );
     fragment.record_flow(flow, false);
-    ctx.layouts.insert(key, fragment.clone());
     fragment
 }
 

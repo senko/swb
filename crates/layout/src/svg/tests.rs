@@ -381,6 +381,49 @@ fn segments_are_limited_per_document() {
     assert_eq!(budget.segments.left, 0);
 }
 
+/// The path of the first shape of `html`, built with the paths of the last box
+/// tree, and what the next one gets; `segments` is the segment budget.
+fn build_again(
+    html: &str,
+    paths: ParsedPaths,
+    segments: usize,
+) -> (Option<Arc<SvgPath>>, usize, ParsedPaths) {
+    let mut budget = SvgBudget {
+        segments: Counter::new(segments),
+        paths,
+        ..SvgBudget::default()
+    };
+    let content = build_with(html, &mut budget);
+    let path = content.nodes.iter().find_map(|n| match n {
+        Node::Shape(s) => match &s.geometry {
+            Geometry::Path(path) => Some(Arc::clone(path)),
+            _ => None,
+        },
+        _ => None,
+    });
+    (path, budget.segments.left, budget.paths.finish())
+}
+
+#[test]
+fn parsed_paths_stay_for_the_next_box_tree() {
+    let html = "<svg><path d='M0 0 L1 1 L2 2 M3 3' /></svg>";
+    let other = "<svg><path d='M0 0 L1 1' /></svg>";
+    let (first, left, paths) = build_again(html, ParsedPaths::default(), 10);
+    let (second, left_again, paths) = build_again(html, paths, 10);
+    let (first, second) = (first.expect("a path"), second.expect("a path"));
+    assert!(Arc::ptr_eq(&first, &second));
+    assert_eq!((left, left_again), (6, 6));
+    // With less budget than the path takes, it is cut as without the store.
+    let (cut, left, paths) = build_again(html, paths, 2);
+    assert_eq!((cut.expect("a path").segments().len(), left), (2, 0));
+    // A tree without the path drops it.
+    let (_, _, paths) = build_again(html, paths, 10);
+    let (_, _, paths) = build_again(other, paths, 10);
+    let (third, _, _) = build_again(html, paths, 10);
+    let third = third.expect("a path");
+    assert!(!Arc::ptr_eq(&first, &third) && first == third);
+}
+
 #[test]
 fn groups_are_limited_in_depth() {
     let mut budget = SvgBudget::default();

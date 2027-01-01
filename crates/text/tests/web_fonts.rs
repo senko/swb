@@ -1038,3 +1038,42 @@ fn changed_descriptors_of_a_script_face_give_new_results() {
     assert_ne!(ctx.shape(font, 16.0, "office", &options), before);
     assert_ne!(ctx.metrics(font, 16.0), metrics);
 }
+
+/// The engine keeps the results of a layout while the state is equal.
+#[test]
+fn the_state_changes_with_the_faces_and_their_loads() {
+    let mut ctx = FontContext::for_tests();
+    let families = [Named("W"), Generic(GenericFamily::SansSerif)];
+    let q = query(&families, 400.0, FontStyle::Normal);
+    let mut seen = vec![ctx.web_font_state()];
+    let mut next = |ctx: &FontContext| {
+        let state = ctx.web_font_state();
+        assert!(!seen.contains(&state), "{state} in {seen:?}");
+        seen.push(state);
+        state
+    };
+    ctx.set_web_fonts(vec![face("W", DV), face("V", MISSING)]);
+    let state = next(&ctx);
+    // A query and a request change no result.
+    run_sources(&mut ctx, "Hello", &q);
+    ctx.set_web_fonts(vec![face("W", DV), face("V", MISSING)]);
+    assert_eq!(ctx.web_font_state(), state);
+    // The request of the query is still there.
+    assert_eq!(load_requests(&mut ctx), [DV]);
+    next(&ctx);
+    ctx.set_web_fonts(vec![face("V", MISSING), face("W", DV)]);
+    next(&ctx);
+    let id = ctx.web_face_ids()[0];
+    ctx.request_web_faces(&[id]);
+    load_requests(&mut ctx);
+    next(&ctx);
+    // Another document's faces, with the same descriptors.
+    let mut set = swb_text::WebFontSet::default();
+    let state = ctx.web_font_state();
+    ctx.swap_web_fonts(&mut set);
+    assert_eq!(ctx.web_font_state(), 0);
+    ctx.set_web_fonts(vec![face("W", DV), face("V", MISSING)]);
+    next(&ctx);
+    ctx.swap_web_fonts(&mut set);
+    assert_eq!(ctx.web_font_state(), state);
+}

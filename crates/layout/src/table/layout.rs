@@ -51,6 +51,7 @@ use crate::box_tree::IndependentBox;
 use crate::fragment::BoxFragment;
 use crate::geom::{Edges, clamp_length};
 use crate::intrinsic::{ContentSizes, fixed_margins, independent_outer_sizes};
+use crate::store::{Ambient, Mode, Shared, cached_layout, measure_work};
 
 /// Table data that is kept for one layout pass.
 #[derive(Default)]
@@ -61,11 +62,12 @@ pub(crate) struct TableCache {
     /// logged once).
     dropped_cells: bool,
     /// Resolved collapsing borders per table box.
-    collapsed: HashMap<usize, Rc<CollapsedBorders>>,
+    collapsed: HashMap<usize, Shared<Rc<CollapsedBorders>>>,
     /// The edges of all collapsing-border grids of the layout pass.
-    collapsed_edges: EdgeBudget,
-    /// Column constraints per table box.
-    columns: HashMap<usize, Rc<Vec<Column>>>,
+    pub(crate) collapsed_edges: EdgeBudget,
+    /// Column constraints per table box and state of the pass (the content
+    /// sizes of the cells depend on both).
+    columns: HashMap<(usize, Ambient), Shared<Rc<Vec<Column>>>>,
     /// The number of table cells, flex containers and grid containers
     /// that are being measured or laid out. The intrinsic widths of tables
     /// inside them do not use column percentages (Chromium's
@@ -74,6 +76,12 @@ pub(crate) struct TableCache {
 }
 
 impl TableCache {
+    /// True if column percentages do not count (see
+    /// [`TableCache::percent_free_depth`]).
+    pub(crate) fn is_percent_free(&self) -> bool {
+        self.percent_free_depth > 0
+    }
+
     /// Runs `f` inside a table cell, a flex container or a grid container
     /// (see [`TableCache::percent_free_depth`]).
     pub(crate) fn percent_free<T>(
@@ -139,7 +147,10 @@ fn layout_in(
     let style = &ib.base.style;
     let margin_left = margin_or_zero(&style.margin_left, cb.width);
     let available = available - margin_left - margin_or_zero(&style.margin_right, cb.width);
-    let mut fragment = layout_table(ctx, ib, table, TableWidth::Available(available), None, cb);
+    let (mode, size) = (Mode::AvailableTable, (available, None));
+    let mut fragment = cached_layout(ctx, ib, mode, size, cb, |ctx| {
+        layout_table(ctx, ib, table, TableWidth::Available(available), None, cb)
+    });
     fragment.border_rect.x = margin_left;
     LaidOutBlock {
         fragment,
@@ -236,12 +247,15 @@ impl<'a> Prepared<'a> {
         let fixed = style.table_layout == TableLayout::Fixed && !style.width.is_auto();
         let (edges, cell_borders, collapsed, spacing) =
             if style.border_collapse == BorderCollapse::Collapse {
-                let collapsed = if let Some(collapsed) = ctx.tables.collapsed.get(&id) {
-                    Rc::clone(collapsed)
+                let collapsed = if let Some(collapsed) = ctx.tables.collapsed.get_mut(&id) {
+                    Rc::clone(ctx.meter.use_shared(collapsed))
                 } else {
+                    let before = ctx.spent();
                     let used = &mut ctx.tables.collapsed_edges;
                     let collapsed = Rc::new(collapsed::compute(style, table, &grid, fixed, used));
-                    ctx.tables.collapsed.insert(id, Rc::clone(&collapsed));
+                    let work = ctx.spent().minus(before);
+                    let shared = ctx.meter.share(Rc::clone(&collapsed), work);
+                    ctx.tables.collapsed.insert(id, shared);
                     collapsed
                 };
                 let edges = BoxEdges {
@@ -263,17 +277,21 @@ impl<'a> Prepared<'a> {
                 );
                 (edges, cells, None, spacing)
             };
-        let columns = if let Some(columns) = ctx.tables.columns.get(&ib.base.id) {
-            Rc::clone(columns)
+        let key = (id, Ambient::of(ctx));
+        let columns = if let Some(columns) = ctx.tables.columns.get_mut(&key) {
+            Rc::clone(ctx.meter.use_shared(columns))
         } else {
-            let columns = Rc::new(column_constraints(
-                &table.columns,
-                &grid,
-                fixed,
-                spacing.0,
-                &mut |i| cell_widths(ctx, &grid.cells[i], cell_borders[i], fixed),
-            ));
-            ctx.tables.columns.insert(ib.base.id, Rc::clone(&columns));
+            let (columns, work) = measure_work(ctx, |ctx| {
+                Rc::new(column_constraints(
+                    &table.columns,
+                    &grid,
+                    fixed,
+                    spacing.0,
+                    &mut |i| cell_widths(ctx, &grid.cells[i], cell_borders[i], fixed),
+                ))
+            });
+            let shared = ctx.meter.share(Rc::clone(&columns), work);
+            ctx.tables.columns.insert(key, shared);
             columns
         };
         Prepared {
@@ -303,7 +321,7 @@ impl<'a> Prepared<'a> {
         caption: f32,
         layout_pass: bool,
     ) -> ContentSizes {
-        let allow_percent = layout_pass || ctx.tables.percent_free_depth == 0;
+        let allow_percent = layout_pass || !ctx.tables.is_percent_free();
         let grid = grid_min_max(
             &self.columns,
             self.undistributable(),

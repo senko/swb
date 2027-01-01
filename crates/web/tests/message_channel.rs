@@ -292,16 +292,21 @@ fn a_ping_pong_leaves_room_for_timers() {
         let mut rt = load_in(page, false, ClockMode::Real);
         // After the load: the load runs its due tasks until there are none.
         assert_eq!(answer(&mut rt, "start()"), expected(r#""on""#));
+        // About 300 ms on an idle machine.
+        let want = expected("[true, true, true]");
         let started = Instant::now();
-        while started.elapsed() < Duration::from_millis(300) {
-            let before = Instant::now();
-            rt.run_due_tasks(Duration::from_millis(20));
-            assert!(before.elapsed() < Duration::from_secs(1));
+        loop {
+            for _ in 0..15 {
+                let before = Instant::now();
+                rt.run_due_tasks(Duration::from_millis(20));
+                assert!(before.elapsed() < Duration::from_secs(5));
+            }
+            let got = answer(&mut rt, "[k > 1000, ticks >= 10, t5 > 0 && t5 < k]");
+            if got == want {
+                break;
+            }
+            assert!(started.elapsed() < Duration::from_secs(20), "{got:?}");
         }
-        assert_eq!(
-            answer(&mut rt, "[k > 1000, ticks >= 10, t5 > 0 && t5 < k]"),
-            expected("[true, true, true]")
-        );
     });
 }
 

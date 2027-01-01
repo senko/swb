@@ -10,6 +10,7 @@ use crate::LayoutContext;
 use crate::block::{BoxEdges, content_size, resolve_max_size, resolve_size};
 use crate::box_tree::{BlockContainer, BlockLevelBox, IndependentBox, IndependentContents};
 use crate::inline;
+use crate::store::cached_sizes;
 
 /// Min-content and max-content widths.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -145,12 +146,21 @@ pub(crate) fn independent_content_sizes(
     {
         return ContentSizes { min: w, max: w };
     }
+    if matches!(ib.contents, IndependentContents::Replaced(_)) {
+        return compute_content_sizes(ctx, ib);
+    }
+    cached_sizes(ctx, &ib.cache, |ctx| compute_content_sizes(ctx, ib))
+}
+
+/// [`independent_content_sizes`] without size containment and without the
+/// results of the box.
+fn compute_content_sizes(ctx: &mut LayoutContext<'_>, ib: &IndependentBox) -> ContentSizes {
     match &ib.contents {
         IndependentContents::Flow(container) => {
             let saved = enter_container(ctx, &ib.base.style);
             let sizes = flow_root_content_sizes(ctx, container, &ib.base.style);
             ctx.intrinsic_height_base = saved;
-            with_inside_marker(ctx, sizes, container, ib.marker.as_ref())
+            with_inside_marker(ctx, sizes, container, ib.marker.as_deref())
         }
         IndependentContents::Flex(items) => {
             let saved = enter_container(ctx, &ib.base.style);
@@ -405,6 +415,7 @@ fn block_level_outer_sizes(ctx: &mut LayoutContext<'_>, b: &BlockLevelBox) -> Co
             base,
             contents,
             marker,
+            cache,
         } => outer_sizes(&base.style, || {
             if let Some(sizes) = contained_sizes(&base.style) {
                 return sizes;
@@ -412,10 +423,12 @@ fn block_level_outer_sizes(ctx: &mut LayoutContext<'_>, b: &BlockLevelBox) -> Co
             if let Some(w) = crate::aspect::width_of_definite_height(&base.style) {
                 return ContentSizes { min: w, max: w };
             }
-            let saved = enter_container(ctx, &base.style);
-            let sizes = container_content_sizes(ctx, contents, &base.style);
-            ctx.intrinsic_height_base = saved;
-            with_inside_marker(ctx, sizes, contents, marker.as_ref())
+            cached_sizes(ctx, cache, |ctx| {
+                let saved = enter_container(ctx, &base.style);
+                let sizes = container_content_sizes(ctx, contents, &base.style);
+                ctx.intrinsic_height_base = saved;
+                with_inside_marker(ctx, sizes, contents, marker.as_deref())
+            })
         }),
         BlockLevelBox::Independent(ib) | BlockLevelBox::Float(ib) => {
             independent_outer_sizes(ctx, ib)

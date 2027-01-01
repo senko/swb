@@ -158,15 +158,18 @@ impl<'a> Refresh<'a> {
             .find(|pair| Arc::ptr_eq(&pair.old, style))
     }
 
-    /// Visits a box and its subtree. Returns true if a transform changed in
+    /// The changes of a box and its subtree, and whether a transform changed in
     /// it (the box or a descendant).
-    fn visit_box(&self, b: &mut BoxFragment, parent: Option<&Parent>) -> Result<bool, Unsupported> {
-        let old = Arc::clone(&b.style);
+    fn box_changes(
+        &self,
+        b: &BoxFragment,
+        parent: Option<&Parent>,
+    ) -> Result<(Option<BoxPatch>, bool), Unsupported> {
+        let old = &b.style;
         let mut own_geometry = false;
         let mut inherited = false;
-        // Whether a row got or lost a background: the cells hold them.
-        let mut row_background = None;
-        let new = match self.pair_of_box(b.node, b.pseudo, &old) {
+        let mut patch = BoxPatch::default();
+        let new = match self.pair_of_box(b.node, b.pseudo, old) {
             Some(pair) => {
                 own_geometry = pair.delta.geometry;
                 inherited = pair.delta.inherited;
@@ -174,12 +177,12 @@ impl<'a> Refresh<'a> {
                     && pair.new.display == Display::TableRow
                     && has_background(&pair.old) != has_background(&pair.new)
                 {
-                    row_background = Some(has_background(&pair.new));
+                    patch.row_background = Some(has_background(&pair.new));
                 }
-                Some(if Arc::ptr_eq(&old, &pair.old) {
+                Some(if Arc::ptr_eq(old, &pair.old) {
                     Arc::clone(&pair.new)
                 } else {
-                    let mut copy = (*old).clone();
+                    let mut copy = (**old).clone();
                     copy_paint_properties(&pair.new, &mut copy);
                     Arc::new(copy)
                 })
@@ -192,7 +195,7 @@ impl<'a> Refresh<'a> {
                         return Err(Unsupported("an anonymous inline table inherits"));
                     }
                     inherited = true;
-                    Some(derived(&old, &p.new))
+                    Some(derived(old, &p.new))
                 }
                 _ => None,
             },
@@ -203,78 +206,139 @@ impl<'a> Refresh<'a> {
         {
             return Err(Unsupported("a color of a collapsed table changed"));
         }
-        let own_style = b.node.is_none() || b.pseudo.is_some();
-        let child_parent = new.map(|new| {
-            b.style = Arc::clone(&new);
-            if let BoxContent::Control(control) = &mut b.content {
-                control.native = crate::control::has_native_look(control.kind, &new);
-            }
-            Parent {
-                old,
-                new,
-                inherited,
-                control: matches!(b.content, BoxContent::Control(_)),
-                own_style,
-            }
+        let child_parent = new.map(|new| Parent {
+            old: Arc::clone(old),
+            new,
+            inherited,
+            control: matches!(b.content, BoxContent::Control(_)),
+            own_style: b.node.is_none() || b.pseudo.is_some(),
         });
-        if let Some(on) = row_background {
+        let parent = child_parent.as_ref();
+        patch.content = self.content_changes(b);
+        let mut below = self.list_changes(&b.children, parent, &mut patch.children)?;
+        if let Some(hidden) = &b.hidden {
+            below |= self.list_changes(hidden, parent, &mut patch.hidden)?;
+        }
+        patch.overflow = below && b.scrollable_overflow.is_some();
+        patch.style = child_parent
+            .filter(|p| !Arc::ptr_eq(&p.new, &p.old))
+            .map(|p| p.new);
+        Ok((patch.is_some().then_some(patch), own_geometry || below))
+    }
+
+    /// Adds the changes of the fragments in `list`, by their index, to
+    /// `patches`. Returns true if a transform changed in them.
+    fn list_changes(
+        &self,
+        list: &[Fragment],
+        parent: Option<&Parent>,
+        patches: &mut Vec<(usize, Patch)>,
+    ) -> Result<bool, Unsupported> {
+        let mut geometry = false;
+        for (index, fragment) in list.iter().enumerate() {
+            match fragment {
+                Fragment::Box(b) => {
+                    let (patch, moved) = self.box_changes(b, parent)?;
+                    geometry |= moved;
+                    patches.extend(patch.map(|patch| (index, Patch::Box(Box::new(patch)))));
+                }
+                Fragment::Text(t) => {
+                    let style = self.text_style(t, parent);
+                    patches.extend(style.map(|style| (index, Patch::Text(style))));
+                }
+            }
+        }
+        Ok(geometry)
+    }
+
+    /// The new style of a text fragment: by its owner, or as the anonymous or
+    /// generated box around it, or derived for a control.
+    fn text_style(&self, t: &TextFragment, parent: Option<&Parent>) -> Option<Arc<ComputedStyle>> {
+        if let Some(pair) = self.pair_of_text(t.node, &t.style) {
+            return Some(Arc::clone(&pair.new));
+        }
+        let p = parent?;
+        if p.own_style && Arc::ptr_eq(&t.style, &p.old) {
+            Some(Arc::clone(&p.new))
+        } else if p.control && p.inherited {
+            Some(derived(&t.style, &p.new))
+        } else {
+            None
+        }
+    }
+
+    /// True if the content of a box holds a style that changes.
+    fn content_changes(&self, b: &BoxFragment) -> bool {
+        let changes = |node: Option<NodeId>, style: &Arc<ComputedStyle>| {
+            node.is_some_and(|node| self.pair_of_text(node, style).is_some())
+        };
+        match &b.content {
+            BoxContent::TableCell(cell) => cell
+                .backgrounds
+                .iter()
+                .any(|part| changes(part.node, &part.style)),
+            BoxContent::Svg(svg) => svg.any_style(changes),
+            _ => false,
+        }
+    }
+
+    /// Applies the changes of a box. It copies the lists of children that the
+    /// results of the boxes share (`store.rs`), but only those with a change.
+    fn apply(&self, b: &mut BoxFragment, patch: BoxPatch) -> Result<(), Unsupported> {
+        if let Some(style) = patch.style {
+            if let BoxContent::Control(control) = &mut b.content {
+                control.native = crate::control::has_native_look(control.kind, &style);
+            }
+            b.style = style;
+        }
+        if let Some(on) = patch.row_background {
             toggle_row_background(b, on)?;
         }
-        self.refresh_content(b)?;
-        let mut below = false;
-        for child in Arc::make_mut(&mut b.children).iter_mut() {
-            below |= self.visit_fragment(child, child_parent.as_ref())?;
+        if patch.content {
+            self.refresh_content(b)?;
         }
+        self.apply_to_list(&mut b.children, patch.children)?;
         if let Some(hidden) = &mut b.hidden {
-            for child in Arc::make_mut(hidden).iter_mut() {
-                below |= self.visit_fragment(child, child_parent.as_ref())?;
-            }
+            self.apply_to_list(hidden, patch.hidden)?;
         }
-        if below && b.scrollable_overflow.is_some() {
+        if patch.overflow {
             scroll::refresh_scrollable_overflow(b);
         }
-        Ok(own_geometry || below)
+        Ok(())
     }
 
-    fn visit_fragment(
+    fn apply_to_list(
         &self,
-        fragment: &mut Fragment,
-        parent: Option<&Parent>,
-    ) -> Result<bool, Unsupported> {
-        match fragment {
-            Fragment::Box(b) => self.visit_box(b, parent),
-            Fragment::Text(t) => {
-                self.visit_text(t, parent);
-                Ok(false)
+        list: &mut Arc<Vec<Fragment>>,
+        patches: Vec<(usize, Patch)>,
+    ) -> Result<(), Unsupported> {
+        if patches.is_empty() {
+            return Ok(());
+        }
+        let list = Arc::make_mut(list);
+        for (index, patch) in patches {
+            match (list.get_mut(index), patch) {
+                (Some(Fragment::Box(b)), Patch::Box(patch)) => self.apply(b, *patch)?,
+                (Some(Fragment::Text(t)), Patch::Text(style)) => t.style = style,
+                _ => debug_assert!(false, "a patch is for a fragment of its kind"),
             }
         }
+        Ok(())
     }
 
-    /// Replaces the style of a text fragment: by its owner, or as the
-    /// anonymous or generated box around it, or derived for a control.
-    fn visit_text(&self, t: &mut TextFragment, parent: Option<&Parent>) {
-        if let Some(pair) = self.pair_of_text(t.node, &t.style) {
-            t.style = Arc::clone(&pair.new);
-            return;
+    /// Changes the box `root` and its subtree. Returns true if a transform
+    /// changed in it.
+    fn refresh(&self, root: &mut BoxFragment) -> Result<bool, Unsupported> {
+        let (patch, moved) = self.box_changes(root, None)?;
+        if let Some(patch) = patch {
+            self.apply(root, patch)?;
         }
-        let Some(p) = parent else {
-            return;
-        };
-        if p.own_style && Arc::ptr_eq(&t.style, &p.old) {
-            t.style = Arc::clone(&p.new);
-        } else if p.control && p.inherited {
-            t.style = derived(&t.style, &p.new);
-        }
+        Ok(moved)
     }
 
     /// Replaces the styles that the content of a box holds.
     fn refresh_content(&self, b: &mut BoxFragment) -> Result<(), Unsupported> {
-        if let BoxContent::TableCell(cell) = &mut b.content
-            && cell.backgrounds.iter().any(|part| {
-                part.node
-                    .is_some_and(|node| self.pair_of_text(node, &part.style).is_some())
-            })
-        {
+        if let BoxContent::TableCell(cell) = &mut b.content {
             for part in &mut Arc::make_mut(cell).backgrounds {
                 let pair = part.node.and_then(|n| self.pair_of_text(n, &part.style));
                 if let Some(pair) = pair {
@@ -283,17 +347,47 @@ impl<'a> Refresh<'a> {
             }
         }
         if let BoxContent::Svg(svg) = &mut b.content {
-            let pair_of =
-                |node: Option<NodeId>, style: &Arc<ComputedStyle>| self.pair_of_text(node?, style);
-            if svg.any_style(|node, style| pair_of(node, style).is_some()) {
-                Arc::make_mut(svg)
-                    .replace_styles(&mut |node, style| {
-                        pair_of(node, style).map(|pair| Arc::clone(&pair.new))
-                    })
-                    .map_err(Unsupported)?;
-            }
+            Arc::make_mut(svg)
+                .replace_styles(&mut |node, style| {
+                    self.pair_of_text(node?, style)
+                        .map(|pair| Arc::clone(&pair.new))
+                })
+                .map_err(Unsupported)?;
         }
         Ok(())
+    }
+}
+
+/// The changes of a fragment.
+enum Patch {
+    Box(Box<BoxPatch>),
+    /// The new style.
+    Text(Arc<ComputedStyle>),
+}
+
+/// The changes of a box fragment and its descendants.
+#[derive(Default)]
+struct BoxPatch {
+    style: Option<Arc<ComputedStyle>>,
+    /// Whether a row got or lost a background: the cells hold them.
+    row_background: Option<bool>,
+    /// True if the content holds a style that changes.
+    content: bool,
+    /// True if the scrollable overflow can change.
+    overflow: bool,
+    /// The changed children by their index.
+    children: Vec<(usize, Patch)>,
+    hidden: Vec<(usize, Patch)>,
+}
+
+impl BoxPatch {
+    fn is_some(&self) -> bool {
+        self.style.is_some()
+            || self.row_background.is_some()
+            || self.content
+            || self.overflow
+            || !self.children.is_empty()
+            || !self.hidden.is_empty()
     }
 }
 
@@ -394,10 +488,10 @@ impl FragmentTree {
         let refresh = Refresh::new(changes, doc)?;
         let mut moved = false;
         if let Some(root) = &mut self.root {
-            moved |= refresh.visit_box(root, None)?;
+            moved |= refresh.refresh(root)?;
         }
         for top in &mut self.top_layer {
-            moved |= refresh.visit_box(top, None)?;
+            moved |= refresh.refresh(top)?;
         }
         self.canvas_background = canvas_background(doc, styles);
         if moved {

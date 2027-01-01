@@ -308,6 +308,16 @@ impl StyleMap {
         )
     }
 
+    /// Puts back the trees of [`StyleMap::take_instances`], with their style
+    /// objects, in the place of equal ones.
+    pub(crate) fn put_instances(
+        &mut self,
+        (instances, root_uses): (Vec<UseInstance>, HashMap<NodeId, InstanceId>),
+    ) {
+        self.instances = instances;
+        self.root_uses = root_uses;
+    }
+
     /// True if the map's instance trees equal `instances` and `root_uses`.
     pub(crate) fn same_instances(
         &self,
@@ -508,6 +518,62 @@ impl StyleMap {
         }
         self.hidden_contents |= style.skips_contents();
         self.elements[index] = Some(style);
+    }
+
+    /// Puts the style objects of `previous` in the place of the equal ones of
+    /// this map: an unchanged element keeps its object after a full restyle.
+    pub(crate) fn keep_objects(&mut self, previous: &StyleMap) {
+        // Many elements share their object: a new object was compared with an
+        // old one before. The entry keeps the new object, so that its address
+        // stays its own.
+        struct Compared {
+            new: Arc<ComputedStyle>,
+            old: usize,
+            equal: bool,
+        }
+        let mut compared: HashMap<usize, Compared> = HashMap::new();
+        let mut keep = |new: &mut Arc<ComputedStyle>, old: &Arc<ComputedStyle>| {
+            if Arc::ptr_eq(new, old) {
+                return;
+            }
+            let old_address = Arc::as_ptr(old).addr();
+            let entry = compared
+                .entry(Arc::as_ptr(new).addr())
+                .or_insert_with(|| Compared {
+                    new: Arc::clone(new),
+                    old: 0,
+                    equal: false,
+                });
+            if entry.old != old_address {
+                entry.old = old_address;
+                entry.equal = *entry.new == **old;
+            }
+            if entry.equal {
+                *new = Arc::clone(old);
+            }
+        };
+        for (new, old) in self.elements.iter_mut().zip(&previous.elements) {
+            if let (Some(new), Some(old)) = (new, old) {
+                keep(new, old);
+            }
+        }
+        for (node, new) in &mut self.pseudos {
+            let Some(old) = previous.pseudos.get(node) else {
+                continue;
+            };
+            for pair in new.iter_mut().zip(old) {
+                if let (Some(new), Some(old)) = pair {
+                    keep(new, old);
+                }
+            }
+        }
+        for (new, old) in self.instances.iter_mut().zip(&previous.instances) {
+            for (node, new) in &mut new.styles {
+                if let Some(old) = old.styles.get(node) {
+                    keep(new, old);
+                }
+            }
+        }
     }
 
     /// True if both maps have equal styles for all elements and

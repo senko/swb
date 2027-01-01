@@ -54,6 +54,8 @@ mod media_controls;
 pub use frame_damage::FrameDamage;
 pub(crate) mod fullscreen;
 #[cfg(debug_assertions)]
+mod layout_check;
+#[cfg(debug_assertions)]
 mod paint_check;
 mod paint_stamp;
 mod pipeline;
@@ -532,6 +534,8 @@ pub struct DocumentState {
     /// `change` fires when the control commits, if the value differs.
     pub(crate) commit_baseline: Option<(NodeId, String)>,
     pub(crate) fragments: Option<FragmentTree>,
+    /// What the next layout can use of the last one (ADR 0080).
+    layout_store: swb_layout::LayoutStore,
     /// True if `fragments` went through a paint-only refresh since its
     /// layout and the check mode (debug builds) has not compared it with a
     /// full layout yet (`paint_check.rs`).
@@ -724,6 +728,7 @@ impl DocumentState {
             navigation: swb_web::NavigationInfo::default(),
             commit_baseline: None,
             fragments: None,
+            layout_store: swb_layout::LayoutStore::default(),
             paint_refreshed: false,
             layout_serial: 0,
             script_layout: false,
@@ -1940,6 +1945,7 @@ impl DocumentState {
         self.dom_changes.clear();
         self.kept_layout = None;
         self.fragments = None;
+        self.layout_store.clear();
         self.display_list = None;
         self.list_ends = Vec::new();
         self.used_boxes = None;

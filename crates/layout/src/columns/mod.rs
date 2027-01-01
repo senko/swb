@@ -105,12 +105,25 @@ impl Default for ColumnBudget {
     }
 }
 
-#[cfg(test)]
 impl ColumnBudget {
     /// The fragments added and the steps taken so far.
-    fn used(&self) -> (usize, usize) {
+    pub(crate) fn used(&self) -> (u64, u64) {
+        let fragments = FRAGMENT_BUDGET - self.fragments;
         let steps = STEP_BUDGET - self.steps.get();
-        (FRAGMENT_BUDGET - self.fragments, steps)
+        (fragments as u64, steps as u64)
+    }
+
+    /// Takes the work of a result of an earlier pass.
+    pub(crate) fn charge(&mut self, fragments: u64, steps: u64) {
+        let count = |n: u64| usize::try_from(n).unwrap_or(usize::MAX);
+        self.fragments = self.fragments.saturating_sub(count(fragments));
+        let left = self.steps.get();
+        self.steps.set(left.saturating_sub(count(steps)));
+    }
+
+    /// True if one of the limits could be reached.
+    pub(crate) fn is_spent(&self) -> bool {
+        self.fragments == 0 || self.steps.get() == 0
     }
 }
 

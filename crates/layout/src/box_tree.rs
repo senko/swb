@@ -42,9 +42,10 @@ use swb_style::{
 };
 use unicode_segmentation::UnicodeSegmentation;
 
-use crate::control::FormControls;
+use crate::control::{ControlContents, FormControls};
 use crate::media::Media;
 use crate::source_map::{CharSource, SourceMap};
+use crate::store::{BoxCache, Derivation, Derived, DerivedStyles};
 use crate::svg::{SvgBudget, SvgContent};
 use crate::{NaturalSize, ReplacedSizes};
 
@@ -70,8 +71,9 @@ pub(crate) struct BoxBase {
     pub(crate) node: Option<NodeId>,
     pub(crate) pseudo: Option<PseudoKind>,
     pub(crate) style: Arc<ComputedStyle>,
-    /// A number that identifies the box during one layout pass. The parts
-    /// of an inline box that is split by a block share the number.
+    /// A number that identifies the box in its tree. An independent box that
+    /// did not change keeps its number in the next pass (`reuse.rs`). The
+    /// parts of an inline box that is split by a block share the number.
     pub(crate) id: usize,
 }
 
@@ -91,7 +93,9 @@ pub(crate) enum BlockLevelBox {
     Block {
         base: BoxBase,
         contents: BlockContainer,
-        marker: Option<Marker>,
+        marker: Option<Box<Marker>>,
+        /// What the last layouts found.
+        cache: BoxCache,
     },
     /// A block-level box that establishes an independent formatting context
     /// (flow-root, flex, replaced, ...).
@@ -136,7 +140,9 @@ pub(crate) enum BlockContainer {
 pub(crate) struct IndependentBox {
     pub(crate) base: BoxBase,
     pub(crate) contents: IndependentContents,
-    pub(crate) marker: Option<Marker>,
+    pub(crate) marker: Option<Box<Marker>>,
+    /// What the last layouts found.
+    pub(crate) cache: BoxCache,
 }
 
 /// The kind of formatting context an independent box establishes.
@@ -186,8 +192,8 @@ pub(crate) struct Marker {
 /// they refer to.
 #[derive(Debug, Default)]
 pub(crate) struct InlineFormattingContext {
-    /// A number that identifies the context during one layout pass (the
-    /// key of the shaping cache).
+    /// A number that identifies the context in its box tree (the key of the
+    /// shaping cache). A context that did not change keeps it.
     pub(crate) id: usize,
     pub(crate) items: Vec<InlineItem>,
     /// All text of the context after white-space processing. Atomic inlines
@@ -322,16 +328,16 @@ pub(crate) enum InlineItem {
     /// An atomic inline (inline-block, image, ...). Its position in the text
     /// is the U+FFFC at `offset`.
     Atomic {
-        inner: IndependentBox,
+        inner: Box<IndependentBox>,
         offset: usize,
     },
     /// A forced line break: a `<br>` element (with its box) or a preserved
     /// newline.
     LineBreak(Option<BoxBase>),
     /// A float that starts in this inline context.
-    Float(IndependentBox),
+    Float(Box<IndependentBox>),
     /// An absolutely positioned box that starts in this inline context.
-    AbsolutelyPositioned(IndependentBox),
+    AbsolutelyPositioned(Box<IndependentBox>),
 }
 
 /// Inputs for box construction.
@@ -378,24 +384,6 @@ impl BuildContext<'_> {
             .is_some_and(swb_dom::ElementData::in_top_layer)
             && self.doc.document_element() != Some(node)
     }
-
-    /// The base of the box of element `node` with computed style `style`.
-    pub(crate) fn element_base(&self, node: NodeId, style: &Arc<ComputedStyle>) -> BoxBase {
-        let style = if self.overflow_source == Some(node) {
-            let mut used = ComputedStyle::clone(style);
-            used.overflow_x = Overflow::Visible;
-            used.overflow_y = Overflow::Visible;
-            Arc::new(used)
-        } else {
-            Arc::clone(style)
-        };
-        BoxBase {
-            node: Some(node),
-            pseudo: None,
-            style,
-            id: 0,
-        }
-    }
 }
 
 /// The state of box construction.
@@ -413,9 +401,32 @@ pub(crate) struct BuildState {
     generated_cut: bool,
     /// The limits of inline SVG content.
     svg: SvgBudget,
+    /// The styles derived from styles of the style map.
+    pub(crate) styles: DerivedStyles,
 }
 
 impl BuildState {
+    /// The state for a tree with box numbers after `last_id` and what the last
+    /// pass derived.
+    pub(crate) fn new(last_id: usize, derived: Derived) -> Self {
+        let mut state = BuildState {
+            last_id,
+            styles: derived.styles,
+            ..BuildState::default()
+        };
+        state.svg.paths = derived.paths;
+        state
+    }
+
+    /// The last box number and what the pass derived, for the next pass.
+    pub(crate) fn into_parts(self) -> (usize, Derived) {
+        let derived = Derived {
+            styles: self.styles.finish(),
+            paths: self.svg.paths.finish(),
+        };
+        (self.last_id, derived)
+    }
+
     pub(crate) fn next_id(&mut self) -> usize {
         self.last_id += 1;
         self.last_id
@@ -449,20 +460,43 @@ impl BuildState {
         text
     }
 
-    /// `base` with a new box number.
-    pub(crate) fn numbered(&mut self, mut base: BoxBase) -> BoxBase {
-        base.id = self.next_id();
-        base
+    /// The base of the box of element `node` with computed style `style`.
+    pub(crate) fn element_base(
+        &mut self,
+        ctx: &BuildContext<'_>,
+        node: NodeId,
+        style: &Arc<ComputedStyle>,
+    ) -> BoxBase {
+        let style = if ctx.overflow_source == Some(node) {
+            self.styles.get(style, Derivation::UsedOverflow, |style| {
+                let mut used = style.clone();
+                used.overflow_x = Overflow::Visible;
+                used.overflow_y = Overflow::Visible;
+                used
+            })
+        } else {
+            Arc::clone(style)
+        };
+        BoxBase {
+            node: Some(node),
+            pseudo: None,
+            style,
+            id: self.next_id(),
+        }
     }
 
     /// The base of an anonymous box that inherits from `parent`.
-    pub(crate) fn anonymous(&mut self, parent: &ComputedStyle, display: Display) -> BoxBase {
-        let mut style = ComputedStyle::anonymous_from(parent);
-        style.display = display;
+    pub(crate) fn anonymous(&mut self, parent: &Arc<ComputedStyle>, display: Display) -> BoxBase {
+        let how = Derivation::Anonymous(display);
+        let style = self.styles.get(parent, how, |parent| {
+            let mut style = ComputedStyle::anonymous_from(parent);
+            style.display = display;
+            style
+        });
         BoxBase {
             node: None,
             pseudo: None,
-            style: Arc::new(style),
+            style,
             id: self.next_id(),
         }
     }
@@ -470,19 +504,100 @@ impl BuildState {
 
 /// The boxes of a document: the box of the root element and the boxes of
 /// the top layer.
+#[derive(Debug)]
 pub(crate) struct BoxTree {
     pub(crate) root: Option<IndependentBox>,
     /// See [`build_top_layer`].
     pub(crate) top_layer: Vec<IndependentBox>,
 }
 
+/// A part of a box tree to [`walk`].
+pub(crate) enum Part<'t> {
+    Box(&'t IndependentBox),
+    Container(&'t BlockContainer),
+}
+
+/// Calls `each_box` for the independent boxes of a part of a box tree, and
+/// `each_block` with the results of its other blocks, parents first. Both get
+/// the state that `each_box` returned for the independent box around.
+pub(crate) fn walk<'t, S: Copy>(
+    root: Part<'t>,
+    state: S,
+    mut each_box: impl FnMut(&'t IndependentBox, S) -> S,
+    mut each_block: impl FnMut(&'t BoxCache, S),
+) {
+    let mut stack = vec![(root, state)];
+    while let Some((part, state)) = stack.pop() {
+        match part {
+            Part::Box(ib) => {
+                let state = each_box(ib, state);
+                match &ib.contents {
+                    IndependentContents::Flow(c) => stack.push((Part::Container(c), state)),
+                    IndependentContents::Flex(items) | IndependentContents::Grid(items) => {
+                        stack.extend(items.iter().map(|ib| (Part::Box(ib), state)));
+                    }
+                    IndependentContents::Table(table) => {
+                        table.for_each_box(|b| stack.push((Part::Box(b), state)));
+                    }
+                    IndependentContents::Control(control) => match &control.contents {
+                        ControlContents::Flow(c) => {
+                            stack.push((Part::Container(c), state));
+                        }
+                        ControlContents::Flex(items) | ControlContents::Grid(items) => {
+                            stack.extend(items.iter().map(|ib| (Part::Box(ib), state)));
+                        }
+                        ControlContents::None | ControlContents::Text { .. } => {}
+                    },
+                    IndependentContents::Replaced(_) => {}
+                }
+            }
+            Part::Container(BlockContainer::Blocks(children)) => {
+                for child in children {
+                    let child = match child {
+                        BlockLevelBox::InInline(b) => &b.block,
+                        other => other,
+                    };
+                    match child {
+                        BlockLevelBox::Block {
+                            contents, cache, ..
+                        } => {
+                            each_block(cache, state);
+                            stack.push((Part::Container(contents), state));
+                        }
+                        BlockLevelBox::Independent(ib)
+                        | BlockLevelBox::Float(ib)
+                        | BlockLevelBox::AbsolutelyPositioned(ib) => {
+                            stack.push((Part::Box(ib), state));
+                        }
+                        // Box construction never nests these.
+                        BlockLevelBox::InInline(_) => {}
+                    }
+                }
+            }
+            Part::Container(BlockContainer::Inline(ifc)) => {
+                for item in &ifc.items {
+                    match item {
+                        InlineItem::Atomic { inner, .. } => stack.push((Part::Box(inner), state)),
+                        InlineItem::Float(ib) | InlineItem::AbsolutelyPositioned(ib) => {
+                            stack.push((Part::Box(ib), state));
+                        }
+                        InlineItem::StartBox { .. }
+                        | InlineItem::EndBox { .. }
+                        | InlineItem::Text { .. }
+                        | InlineItem::LineBreak(_) => {}
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Builds the box of the root element and the boxes of the top layer (one
 /// numbering of boxes for both).
-pub(crate) fn build_boxes(ctx: &BuildContext<'_>) -> BoxTree {
-    let mut state = BuildState::default();
-    let root = build_root(ctx, &mut state);
+pub(crate) fn build_boxes(ctx: &BuildContext<'_>, state: &mut BuildState) -> BoxTree {
+    let root = build_root(ctx, state);
     let top_layer = if ctx.top_layer {
-        build_top_layer(ctx, &mut state)
+        build_top_layer(ctx, state)
     } else {
         Vec::new()
     };
@@ -496,7 +611,7 @@ fn build_root(ctx: &BuildContext<'_>, state: &mut BuildState) -> Option<Independ
     if style.display == Display::None {
         return None;
     }
-    let base = state.numbered(ctx.element_base(root, style));
+    let base = state.element_base(ctx, root, style);
     Some(build_independent(ctx, base, state))
 }
 
@@ -564,7 +679,7 @@ fn build_top_layer_entry(
         };
         boxes.push(build_independent(ctx, base, state));
     }
-    let base = state.numbered(ctx.element_base(node, style));
+    let base = state.element_base(ctx, node, style);
     boxes.push(build_independent(ctx, base, state));
     Some(boxes)
 }
@@ -580,6 +695,7 @@ pub(crate) fn build_independent(
             contents: IndependentContents::Replaced(replaced),
             base,
             marker: None,
+            cache: BoxCache::default(),
         };
     }
     if let Some(node) = element
@@ -589,6 +705,7 @@ pub(crate) fn build_independent(
             contents,
             base,
             marker: None,
+            cache: BoxCache::default(),
         };
     }
     let marker = element.and_then(|n| build_marker(ctx, n, &base.style, state));
@@ -608,6 +725,7 @@ pub(crate) fn build_independent(
         base,
         contents,
         marker,
+        cache: BoxCache::default(),
     }
 }
 
@@ -744,7 +862,7 @@ fn build_marker(
     node: NodeId,
     style: &ComputedStyle,
     state: &mut BuildState,
-) -> Option<Marker> {
+) -> Option<Box<Marker>> {
     if style.display != Display::ListItem {
         return None;
     }
@@ -753,7 +871,7 @@ fn build_marker(
     if text.is_empty() {
         return None;
     }
-    Some(Marker {
+    Some(Box::new(Marker {
         base: BoxBase {
             node: Some(node),
             pseudo: Some(PseudoKind::Marker),
@@ -762,7 +880,7 @@ fn build_marker(
         },
         text,
         outside: style.list_style_position == swb_style::ListStylePosition::Outside,
-    })
+    }))
 }
 
 /// Builds the contents of a block container element (or pseudo-element).
@@ -801,9 +919,12 @@ pub(crate) fn build_item_boxes(
             base: state.anonymous(&base.style, Display::Block),
             contents: BlockContainer::Inline(ifc),
             marker: None,
+            cache: BoxCache::default(),
         }],
     };
-    blocks.into_iter().map(into_flex_item).collect()
+    let mut items: Vec<_> = blocks.into_iter().map(into_flex_item).collect();
+    items.shrink_to_fit();
+    items
 }
 
 /// A block-level box as a flex item: every flex item establishes an
@@ -814,10 +935,12 @@ fn into_flex_item(block: BlockLevelBox) -> IndependentBox {
             base,
             contents,
             marker,
+            ..
         } => IndependentBox {
             base,
             contents: IndependentContents::Flow(contents),
             marker,
+            cache: BoxCache::default(),
         },
         BlockLevelBox::Independent(ib)
         | BlockLevelBox::Float(ib)
@@ -998,9 +1121,10 @@ impl ContainerBuilder {
             base,
             contents: IndependentContents::Table(contents),
             marker: None,
+            cache: BoxCache::default(),
         };
         if inline {
-            self.inline.push(RawItem::Atomic(table));
+            self.inline.push(RawItem::Atomic(Box::new(table)));
         } else {
             self.push_block(BlockLevelBox::Independent(table), state);
         }
@@ -1072,10 +1196,10 @@ impl ContainerBuilder {
             .element(node)
             .is_some_and(|e| e.is_html_named(&local_name!("br")))
         {
-            let base = state.numbered(ctx.element_base(node, style));
+            let base = state.element_base(ctx, node, style);
             self.inline.push(RawItem::LineBreak(Some(base)));
         } else {
-            let base = state.numbered(ctx.element_base(node, style));
+            let base = state.element_base(ctx, node, style);
             self.push_box(ctx, base, state);
         }
         state.depth -= 1;
@@ -1168,7 +1292,8 @@ impl ContainerBuilder {
                 || self.inline.has_float()
                 || !self.open_inline_boxes.is_empty()
             {
-                self.inline.push(RawItem::AbsolutelyPositioned(inner));
+                self.inline
+                    .push(RawItem::AbsolutelyPositioned(Box::new(inner)));
             } else {
                 self.blocks.push(BlockLevelBox::AbsolutelyPositioned(inner));
             }
@@ -1180,7 +1305,7 @@ impl ContainerBuilder {
             // `flush_inline`). As in Chromium, a float before text is a
             // float of that text's inline formatting context.
             let inner = build_independent(ctx, base, state);
-            self.inline.push(RawItem::Float(inner));
+            self.inline.push(RawItem::Float(Box::new(inner)));
             return;
         }
         if style.display == Display::Inline && !atomic {
@@ -1204,7 +1329,7 @@ impl ContainerBuilder {
         }
         if style.display.is_inline_level() {
             let inner = build_independent(ctx, base, state);
-            self.inline.push(RawItem::Atomic(inner));
+            self.inline.push(RawItem::Atomic(Box::new(inner)));
             return;
         }
         // A block-level box.
@@ -1290,10 +1415,10 @@ impl ContainerBuilder {
                     }
                     InlineItem::Float(b) => {
                         let marked = open.contains(&true);
-                        self.push_float_block(BlockLevelBox::Float(b), marked);
+                        self.push_float_block(BlockLevelBox::Float(*b), marked);
                     }
                     InlineItem::AbsolutelyPositioned(b) => {
-                        self.blocks.push(BlockLevelBox::AbsolutelyPositioned(b));
+                        self.blocks.push(BlockLevelBox::AbsolutelyPositioned(*b));
                     }
                     _ => {}
                 }
@@ -1303,6 +1428,7 @@ impl ContainerBuilder {
                 base: state.anonymous(&self.style, Display::Block),
                 contents: BlockContainer::Inline(ifc),
                 marker: None,
+                cache: BoxCache::default(),
             });
         }
     }
@@ -1326,6 +1452,8 @@ impl ContainerBuilder {
             return BlockContainer::Inline(self.take_inline().finish(state));
         }
         self.flush_inline(state);
+        // The document keeps the tree for the next layout (`store.rs`).
+        self.blocks.shrink_to_fit();
         BlockContainer::Blocks(self.blocks)
     }
 }
@@ -1374,6 +1502,7 @@ fn build_block_level(
         base,
         contents,
         marker,
+        cache: BoxCache::default(),
     }
 }
 
@@ -1479,10 +1608,10 @@ enum RawItem {
         text: String,
         generated: bool,
     },
-    Atomic(IndependentBox),
+    Atomic(Box<IndependentBox>),
     LineBreak(Option<BoxBase>),
-    Float(IndependentBox),
-    AbsolutelyPositioned(IndependentBox),
+    Float(Box<IndependentBox>),
+    AbsolutelyPositioned(Box<IndependentBox>),
 }
 
 /// True for the characters that white-space processing treats as
@@ -1579,7 +1708,8 @@ impl InlineBuilder {
     fn finish(self, state: &mut BuildState) -> InlineFormattingContext {
         let mut ifc = InlineFormattingContext {
             id: state.next_id(),
-            ..InlineFormattingContext::default()
+            items: Vec::with_capacity(self.items.len()),
+            text: String::new(),
         };
         // True if the last character emitted was a collapsible space (or we
         // are at the start), so that the next collapsible space is removed.
@@ -1619,6 +1749,9 @@ impl InlineBuilder {
                 }
             }
         }
+        // The document keeps the tree for the next layout (`store.rs`).
+        ifc.items.shrink_to_fit();
+        ifc.text.shrink_to_fit();
         ifc
     }
 }

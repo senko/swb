@@ -4,6 +4,28 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-01: M30 step 7: a layout takes the results of the layout before
+
+- A layout after any change laid out the whole page. Now each document keeps its last box tree with
+  the results of its boxes. The next pass builds the box tree, compares it with the last one, and lays
+  out only the boxes that changed and those around them (ADR 0080).
+- The plan had a set of changed nodes. The comparison of the box trees replaced it, because it cannot
+  miss a cause of a layout. The full layout stays the reference: a check mode in debug builds compares
+  every field, and two oracles make random changes on all layout modes. The snapshots are byte equal.
+- In the scroll traces a pass takes a quarter of the time on Ars Technica and BBC (8.1 to 2.0 ms and
+  12.1 to 2.7 ms on a slow core); BBC goes from 20 to 28 frames a second. The box tree build is now
+  the largest part of a pass, and the raster the largest part of a frame (step 8a).
+- The review found no stale result, but two faults: a changed log line made two tools count no
+  layouts, and a page that renders 3,000 rows again and again took 50 % more memory. Most of that was
+  spare room in vectors and results in tiny boxes. The store drops at the end of a pass what does not
+  pay, and the peak of the pages is within 5 % of the old one (a hostile page of 100,000 containers:
+  11 % more).
+- A full restyle costs 0.5 to 1 ms more than before, because it compares each new style with the old
+  one. Step 8b works on the restyles.
+- The three tests that failed under load in the check of step 2 are repaired: the `storage` event cases
+  run in virtual time, the ping-pong test waits for its counts, and the fetch test lets the bodies
+  past the limit fail.
+
 ## 2027-01-01: M30 step 2: fewer and cheaper JavaScript instructions
 
 - Page loads execute 21 to 31 % fewer bytecode instructions: constants are operands, a comparison and

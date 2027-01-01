@@ -120,7 +120,7 @@ fn the_steps_are_bounded() {
         and some more text that fills two lines or so.</li>"
         .repeat(1000);
     let columns = |depth: usize, inner: &str| nest("columns:2", depth, inner);
-    let steps = |body: &str| page(body).column_budget.used().1;
+    let steps = |body: &str| page(body).column_budget.used().1 as usize;
     assert_eq!(steps(&columns(4, &words)), STEP_BUDGET);
     assert_eq!(steps(&columns(100, &"<p>a</p>".repeat(2000))), STEP_BUDGET);
     let list = steps(&format!("<ol style='columns:15em'>{references}</ol>"));
@@ -128,7 +128,7 @@ fn the_steps_are_bounded() {
     // Spanners in deep boxes copy the boxes around them.
     let spanners = nest("", 200, &"<h1>s</h1><p>a</p>".repeat(2000));
     let l = page(&format!("<div style='columns:3'>{spanners}</div>"));
-    assert_eq!(l.column_budget.used().1, STEP_BUDGET);
+    assert_eq!(l.column_budget.used().1, STEP_BUDGET as u64);
     assert!(fragments(&l) < 200_000, "{}", fragments(&l));
 }
 

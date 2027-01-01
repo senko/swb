@@ -220,11 +220,15 @@ fn bodies_past_the_limits_do_not_hold_the_places() {
         let mut page = load(&server);
         // 40 endless bodies in stream mode, read once each: 32 threads wait for the page, the
         // other 8 stay in collect mode and fail at the budget. A small fetch then answers.
+        // The 8 fill the budget in some 100 ms: if the page is slower than that, one of them
+        // fails before its first read, and a fetch that starts while the budget is full fails.
         let answered = answer(
             &mut page,
-            "(async () => { window.readers = []; for (let i = 0; i < 40; i++) { const r = await fetch('/endless?' + i); \
-             const reader = r.body.getReader(); readers.push(reader); await reader.read(); } \
-             return await (await fetch('/small')).text(); })()",
+            "(async () => { window.readers = []; for (let i = 0; i < 40; i++) try { \
+             const r = await fetch('/endless?' + i); const reader = r.body.getReader(); readers.push(reader); \
+             await reader.read(); } catch (e) { if (i < 32) throw e; } \
+             for (let tries = 0; ; tries++) try { return await (await fetch('/small')).text(); } \
+             catch (e) { if (tries === 100) throw e; await new Promise((r) => setTimeout(r, 50)); } })()",
         );
         assert_eq!(answered, r#""small""#);
         answer(
