@@ -189,3 +189,12 @@ opt-level = 3
 
 [profile.release]
 debug = "line-tables-only"
+
+# The build for daily use (`just dist`, `just run-dist`): link-time
+# optimization of the whole program, 2 to 9 % faster page loads. It takes 6 to
+# 7 minutes after every change, in place of about one, so tests, tools and
+# measurements of single steps use `release`.
+[profile.dist]
+inherits = "release"
+lto = "fat"
+codegen-units = 1

@@ -264,7 +264,9 @@ pub(crate) fn handshake(
         build_id: config.build_id,
     };
     if let Err(error) = send_within(control, &hello, &[], config.deadline) {
-        return Err(ended_early(child, "before its Hello", &error.to_string()));
+        // The child can end before this write, or after it (`Receive::Closed`).
+        let why = format!("{NOT_A_GPU_PROCESS} ({error})");
+        return Err(ended_early(child, "before its Hello", &why));
     }
     match receive_until(control, due) {
         Receive::Message(ToBrowser::Hello { version, build_id }) => {
@@ -284,11 +286,7 @@ pub(crate) fn handshake(
             return Err(format!("answered Hello with {other:?}"));
         }
         Receive::Closed => {
-            return Err(ended_early(
-                child,
-                "before its Hello",
-                "the binary is not swb, or swb without the Cargo feature `webgl`",
-            ));
+            return Err(ended_early(child, "before its Hello", NOT_A_GPU_PROCESS));
         }
         Receive::Timeout => {
             return Err(format!(
@@ -314,6 +312,9 @@ pub(crate) fn handshake(
         Receive::Bad(error) => Err(format!("sent a malformed Ready: {error}")),
     }
 }
+
+/// Why a child ends without a `Hello`.
+const NOT_A_GPU_PROCESS: &str = "the binary is not swb, or swb without the Cargo feature `webgl`";
 
 /// "ended (STATUS) WHEN: WHY", with the child's exit status when it comes
 /// within a second.

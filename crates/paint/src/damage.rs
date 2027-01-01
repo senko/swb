@@ -52,6 +52,7 @@ use crate::display_list::{DisplayItem, DisplayList, ImageRef};
 use crate::filter;
 use crate::mask::MaskLayerImage;
 use crate::raster::{ImageSource, PixelRect, RasterParams};
+use swb_style::MixBlendMode;
 
 mod scroll;
 
@@ -127,7 +128,7 @@ pub(crate) fn item_media_key(item: &DisplayItem, images: &dyn ImageSource) -> Op
         DisplayItem::Frame { node, .. } => Some(images.frame(*node).map_or([0, 0], |f| {
             [
                 f.generation,
-                if has_readers(f.list) {
+                if has_readers(&f.list.items, &*f.source) {
                     FRAME_READS_PIXELS
                 } else {
                     FRAME_DRAWN
@@ -156,14 +157,15 @@ fn image_key(image: &ImageRef, images: &dyn ImageSource) -> [u64; 2] {
     [id, images.generation(image)]
 }
 
-/// True if a frame's list has items that read pixels around them: a
-/// `backdrop-filter` or a frame (whose list can have one).
-fn has_readers(list: &DisplayList) -> bool {
-    list.items.iter().any(|item| {
-        matches!(
-            item,
-            DisplayItem::BackdropFilter { .. } | DisplayItem::Frame { .. }
-        )
+/// True if `items` (with `images`) have items that read pixels around them:
+/// a `backdrop-filter`, also in the list of a frame.
+pub(crate) fn has_readers(items: &[DisplayItem], images: &dyn ImageSource) -> bool {
+    items.iter().any(|item| match item {
+        DisplayItem::BackdropFilter { .. } => true,
+        DisplayItem::Frame { node, .. } => images
+            .frame(*node)
+            .is_some_and(|frame| has_readers(&frame.list.items, &*frame.source)),
+        _ => false,
     })
 }
 
@@ -209,6 +211,9 @@ struct State {
     /// True inside a transform that is not a translation: its layer is
     /// resampled, which spreads a change by up to one more device pixel.
     resampled: bool,
+    /// True inside a `mix-blend-mode` group: an image alone in one is drawn
+    /// with the group's operator.
+    blended: bool,
     /// After a scroll of the viewport: where the content is cut (see
     /// [`scroll::Cut`]).
     cut: Cut,
@@ -360,6 +365,7 @@ impl Lists<'_> {
             list: Matrix::IDENTITY,
             clip: None,
             resampled: false,
+            blended: false,
             cut: Cut::default(),
         };
         let mut stack: Vec<Open> = Vec::new();
@@ -804,6 +810,10 @@ impl Walk<'_> {
             // filter is drawn without them (they clip the result).
             DisplayItem::PushViewportClip | DisplayItem::PushFilter { .. } => State {
                 clip: None,
+                ..state
+            },
+            DisplayItem::PushOpacity { blend, .. } => State {
+                blended: state.blended || *blend != MixBlendMode::Normal,
                 ..state
             },
             _ => state,

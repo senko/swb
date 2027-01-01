@@ -11,7 +11,12 @@
 //! - An image scaled with bilinear sampling ([`bilinear`]): the
 //!   arithmetic of the general path in `f32`, with the sample positions and
 //!   weights of each column and each row computed once, and each source row
-//!   converted to `f32` once instead of once for each sample.
+//!   converted to `f32` once instead of once for each sample. The sample
+//!   positions count from the image's own top-left pixel, not from that of
+//!   the surface: an image gives the same pixels wherever it lies, so a
+//!   scroll moves them (ADR 0075), and a channel of a sample differs from the
+//!   general path's by at most one level (a clip or a filter over the image can
+//!   turn one level into two).
 //!
 //! Large draws are divided among threads (`raster/parallel.rs`); the rows
 //! are independent, so the bytes are the same.
@@ -27,7 +32,8 @@
 use swb_layout::Rect;
 use tiny_skia::{FilterQuality, Pixmap, PixmapMut};
 
-use super::{REGION_SLACK, Rasterizer, composite, parallel, top_pixmap};
+use super::geometry::whole;
+use super::{REGION_SLACK, Rasterizer, composite, parallel};
 
 #[cfg(test)]
 thread_local! {
@@ -36,16 +42,6 @@ thread_local! {
     /// Tests: the draws of each fast path (1:1, bilinear) so far.
     pub(super) static FAST_DRAWS: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) };
 }
-
-/// The largest coordinate (device px) of a fast draw: whole numbers up to
-/// it are exact in `f32` and in `i32`.
-const MAX_COORDINATE: f32 = 16_777_216.0;
-
-/// The longest side (px) of a surface that the general path draws in one
-/// part: [`bilinear`] gives its bytes only on such surfaces (see
-/// [`Rasterizer::draw_fast`]). 8192 is the measured limit; one pixel less
-/// keeps a margin.
-const MAX_UNSPLIT_SIDE: f32 = 8191.0;
 
 /// `1 / 255` as the general path converts a channel to `f32`.
 const CHANNEL_SCALE: f32 = 1.0 / 255.0;
@@ -97,17 +93,24 @@ impl FastImage {
     }
 }
 
-/// The edges of `r` (`x0, y0, x1, y1`) if they are whole numbers of at most
-/// [`MAX_COORDINATE`].
-fn whole(r: Rect) -> Option<(i32, i32, i32, i32)> {
-    let edges = [r.x, r.y, r.right(), r.bottom()];
-    edges
-        .iter()
-        .all(|v| v.fract() == 0.0 && v.abs() <= MAX_COORDINATE)
-        .then(|| {
-            let [x0, y0, x1, y1] = edges.map(|v| v as i32);
-            (x0, y0, x1, y1)
-        })
+/// The filter for an image that is drawn with the scale factors `sx` and
+/// `sy`; `nearest`: `image-rendering: pixelated`.
+pub(super) fn quality(nearest: bool, sx: f32, sy: f32) -> FilterQuality {
+    if nearest || ((sx - 1.0).abs() < 0.01 && (sy - 1.0).abs() < 0.01) {
+        FilterQuality::Nearest
+    } else {
+        FilterQuality::Bilinear
+    }
+}
+
+/// True if a single image that fills a rectangle of whole device px with the
+/// scale factors `sx` and `sy` (and source-over) has the same pixels
+/// wherever the rectangle lies: a fast path draws it.
+pub(crate) fn is_placed_freely(nearest: bool, (sx, sy): (f32, f32)) -> bool {
+    match quality(nearest, sx, sy) {
+        FilterQuality::Nearest => sx == 1.0 && sy == 1.0,
+        _ => sx.is_finite() && sy.is_finite() && sx > 0.0 && sy > 0.0,
+    }
 }
 
 impl Rasterizer<'_> {
@@ -138,7 +141,7 @@ impl Rasterizer<'_> {
         let Some(shown) = shown.filter(in_region) else {
             return true;
         };
-        let (Some((sx0, sy0, _, _)), Some((x0, y0, x1, y1)), Some((tx, ty, tx1, ty1))) =
+        let (Some(_), Some((x0, y0, x1, y1)), Some((tx, ty, tx1, ty1))) =
             (whole(surface), whole(shown), whole(tile))
         else {
             return false;
@@ -150,28 +153,12 @@ impl Rasterizer<'_> {
         if fast.sampling == Sampling::OneToOne && (x0 < tx || y0 < ty || x1 > tx1 || y1 > ty1) {
             return false;
         }
-        // tiny-skia draws into a surface wider or higher than 8192 px in
-        // parts with their own origin (measured: from 8193 px on, the
-        // bilinear samples move by the rounding of other coordinates), which
-        // `bilinear` does not repeat. Such surfaces are full-page
-        // screenshots, not frames. The test is on the surface, where the
-        // limit was measured; every piece lies inside its surface.
-        if matches!(fast.sampling, Sampling::Bilinear { .. })
-            && (surface.width > MAX_UNSPLIT_SIDE || surface.height > MAX_UNSPLIT_SIDE)
-        {
-            return false;
-        }
-        let limit = (x0 - sx0, y0 - sy0, x1 - sx0, y1 - sy0);
-        let at = (tx - sx0, ty - sy0);
-        let Rasterizer {
-            target,
-            target_size,
-            layers,
-            ..
-        } = self;
-        let Some(mut pixmap) = top_pixmap(layers, target, *target_size) else {
+        let Some((mut pixmap, place)) = self.surface_mut(shown) else {
             return true;
         };
+        let (left, top) = (place.x as i32, place.y as i32);
+        let limit = (x0 - left, y0 - top, x1 - left, y1 - top);
+        let at = (tx - left, ty - top);
         #[cfg(test)]
         FAST_DRAWS.with(|n| {
             let (one, scaled) = n.get();
@@ -205,17 +192,16 @@ struct Taps {
 
 /// The taps of the output pixels `start..end` of an axis on which the
 /// image starts at `at` (whole px) with the scale factor `scale`, for a
-/// source of `len` pixels: the general path maps the center of the pixel
-/// with the inverse of its transform (`u = (x + 0.5) * (1 / scale) - at *
-/// (1 / scale)`), samples at `u - 0.5` and `u + 0.5` clamped to the
+/// source of `len` pixels: as the general path, but from the image's own
+/// origin, the center of the pixel maps to `u = (x - at + 0.5) * (1 /
+/// scale)`; the samples are at `u - 0.5` and `u + 0.5` clamped to the
 /// source, and weighs them with `1 - f` and `f` for `f = fract(u + 0.5)`.
 fn taps(start: i32, end: i32, at: i32, scale: f32, len: usize) -> Vec<Taps> {
     let inverse = 1.0 / scale;
-    let offset = -(at as f32) * inverse;
     let last = len.saturating_sub(1) as f32;
     (start..end)
         .map(|x| {
-            let u = (x as f32 + 0.5) * inverse + offset;
+            let u = ((x - at) as f32 + 0.5) * inverse;
             let f = (u + 0.5) - (u + 0.5).floor();
             let index = |v: f32| v.max(0.0).min(last) as u32;
             Taps {
@@ -231,9 +217,9 @@ fn taps(start: i32, end: i32, at: i32, scale: f32, len: usize) -> Vec<Taps> {
 /// Draws `src` with its top-left corner at `at` (whole px of `dst`) scaled
 /// by `(sx, sy)` with bilinear sampling, clamped at its edges, inside
 /// `limit` (`x0, y0, x1, y1` in px of `dst`), with source-over if `over` and
-/// else instead of the pixels of `dst`: the pixels of the general path (a
-/// tiny-skia pattern with bilinear filtering and `SpreadMode::Pad`), bit for
-/// bit.
+/// else instead of the pixels of `dst`: the arithmetic of the general path (a
+/// tiny-skia pattern with bilinear filtering and `SpreadMode::Pad`) at the
+/// sample positions of [`taps`].
 ///
 /// For each pixel, in the general path's order: the four samples as `c /
 /// 255` in `f32`, each times the product of its column and row weight,

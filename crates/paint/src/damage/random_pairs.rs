@@ -20,14 +20,65 @@ use crate::image::DecodedImage;
 use crate::raster::{ImageSource, RasterParams, rasterize, rasterize_region};
 use crate::svg::VectorCache;
 
-pub(super) struct NoImages;
+/// The images with the URLs `0` to `5`.
+pub(super) struct Pictures;
 
-impl ImageSource for NoImages {
-    fn image(&self, _image: &ImageRef) -> Option<&DecodedImage> {
-        None
+/// The sizes of the [`Pictures`], px.
+pub(super) const PICTURES: [(u32, u32); 6] = [
+    (37, 23),
+    (160, 90),
+    (300, 169),
+    (64, 64),
+    (1, 5),
+    (121, 250),
+];
+
+/// Pixels with a fine and a coarse pattern; every second picture is
+/// translucent in parts.
+fn picture(index: usize, (width, height): (u32, u32)) -> DecodedImage {
+    let mut pixmap = Pixmap::new(width, height).expect("a picture");
+    for (i, p) in pixmap
+        .data_mut()
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .enumerate()
+    {
+        let (x, y) = (i % width as usize, i / width as usize);
+        let a = if index % 2 == 1 {
+            255 - (x * 5 + y) % 200
+        } else {
+            255
+        };
+        let c = |v: usize| (v % 256 * a / 255) as u8;
+        *p = [
+            c(i * 37),
+            c(x * 7 + y * 3),
+            c((x / 8 + y / 8) * 120),
+            a as u8,
+        ];
+    }
+    DecodedImage::from_pixmap(pixmap)
+}
+
+impl ImageSource for Pictures {
+    fn image(&self, image: &ImageRef) -> Option<&DecodedImage> {
+        static ALL: std::sync::OnceLock<Vec<DecodedImage>> = std::sync::OnceLock::new();
+        let all = ALL.get_or_init(|| {
+            let sizes = PICTURES.iter().enumerate();
+            sizes.map(|(i, size)| picture(i, *size)).collect()
+        });
+        let ImageRef::Url(url) = image else {
+            return None;
+        };
+        all.get(url.parse::<usize>().ok()?)
     }
     fn vector_cache(&self) -> Option<&VectorCache> {
         None
+    }
+
+    fn shared(&self) -> Option<Box<dyn ImageSource + Sync + '_>> {
+        Some(Box::new(self))
     }
 }
 
@@ -259,7 +310,7 @@ pub(super) fn full(
 ) -> Pixmap {
     let mut pixmap = Pixmap::new(size.0, size.1).expect("the test target is not empty");
     crate::fill(&mut pixmap, Rgba::WHITE);
-    rasterize(list, &mut pixmap, p, fonts, &NoImages);
+    rasterize(list, &mut pixmap, p, fonts, &Pictures);
     pixmap
 }
 
@@ -281,7 +332,7 @@ fn mismatch(
 ) -> Option<(usize, i32)> {
     let (old, new) = (finished(old), finished(new));
     let mut kept = full(&old, fonts, size, p);
-    let (old_keys, new_keys) = (media_keys(&old, &NoImages), media_keys(&new, &NoImages));
+    let (old_keys, new_keys) = (media_keys(&old, &Pictures), media_keys(&new, &Pictures));
     let found = list_damage(
         Side {
             list: &old,
@@ -308,7 +359,7 @@ fn mismatch(
                 &parts,
                 Some(Rgba::WHITE),
                 fonts,
-                &NoImages,
+                &Pictures,
             );
         }
     }

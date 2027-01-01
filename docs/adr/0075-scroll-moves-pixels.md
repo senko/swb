@@ -103,9 +103,13 @@ has other pixels (`scrolled_item`, `scrolled_group`):
   middle of the box and the joins of the sides from them, so its bands are damage when the
   whole box crosses a power of two (found by the random lists at base offsets near 256 and
   4096);
-- images drawn at a scale that is not a power of two (1, 2, 4, ...): tiny-skia's sample
-  positions round differently at each offset (measured: 84 % of random scales differed, none of
-  the powers of two, `tiny_skia_moves_images_scaled_by_powers_of_two_exactly`);
+- images that tiny-skia's pattern draws (tiled ones, those in a group with a blend mode) at a
+  scale that is not a power of two (1, 2, 4, ...): its sample positions round differently at each
+  offset (measured: 84 % of random scales differed, none of the powers of two,
+  `tiny_skia_moves_images_scaled_by_powers_of_two_exactly`). Since M30 step 8a a single image with
+  bilinear sampling moves at every scale (section 9);
+- images with nearest-pixel sampling (`image-rendering: pixelated`, or a scale within 1 % of 1)
+  at another scale than 1;
 - radial and conic gradients that the viewport cuts or whose origin does not move exactly
   (they compute each pixel from its distance to the origin: exact when the origin moves);
   tiled ones whose tile is not whole device px (many tiles are rendered once and drawn as an
@@ -182,7 +186,7 @@ and the window's page area equals the automation's full render of the same frame
 - Hostile cases `scroll-shift-20000-rounded-boxes`, `scroll-shift-gradients-and-paths-across-bands`
   (`tools/swbtools/hostile_cases/scroll_shift.py`, `--bench 1` at scale 2).
 
-### 8. Measurements
+### 8. Measurements (M28)
 
 Release build, `swb --bench 3` with `--js` and the fixture's clock, `--size 1280x800`, one
 wheel step with its render (the `scroll` stage: up to 40 steps down and back up), medians of
@@ -218,6 +222,34 @@ scale 2) costs about what the raster saves. On BBC a fixed layer covers the view
 step is a full raster; the walk stops at that layer (section 1), but it comes last in the order
 of painting, so the time of the damage stays at about 0.25 ms. The fork's numbers (Apple
 silicon, scale 2): Wikipedia 5.1 to 3.2 ms, GitHub 21.8 to 7.4 ms, BBC 1.8 ms both.
+
+### 9. Scaled images move (M30 step 8a)
+
+Most images on news pages have a scale like 0.83, so a wheel step drew each of them anew. The fast
+path for single images (`raster/image_fast.rs`) now takes the sample of a pixel from the image's
+own origin in device px (`u = (x - at + 0.5) / scale`, with `x - at` exact because both are
+whole), not from the origin of the surface. The same pixel of the image then has the same value at
+every offset and in every surface, also in a layer and in a part. The fast path also draws on
+surfaces of any size now: the limit of 8192 px was that of tiny-skia's pattern.
+
+- `Scrolled::samples_alike` asks `is_placed_freely`: bilinear sampling, or nearest sampling at the
+  scale 1. An image that is large for its place is drawn from a reduced level; `level_size` gives
+  the size of that level. Its snapped edges must still move by exactly the shift.
+- The samples of images change by at most one level against before (random images against the general
+  path: `random_images_equal_the_general_path`). What is drawn from them can change by more: a
+  translucent image with rounded corners goes through two more roundings (its clip and its
+  composite), and a `backdrop-filter` with `saturate()` over an image makes differences larger. Measured:
+  two levels in 1, 11 and 33 pixels of a page with such images at the scales 1, 1.25 and 1.5, and in 8
+  pixels of `page-videojs` (`saturate()`). `just snapshot`: 15 of 424 files differ (five pages), up to
+  28,877 pixels of a page, all by one level but these 8. The scores of
+  `just compare` are equal.
+- The random lists of section 7 now hold images of six sizes: at fractional scales, with a width
+  alone, cropped as by `object-fit`, tiled, pixelated, and under rounded clips. The oracle stays
+  exact (40,000 cases with two more seeds).
+- Known: one of 60,000 random cases (`SCROLL_SEED=7 SCROLL_CASES=60000 SCROLL_ONLY=3789`) differs in
+  3 pixels by at most 5 levels, also before this step: a curve that the left edge of an opacity
+  layer cuts, whose top edge is at another row after the scroll. One of 20,000 cases with the seed 59
+  has the same cause (3 pixels, 2 levels). In the backlog.
 
 ## Consequences
 

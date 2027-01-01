@@ -3082,6 +3082,10 @@ findings to the area where they belong.
     occurrence; a sorted vector would be faster.
   - The trie of a string list is built again for each occurrence (about
     0.3 ms for `\p{RGI_Emoji}`); a cache per list would skip that.
+- BigInt arithmetic in a loop is 1.13 times slower than before M30 in the release
+  build and 1.26 to 1.48 times in the `dist` build (docs/performance.md, "The build
+  for daily use"). Each result allocates a record and its digits; a value of one
+  or two digits inside the record would save half of it. (M30 step 8)
 - BigInt arithmetic (M7 10a):
   - `toString` and the decimal parse are quadratic. A divide-and-conquer
     `toString` (split by powers of the radix) would be about 4.5 times
@@ -5760,7 +5764,8 @@ findings to the area where they belong.
   of two between the two offsets (most of the top third of the viewport
   after a wheel step; the bottom band of a rounded border with its top
   band, a border whose sides are filled one by one when its box crosses
-  one), images at scales that are not powers of two, linear
+  one), tiled and pixelated images and those in a blend group at scales
+  that are not powers of two, images with a scale within 1 % of 1, linear
   gradients after a horizontal scroll and in the band of 256 rows at the
   top of the viewport, strokes that the raster builds in device px (dashed
   borders, the marks of controls), transforms that are not translations,
@@ -5768,7 +5773,37 @@ findings to the area where they belong.
   gradients are) would make them move, at the price of other pixels than
   now for paths and images and a large path drawn once per band. The move
   itself copies the viewport (16 MB at scale 2, about 2 ms): a ring buffer
-  of rows would avoid the copy. (M28 step 2)
+  of rows would avoid the copy. (M28 step 2, M30 step 8a)
+- More than 48 disjoint pieces of scroll damage are joined by
+  `merge_pairs`, which joins all that overlap first; the boxes can then
+  cover the viewport although the pieces cover half of it (the page
+  `boxes` of `scroll_oracle.rs` at a zoom of 110 %: 58 % as 44 pieces, 98 %
+  as 2 boxes after one piece more). Rows of a grid would keep the pieces
+  small. (M30 step 8a)
+- A curve that the left edge of an opacity layer cuts can differ by up to 5
+  levels in a few pixels after a scroll, when the top edge of the layer is
+  at another row (one of 60,000 random lists: `SCROLL_SEED=7
+  SCROLL_CASES=60000 SCROLL_ONLY=3789`; not new in M30; also `SCROLL_SEED=59
+  SCROLL_CASES=12718 SCROLL_ONLY=12717`, 3 pixels by 2 levels). The damage should
+  hold curves that a layer cuts, or layers should keep their rows. (M30
+  step 8a)
+- Transparent huge pages raise the memory of swb on systems where they are
+  always on: jemalloc's large blocks are then in memory in steps of 2 MiB.
+  `thp:never` (`_RJEM_MALLOC_CONF`) lowers the peak of Hacker News from 85
+  to 52 MiB at scale 1 and from 102 to 65 MiB at scale 2, and the raster takes
+  1 to 3 % longer. It is a setting for the whole program
+  (`JEMALLOC_SYS_WITH_MALLOC_CONF`, ADR 0029). (M30 step 8a)
+- A raster computes the bounds of all items to cull them (about 6 % of a
+  full raster of BBC or Ars Technica, memory latency). They could stay with
+  the list from frame to frame. (M30 step 8a)
+- A modal layer of one translucent color over the whole viewport (the
+  consent dialogs of BBC and Ars Technica) makes every scroll step a full
+  raster, although its color over moved pixels gives the moved pixels.
+  (M30 step 8a)
+- The layer of a turned group, a mask and a clip path are drawn whole by each band of a raster on
+  threads, so pages that consist of these keep one thread (ADR 0082 section 3). Layers
+  that are composited in parts with the same rounding, and masks that a band computes
+  for its rows, would divide this work. (M30 step 8a)
 - Damage margins: `BorderGeometry::edge` snaps the inner edge to at least 1
   px, so a box narrower than its border widths at a fractional scale paints
   1 px outside its border box; the region cull has 2 px of slack for it. The

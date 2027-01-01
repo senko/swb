@@ -21,6 +21,7 @@ use tiny_skia::{IntRect, IntSize, Mask, Pixmap, PixmapPaint, Transform};
 use super::cache::{Coverage, CoverageKey};
 use super::coverage::multiply;
 use super::path::{Scan, skia_path, skia_rule, skia_transform};
+use super::rounded_clip;
 use super::{ImageSource, Rasterizer, skia_rect, solid_paint};
 use crate::display_list::path_bounds;
 use crate::image::mul_255;
@@ -42,14 +43,14 @@ pub(super) enum ClipResult {
 
 impl Rasterizer<'_> {
     /// Multiplies the pixels of a clip group's layer `pixmap` (at `origin` on
-    /// the target) by the coverage of `clip`, whose coordinates are mapped to
+    /// the target, transparent outside `drawn`) by the coverage of `clip`, whose coordinates are mapped to
     /// the display list's by `list`. In a raster of parts, only the pixels
     /// inside the parts are multiplied (the multiplication is the same for
     /// each pixel; the coverage is that of the whole layer, which can come
     /// from the raster cache).
     pub(super) fn apply_svg_clip(
         &mut self,
-        pixmap: &mut Pixmap,
+        (pixmap, drawn): (&mut Pixmap, Rect),
         origin: (i32, i32),
         clip: &Arc<ClipPath>,
         list: &Matrix,
@@ -66,14 +67,8 @@ impl Rasterizer<'_> {
         if coverage.hidden {
             return ClipResult::Hidden;
         }
-        let layer = Rect::new(
-            origin.0 as f32,
-            origin.1 as f32,
-            size.width() as f32,
-            size.height() as f32,
-        );
         let parts: Vec<IntRect> = self
-            .pieces(layer)
+            .pieces(drawn)
             .into_iter()
             .filter_map(|r| {
                 IntRect::from_xywh(
@@ -84,7 +79,7 @@ impl Rasterizer<'_> {
                 )
             })
             .collect();
-        multiply(pixmap, coverage.mask.data(), &parts);
+        multiply(pixmap, |row| coverage.row(row), &parts);
         ClipResult::Applied
     }
 
@@ -101,23 +96,56 @@ impl Rasterizer<'_> {
         images: &dyn ImageSource,
     ) -> Option<Arc<Coverage>> {
         let Some(cache) = images.raster_cache() else {
-            let values = self.path_coverage(clip, to_layer, size, 0)?;
-            return Coverage::new(values, size).map(Arc::new);
+            return self.fresh_coverage(clip, to_layer, size).map(Arc::new);
         };
         let key = CoverageKey::new(clip, to_layer, (size.width(), size.height()));
-        if let Some((coverage, charges)) = cache.coverage(&key)
+        if let Some((coverage, charges)) = cache.coverage(&key, self.budget.raster())
             && self.replay_charges(&charges)
         {
             return Some(coverage);
         }
         let mark = self.mark_charges();
-        let values = self.path_coverage(clip, to_layer, size, 0);
+        let coverage = self.fresh_coverage(clip, to_layer, size);
         let charges = self.end_charges(mark);
-        let coverage = Arc::new(Coverage::new(values?, size)?);
+        let coverage = Arc::new(coverage?);
         if let Some(charges) = charges {
             cache.keep_coverage(key, Arc::clone(&coverage), charges);
         }
         Some(coverage)
+    }
+
+    /// The coverage of `clip` for a whole layer of `size`, computed: a
+    /// rounded rectangle without a pass over every pixel, but with the same
+    /// charges as any other clip path.
+    fn fresh_coverage(
+        &mut self,
+        clip: &ClipPath,
+        to_layer: &Matrix,
+        size: IntSize,
+    ) -> Option<Coverage> {
+        let Some(cut) = rounded_clip::cut(clip, to_layer, size) else {
+            let values = self.path_coverage(clip, to_layer, size, 0)?;
+            return Coverage::new(values, size);
+        };
+        let (width, height) = (size.width(), size.height());
+        if !self.charge_pixels(width, height) || !self.charge_layer(width, height) {
+            return None;
+        }
+        let mut drawn = true;
+        for shape in &clip.shapes {
+            drawn &= self.charge_fill(
+                (width, height),
+                &shape.path,
+                &to_layer.multiply(&shape.transform),
+                shape.rule,
+            );
+        }
+        let banded = rounded_clip::coverage(&cut).filter(|_| drawn);
+        let Some(banded) = banded else {
+            // As `fill_coverage`, which then leaves the coverage empty.
+            return Coverage::new(vec![0; width as usize * height as usize], size);
+        };
+        Some(Coverage::banded(banded))
     }
 
     /// The coverage (one byte per layer pixel) of `clip` for a layer of
@@ -263,6 +291,24 @@ impl Rasterizer<'_> {
         }
     }
 
+    /// Charges the fill of `path` in a layer of `width` x `height` px to the
+    /// path work budget. False if it does not fit or if nothing shows.
+    fn charge_fill(
+        &mut self,
+        (width, height): (u32, u32),
+        path: &SvgPath,
+        matrix: &Matrix,
+        rule: FillRule,
+    ) -> bool {
+        let (columns, rows) = ((0.0, width as f32), (0.0, height as f32));
+        let layer = Rect::new(0.0, 0.0, columns.1, rows.1);
+        let scan = Scan::fill(true, rule);
+        path_bounds(path, matrix, 0.0)
+            .intersection(&layer)
+            .and_then(|visible| self.fill_work(path, matrix, visible, (rows, columns), scan))
+            .is_some_and(|work| self.path_work_fits(work))
+    }
+
     /// Fills `path` (mapped by `matrix` to the layer) onto `pixmap` in
     /// black: the alpha is the coverage. A path that does not fit into the
     /// path work budget is skipped.
@@ -273,18 +319,7 @@ impl Rasterizer<'_> {
         matrix: &Matrix,
         rule: FillRule,
     ) {
-        let bounds = path_bounds(path, matrix, 0.0);
-        let layer = pixmap_rect(pixmap);
-        let Some(visible) = bounds.intersection(&layer) else {
-            return;
-        };
-        let rows = (0.0, pixmap.height() as f32);
-        let columns = (0.0, pixmap.width() as f32);
-        let scan = Scan::fill(true, rule);
-        let Some(work) = self.fill_work(path, matrix, visible, (rows, columns), scan) else {
-            return;
-        };
-        if !self.path_work_fits(work) {
+        if !self.charge_fill((pixmap.width(), pixmap.height()), path, matrix, rule) {
             return;
         }
         let Some(sk_path) = skia_path(path) else {
@@ -311,7 +346,7 @@ fn pixmap_rect(pixmap: &Pixmap) -> Rect {
 }
 
 /// The alpha channel of `pixmap`, one byte per pixel.
-fn alpha_of(pixmap: &Pixmap) -> Vec<u8> {
+pub(super) fn alpha_of(pixmap: &Pixmap) -> Vec<u8> {
     pixmap
         .data()
         .as_chunks::<4>()

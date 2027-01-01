@@ -154,8 +154,8 @@ impl DocumentState {
                 },
             ),
             Damage::Full => {
-                swb_paint::fill(target, swb_style::Rgba::WHITE);
-                let report = swb_paint::rasterize(&list, target, params, fonts, images);
+                let white = swb_style::Rgba::WHITE;
+                let report = swb_paint::rasterize_over(&list, target, params, white, fonts, images);
                 (report, FrameDamage::full(size))
             }
             Damage::Rects(rects) => {

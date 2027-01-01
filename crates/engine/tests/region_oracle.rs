@@ -4,14 +4,15 @@
 //! rectangles into B; B must equal A bit for bit. The fixtures are the page
 //! fixtures (JavaScript off) and the JS fixtures when `fixtures/js` exists
 //! (not committed), at scales 1 and 1.5, at the top and at two scroll
-//! offsets, with many rectangles each (small, thin, large, and ones that cut
+//! offsets, on 2, 3, 6 threads and one in turn (ADR 0082), with many
+//! rectangles each (small, thin, large, and ones that cut
 //! text, images, shadows and groups wherever they fall).
 
 // Test helpers outside `#[test]` functions unwrap too.
 #![allow(clippy::unwrap_used)]
 
 use swb_engine::{ClockMode, Page, PageClock, Pixmap, Point, Size};
-use swb_paint::PixelRect;
+use swb_paint::{PixelRect, force_raster_threads};
 
 mod common;
 use common::base64;
@@ -84,17 +85,21 @@ fn spoil(pixmap: &mut Pixmap, rects: &[PixelRect], rng: &mut Rng) {
 fn check_parts(page: &mut Page, label: &str, rng: &mut Rng, rounds: usize) -> usize {
     let (width, height) = swb_engine::device_size(page.viewport(), page.scale()).unwrap();
     let mut full = Pixmap::new(width, height).unwrap();
+    force_raster_threads(Some(1));
     page.render(&mut full);
     let mut parts = 0;
     for round in 0..rounds {
         let rects = random_rects(rng, width, height);
         let mut spoiled = full.clone();
         spoil(&mut spoiled, &rects, rng);
+        let threads = [2, 3, 6, 1][round % 4];
+        force_raster_threads(Some(threads));
         page.render_regions(&mut spoiled, &rects);
+        force_raster_threads(None);
         if let Some((x, y, want, got)) = first_difference(&full, &spoiled) {
             panic!(
-                "{label}, round {round}: pixel ({x}, {y}) is {got:?}, a full raster gives \
-                 {want:?}; parts {rects:?}"
+                "{label}, round {round}: pixel ({x}, {y}) is {got:?} on {threads} threads, a \
+                 full raster gives {want:?}; parts {rects:?}"
             );
         }
         parts += rects.len();

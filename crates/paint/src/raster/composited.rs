@@ -25,21 +25,20 @@
 //! - A group with content fixed to the viewport, a group nested deeper than
 //!   the limit of transform layers, and a translation are drawn as before.
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use swb_layout::{GroupTransform, Matrix, Rect};
 use swb_style::MixBlendMode;
-use swb_text::FontContext;
 use tiny_skia::Pixmap;
 
 use super::cache::{Charges, LayerKey, LayerParts, rect_bits};
 use super::region::Region;
 use super::transform_layer::GroupItems;
 use super::{
-    ImageSource, MAX_TRANSFORM_DEPTH, MAX_TRANSFORM_LAYER_PIXELS, MAX_TRANSFORM_LAYER_SIDE,
+    Glyphs, ImageSource, MAX_TRANSFORM_DEPTH, MAX_TRANSFORM_LAYER_PIXELS, MAX_TRANSFORM_LAYER_SIDE,
     Rasterizer,
 };
-use crate::damage::item_media_key;
+use crate::damage::{has_readers, item_media_key};
 use crate::display_list::DisplayItem;
 
 /// The largest power of two that the scale of a composited layer gets
@@ -93,7 +92,7 @@ impl Rasterizer<'_> {
         group: GroupItems<'_>,
         transform: &Matrix,
         bounds: Rect,
-        fonts: &mut FontContext,
+        fonts: &mut dyn Glyphs,
         images: &dyn ImageSource,
     ) -> Composited {
         let Some(plan) = self.plan_composited(transform, bounds) else {
@@ -162,14 +161,22 @@ impl Rasterizer<'_> {
         content: std::ops::Range<usize>,
         ends: &[usize],
         plan: &CompositedPlan,
-        (fonts, images): (&mut FontContext, &dyn ImageSource),
+        (fonts, images): (&mut dyn Glyphs, &dyn ImageSource),
     ) -> Option<Arc<Pixmap>> {
         let slice = items.get(content.clone())?;
         let parts = self.layer_parts(slice, plan, images);
         let cache = images.raster_cache();
+        // One band makes the layer, the others wait for it. A layer in a
+        // layer is nested deeper, so the waits have no cycle.
+        let making = self.budget.shared.as_ref().filter(|_| cache.is_some());
+        let making = making.map(|s| s.making(parts.slot()));
+        let guard = making
+            .as_ref()
+            .map(|m| m.lock().unwrap_or_else(PoisonError::into_inner));
         // The charges of a kept layer include its own pixels, which are open
         // while a raster without the cache draws its content.
-        if let Some((layer, charges)) = cache.and_then(|c| c.layer(slice, &parts))
+        if let Some((layer, charges)) =
+            cache.and_then(|c| c.layer(slice, &parts, self.budget.raster()))
             && self.replay_charges(&charges)
         {
             return Some(layer);
@@ -180,15 +187,19 @@ impl Rasterizer<'_> {
         // layer of a transform group is.
         let churns = cache.is_none_or(|c| c.layer_misses(&parts) > MAX_WHOLE_MISSES);
         let part = match &self.region {
-            Some(region) if churns => Some(super::transform_layer::layer_part(
-                &plan.to_device,
-                plan.bounds,
-                plan.scale,
-                region.bounds(),
-            )?),
+            Some(region) if churns && !has_readers(slice, images) => {
+                Some(super::transform_layer::layer_part(
+                    &plan.to_device,
+                    plan.bounds,
+                    plan.scale,
+                    region.bounds(),
+                )?)
+            }
             _ => None,
         };
         let whole = part.is_none();
+        // Every band draws its own part.
+        let _guard = guard.filter(|_| whole);
         let (layer, charges) =
             self.draw_content(items, content, ends, plan, part, (fonts, images))?;
         let layer = Arc::new(layer);
@@ -241,7 +252,7 @@ impl Rasterizer<'_> {
         ends: &[usize],
         plan: &CompositedPlan,
         part: Option<(Rect, Option<Region>)>,
-        (fonts, images): (&mut FontContext, &dyn ImageSource),
+        (fonts, images): (&mut dyn Glyphs, &dyn ImageSource),
     ) -> Option<(Pixmap, Option<Charges>)> {
         let (visible, region) = part.unwrap_or((plan.bounds, None));
         let mark = self.mark_charges();

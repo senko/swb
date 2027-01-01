@@ -7,8 +7,12 @@
 //! After a scroll of the viewport, `render_update` moves the kept pixels
 //! first (ADR 0075). The frame must still equal a full render bit for bit:
 //! there is no tolerance for rounding.
+//!
+//! The updates use 2, 3, 6 threads and one in turn, the full render one
+//! (ADR 0082).
 
 use swb_engine::{FrameDamage, Page, Pixmap};
+use swb_paint::force_raster_threads;
 
 /// A kept pixmap and the counts of the frames.
 #[derive(Default)]
@@ -26,6 +30,7 @@ pub(crate) struct DamageOracle {
     pub(crate) region_pixels: u64,
     /// The damage of the last frame.
     pub(crate) last: Option<FrameDamage>,
+    steps: usize,
 }
 
 impl DamageOracle {
@@ -35,6 +40,9 @@ impl DamageOracle {
     pub(crate) fn step(&mut self, page: &mut Page, label: &str) -> Pixmap {
         let (width, height) =
             swb_engine::device_size(page.viewport(), page.scale()).expect("a viewport size");
+        let threads = [2, 3, 6, 1][self.steps % 4];
+        self.steps += 1;
+        force_raster_threads(Some(threads));
         let fits = self
             .kept
             .as_ref()
@@ -58,12 +66,14 @@ impl DamageOracle {
             self.region_frames += 1;
             self.region_pixels += damage.pixels();
         }
+        force_raster_threads(Some(1));
         let full = page.screenshot(false).expect("a viewport screenshot");
+        force_raster_threads(Some(threads));
         if let Some((x, y, want, got)) = first_difference(&full, kept) {
             let all = differences(&full, kept);
             panic!(
-                "{label}: pixel ({x}, {y}) is {got:?} after the damage {damage:?}, a full \
-                 render gives {want:?} ({all})"
+                "{label}: pixel ({x}, {y}) is {got:?} after the damage {damage:?} on \
+                 {threads} threads, a full render gives {want:?} ({all})"
             );
         }
         // The raster caches (ADR 0044 section 19) give the pixels of a raster
@@ -71,6 +81,7 @@ impl DamageOracle {
         page.set_raster_cache(false);
         let cold = page.screenshot(false).expect("a viewport screenshot");
         page.set_raster_cache(true);
+        force_raster_threads(None);
         if let Some((x, y, want, got)) = first_difference(&cold, &full) {
             panic!(
                 "{label}: pixel ({x}, {y}) is {got:?} with the raster caches, {want:?} \

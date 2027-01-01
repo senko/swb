@@ -60,6 +60,7 @@ MODULES = (
     "transitions",
     "web_animations",
     "damage",
+    "raster_bands",
     "raster_cache",
     "media",
     "mse",

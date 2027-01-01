@@ -48,6 +48,10 @@ A full build has every optional feature (today media and WebGL):
 WebGL needs EGL at run time (`libEGL.so.1`); without it, pages get no
 WebGL context. See ADR 0060.
 
+For daily use, `just run-dist --js <url>` builds and runs a full build that
+is optimized as a whole: pages load 2 to 9 % faster, and the build takes 6 to
+7 minutes. `just dist` builds the binary alone, `target/dist/swb`.
+
 Without `just`: `cargo run --release -p swb -- https://senko.net/`. The
 binary is `target/release/swb`.
 

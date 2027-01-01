@@ -77,8 +77,8 @@ use swb_layout::{GroupTransform, Matrix, Point, Rect, StickyCache, has_rounded_c
 use swb_style::{MixBlendMode, Rgba};
 use swb_text::FontContext;
 use tiny_skia::{
-    FillRule, FilterQuality, IntSize, Mask, Paint, Path, PathBuilder, Pattern, Pixmap, PixmapMut,
-    PixmapPaint, SpreadMode, Stroke, Transform,
+    FillRule, IntSize, Mask, Paint, Path, PathBuilder, Pattern, Pixmap, PixmapMut, PixmapPaint,
+    SpreadMode, Stroke, Transform,
 };
 
 use crate::display_list::{DisplayItem, ImageRef, Radii};
@@ -90,6 +90,7 @@ use crate::svg::MAX_RENDER_PIXELS;
 use crate::svg::{FrameBudget, VectorCache};
 
 mod backdrop;
+mod bands;
 mod blend;
 mod border;
 mod border_image;
@@ -102,6 +103,7 @@ mod cull;
 mod filter_cache;
 mod filter_layer;
 mod frame;
+mod gain;
 mod geometry;
 mod gradient;
 mod gradient_layer;
@@ -113,11 +115,17 @@ mod path;
 mod radial;
 mod ramp;
 mod region;
+mod rounded;
+mod rounded_clip;
 mod shaded;
+mod solid;
+mod spare;
 mod strips;
 mod svg_clip;
+mod target;
 mod transform_layer;
 
+pub use bands::force_raster_threads;
 use blend::blend_mode;
 pub(crate) use border::draws_rings;
 pub use cache::{CacheStats, RasterCache};
@@ -125,10 +133,11 @@ use composited::Composited;
 #[doc(hidden)]
 pub use cull::{CullCounts, cull_counts};
 pub use frame::FrameContent;
+use gain::Repeated;
 pub(crate) use geometry::render_size;
 use geometry::{
-    AlphaMask, blit_mask, clip_mask, push_rounded_rect, rounded_rect_path, scale_radii, shade,
-    skia_rect, solid_paint, to_skia_color,
+    AlphaMask, blit_mask, push_rounded_rect, rounded_rect_path, scale_radii, shade, skia_rect,
+    solid_paint, to_skia_color,
 };
 pub(crate) use geometry::{
     is_tiled, round_half_up, snap, snap_by_size, snap_out, subpixel_position, vector_render_size,
@@ -138,10 +147,13 @@ pub(crate) use gradient::gradient_line;
 #[cfg(test)]
 use gradient_layer::{MAX_GRADIENT_TILES, TilePlan};
 use image_fast::FastImage;
-use layers::{Budget, Layer, LayerKind, NewLayer, Skipped, SvgClipLayer};
+pub(crate) use image_fast::is_placed_freely;
+use layers::{Budget, Layer, LayerKind, LayerSurface, NewLayer, Skipped, SvgClipLayer};
 use region::Region;
-pub use strips::{rasterize, rasterize_in_strips, rasterize_region};
+use spare::ClipMask;
+pub use strips::{rasterize, rasterize_in_strips, rasterize_over, rasterize_region};
 use svg_clip::ClipResult;
+use target::Target;
 use transform_layer::GroupItems;
 
 /// How far (device px) a drawing can reach beyond the area that it gives
@@ -213,6 +225,42 @@ pub trait ImageSource {
     /// drawn in every raster. The default has none.
     fn raster_cache(&self) -> Option<&RasterCache> {
         None
+    }
+
+    /// The same resources for the threads of one raster (ADR 0082). The
+    /// default has none: the raster stays on one thread.
+    fn shared(&self) -> Option<Box<dyn ImageSource + Sync + '_>> {
+        None
+    }
+}
+
+impl<T: ImageSource + ?Sized> ImageSource for &T {
+    fn image(&self, image: &ImageRef) -> Option<&DecodedImage> {
+        (**self).image(image)
+    }
+
+    fn vector_cache(&self) -> Option<&VectorCache> {
+        (**self).vector_cache()
+    }
+
+    fn frame(&self, node: NodeId) -> Option<FrameContent<'_>> {
+        (**self).frame(node)
+    }
+
+    fn generation(&self, image: &ImageRef) -> u64 {
+        (**self).generation(image)
+    }
+
+    fn rounds_size(&self, image: &ImageRef) -> bool {
+        (**self).rounds_size(image)
+    }
+
+    fn raster_cache(&self) -> Option<&RasterCache> {
+        (**self).raster_cache()
+    }
+
+    fn shared(&self) -> Option<Box<dyn ImageSource + Sync + '_>> {
+        (**self).shared()
     }
 }
 
@@ -393,11 +441,22 @@ pub(crate) fn used_stroke_width(size: f32, width: f32) -> Option<f32> {
     Some(width.min((2.0 * size).max(16.0)))
 }
 
+/// The source of glyph masks: the fonts of the page, or those fonts behind
+/// a lock that the threads of a raster share (`raster/bands.rs`).
+trait Glyphs {
+    /// Calls `look_up` with the fonts.
+    fn with(&mut self, look_up: &mut dyn FnMut(&mut FontContext));
+}
+
+impl Glyphs for FontContext {
+    fn with(&mut self, look_up: &mut dyn FnMut(&mut FontContext)) {
+        look_up(self);
+    }
+}
+
 struct Rasterizer<'a> {
-    /// The pixels of the target (or of a strip of it), premultiplied RGBA.
-    target: &'a mut [u8],
-    /// The width and height of `target`.
-    target_size: (u32, u32),
+    /// The pixels of the target (or of a strip of it).
+    target: Target<'a>,
     /// The target's first device row in the whole target (of a strip):
     /// subtracted after scaling, so that rounding is as in one pass.
     offset_y: f32,
@@ -414,7 +473,7 @@ struct Rasterizer<'a> {
     clips: Vec<Rect>,
     /// The mask of the innermost clip for the current surface, created on
     /// demand.
-    mask: Option<Mask>,
+    mask: Option<ClipMask>,
     /// The rendering budget of this frame for SVG images.
     vectors: &'a mut FrameBudget,
     /// The translation of the enclosing transform groups, in CSS px.
@@ -457,6 +516,9 @@ struct Rasterizer<'a> {
     /// `crisp-edges`) draws: [`Rasterizer::image`] samples the nearest
     /// pixel and uses no reduced level.
     nearest_images: bool,
+    /// The glyphs of the run of text that [`Rasterizer::text`] draws, with
+    /// the place of each (empty between runs: it keeps the memory).
+    glyphs: Vec<(Arc<swb_text::GlyphMask>, (i64, i64))>,
 }
 
 /// The nesting of frames at a point of the drawing: all the rasterizers of
@@ -470,23 +532,6 @@ struct FrameNesting {
     groups: u32,
 }
 
-/// The pixels that drawing goes to: those of the innermost layer that does
-/// not draw directly (which then counts as drawn), else the target of
-/// `size`. `None` if that layer has no pixels.
-fn top_pixmap<'t>(
-    layers: &'t mut [Layer],
-    target: &'t mut [u8],
-    size: (u32, u32),
-) -> Option<PixmapMut<'t>> {
-    match layers.iter_mut().rev().find(|l| !l.direct) {
-        None => PixmapMut::from_bytes(target, size.0, size.1),
-        Some(layer) => {
-            layer.drawn = true;
-            layer.pixmap.as_mut().map(Pixmap::as_mut)
-        }
-    }
-}
-
 impl Rasterizer<'_> {
     /// Draws `items[range]`. `ends` comes from [`transform_ends`].
     fn run(
@@ -494,14 +539,104 @@ impl Rasterizer<'_> {
         items: &[DisplayItem],
         range: std::ops::Range<usize>,
         ends: &[usize],
-        fonts: &mut FontContext,
+        fonts: &mut dyn Glyphs,
         images: &dyn ImageSource,
     ) {
         let mut i = range.start;
         while i < range.end {
-            let Some(item) = items.get(i) else {
-                break;
-            };
+            i = self.step(items, i, &range, ends, fonts, images);
+        }
+    }
+
+    /// Runs `draw`, the drawing of `item`. A band of a raster on several
+    /// threads notes what it charges, and draws nothing more when the result
+    /// is lost.
+    fn noted(&mut self, item: &DisplayItem, draw: impl FnOnce(&mut Self)) {
+        // These are no work of a budget.
+        let free = matches!(
+            item,
+            DisplayItem::Rect { .. }
+                | DisplayItem::Border { .. }
+                | DisplayItem::Text { .. }
+                | DisplayItem::PushClip(_)
+                | DisplayItem::PopClip
+                | DisplayItem::HitRegion { .. }
+                | DisplayItem::HitShape { .. }
+        );
+        if free || self.budget.shared.is_none() {
+            draw(self);
+        } else if !self.budget.lost(self.vectors.inexact() > 0) {
+            let before = self.budget.start_note();
+            draw(self);
+            self.budget
+                .end_note(std::ptr::from_ref(item) as usize, before);
+        }
+    }
+
+    /// Runs `draw`, the drawing of `item`, and notes its time if it is work
+    /// that each band with a part of it does whole, in the rows `rows` of
+    /// the target (`None`: it is not).
+    fn timed(
+        &mut self,
+        item: &DisplayItem,
+        rows: Option<(f32, f32)>,
+        draw: impl FnOnce(&mut Self),
+    ) {
+        let Some(rows) = rows.filter(|_| !self.budget.in_repeated) else {
+            draw(self);
+            return;
+        };
+        self.budget.in_repeated = true;
+        let started = std::time::Instant::now();
+        draw(self);
+        let ns = started.elapsed().as_nanos() as f64;
+        self.budget.in_repeated = false;
+        if ns >= gain::LEAST_REPEATED_NS {
+            let item = std::ptr::from_ref(item) as usize;
+            self.budget.repeated.push(Repeated { item, rows, ns });
+        }
+    }
+
+    /// The rows of the target that `item`, which draws in `bounds` (CSS px as
+    /// for [`Rasterizer::can_show`]), takes up, if a band of a raster on
+    /// several threads does its work whole: the mask and the clip path of a
+    /// group are made for the whole layer, and a path is filled from its
+    /// first row to its last. (`step` handles the layers of transforms.)
+    fn repeated_rows(&self, item: &DisplayItem, bounds: Option<Rect>) -> Option<(f32, f32)> {
+        match item {
+            DisplayItem::PopMask | DisplayItem::PopSvgClip => {
+                self.layers.last()?.rect().map(|r| (r.y, r.bottom()))
+            }
+            DisplayItem::FillPath { .. } | DisplayItem::StrokePath { .. } => {
+                Some(self.device_rows(&bounds?))
+            }
+            _ => None,
+        }
+    }
+
+    /// The rows of the target of `area` (CSS px as for
+    /// [`Rasterizer::can_show`]).
+    fn device_rows(&self, area: &Rect) -> (f32, f32) {
+        let top = self.list_point_to_device(area.origin()).y;
+        (top, top + area.height * self.params.scale)
+    }
+
+    /// Draws `items[i]` (with the group that it starts, if it is a
+    /// transform group or a blend group of one image). Returns the index of
+    /// the next item.
+    fn step(
+        &mut self,
+        items: &[DisplayItem],
+        i: usize,
+        range: &std::ops::Range<usize>,
+        ends: &[usize],
+        fonts: &mut dyn Glyphs,
+        images: &dyn ImageSource,
+    ) -> usize {
+        let Some(item) = items.get(i) else {
+            return i + 1;
+        };
+        {
             if let DisplayItem::PushTransform {
                 transform,
                 bounds,
@@ -530,32 +665,47 @@ impl Rasterizer<'_> {
                 let visible =
                     m.is_finite() && (self.can_show(&m.map_visible(bounds)) || fixed_visible);
                 if visible && self.enter_group() {
-                    if m.is_translation() {
-                        let saved = self.translation;
-                        self.translation = Point::new(m.e, m.f);
-                        self.run(items, i + 1..end, ends, fonts, images);
-                        self.translation = saved;
-                    } else if !*composited
-                        || fixed_bounds.is_some()
-                        || matches!(
-                            self.composited_layer(group(), &m, *bounds, fonts, images),
-                            Composited::Fallback
-                        )
-                    {
-                        self.transform_layer(group(), &m, *bounds, fonts, images);
-                    }
+                    let turned = !m.is_translation();
+                    let rows = turned.then(|| self.device_rows(&m.map_visible(bounds)));
+                    let draw = |r: &mut Self| {
+                        if m.is_translation() {
+                            let saved = r.translation;
+                            r.translation = Point::new(m.e, m.f);
+                            r.run(items, i + 1..end, ends, fonts, images);
+                            r.translation = saved;
+                        } else if !*composited
+                            || fixed_bounds.is_some()
+                            || matches!(
+                                r.composited_layer(group(), &m, *bounds, fonts, images),
+                                Composited::Fallback
+                            )
+                        {
+                            r.transform_layer(group(), &m, *bounds, fonts, images);
+                        }
+                    };
+                    self.timed(item, rows, |r| r.noted(item, draw));
                     self.leave_group();
                 }
-                i = end + 1;
-                continue;
+                return end + 1;
             }
-            if let Some(next) = self.blend_image_group(items, i..range.end, images) {
-                i = next;
-                continue;
+            if let DisplayItem::PushOpacity { .. } = item {
+                let mut next = None;
+                self.noted(item, |r| {
+                    next = r.blend_image_group(items, i..range.end, images);
+                });
+                if let Some(next) = next {
+                    return next;
+                }
             }
-            let bounds = item.bounds().map(|b| b.translate(self.translation));
+            let bounds = match &self.budget.shared {
+                Some(shared) => shared.bounds(items, i),
+                None => item.bounds(),
+            };
+            let bounds = bounds.map(|b| b.translate(self.translation));
             if bounds.is_none_or(|b| self.can_show(&b)) {
-                self.item(item, fonts, images);
+                let rows = self.repeated_rows(item, bounds);
+                let draw = |r: &mut Self| r.item(item, fonts, images);
+                self.timed(item, rows, |r| r.noted(item, draw));
             } else if self.region.is_some()
                 && matches!(
                     item,
@@ -566,8 +716,8 @@ impl Rasterizer<'_> {
                 // In the box around the parts, but in no part.
                 cull::count_culled();
             }
-            i += 1;
         }
+        i + 1
     }
 
     /// True if a drawing in `area` (CSS px, the coordinates that `params`
@@ -584,7 +734,7 @@ impl Rasterizer<'_> {
     }
 
     #[allow(clippy::too_many_lines)] // One arm per item.
-    fn item(&mut self, item: &DisplayItem, fonts: &mut FontContext, images: &dyn ImageSource) {
+    fn item(&mut self, item: &DisplayItem, fonts: &mut dyn Glyphs, images: &dyn ImageSource) {
         match item {
             DisplayItem::Rect { rect, radii, color } => self.fill_rect(*rect, radii, *color),
             DisplayItem::Border {
@@ -675,16 +825,13 @@ impl Rasterizer<'_> {
             // The target is the viewport (or a strip of it): the clip
             // hides nothing there. In a frame it is the frame's viewport.
             DisplayItem::PushViewportClip => {
-                let (width, height) = self.target_size;
-                let clip = self
-                    .viewport_clip
-                    .unwrap_or_else(|| Rect::new(0.0, 0.0, width as f32, height as f32));
+                let clip = self.viewport_clip.unwrap_or_else(|| self.target.rect());
                 self.clips.push(clip);
-                self.mask = None;
+                self.drop_mask();
             }
             DisplayItem::PopClip => {
                 self.clips.pop();
-                self.mask = None;
+                self.drop_mask();
             }
             DisplayItem::PushOpacity {
                 opacity,
@@ -870,50 +1017,64 @@ impl Rasterizer<'_> {
     /// drawing is skipped. Layers that draw directly are not surfaces.
     fn surface_rect(&self) -> Option<Rect> {
         match self.layers.iter().rev().find(|l| !l.direct) {
-            None => Some(Rect::new(
-                0.0,
-                0.0,
-                self.target_size.0 as f32,
-                self.target_size.1 as f32,
-            )),
-            Some(layer) => layer.pixmap.as_ref().map(|p| {
-                Rect::new(
-                    layer.origin.0 as f32,
-                    layer.origin.1 as f32,
-                    p.width() as f32,
-                    p.height() as f32,
-                )
-            }),
+            None => Some(self.target.rect()),
+            Some(layer) => layer.rect(),
         }
     }
 
-    fn surface_mut(&mut self) -> Option<PixmapMut<'_>> {
-        top_pixmap(&mut self.layers, self.target, self.target_size)
+    /// The pixels in memory of the current drawing surface, with their place
+    /// on the target, for a drawing that changes no pixel outside `area`
+    /// (target device px) and whose pixels do not depend on where the rows
+    /// start. `None` while drawing is skipped.
+    fn surface_mut(&mut self, area: Rect) -> Option<(PixmapMut<'_>, Rect)> {
+        match self.layers.iter_mut().rev().find(|l| !l.direct) {
+            None => self.target.pixels(),
+            Some(layer) => {
+                let place = layer.rect()?;
+                let pixmap = layer.surface(area, &mut self.budget.spare)?;
+                Some((pixmap, place))
+            }
+        }
     }
 
-    /// The rows from `top` to `bottom` (target device px) of the current
-    /// surface as a pixmap of their own, with the place of its first row on
-    /// the target. `None` while drawing is skipped or if the surface has
-    /// none of the rows.
-    fn surface_rows(&mut self, top: f32, bottom: f32) -> Option<(PixmapMut<'_>, f32)> {
-        let surface = self.surface_rect()?;
+    /// Runs `paint` with the rows from `top` to `bottom` (target device px)
+    /// of the current surface as a pixmap of their own, and the place of its
+    /// first row on the target, for a drawing inside `area`. Nothing while
+    /// drawing is skipped or if the surface has none of the rows.
+    fn paint_rows(
+        &mut self,
+        (top, bottom): (f32, f32),
+        area: Rect,
+        paint: impl FnOnce(&mut PixmapMut<'_>, f32),
+    ) {
+        let Some(surface) = self.surface_rect() else {
+            return;
+        };
         let (top, bottom) = (top.max(surface.y), bottom.min(surface.bottom()));
         if bottom <= top {
-            return None;
+            return;
         }
         let width = surface.width as usize;
         let (from, to) = ((top - surface.y) as usize, (bottom - surface.y) as usize);
-        let Rasterizer { target, layers, .. } = self;
-        let data: &mut [u8] = match layers.iter_mut().rev().find(|l| !l.direct) {
-            None => target,
-            Some(layer) => {
-                layer.drawn = true;
-                layer.pixmap.as_mut()?.data_mut()
+        let draw = |rows: &mut [u8]| {
+            let pixmap = PixmapMut::from_bytes(rows, width as u32, (to - from) as u32);
+            if let Some(mut pixmap) = pixmap {
+                paint(&mut pixmap, top);
             }
         };
-        let rows = data.get_mut(from * width * 4..to * width * 4)?;
-        let pixmap = PixmapMut::from_bytes(rows, width as u32, (to - from) as u32)?;
-        Some((pixmap, top))
+        match self.layers.iter_mut().rev().find(|l| !l.direct) {
+            None => {
+                if !self.target.paint_rows(from as u32..to as u32, area, draw) {
+                    self.budget.give_up();
+                }
+            }
+            Some(layer) => {
+                let data = layer.data(area, &mut self.budget.spare);
+                if let Some(rows) = data.and_then(|d| d.get_mut(from * width * 4..to * width * 4)) {
+                    draw(rows);
+                }
+            }
+        }
     }
 
     /// The parts of `area` (target device px) in the bands of
@@ -976,6 +1137,19 @@ impl Rasterizer<'_> {
         bounds: Rect,
         paint: impl FnOnce(&mut PixmapMut<'_>, Transform, Option<&Mask>),
     ) {
+        self.draw_part(bounds, &bounds, paint);
+    }
+
+    /// [`Rasterizer::draw`] of the part `bounds` of a drawing in `whole`:
+    /// `paint` gets the mask if the clip cuts the whole drawing (tiny-skia
+    /// gives a fill with a mask other pixels at anti-aliased edges, by one
+    /// level, also where the mask is 255).
+    fn draw_part(
+        &mut self,
+        bounds: Rect,
+        whole: &Rect,
+        paint: impl FnOnce(&mut PixmapMut<'_>, Transform, Option<&Mask>),
+    ) {
         let Some(surface) = self.surface_rect() else {
             return;
         };
@@ -991,26 +1165,35 @@ impl Rasterizer<'_> {
         if !shown.as_ref().is_some_and(in_region) {
             return;
         }
-        let needs_mask = clip.is_some_and(|c| !c.contains_rect(&bounds, 0.0));
+        let needs_mask = clip.is_some_and(|c| !c.contains_rect(whole, 0.0));
         if needs_mask && self.mask.is_none() {
-            self.mask = clip.and_then(|c| clip_mask(c, surface));
+            // Only the rows of the parts matter in a raster of parts.
+            let rows = self.region.as_ref();
+            let rows = rows.map(|r| r.bounds().outset(REGION_SLACK));
+            let spare = &mut self.budget.spare;
+            self.mask = clip.and_then(|c| spare.clip_mask(c, surface, rows));
             if self.mask.is_none() {
                 return;
             }
         }
         let transform = Transform::from_translate(-surface.x, -surface.y);
-        let Rasterizer {
-            target,
-            target_size,
-            layers,
-            mask,
-            ..
-        } = self;
-        let Some(mut pixmap) = top_pixmap(layers, target, *target_size) else {
-            return;
-        };
-        let mask = if needs_mask { mask.as_ref() } else { None };
-        paint(&mut pixmap, transform, mask);
+        // Anti-aliasing can reach over the edges of `bounds`.
+        let area = shown.unwrap_or_default().outset(REGION_SLACK);
+        let mask = self.mask.as_ref().filter(|_| needs_mask);
+        let mask = mask.map(ClipMask::mask);
+        match self.layers.iter_mut().rev().find(|l| !l.direct) {
+            None => {
+                let paint = |pixmap: &mut PixmapMut<'_>| paint(pixmap, transform, mask);
+                if !self.target.paint(area, paint) {
+                    self.budget.give_up();
+                }
+            }
+            Some(layer) => {
+                if let Some(mut pixmap) = layer.surface(area, &mut self.budget.spare) {
+                    paint(&mut pixmap, transform, mask);
+                }
+            }
+        }
     }
 
     /// `area` (whole target device px) limited to the region of a raster
@@ -1034,6 +1217,13 @@ impl Rasterizer<'_> {
         }
     }
 
+    /// Ends the use of the mask of the open clip.
+    fn drop_mask(&mut self) {
+        if let Some(mask) = self.mask.take() {
+            self.budget.spare.keep_mask(mask);
+        }
+    }
+
     /// Starts a clip to `rect` (list coordinates), inside the open clip.
     fn push_rect_clip(&mut self, rect: Rect) {
         let device = snap(self.to_device(rect));
@@ -1042,7 +1232,7 @@ impl Rasterizer<'_> {
             None => device,
         };
         self.clips.push(clip);
-        self.mask = None;
+        self.drop_mask();
     }
 
     // ----- Opacity and mask groups -----
@@ -1056,7 +1246,7 @@ impl Rasterizer<'_> {
             kind,
             escapes_clips,
         } = new;
-        self.mask = None;
+        self.drop_mask();
         let visible = if escapes_clips {
             self.fixed_area()
         } else {
@@ -1092,24 +1282,23 @@ impl Rasterizer<'_> {
         let fallback = matches!(&kind, LayerKind::SvgClip(c) if c.rect_fallback);
         let layer = match area {
             Some(a) if opacity > 0.0 => {
-                let pixmap = self.layer_pixmap(a.width as u32, a.height as u32);
-                if pixmap.is_some() {
+                let pixels = self.layer_surface(a.width as u32, a.height as u32);
+                if pixels.is_some() {
                     self.add_mask_work(work);
                 }
                 // A rounded overflow clip without a layer draws its content
                 // directly, clipped to the rectangle.
-                let rect_clip = pixmap.is_none() && fallback;
+                let rect_clip = pixels.is_none() && fallback;
                 if rect_clip {
                     self.push_rect_clip(bounds);
                 }
                 Layer {
-                    direct: pixmap.is_none() && (plain || rect_clip),
-                    pixmap,
+                    direct: pixels.is_none() && (plain || rect_clip),
+                    pixels,
                     origin: (a.x as i32, a.y as i32),
                     opacity,
                     kind,
                     rect_clip,
-                    drawn: false,
                 }
             }
             _ => Layer::new(None, false, (0, 0), opacity, kind),
@@ -1117,8 +1306,8 @@ impl Rasterizer<'_> {
         self.layers.push(layer);
     }
 
-    fn pop_layer(&mut self, images: &dyn ImageSource, fonts: &mut FontContext) {
-        self.mask = None;
+    fn pop_layer(&mut self, images: &dyn ImageSource, fonts: &mut dyn Glyphs) {
+        self.drop_mask();
         let Some(mut layer) = self.layers.pop() else {
             return;
         };
@@ -1130,33 +1319,40 @@ impl Rasterizer<'_> {
             self.pop_filter(layer, *filter, images.raster_cache());
             return;
         }
-        let Some(mut pixmap) = layer.pixmap else {
+        let Some(pixels) = layer.pixels else {
             if layer.rect_clip {
                 self.clips.pop();
-                self.mask = None;
+                self.drop_mask();
             }
             return;
         };
         // The budget gets the layer's pixels back after its pixels are
         // final (a clip can crop the layer to a region).
-        let layer_pixels = u64::from(pixmap.width()) * u64::from(pixmap.height());
-        // Nothing drew into the layer of an opacity group (in a raster of
-        // parts, the culling skipped all its items): it is transparent,
-        // and compositing it changes no pixel.
-        if self.region.is_some() && !layer.drawn && matches!(layer.kind, LayerKind::Opacity) {
-            self.budget.layer_pixels = self.budget.layer_pixels.saturating_sub(layer_pixels);
-            cull::count_layer_skipped();
-            return;
-        }
+        let layer_pixels = pixels.count();
         let origin = layer.origin;
+        // Nothing drew into the layer (it shows an empty part of its box, or
+        // the culling of a raster of parts skipped all its items): it is
+        // transparent, and compositing it changes no pixel.
+        let Some((mut pixmap, drawn)) = pixels.into_drawn(origin) else {
+            self.release_pixels(layer_pixels);
+            if self.region.is_some() {
+                cull::count_layer_skipped();
+            }
+            return;
+        };
         let visible = match &layer.kind {
             LayerKind::Opacity | LayerKind::Blend(_) | LayerKind::Filter(_) => true,
             LayerKind::Mask(layers) => {
                 self.apply_mask(&mut pixmap, layer.origin, layers, images, fonts)
             }
             LayerKind::SvgClip(c) => {
-                match self.apply_svg_clip(&mut pixmap, layer.origin, &c.clip, &c.transform, images)
-                {
+                match self.apply_svg_clip(
+                    (&mut pixmap, drawn),
+                    origin,
+                    &c.clip,
+                    &c.transform,
+                    images,
+                ) {
                     ClipResult::Applied => true,
                     ClipResult::Hidden => false,
                     // The content stays inside the layer, which is the
@@ -1165,22 +1361,19 @@ impl Rasterizer<'_> {
                 }
             }
         };
-        self.budget.layer_pixels = self.budget.layer_pixels.saturating_sub(layer_pixels);
-        let Some(parent) = self.surface_rect().filter(|_| visible) else {
+        self.release_pixels(layer_pixels);
+        if !visible || self.surface_rect().is_none() {
             return;
-        };
-        let plain = !matches!(layer.kind, LayerKind::Blend(_))
-            && layer.opacity.to_bits() == 1.0f32.to_bits();
-        if plain {
-            let area = layer_rect(&pixmap, origin);
-            self.blend_layer(&pixmap, origin, &[area]);
+        }
+        let plain = !matches!(layer.kind, LayerKind::Blend(_));
+        if plain && !(solid::general_only() && layer.opacity < 1.0) {
+            self.blend_layer(&pixmap, origin, layer.opacity, &[drawn]);
+            self.budget.spare.keep_layer(pixmap, origin, drawn);
             return;
         }
         let Some((pixmap, origin)) = self.crop(pixmap, origin) else {
             return;
         };
-        let x = origin.0 - parent.x as i32;
-        let y = origin.1 - parent.y as i32;
         let blend_mode = match layer.kind {
             LayerKind::Blend(mode) => blend_mode(mode),
             _ => tiny_skia::BlendMode::SourceOver,
@@ -1195,25 +1388,27 @@ impl Rasterizer<'_> {
             blend_mode,
             ..PixmapPaint::default()
         };
-        if let Some(mut surface) = self.surface_mut() {
+        let area = layer_rect(&pixmap, origin);
+        if let Some((mut surface, place)) = self.surface_mut(area) {
+            let (x, y) = (origin.0 - place.x as i32, origin.1 - place.y as i32);
             surface.draw_pixmap(x, y, pixmap.as_ref(), &paint, Transform::identity(), None);
         }
     }
 
     /// Draws a layer `pixmap` at `origin` (target device px) over the
-    /// surface with source-over and opacity 1: the pixels inside `areas`
-    /// (whole device px that do not overlap), in a raster of parts only
-    /// those inside the parts.
-    fn blend_layer(&mut self, pixmap: &Pixmap, origin: (i32, i32), areas: &[Rect]) {
-        let Some(surface) = self.surface_rect() else {
-            return;
-        };
+    /// surface with source-over and the opacity `opacity`: the pixels inside
+    /// `areas` (whole device px that do not overlap), in a raster of parts
+    /// only those inside the parts.
+    fn blend_layer(&mut self, pixmap: &Pixmap, origin: (i32, i32), opacity: f32, areas: &[Rect]) {
         let pieces: Vec<Rect> = areas.iter().flat_map(|a| self.pieces(*a)).collect();
-        let (left, top) = (surface.x as i32, surface.y as i32);
-        let at = (origin.0 - left, origin.1 - top);
-        let Some(mut surface) = self.surface_mut() else {
+        let Some(area) = pieces.iter().copied().reduce(|a, b| a.union(&b)) else {
             return;
         };
+        let Some((mut surface, place)) = self.surface_mut(area) else {
+            return;
+        };
+        let (left, top) = (place.x as i32, place.y as i32);
+        let at = (origin.0 - left, origin.1 - top);
         for r in pieces {
             let limit = (
                 r.x as i32 - left,
@@ -1221,7 +1416,11 @@ impl Rasterizer<'_> {
                 r.right() as i32 - left,
                 r.bottom() as i32 - top,
             );
-            composite::blend_over(&mut surface, at, pixmap, Some(limit));
+            if opacity < 1.0 {
+                composite::blend_over_faded(&mut surface, at, pixmap, Some(limit), opacity);
+            } else {
+                composite::blend_over(&mut surface, at, pixmap, Some(limit));
+            }
         }
     }
 
@@ -1252,26 +1451,55 @@ impl Rasterizer<'_> {
     /// A new transparent pixmap for a layer, if it fits into the budget of
     /// layer pixels.
     fn layer_pixmap(&mut self, width: u32, height: u32) -> Option<Pixmap> {
-        let pixels = u64::from(width) * u64::from(height);
-        if self.budget.layer_pixels + pixels > self.budget.max_layer_pixels {
-            self.budget.skipped.layers = true;
+        self.layer_surface(width, height)
+            .and_then(LayerSurface::into_pixmap)
+    }
+
+    /// The pixels of a new layer, if they fit into the budget of layer
+    /// pixels: the first drawing makes them.
+    fn layer_surface(&mut self, width: u32, height: u32) -> Option<LayerSurface> {
+        if !self.layer_fits(width, height) {
             return None;
         }
-        let pixmap = Pixmap::new(width, height)?;
-        self.add_layer_pixels(pixels);
-        Some(pixmap)
+        let surface = LayerSurface::new(width, height)?;
+        self.add_layer_pixels(u64::from(width) * u64::from(height));
+        Some(surface)
+    }
+
+    /// True if a layer fits into the budget of layer pixels; notes one that
+    /// does not.
+    fn layer_fits(&mut self, width: u32, height: u32) -> bool {
+        let pixels = u64::from(width) * u64::from(height);
+        let fits = self.budget.layer_pixels + pixels <= self.budget.max_layer_pixels;
+        self.budget.skipped.layers |= !fits;
+        fits
+    }
+
+    /// Counts a layer that lives for a moment and is not made as such. False
+    /// if it does not fit into the budget of layer pixels.
+    fn charge_layer(&mut self, width: u32, height: u32) -> bool {
+        let fits = self.layer_fits(width, height);
+        if fits {
+            let pixels = u64::from(width) * u64::from(height);
+            self.add_layer_pixels(pixels);
+            self.release_pixels(pixels);
+        }
+        fits
     }
 
     /// Adds `pixels` to the open layer pixels of the budget.
     fn add_layer_pixels(&mut self, pixels: u64) {
-        self.budget.layer_pixels += pixels;
-        self.budget.layer_high = self.budget.layer_high.max(self.budget.layer_pixels);
+        self.budget.open_pixels(pixels);
     }
 
     /// Returns the pixels of a layer's pixmap to the budget.
     fn release(&mut self, pixmap: &Pixmap) {
-        let pixels = u64::from(pixmap.width()) * u64::from(pixmap.height());
-        self.budget.layer_pixels = self.budget.layer_pixels.saturating_sub(pixels);
+        self.release_pixels(u64::from(pixmap.width()) * u64::from(pixmap.height()));
+    }
+
+    /// Returns `pixels` of a layer to the budget.
+    fn release_pixels(&mut self, pixels: u64) {
+        self.budget.close_pixels(pixels);
     }
 
     // ----- Rectangles and borders -----
@@ -1286,21 +1514,9 @@ impl Rasterizer<'_> {
             // rounded corners; only the corners are anti-aliased.
             let device = snap(device);
             let radii = scale_radii(radii, self.params.scale);
-            let Some(path) = rounded_rect_path(device, &radii) else {
-                return;
-            };
-            let paint = solid_paint(color, true);
-            self.draw(device, |p, t, m| {
-                p.fill_path(&path, &paint, FillRule::Winding, t, m);
-            });
+            self.fill_rounded(device, &radii, color);
         } else {
-            let paint = solid_paint(color, false);
-            for piece in self.pieces(snap(device)) {
-                let Some(r) = skia_rect(piece) else {
-                    continue;
-                };
-                self.draw(piece, |p, t, m| p.fill_rect(r, &paint, t, m));
-            }
+            self.fill_pixels(snap(device), color);
         }
     }
 
@@ -1313,15 +1529,12 @@ impl Rasterizer<'_> {
         size: f32,
         glyphs: &[swb_layout::PositionedGlyph],
         (color, stroke): (Rgba, Option<f32>),
-        fonts: &mut FontContext,
+        fonts: &mut dyn Glyphs,
     ) {
         if color.is_transparent() {
             return;
         }
-        let (Some(surface), Some(visible)) = (
-            self.surface_rect(),
-            self.visible_area().and_then(|v| self.limit(v)),
-        ) else {
+        let Some(visible) = self.visible_area().and_then(|v| self.limit(v)) else {
             return;
         };
         let scale = self.params.scale;
@@ -1338,47 +1551,69 @@ impl Rasterizer<'_> {
         // Halves round up, also above the target: a baseline moved by whole
         // px rounds to the row moved by them (ADR 0075).
         let baseline_y = round_half_up(start.y);
-        // The clip in surface px.
-        let clip = Rect::new(
-            visible.x - surface.x,
-            visible.y - surface.y,
-            visible.width,
-            visible.height,
-        );
-        let Some(mut pixmap) = self.surface_mut() else {
+        // The masks first: the glyphs say what part of a layer they cover,
+        // and the threads of a raster share the fonts.
+        let mut drawn = std::mem::take(&mut self.glyphs);
+        let in_layer = !self.layers.is_empty();
+        let mut covered: Option<Rect> = None;
+        fonts.with(&mut |fonts| {
+            for g in glyphs {
+                let x = start.x + g.x * scale;
+                let y = baseline_y + (g.y * scale).round();
+                // Skip glyphs that cannot reach the visible area (the same
+                // margins as `DisplayItem::bounds`) before rasterizing them.
+                if x - device_size > visible.right()
+                    || x + 4.0 * device_size < visible.x
+                    || y - 3.0 * device_size > visible.bottom()
+                    || y + 2.0 * device_size < visible.y
+                {
+                    continue;
+                }
+                let (pixel_x, subpixel) = subpixel_position(x);
+                let mask = match stroke {
+                    None => fonts.glyph_mask(font, g.id, device_size, subpixel),
+                    Some(width) => {
+                        fonts.glyph_stroke_mask(font, g.id, device_size, subpixel, width * scale)
+                    }
+                };
+                let Some(mask) = mask else {
+                    continue;
+                };
+                let left = (pixel_x as i64).saturating_add(i64::from(mask.left));
+                let top = (y as i64).saturating_add(i64::from(mask.top));
+                if in_layer {
+                    let area = Rect::new(
+                        left as f32,
+                        top as f32,
+                        mask.width as f32,
+                        mask.height as f32,
+                    );
+                    covered = Some(covered.map_or(area, |c| c.union(&area)));
+                }
+                drawn.push((mask, (left, top)));
+            }
+        });
+        let area = match covered {
+            Some(c) => c.intersection(&visible),
+            None => (!drawn.is_empty()).then_some(visible),
+        };
+        let pixmap = area.and_then(|area| self.surface_mut(area));
+        let Some((mut pixmap, place)) = pixmap else {
+            drawn.clear();
+            self.glyphs = drawn;
             return;
         };
-        for g in glyphs {
-            let x = start.x + g.x * scale;
-            let y = baseline_y + (g.y * scale).round();
-            // Skip glyphs that cannot reach the visible area (the same
-            // margins as `DisplayItem::bounds`) before rasterizing them.
-            if x - device_size > visible.right()
-                || x + 4.0 * device_size < visible.x
-                || y - 3.0 * device_size > visible.bottom()
-                || y + 2.0 * device_size < visible.y
-            {
-                continue;
-            }
-            let (pixel_x, subpixel) = subpixel_position(x);
-            let mask = match stroke {
-                None => fonts.glyph_mask(font, g.id, device_size, subpixel),
-                Some(width) => {
-                    fonts.glyph_stroke_mask(font, g.id, device_size, subpixel, width * scale)
-                }
-            };
-            let Some(mask) = mask else {
-                continue;
-            };
-            let left = (pixel_x as i64).saturating_add(i64::from(mask.left)) - surface.x as i64;
-            let top = (y as i64).saturating_add(i64::from(mask.top)) - surface.y as i64;
+        let clip = visible.translate(Point::new(-place.x, -place.y));
+        for (mask, (left, top)) in drawn.drain(..) {
+            let at = (left - place.x as i64, top - place.y as i64);
             let alpha = AlphaMask {
                 data: &mask.data,
                 width: mask.width,
                 height: mask.height,
             };
-            blit_mask(&mut pixmap, &alpha, (left, top), color, clip);
+            blit_mask(&mut pixmap, &alpha, at, color, clip);
         }
+        self.glyphs = drawn;
     }
 
     // ----- Images and gradients -----
@@ -1487,12 +1722,7 @@ impl Rasterizer<'_> {
         let pixmap = reduced.as_deref().unwrap_or(pixmap);
         let sx = tile.width / pixmap.width() as f32;
         let sy = tile.height / pixmap.height() as f32;
-        let quality = if self.nearest_images || ((sx - 1.0).abs() < 0.01 && (sy - 1.0).abs() < 0.01)
-        {
-            FilterQuality::Nearest
-        } else {
-            FilterQuality::Bilinear
-        };
+        let quality = image_fast::quality(self.nearest_images, sx, sy);
         // A single image clamps at its edges; repeating one would blend
         // the opposite edge into the border pixels.
         let spread = if tiled {

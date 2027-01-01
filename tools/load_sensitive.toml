@@ -50,7 +50,7 @@ note = "The thread of the fake server must answer before the next frame, 16.7 ms
 seen = ["M30 step 6"]
 
 [[test]]
-program = "swb/gpu_process_flag"
-name = "a_default_build_has_no_gpu_process"
-note = "The child ends before the browser writes its Hello, and the error then does not name the feature `webgl`. A delay of 500 ms before the write gives the failure. The repair of the message is ready and comes with M30 step 8a."
-seen = ["M30 step 8b"]
+program = "automation/event_source_probe"
+name = "reconnecting"
+note = "`es-retry-values`: a connection with `retry: 0` must open again within 150 ms of real time (`gapFor0`)."
+seen = ["M30 step 8a"]

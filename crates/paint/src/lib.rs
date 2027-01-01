@@ -74,7 +74,8 @@ pub use image_animation::{Animation, Plays, Position, Timing};
 pub use mask::{MaskLayer, MaskLayerImage};
 pub use raster::{
     CacheStats, CullCounts, FrameContent, ImageSource, PixelRect, RasterCache, RasterParams,
-    RasterReport, cull_counts, rasterize, rasterize_in_strips, rasterize_region,
+    RasterReport, cull_counts, force_raster_threads, rasterize, rasterize_in_strips,
+    rasterize_over, rasterize_region,
 };
 pub use reduce::reduced_copy;
 pub use scroll_indicator::scroll_indicators_in;

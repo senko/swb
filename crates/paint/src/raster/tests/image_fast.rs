@@ -2,7 +2,9 @@
 //! against the general path, through the rasterizer: every combination of
 //! a source channel, a source alpha and a backdrop channel at 1:1, and
 //! random draws (sizes, places, scales, clips, layers, scroll offsets,
-//! rasters of parts).
+//! rasters of parts). A scaled image counts its sample positions from its own
+//! origin: its channels are at most one level from the general path's, and
+//! equal at the origin of the surface.
 
 use super::*;
 use crate::raster::image_fast::{FAST_DRAWS, GENERAL_ONLY};
@@ -10,10 +12,19 @@ use crate::raster::image_fast::{FAST_DRAWS, GENERAL_ONLY};
 /// The rasters of `run` with the fast paths and with the general path only.
 fn both<T>(mut run: impl FnMut() -> T) -> (T, T) {
     let fast = run();
+    // The switch is one of this thread.
+    on_threads::CHECK.with(|c| c.set(false));
     GENERAL_ONLY.with(|g| g.set(true));
     let general = run();
     GENERAL_ONLY.with(|g| g.set(false));
+    on_threads::CHECK.with(|c| c.set(true));
     (fast, general)
+}
+
+/// The largest difference of a channel between two rasters.
+fn largest_difference(a: &Pixmap, b: &Pixmap) -> u8 {
+    let pairs = a.data().iter().zip(b.data());
+    pairs.map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0)
 }
 
 fn image_item(rect: Rect, clip: Rect, pixelated: bool) -> DisplayItem {
@@ -244,7 +255,7 @@ fn random_images_equal_the_general_path() {
         let at = params(scale, scroll);
         let (fast, general) = both(|| raster_over(&backdrop, &items, at, &image));
         assert!(
-            fast.data() == general.data(),
+            largest_difference(&fast, &general) <= 1,
             "case {case}: {items:?} at {at:?} on {size:?}"
         );
         let parts = [PixelRect {
@@ -263,7 +274,7 @@ fn random_images_equal_the_general_path() {
             target
         });
         assert!(
-            fast.data() == general.data(),
+            largest_difference(&fast, &general) <= 1,
             "case {case} in parts {parts:?}: {items:?} at {at:?} on {size:?}"
         );
     }
@@ -276,8 +287,7 @@ fn random_images_equal_the_general_path() {
 /// Images far from the origin of large targets (positions up to 12,000 px,
 /// where `f32` keeps fewer fractional bits), drawn in parts of them. On a
 /// target higher than 8192 px the general path draws in parts with their
-/// own origin: the bilinear fast path does not draw there, the 1:1 one
-/// does.
+/// own origin.
 #[test]
 fn images_on_large_targets_equal_the_general_path() {
     let mut dice = Dice(0x1a26_e7a2);
@@ -324,7 +334,7 @@ fn images_on_large_targets_equal_the_general_path() {
                 target
             });
             assert!(
-                fast.data() == general.data(),
+                largest_difference(&fast, &general) <= 1,
                 "{size:?} case {case}: {items:?} in {parts:?}"
             );
         }
@@ -349,7 +359,10 @@ fn the_voxel_frame_equals_the_general_path() {
         let below = raster_over(&backdrop, &[image_item(view, view, false)], at, &world);
         raster_over(&below, &[image_item(view, view, true)], at, &fx)
     });
-    assert!(fast.data() == general.data(), "the frames differ");
+    assert!(
+        largest_difference(&fast, &general) <= 1,
+        "the frames differ"
+    );
 }
 
 /// An image whose area snaps to a pixel row below its tile (a clip that
@@ -366,7 +379,7 @@ fn a_pixel_outside_the_tile_repeats_the_edge() {
     let items = [image_item(rect, clip, true)];
     let at = params(1.5, Point::default());
     let (fast, general) = both(|| raster_over(&backdrop, &items, at, &image));
-    assert!(fast.data() == general.data(), "the draws differ");
+    assert!(largest_difference(&fast, &general) <= 1, "the draws differ");
     assert!(
         fast.data() != backdrop.data(),
         "the row below the tile is drawn"
@@ -386,7 +399,9 @@ fn extreme_scales_equal_the_general_path() {
         let image = OneImage(DecodedImage::from_pixmap(pixels), None);
         for size in [(1, 1), (3, 2), (17, 9), (64, 64), (250, 7)] {
             let (w, h) = (size.0 as f32, size.1 as f32);
-            let rect = Rect::new(dice.below(40) as f32, dice.below(40) as f32, w, h);
+            let at_origin = dice.chance(30);
+            let place = if at_origin { 1 } else { 40 };
+            let rect = Rect::new(dice.below(place) as f32, dice.below(place) as f32, w, h);
             let clip = if dice.chance(50) {
                 Rect::new(rect.x + 1.0, rect.y, (w - 2.0).max(1.0), h)
             } else {
@@ -396,7 +411,7 @@ fn extreme_scales_equal_the_general_path() {
             let at = params(1.0, Point::default());
             let (fast, general) = both(|| raster_over(&backdrop, &items, at, &image));
             assert!(
-                fast.data() == general.data(),
+                largest_difference(&fast, &general) <= u8::from(!at_origin),
                 "{src:?} to {size:?}: {items:?}"
             );
         }
@@ -433,7 +448,7 @@ fn video_frames_equal_the_general_path() {
         let at = params(scale, Point::default());
         let (fast, general) = both(|| raster_over(&backdrop, &items, at, &image));
         assert!(
-            fast.data() == general.data(),
+            largest_difference(&fast, &general) <= 1,
             "case {case}: {items:?} at {at:?}"
         );
     }

@@ -215,7 +215,9 @@ fn script_scrolls_of_boxes() {
         ("boxes", boxes(""), (1.25, 1.0), 2),
         ("boxes", boxes(""), (1.5, 1.0), 2),
         ("boxes", boxes(""), (2.0, 1.0), 2),
-        ("boxes", boxes(""), (1.0, 1.1), 2),
+        // More than 48 pieces of damage are joined to a few boxes, which can
+        // cover the viewport: one of the small scrolls.
+        ("boxes", boxes(""), (1.0, 1.1), 1),
     ]);
 }
 

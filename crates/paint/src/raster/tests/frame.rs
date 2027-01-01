@@ -1,8 +1,8 @@
 //! Tests of frames in the rasterizer (ADR 0031 section 4). The engine tests
 //! (`crates/engine/tests/frames/paint.rs`) compare whole pages with Chromium.
 
-use std::cell::Cell;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use swb_dom::NodeId;
 
@@ -39,7 +39,7 @@ impl Doc {
 /// The frames of a document; counts the lookups.
 struct Frames<'a> {
     children: &'a HashMap<NodeId, Doc>,
-    lookups: &'a Cell<u32>,
+    lookups: &'a AtomicU32,
 }
 
 impl ImageSource for Frames<'_> {
@@ -52,7 +52,7 @@ impl ImageSource for Frames<'_> {
     }
 
     fn frame(&self, node: NodeId) -> Option<FrameContent<'_>> {
-        self.lookups.set(self.lookups.get() + 1);
+        self.lookups.fetch_add(1, Ordering::Relaxed);
         let doc = self.children.get(&node)?;
         Some(FrameContent {
             list: &doc.list,
@@ -65,6 +65,10 @@ impl ImageSource for Frames<'_> {
             }),
             generation: 0,
         })
+    }
+
+    fn shared(&self) -> Option<Box<dyn ImageSource + Sync + '_>> {
+        Some(Box::new(self))
     }
 }
 
@@ -99,7 +103,7 @@ fn paint(items: Vec<DisplayItem>, top: &Doc, scale: f32, scroll: Point) -> (Pixm
         viewport_scroll: scroll,
         scale,
     };
-    let lookups = Cell::new(0);
+    let lookups = AtomicU32::new(0);
     let source = Frames {
         children: &top.children,
         lookups: &lookups,
@@ -112,7 +116,7 @@ fn paint(items: Vec<DisplayItem>, top: &Doc, scale: f32, scroll: Point) -> (Pixm
         &mut fonts,
         &source,
     );
-    (target, lookups.get())
+    (target, lookups.load(Ordering::Relaxed))
 }
 
 fn draw(items: Vec<DisplayItem>, top: &Doc) -> Pixmap {
@@ -286,6 +290,8 @@ fn a_frame_starts_on_a_device_pixel() {
 
 #[test]
 fn a_frame_outside_the_visible_area_is_not_looked_at() {
+    // The lookups are those of one raster.
+    on_threads::CHECK.with(|c| c.set(false));
     let doc = Doc::new(vec![rect(0.0, 0.0, 10.0, 10.0, RED)]);
     let top = Doc::default().with_child(node(1), doc);
     let (_, lookups) = paint(

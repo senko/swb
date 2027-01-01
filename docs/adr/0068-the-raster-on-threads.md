@@ -2,6 +2,8 @@
 
 - Status: accepted (M25 step 5)
 - Date: 2026-12-27
+- See also ADR 0082 (M30 step 8a): the rows of a whole raster are divided among threads too; the
+  draws inside one of its bands then use no threads of their own.
 - Extends ADR 0044 (the section 23 there was the first record of this decision; it points
   here) and ADR 0047 section 6 (the fix for a paused video that becomes visible).
 

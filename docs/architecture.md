@@ -438,7 +438,11 @@ rasterization.
   closes, also when the browser is killed.
 - The raster divides the rows of large layers, copies and image draws among up to
   6 scoped threads (`paint/src/raster/parallel.rs`; M25 step 5, ADR 0068). They live for one
-  call and give the bytes of one thread.
+  call and give the bytes of one thread. A raster that takes 5 ms or more on one thread is cut
+  into bands of rows that up to 3 scoped threads draw (`paint/src/raster/bands.rs`; M30 step
+  8a, ADR 0082), also with the bytes of one thread, if the last rasters of the document say that
+  threads make it clearly faster (`raster/gain.rs`). A band has only its rows of the target in
+  memory (`raster/target.rs`).
 - `net` runs fetches on a pool of worker threads. Results return to the engine
   through a channel. The engine processes them when it is polled. The
   workers share the cookie jar (a mutex). The requests of a script's
@@ -1462,9 +1466,14 @@ runtime (ADR 0028 section 15).
   draws (192 Ki pixels or more: layers, copies, bilinear scaling) divide
   their rows among up to 6 scoped threads (`raster/parallel.rs`, M25
   step 5, ADR 0068): the same bytes. Tests
-  compare both with the general path; draws on surfaces above 8192 px
-  (tiny-skia draws those in parts) and rectangles that are not whole
-  pixels take the general path. A frame (ADR 0031 section 4)
+  compare both with the general path (a scaled image takes its samples
+  from its own origin, so that it moves with a scroll, and a sample can
+  differ by one level; ADR 0075 section 9); rectangles that are not whole
+  pixels take the general path. Filled rectangles, the inside of rounded
+  boxes and the straight sides of borders are written directly
+  (`raster/solid.rs`, `raster/rounded.rs`; the bytes of tiny-skia), and the
+  coverage of a rounded clip is computed for its corners only
+  (`raster/rounded_clip.rs`). A frame (ADR 0031 section 4)
   has a `Frame` item: `paint/src/raster/frame.rs` gets the
   frame's display list from the `ImageSource` and draws it in place, clipped
   to the content box and moved to its snapped corner minus the frame's scroll

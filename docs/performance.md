@@ -4355,3 +4355,158 @@ inserted, 2,531 have a changed attribute or child (2,075 of these keep their sty
 Hostile cases (one run each, base and new, s): a custom property on the root of 100,000
 elements 1.87 → 1.46; 1,000 nested containers that change their type 0.20 → 0.15; 2,000
 containers with 20 readers 1.61 → 1.37; 300 style sheets one at a time 4.24 → 1.87.
+
+## M30 step 8a: the raster on threads, scaled images move (2027-01-01)
+
+ADR 0082 and ADR 0075 section 9. Base: `8edd927f`.
+
+`--bench 5 --js` with the clock of the fixture, 1280x800, base and new in turn, medians in ms, the
+best of 7 to 11 rounds (`youtube-watch`: 15 runs, the best of 4 to 7). Each cell has `raster` (a full
+raster), `scroll` (a wheel step) and `scroll_full` (the same steps with a full raster each), base →
+new. Core 2 is one fast core, 12 to 15 are slow cores. A game and the builds of other work used the
+machine at the same time (load 9 to 35), so differences below 10 % in single cells are noise. The
+best values of core 2 at scale 2 come from a build without the rule for small filter layers.
+`youtube-watch` does not scroll in this stage. These two tables and the wheel trace are from the step
+before its review; the table "After the review" has the final code.
+
+Scale 1:
+
+| Page | Core 2 | Cores 14,15 | Cores 12-15 |
+|---|---|---|---|
+| ars-technica | 8.9 → 5.5, 12.8 → 7.3, 12.9 → 7.3 | 13.0 → 7.4, 20.0 → 9.3, 20.1 → 8.8 | 12.2 → 5.0, 18.7 → 6.8, 18.5 → 6.4 |
+| bbc | 8.9 → 5.0, 10.7 → 5.8, 9.8 → 5.2 | 13.3 → 7.5, 15.6 → 8.9, 14.3 → 7.8 | 13.0 → 6.0, 14.8 → 7.7, 13.4 → 6.4 |
+| github-swb | 4.7 → 4.5, 3.6 → 2.39, 3.5 → 3.2 | 7.3 → 6.3, 5.1 → 4.4, 5.0 → 4.5 | 7.1 → 4.2, 5.3 → 3.9, 5.1 → 4.0 |
+| wikipedia-web-browser | 1.85 → 1.78, 2.49 → 2.21, 2.30 → 2.24 | 4.7 → 4.3, 7.7 → 7.7, 6.2 → 6.2 | 4.0 → 3.8, 6.2 → 6.2, 4.9 → 5.1 |
+| hacker-news | 0.81 → 0.83, 0.48 → 0.46, 0.80 → 0.80 | 1.92 → 2.00, 1.48 → 1.79, 1.92 → 2.23 | 1.65 → 1.67, 1.37 → 1.33, 1.63 → 1.67 |
+| senko-net | 0.52 → 0.53, 0.48 → 0.48, 0.57 → 0.49 | 1.18 → 1.30, 1.30 → 1.26, 1.47 → 1.32 | 0.99 → 0.99, 1.01 → 0.95, 1.03 → 0.97 |
+| youtube-watch | 23.1 → 15.2 | 39.2 → 19.8 | 35.6 → 17.1 |
+
+Scale 2:
+
+| Page | Core 2 | Cores 14,15 | Cores 12-15 |
+|---|---|---|---|
+| ars-technica | 28.4 → 14.7, 37.5 → 14.2, 37.2 → 14.3 | 39.7 → 33.1, 55.2 → 16.3, 54.1 → 16.0 | 38.4 → 20.6, 54.1 → 13.7, 53.6 → 13.2 |
+| bbc | 25.8 → 15.2, 27.1 → 16.6, 26.5 → 16.8 | 42.1 → 17.3, 42.6 → 21.1, 41.8 → 19.1 | 40.0 → 17.1, 43.0 → 17.8, 43.0 → 15.4 |
+| github-swb | 14.5 → 13.5, 8.9 → 6.8, 10.6 → 8.0 | 23.4 → 16.0, 13.8 → 9.1, 16.9 → 13.1 | 19.6 → 11.7, 12.2 → 7.2, 13.8 → 10.2 |
+| wikipedia-web-browser | 6.1 → 5.2, 5.2 → 4.7, 5.8 → 5.2 | 11.9 → 9.2, 11.0 → 10.8, 13.6 → 10.8 | 9.4 → 6.5, 9.6 → 9.1, 10.2 → 7.7 |
+| hacker-news | 2.68 → 2.82, 1.37 → 1.39, 2.12 → 2.12 | 5.7 → 6.0, 4.0 → 4.1, 5.8 → 5.8 | 5.5 → 5.1, 3.7 → 3.9, 5.7 → 5.8 |
+| senko-net | 2.35 → 2.25, 1.28 → 1.22, 2.17 → 2.20 | 4.8 → 4.4, 2.18 → 2.18, 4.6 → 4.3 | 4.8 → 4.6, 2.71 → 2.62, 4.7 → 4.6 |
+| youtube-watch | 101.2 → 53.7 | 123.9 → 65.1 | 133.6 → 54.9 |
+
+- On one core the gain is that of the cheaper fills, rounded clips and layers (ADR 0082 section 6).
+  The raster of Hacker News has nothing of that and needs 1.9 % more instructions on one thread
+  (callgrind). On cores 14 and 15 its cells above are slower (10 rounds on a busy machine); 60 rounds
+  on the same cores, with either build first, gave 1.75 to 1.93 → 1.82 to 2.00, 1.40 to 1.46 → 1.40
+  to 1.51 and 1.70 → 1.73 to 1.76, so at most 4 % (0.07 ms) for a full raster.
+- Pages below 5 ms (Hacker News, senko.net, Wikipedia at scale 1) keep one thread.
+- bbc and ars-technica have a fixed consent layer over the whole viewport, so each of their scroll
+  steps is a full raster, and moved images save nothing there. The page of the hostile case
+  `scroll-shift-3000-scaled-pictures` shows that part: 2.0 to 1.2 s for its whole run.
+- The first two rasters of a document use one thread, and the first two with threads compute large
+  filter layers for each band again. On youtube-watch that makes 4 slow frames; that is why its
+  row has 15 runs.
+
+After the review (rows of the target for each band, one canvas, the plan from the repeated work, the
+check of the gain). Scale 1, in the order base → before the review → final; `raster` and, after the
+comma, `scroll`. A run started only when its cores were idle, or after
+5 to 25 s. Core 8 is a fast one like core 2:
+
+| Page | Cores 14,15 | Core 8 |
+|---|---|---|
+| ars-technica | 12.3 → 5.6 → 5.6, 19.1 → 7.9 → 7.9 | 6.9 → 3.7 → 3.7, 10.8 → 5.3 → 5.3 |
+| bbc | 13.5 → 7.0 → 7.4, 15.3 → 8.9 → 9.3 | 7.3 → 4.7 → 4.8, 8.0 → 5.4 → 5.2 |
+| github-swb | 7.2 → 5.8 → 4.9, 5.2 → 4.0 → 3.9 | 4.2 → 4.3 → 4.2, 2.8 → 2.0 → 2.1 |
+| wikipedia-web-browser | 3.9 → 3.8 → 4.1, 6.1 → 5.9 → 6.1 | 1.69 → 1.63 → 1.66, 1.94 → 1.98 → 2.00 |
+| youtube-watch | 36.8 → 20.3 → 20.9 | 21.9 → 14.9 → 14.6 |
+
+The raster of Wikipedia stays on one thread. On the slow cores it was 3 to 7 % (0.12 to 0.26 ms) above the
+base in three series of runs, and 1 % below to 4 % above in others; the number of instructions of a run is that of the
+base (558.4 M against 557.7 M, callgrind).
+
+Pages of one effect that each band draws whole, on three fast cores (`--bench`, scale 1, base →
+final). They stay on one thread. Before the review, threads made them slower and used 3 to 8 times
+the CPU:
+
+| Page | Raster, ms | CPU | Peak memory, MiB |
+|---|---|---|---|
+| a turned group as large as the window | 15.0 → 15.0 | 1.00x | 73 → 73 |
+| a mask as large as the window | 14.0 → 14.1 | 1.00x | 73 → 73 |
+| 6 turned cards with shadows | 22.3 → 18.4 | 0.83x | 65 → 66 |
+| 50 turned groups of this size | 60.5 → 60.7 | 1.00x | 66 → 66 |
+| 20 masked boxes of this size | 884 → 637 | 0.77x | 70 → 72 |
+
+The wheel trace in the GUI (`gui-latency --js --trace wheel-burst`, Xvfb, 1280x840; `wheel` is the
+time from the event to the frame, `render` that of the update of its pixels, in ms; the first of two
+rounds). The second round ran at a load above 20: the render median was lower than that of the base in
+all eight rows again, but the wheel times went both ways (bbc on 14,15: 156 → 225 ms, on 12-15: 90 → 27;
+ars-technica on 12-15: 57 → 164), because they wait for layout and scripts on the busy cores. The layout and the scripts of bbc and youtube-watch take the rest of their frames.
+
+| Page | Cores | wheel median | wheel p90 | render median | render p90 | frames/s | CPU % |
+|---|---|---|---|---|---|---|---|
+| ars-technica | 14,15 | 39 → 18 | 51 → 31 | 4.0 → 3.2 | 19.1 → 7.8 | 40.0 → 48.8 | 65 → 61 |
+| bbc | 14,15 | 27 → 22 | 36 → 22 | 15.5 → 8.9 | 33.8 → 25.5 | 16.4 → 18.4 | 81 → 81 |
+| youtube-watch | 14,15 | 128 → 125 | 179 → 245 | 37.2 → 21.1 | 39.6 → 21.9 | 5.6 → 5.6 | 101 → 106 |
+| github-swb | 14,15 | - → - | - → - | 7.1 → 5.7 | 10.4 → 8.3 | 18.8 → 19.6 | 20 → 19 |
+| ars-technica | 12-15 | 37 → 27 | 155 → 50 | 5.2 → 4.1 | 25.4 → 10.0 | 34.4 → 40.4 | 75 → 72 |
+| bbc | 12-15 | 32 → 21 | 47 → 21 | 19.2 → 7.7 | 49.1 → 24.6 | 11.2 → 26.0 | 82 → 102 |
+| youtube-watch | 12-15 | 137 → 104 | 209 → 162 | 39.8 → 18.8 | 42.3 → 53.7 | 4.8 → 6.0 | 101 → 115 |
+| github-swb | 12-15 | - → - | - → - | 8.2 → 5.5 | 13.5 → 7.8 | 17.2 → 19.6 | 25 → 19 |
+
+CPU. Three threads execute 19 % (ars-technica) and 11 % (bbc) more instructions for a raster
+than one thread (callgrind): each band walks the list, and outlines are built again. The waits for
+the lock of the fonts are together 0.05 ms of a median frame.
+
+Peak memory (`--bench 3`, cores 12-15, the lower of two runs, MiB, base → final):
+
+| Page | Scale 1 | Scale 2 |
+|---|---|---|
+| ars-technica | 264 → 258 | 291 → 291 |
+| bbc | 579 → 583 | 575 → 523 |
+| github-swb | 375 → 374 | 443 → 432 |
+| wikipedia-web-browser | 177 → 178 | 203 → 204 |
+| hacker-news | 85 → 85 | 105 → 103 |
+| senko-net | 79 → 78 | 91 → 91 |
+| youtube-watch | 865 → 857 | 881 → 900 |
+
+On cores 14,15 at scale 2: wikipedia-web-browser 173 → 176, youtube-watch 855 → 858. Before the review,
+each thread had a pixmap of the whole window, and wikipedia-web-browser at scale 2 took 18 % more than
+the base. The numbers of one page differ by up to 5 % from run to run; bbc has
+486 to 587 MiB with both builds.
+
+What did not help: more than three threads (4 against 3: 0.3 to 0.7 ms of 6 to 8 ms, for 3 % more
+memory on ars-technica), threads for rasters from 1 ms on (Hacker News 1.60 to 1.50 ms, its peak 85 to
+118 MiB at scale 1 and 104 to 177 MiB at scale 2).
+
+## The build for daily use (M30 step 8, 2027-01-01)
+
+The Cargo profile `dist` (`just dist`, `just run-dist`): `release` with link-time optimization
+of the whole program and one code generation unit. Measured at 8b6cd1a0 (steps 1 to 4, 6, 7 and 8b
+of M30) against the base of M30 (5f0413a8), all binaries in turn, the least CPU time of 5 runs on
+a fast core and of 4 on a slow one, without media and WebGL:
+
+| Page | Base | Release, fast | `dist`, fast | Release, slow | `dist`, slow |
+|------|-----:|-----:|-----:|-----:|-----:|
+| youtube-watch | 7.14, 13.31 s | -31 % | -34 % | -34 % | -38 % |
+| craigslist-posting | 2.60, 5.14 | -30 | -34 | -38 | -41 |
+| bbc | 2.80, 5.76 | -28 | -30 | -35 | -38 |
+| ars-technica | 0.92, 1.71 | -26 | -31 | -26 | -32 |
+| github-swb | 1.04, 1.84 | -19 | -23 | -21 | -25 |
+| wikipedia-web-browser | 0.30, 0.60 | -17 | -22 | -16 | -21 |
+| videojs | 0.36, 0.65 | -11 | -14 | -10 | -15 |
+| osm-zagreb | 0.21, 0.36 | -7 | -12 | -7 | -12 |
+| `vm_bench`, geometric mean | 1 | 0.757 | 0.740 | 0.615 | 0.601 |
+
+- The peak memory of the loads is that of the release build. The binary has 190 MB in place of 262
+  (most of both is debug information).
+- The build takes 392 s in place of 79 s (`swb` with the default features, all dependencies
+  compiled), and every change of the code needs all of the link again.
+- With `-C llvm-args=-enable-tail-merge=false` in addition (one jump for each instruction of the
+  interpreter) the loads and `vm_bench` change by less than 1 %: not taken. Profile-guided
+  optimization gave 1 to 2 % more at the start of M30 and needs a run of training: not taken.
+- Steps 2 to 4 left questions of code placement to this build. Typed array loops, the sum of 10M
+  integers and `for await` are no longer slower than the base of M30. `replace` of a short
+  string takes 0.87 of the base (slow core 0.65). Still slower than the base on a fast core: 1M steps of BigInt arithmetic 1.48
+  (release 1.14; slow core 1.26 and 1.13) and `split` into 1M pieces 1.19 (slow core 1.05).
+  callgrind counts 15 % more instructions for the BigInt program than in the base, in both builds:
+  10 % are collections, which the base had put off (step 4), 5 % the two levels of the interpreter
+  loop; the rest is the placement.

@@ -90,6 +90,10 @@ impl ImageSource for NoImages {
     fn vector_cache(&self) -> Option<&VectorCache> {
         None
     }
+
+    fn shared(&self) -> Option<Box<dyn ImageSource + Sync + '_>> {
+        Some(Box::new(self))
+    }
 }
 
 struct OneImage(DecodedImage, Option<VectorCache>);
@@ -101,6 +105,10 @@ impl ImageSource for OneImage {
 
     fn vector_cache(&self) -> Option<&VectorCache> {
         self.1.as_ref()
+    }
+
+    fn shared(&self) -> Option<Box<dyn ImageSource + Sync + '_>> {
+        Some(Box::new(self))
     }
 }
 
@@ -237,6 +245,10 @@ impl ImageSource for VideoFrame {
     fn rounds_size(&self, _image: &ImageRef) -> bool {
         true
     }
+
+    fn shared(&self) -> Option<Box<dyn ImageSource + Sync + '_>> {
+        Some(Box::new(self))
+    }
 }
 
 /// M15 step 7c1: an opaque video frame is drawn with the Source blend (no read of the
@@ -311,8 +323,8 @@ fn render_video_and_plain(
 
 /// M15 step 7c1 review: an open `PushClip` that cuts the frame builds a clip mask. The Source
 /// blend would erase the page where the mask coverage is below 1, so the video draw uses
-/// `SourceOver` there: the pixels equal those of the image draw, and the page stays red outside
-/// the clip.
+/// `SourceOver` there: the pixels are within one level of those of the image draw, and the page
+/// stays red outside the clip.
 #[test]
 fn a_video_frame_under_a_cutting_clip_keeps_the_page_around_it() {
     let frame = noise(64, 48);
@@ -320,7 +332,11 @@ fn a_video_frame_under_a_cutting_clip_keeps_the_page_around_it() {
     let push = Rect::new(13.3, 14.4, 50.5, 44.7);
     for scale in [1.0f32, 1.5, 2.0] {
         let (plain, video) = render_video_and_plain(&frame, rect, rect, Some(push), scale);
-        assert_eq!(plain.data(), video.data(), "scale {scale}");
+        // The sum of the sample weights can be a little below 1: SourceOver
+        // then adds a part of the page that is far below one level.
+        let largest = plain.data().iter().zip(video.data());
+        let largest = largest.map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(largest <= Some(1), "scale {scale}: {largest:?}");
         // A pixel inside the frame's rectangle and outside the clip.
         let (x, y) = ((10.0 * scale) as u32, (14.0 * scale) as u32);
         assert_eq!(rgb(&video, x, y), (255, 0, 0), "scale {scale}");
@@ -796,8 +812,7 @@ fn rasterizer<'a>(
 ) -> Rasterizer<'a> {
     let target_size = (target.width(), target.height());
     Rasterizer {
-        target: target.data_mut(),
-        target_size,
+        target: Target::whole(target.data_mut(), target_size),
         offset_y: 0.0,
         params: RasterParams {
             scroll: Point::default(),
@@ -827,6 +842,7 @@ fn rasterizer<'a>(
         sticky: StickyCache::default(),
         image_blend: None,
         nearest_images: false,
+        glyphs: Vec::new(),
     }
 }
 
@@ -1448,9 +1464,11 @@ mod backdrop;
 mod blend;
 mod border;
 mod cache;
+mod fast_fills;
 mod frame;
 mod gradient;
 mod image_fast;
+pub(super) mod on_threads;
 mod radial;
 mod region_cull;
 mod svg;

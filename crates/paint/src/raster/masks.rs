@@ -3,15 +3,14 @@
 //! name differs from `crate::mask`, which has the mask layers themselves.
 
 use swb_layout::{Point, Rect, has_rounded_corner};
-use swb_text::FontContext;
 
 use crate::display_list::{DisplayItem, Radii};
 
 use super::geometry::{rounded_rect_path, scale_radii};
 use super::gradient::GradientRef;
 use super::{
-    ImageSource, IntSize, Layer, LayerKind, LayerPixels, Mask, MaskLayer, MaskLayerImage, Pixmap,
-    ROW_COST_PIXELS, Rasterizer, Rgba, Transform, mask,
+    Glyphs, ImageSource, IntSize, Layer, LayerKind, LayerPixels, Mask, MaskLayer, MaskLayerImage,
+    Pixmap, ROW_COST_PIXELS, Rasterizer, Rgba, Transform, mask,
 };
 
 impl Rasterizer<'_> {
@@ -27,7 +26,7 @@ impl Rasterizer<'_> {
         origin: (i32, i32),
         layers: &[MaskLayer],
         images: &dyn ImageSource,
-        fonts: &mut FontContext,
+        fonts: &mut dyn Glyphs,
     ) -> bool {
         let Some(size) = IntSize::from_wh(pixmap.width(), pixmap.height()) else {
             return false;
@@ -71,23 +70,23 @@ impl Rasterizer<'_> {
         origin: (i32, i32),
         size: IntSize,
         images: &dyn ImageSource,
-        fonts: &mut FontContext,
+        fonts: &mut dyn Glyphs,
     ) -> LayerPixels {
         if matches!(layer.image, MaskLayerImage::Empty) {
             return LayerPixels::Transparent;
         }
         // Drawing goes to the innermost layer: push a temporary one.
-        let Some(pixmap) = self.layer_pixmap(size.width(), size.height()) else {
+        let Some(pixels) = self.layer_surface(size.width(), size.height()) else {
             return LayerPixels::OverBudget;
         };
         self.layers.push(Layer::new(
-            Some(pixmap),
+            Some(pixels),
             false,
             origin,
             1.0,
             LayerKind::Opacity,
         ));
-        self.mask = None;
+        self.drop_mask();
         match &layer.image {
             MaskLayerImage::Empty => {}
             // White: opaque for alpha and for luminance.
@@ -128,16 +127,19 @@ impl Rasterizer<'_> {
                 }
             }
         }
-        self.mask = None;
+        self.drop_mask();
         // A square painting area already clips the images; a rounded one
         // (the inner radii of the box) clips them to its curves.
         let rounded = layer.clip.filter(|(_, radii)| has_rounded_corner(radii));
         let coverage =
             rounded.and_then(|(rect, radii)| self.clip_coverage(rect, radii, origin, size));
-        let Some(mut pixmap) = self.layers.pop().and_then(|l| l.pixmap) else {
+        let Some(pixels) = self.layers.pop().and_then(|l| l.pixels) else {
             return LayerPixels::OverBudget;
         };
-        self.release(&pixmap);
+        self.release_pixels(pixels.count());
+        let Some((mut pixmap, _)) = pixels.into_drawn(origin) else {
+            return LayerPixels::Transparent;
+        };
         if let Some(coverage) = &coverage {
             pixmap.apply_mask(coverage);
         }

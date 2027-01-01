@@ -6,9 +6,18 @@ use std::sync::Arc;
 
 use swb_layout::{Matrix, Rect};
 use swb_style::MixBlendMode;
-use tiny_skia::Pixmap;
+use tiny_skia::{Pixmap, PixmapMut};
 
+use super::bands::{Ledger, Shared, Totals};
 use super::filter_layer::FilterLayer;
+use super::frame::MAX_FRAME_ITEMS;
+use super::gain::Repeated;
+use super::geometry::snap_out;
+use super::spare::Spare;
+use super::{
+    MAX_FILTER_PIXELS, MAX_GROUP_LAYER_PIXELS, MAX_MASK_PIXELS, MAX_TRANSFORM_PIXELS,
+    ROW_COST_PIXELS,
+};
 use crate::mask::MaskLayer;
 
 /// What the budgets of a strip left out.
@@ -131,6 +140,18 @@ pub(super) struct Budget {
     pub(super) frame_items: u64,
     /// What the budgets left out.
     pub(super) skipped: Skipped,
+    /// What the bands of a raster on several threads share; `None` on one
+    /// thread.
+    pub(super) shared: Option<Arc<Shared>>,
+    /// What each item charged, in a band.
+    pub(super) ledger: Ledger,
+    /// What took long and is drawn whole in each band that it is in.
+    pub(super) repeated: Vec<Repeated>,
+    /// True while one of them is drawn: what is inside it is part of it.
+    pub(super) in_repeated: bool,
+    /// The buffers of closed layers and clips. They are no charge: the
+    /// bands and the nested rasterizers of a thread use them in turn.
+    pub(super) spare: Spare,
     /// The most `layer_pixels` since the last mark of a raster cache entry
     /// (`raster/cache.rs`).
     pub(super) layer_high: u64,
@@ -139,12 +160,185 @@ pub(super) struct Budget {
     pub(super) path_log: Option<Vec<f64>>,
 }
 
+impl Budget {
+    /// The budgets of a strip of `width` pixels whose budgets are those of
+    /// `rows` rows.
+    pub(super) fn for_strip(width: u32, rows: u32) -> Budget {
+        let (width, rows) = (u64::from(width), u64::from(rows));
+        let pixels = rows.saturating_mul(width);
+        let masks = rows
+            .saturating_mul(width + 2 * ROW_COST_PIXELS)
+            .saturating_mul(4);
+        Budget {
+            max_layer_pixels: MAX_GROUP_LAYER_PIXELS.max(pixels.saturating_mul(4)),
+            max_mask_pixels: MAX_MASK_PIXELS.max(masks),
+            max_filter_pixels: MAX_FILTER_PIXELS.max(pixels.saturating_mul(8)),
+            max_transform_pixels: MAX_TRANSFORM_PIXELS.max(pixels.saturating_mul(8)),
+            max_path_work: super::path::MAX_PATH_WORK,
+            ..Budget::default()
+        }
+    }
+
+    /// The limits of the work, in the order of [`Budget::charged`].
+    pub(super) fn maxima(&self) -> Totals {
+        [
+            self.max_mask_pixels as f64,
+            self.max_filter_pixels as f64,
+            self.max_transform_pixels as f64,
+            self.max_path_work,
+            MAX_FRAME_ITEMS as f64,
+        ]
+    }
+
+    /// The work charged so far.
+    pub(super) fn charged(&self) -> Totals {
+        [
+            self.mask_pixels as f64,
+            self.filter_pixels as f64,
+            self.transform_pixels as f64,
+            self.path_work,
+            self.frame_items as f64,
+        ]
+    }
+
+    /// Counts `pixels` of a new layer.
+    pub(super) fn open_pixels(&mut self, pixels: u64) {
+        self.layer_pixels += pixels;
+        self.layer_high = self.layer_high.max(self.layer_pixels);
+        if let Some(shared) = &self.shared {
+            shared.open_pixels(pixels, self.max_layer_pixels);
+        }
+    }
+
+    /// Gives `pixels` of a layer back.
+    pub(super) fn close_pixels(&mut self, pixels: u64) {
+        self.layer_pixels = self.layer_pixels.saturating_sub(pixels);
+        if let Some(shared) = &self.shared {
+            shared.close_pixels(pixels);
+        }
+    }
+
+    /// The number of the raster, if it is on several threads; else 0.
+    pub(super) fn raster(&self) -> u64 {
+        self.shared.as_ref().map_or(0, |s| s.id())
+    }
+
+    /// The result of this band does not count: one thread has to draw.
+    pub(super) fn give_up(&self) {
+        if let Some(shared) = &self.shared {
+            shared.cancel();
+        }
+    }
+
+    /// True if the result of this band does not count: a budget left
+    /// something out (`inexact`: one of SVG renderings or image levels) here
+    /// or in another band.
+    pub(super) fn lost(&self, inexact: bool) -> bool {
+        self.shared.as_ref().is_some_and(|shared| {
+            if inexact || self.skipped.any() {
+                shared.cancel();
+            }
+            shared.cancelled()
+        })
+    }
+
+    /// The charges before an item is drawn, for [`Budget::end_note`].
+    pub(super) fn start_note(&self) -> (Totals, Totals) {
+        (self.charged(), self.ledger.noted())
+    }
+
+    /// Notes what the item at `key` charged since `before`.
+    pub(super) fn end_note(&mut self, key: usize, (before, noted): (Totals, Totals)) {
+        let all = self.charged();
+        self.ledger.note(key, before, noted, all);
+    }
+}
+
+/// The pixels of an open layer. They are made, transparent, when something
+/// draws first, and the area that was drawn to is known: most layers of a
+/// page (the rounded `overflow` clips of its boxes) hold little or nothing
+/// (M30 step 8a).
+pub(super) struct LayerSurface {
+    width: u32,
+    height: u32,
+    /// `None` while nothing has drawn.
+    pixmap: Option<Pixmap>,
+    /// The area that drawing may have changed: whole target device px inside
+    /// the layer. The pixels outside it are transparent.
+    drawn: Rect,
+}
+
+impl LayerSurface {
+    /// The transparent pixels of a layer of `width` x `height` px. `None` for
+    /// a size that a pixmap cannot have.
+    pub(super) fn new(width: u32, height: u32) -> Option<LayerSurface> {
+        let bytes = u64::from(width) * u64::from(height) * 4;
+        (bytes > 0 && i32::try_from(bytes).is_ok()).then_some(LayerSurface {
+            width,
+            height,
+            pixmap: None,
+            drawn: Rect::default(),
+        })
+    }
+
+    pub(super) fn width(&self) -> u32 {
+        self.width
+    }
+
+    /// The number of pixels.
+    pub(super) fn count(&self) -> u64 {
+        u64::from(self.width) * u64::from(self.height)
+    }
+
+    /// The pixels, if something drew.
+    pub(super) fn get(&self) -> Option<&Pixmap> {
+        self.pixmap.as_ref()
+    }
+
+    /// The pixels and the area that was drawn to; `None` if nothing drew.
+    /// `origin` is the place of the layer on the target.
+    pub(super) fn into_drawn(self, origin: (i32, i32)) -> Option<(Pixmap, Rect)> {
+        let drawn = self.drawn;
+        let pixmap = self.pixmap?;
+        check_outside(&pixmap, drawn, origin);
+        Some((pixmap, drawn))
+    }
+
+    /// The pixels, also if nothing drew.
+    pub(super) fn into_pixmap(self) -> Option<Pixmap> {
+        match self.pixmap {
+            Some(pixmap) => Some(pixmap),
+            None => Pixmap::new(self.width, self.height),
+        }
+    }
+}
+
+/// Tests: every pixel of a layer outside the area that its drawings named
+/// is transparent.
+#[cfg(test)]
+fn check_outside(pixmap: &Pixmap, drawn: Rect, origin: (i32, i32)) {
+    for (i, px) in pixmap.data().as_chunks::<4>().0.iter().enumerate() {
+        let width = pixmap.width() as usize;
+        let (x, y) = ((i % width) as f32, (i / width) as f32);
+        let at = (x + origin.0 as f32, y + origin.1 as f32);
+        let inside =
+            at.0 >= drawn.x && at.0 < drawn.right() && at.1 >= drawn.y && at.1 < drawn.bottom();
+        assert!(
+            inside || *px == [0; 4],
+            "pixel {at:?} outside {drawn:?} was drawn"
+        );
+    }
+}
+
+#[cfg(not(test))]
+fn check_outside(_: &Pixmap, _: Rect, _: (i32, i32)) {}
+
 /// The layer of an open opacity or mask group.
 pub(super) struct Layer {
     /// The pixels; `None` if the group draws nothing visible (opacity 0,
     /// or bounds outside the clip) or draws directly. Drawing is then
     /// skipped, unless `direct`.
-    pub(super) pixmap: Option<Pixmap>,
+    pub(super) pixels: Option<LayerSurface>,
     /// True if the group draws onto the surface below it (an opacity group
     /// whose layer did not fit into the layer budget).
     pub(super) direct: bool,
@@ -157,33 +351,65 @@ pub(super) struct Layer {
     /// directly with a rectangle clip on `clips` (the fallback of a
     /// rounded overflow clip, see [`SvgClipLayer`]).
     pub(super) rect_clip: bool,
-    /// False while nothing has drawn into the pixmap (and no pixmap of a
-    /// nested group was composited onto it): a layer of an opacity group
-    /// that is still clear at its end changes no pixel of its parent, so a
-    /// raster of parts skips its composite (see `Rasterizer::pop_layer`).
-    pub(super) drawn: bool,
 }
 
 impl Layer {
-    /// A layer without a rectangle clip that counts as drawn: a temporary
-    /// layer that its owner fills at once, a layer that draws directly, or
-    /// one that draws nothing.
+    /// A layer without a rectangle clip: a temporary layer, a layer that
+    /// draws directly, or one that draws nothing.
     pub(super) fn new(
-        pixmap: Option<Pixmap>,
+        pixels: Option<LayerSurface>,
         direct: bool,
         origin: (i32, i32),
         opacity: f32,
         kind: LayerKind,
     ) -> Layer {
         Layer {
-            pixmap,
+            pixels,
             direct,
             origin,
             opacity,
             kind,
             rect_clip: false,
-            drawn: true,
         }
+    }
+
+    /// The place of the pixels on the target, if the layer has pixels.
+    pub(super) fn rect(&self) -> Option<Rect> {
+        self.pixels.as_ref().map(|p| {
+            Rect::new(
+                self.origin.0 as f32,
+                self.origin.1 as f32,
+                p.width as f32,
+                p.height as f32,
+            )
+        })
+    }
+
+    /// The pixels for a drawing that changes no pixel outside `area` (target
+    /// device px). `None` if the layer has no pixels.
+    pub(super) fn surface(&mut self, area: Rect, spare: &mut Spare) -> Option<PixmapMut<'_>> {
+        self.pixels_for(area, spare).map(Pixmap::as_mut)
+    }
+
+    /// The bytes of [`Layer::surface`].
+    pub(super) fn data(&mut self, area: Rect, spare: &mut Spare) -> Option<&mut [u8]> {
+        self.pixels_for(area, spare).map(Pixmap::data_mut)
+    }
+
+    fn pixels_for(&mut self, area: Rect, spare: &mut Spare) -> Option<&mut Pixmap> {
+        let rect = self.rect()?;
+        let pixels = self.pixels.as_mut()?;
+        if let Some(area) = snap_out(area).intersection(&rect) {
+            pixels.drawn = if pixels.pixmap.is_none() {
+                area
+            } else {
+                pixels.drawn.union(&area)
+            };
+        }
+        if pixels.pixmap.is_none() {
+            pixels.pixmap = Some(spare.layer(pixels.width, pixels.height)?);
+        }
+        pixels.pixmap.as_mut()
     }
 }
 

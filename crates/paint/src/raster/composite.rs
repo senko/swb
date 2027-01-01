@@ -18,6 +18,12 @@
 //! time (M23 step 8c): a run of opaque groups is copied, a run of
 //! transparent ones skipped with one test of 16 bytes each, and other
 //! groups blend in 16 lanes of `u16`.
+//!
+//! A layer with an opacity below 1 ([`blend_over_faded`], M30 step 8a) goes
+//! through the `f32` arithmetic of tiny-skia's pipeline (measured:
+//! `s = c / 255 * opacity`, `d' = s + d / 255 * (1 - sa)`, stored as `d' *
+//! 255` rounded half to even), 16 lanes at a time; transparent pixels leave
+//! the surface.
 
 use tiny_skia::{Pixmap, PixmapMut};
 
@@ -36,6 +42,20 @@ pub(super) fn blend_over(
     limit: Option<(i32, i32, i32, i32)>,
 ) {
     for_rows(dst, at, src, limit, blend_row);
+}
+
+/// [`blend_over`] with the opacity `opacity` (0 to 1): the pixels that
+/// `PixmapMut::draw_pixmap` gives with this opacity.
+pub(super) fn blend_over_faded(
+    dst: &mut PixmapMut<'_>,
+    at: (i32, i32),
+    src: &Pixmap,
+    limit: Option<(i32, i32, i32, i32)>,
+    opacity: f32,
+) {
+    for_rows(dst, at, src, limit, |line, out| {
+        blend_row_faded(line, out, opacity);
+    });
 }
 
 /// Copies the pixels of `src` into `dst` where [`blend_over`] would blend
@@ -192,6 +212,43 @@ fn blend_pixel(s: [u8; 4], d: &mut [u8; 4]) {
     }
 }
 
+/// Source-over of a row of premultiplied pixels with an opacity (see
+/// [`blend_over_faded`]), four pixels at a time; the pixels that are left
+/// over go through a group filled up with transparent ones.
+fn blend_row_faded(line: &[[u8; 4]], out: &mut [[u8; 4]], opacity: f32) {
+    let (quads, rest) = line.as_flattened().as_chunks::<16>();
+    let (out_quads, out_rest) = out.as_flattened_mut().as_chunks_mut::<16>();
+    for (s, d) in quads.iter().zip(out_quads) {
+        if u128::from_le_bytes(*s) != 0 {
+            blend_quad_faded(s, d, opacity);
+        }
+    }
+    let len = rest.len().min(out_rest.len());
+    let (mut s, mut d) = ([0u8; 16], [0u8; 16]);
+    s[..len].copy_from_slice(&rest[..len]);
+    d[..len].copy_from_slice(&out_rest[..len]);
+    blend_quad_faded(&s, &mut d, opacity);
+    out_rest[..len].copy_from_slice(&d[..len]);
+}
+
+/// Source-over of four premultiplied pixels with an opacity.
+#[inline]
+fn blend_quad_faded(s: &[u8; 16], d: &mut [u8; 16], opacity: f32) {
+    /// `1 / 255` as the general path converts a channel to `f32`.
+    const CHANNEL: f32 = 1.0 / 255.0;
+    /// Adding 1.5 x 2^23 rounds a number in `0..=255` to a whole number
+    /// (half to even) in the low bits of the sum.
+    const ROUND: f32 = 12_582_912.0;
+    let source: [f32; 16] = s.map(|c| f32::from(c) * CHANNEL * opacity);
+    let surface: [f32; 16] = d.map(|c| f32::from(c) * CHANNEL);
+    let rest: [f32; 16] = std::array::from_fn(|i| 1.0 - source[i | 3]);
+    for i in 0..16 {
+        let v = source[i] + surface[i] * rest[i];
+        let v = if v < 1.0 { v } else { 1.0 };
+        d[i] = (v * 255.0 + ROUND).to_bits() as u8;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -265,6 +322,56 @@ mod tests {
                     got.data() == want.data(),
                     "opaque backdrop {opaque_backdrop}, source alpha {alpha}"
                 );
+            }
+        }
+    }
+
+    /// `blend_over_faded` is the blend of `draw_pixmap` with an opacity:
+    /// source channels over every backdrop channel at every alpha, for many
+    /// opacities. This test pins the formula to the pinned version of
+    /// tiny-skia.
+    #[test]
+    fn faded_blend_equals_draw_pixmap() {
+        let mut seed = 77u32;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        let mut opacities = vec![f32::MIN_POSITIVE, 1e-4, 0.002, 0.1, 0.5, 0.999, 1.0 - 6e-8];
+        opacities.extend((0..40).map(|_| (next() >> 8) as f32 / (1 << 24) as f32));
+        // Row `r`: the source alpha `r`; column `c`: the backdrop channel.
+        let mut dst = Pixmap::new(259, 256).unwrap();
+        for (i, d) in dst.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let c = (i % 259) as u8;
+            *d = [c, 255 - c, c / 2, if i % 2 == 0 { 255 } else { c }];
+        }
+        for opacity in opacities {
+            for _ in 0..3 {
+                let mut src = Pixmap::new(259, 256).unwrap();
+                for (i, s) in src.data_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    let a = (i / 259) as u8;
+                    let c = (next() >> 24) * u32::from(a) / 255;
+                    // Also a color above its alpha.
+                    let above = if i % 7 == 0 { 255 } else { a / 3 };
+                    *s = [c as u8, a, above, a];
+                }
+                let paint = PixmapPaint {
+                    opacity,
+                    ..PixmapPaint::default()
+                };
+                let mut want = dst.clone();
+                want.draw_pixmap(0, 0, src.as_ref(), &paint, Transform::identity(), None);
+                let mut got = dst.clone();
+                blend_over_faded(&mut got.as_mut(), (0, 0), &src, None, opacity);
+                assert!(got.data() == want.data(), "opacity {opacity}");
+                // At another place, cut.
+                let mut want = dst.clone();
+                want.draw_pixmap(-31, 9, src.as_ref(), &paint, Transform::identity(), None);
+                let mut got = dst.clone();
+                blend_over_faded(&mut got.as_mut(), (-31, 9), &src, None, opacity);
+                assert!(got.data() == want.data(), "opacity {opacity}, moved");
             }
         }
     }

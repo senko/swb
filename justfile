@@ -189,6 +189,14 @@ build-full: ffmpeg
 run-full *ARGS: ffmpeg
     cargo run --release -p swb --all-features -- {{ARGS}}
 
+# Build the binary for daily use: every optional feature, with link-time optimization (Cargo profile `dist`). The binary is target/dist/swb. It takes 6 to 7 minutes after every change of the code.
+dist: ffmpeg
+    {{low}} cargo build --profile dist -p swb --all-features
+
+# Build and run the browser for daily use (see `dist`). Example: just run-dist --js https://senko.net/
+run-dist *ARGS: dist
+    cargo run --profile dist -p swb --all-features -- {{ARGS}}
+
 # Run clippy with every optional feature on all crates and targets; warnings are errors. Part of `check-media`, so that the features are also built together.
 lint-full: ffmpeg
     #!/usr/bin/env bash

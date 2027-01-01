@@ -146,6 +146,8 @@ fn close(item: &mut DisplayItem, areas: Areas, sticky: &mut StickyCache) -> Area
                 hit: areas.hit.map(f),
                 ..areas
             };
+            // A filter grows the painted area and not the hit area.
+            let fixed = union_areas(areas.fixed_hit, areas.fixed_paint);
             match transform {
                 // Content fixed to the viewport is in viewport coordinates
                 // in the group, and so is the group's own content.
@@ -166,13 +168,13 @@ fn close(item: &mut DisplayItem, areas: Areas, sticky: &mut StickyCache) -> Area
                 GroupTransform::Matrix(m) => {
                     *bounds = areas.paint.unwrap_or_default();
                     *hit_bounds = areas.hit.unwrap_or_default();
-                    *fixed_bounds = areas.fixed_hit;
+                    *fixed_bounds = fixed;
                     moved(&|r| m.map_visible(&r))
                 }
                 GroupTransform::Sticky(constraints) => {
                     *bounds = areas.paint.unwrap_or_default();
                     *hit_bounds = areas.hit.unwrap_or_default();
-                    *fixed_bounds = areas.fixed_hit;
+                    *fixed_bounds = fixed;
                     let (low, high) = constraints.offset_range_with(sticky);
                     moved(&|r| {
                         Rect::new(
@@ -311,6 +313,32 @@ mod tests {
 
     fn opacity() -> DisplayItem {
         DisplayItem::opacity_group(0.5, swb_style::MixBlendMode::Normal)
+    }
+
+    /// The blur of content fixed to the viewport reaches over its hit
+    /// region: the group around holds both.
+    #[test]
+    fn the_fixed_bounds_hold_what_a_filter_adds() {
+        let mut items = vec![
+            push(GroupTransform::Matrix(Matrix::translate(5.0, 5.0))),
+            push(GroupTransform::Fixed),
+            DisplayItem::PushFilter {
+                filter: Arc::from([swb_style::FilterFunction::Blur(4.0)]),
+                current_color: swb_style::Rgba::BLACK,
+                bounds: Rect::default(),
+                fixed_bounds: None,
+                escapes_clips: false,
+            },
+            rect(0.0, 0.0, 10.0, 10.0),
+            DisplayItem::PopFilter,
+            DisplayItem::PopTransform,
+            DisplayItem::PopTransform,
+        ];
+        finish_groups(&mut items);
+        let DisplayItem::PushTransform { fixed_bounds, .. } = &items[0] else {
+            panic!("the first item is the group");
+        };
+        assert!(fixed_bounds.unwrap().bottom() > 14.0, "{fixed_bounds:?}");
     }
 
     #[test]

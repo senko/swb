@@ -23,6 +23,7 @@ use swb_engine::{
     ClockMode, JsonForm, Key, Modifiers, MouseButton, Page, PageClock, Point, Size, Url,
 };
 use swb_net::{Fetcher, NetError, Request, Response};
+use swb_paint::force_raster_threads;
 
 mod common;
 use common::damage::DamageOracle;
@@ -621,6 +622,47 @@ fn nested_frames_with_animation_and_scrolls() {
         }
         let summary = oracle.summary();
         eprintln!("nested frames: {summary}");
+    });
+}
+
+/// A frame inside a composited group whose document changes, drawn on several
+/// threads each time (ADR 0082): the kept layer of the group does not match
+/// any more. The oracle does not show this, because its raster on one thread
+/// makes the layer again. A frame inside the frame changes too.
+#[test]
+fn a_frame_that_changes_inside_a_composited_group() {
+    on_page_thread(|| {
+        let html = "<!DOCTYPE html><style>body{margin:0}\
+            @keyframes s{from{transform:rotate(3deg)}to{transform:rotate(4deg)}}\
+            #w{animation:s 1000s linear infinite;width:500px;height:400px;margin:50px}\
+            iframe{width:480px;height:380px;border:0}</style><div id=w><iframe srcdoc=\"\
+            <body style='background:#fff;font-size:40px'><div id=t>before</div>\
+            <iframe srcdoc='<p id=u>before</p>'></iframe>\"></iframe></div>";
+        let mut page = open(html, true);
+        for threads in [3, 2, 1] {
+            force_raster_threads(Some(threads));
+            for target in [
+                "getElementById('t')",
+                "querySelector('iframe').contentDocument.getElementById('u')",
+            ] {
+                page.screenshot(false).expect("a screenshot");
+                let script = format!(
+                    "document.querySelector('iframe').contentDocument.{target}.textContent = \
+                     'after {threads}'"
+                );
+                page.evaluate(&script, JsonForm::Strict)
+                    .expect("scripts run");
+                page.run_event_loop(Duration::from_millis(16), Duration::from_secs(10));
+                let kept = page.screenshot(false).expect("a screenshot");
+                page.set_raster_cache(false);
+                let cold = page.screenshot(false).expect("a screenshot");
+                page.set_raster_cache(true);
+                assert!(kept.data() == cold.data(), "{threads} threads: {target}");
+            }
+        }
+        force_raster_threads(None);
+        let stats = page.raster_cache_stats();
+        assert!(stats.misses > 0, "{stats:?}");
     });
 }
 

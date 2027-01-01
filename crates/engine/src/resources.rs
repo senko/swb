@@ -981,25 +981,19 @@ impl Images {
     }
 
     fn get(&self, image: &ImageRef) -> Option<&Arc<DecodedImage>> {
-        let url = match image {
-            ImageRef::Node(node) => {
-                if !self.canvases.is_empty()
-                    && let Some(canvas) = self.canvases.get(node)
-                {
-                    return Some(canvas);
-                }
-                if let Some(video) = self.videos.get(node)
-                    && !video.poster_mode
-                {
-                    return video.frame.as_ref().map(|(_, image)| image);
-                }
-                self.by_node.get(node)?.url.clone()
-            }
-            ImageRef::Url(url) => Url::parse(url).ok()?,
-        };
-        match self.by_url.get(&url)? {
-            ImageState::Loaded(image) => Some(image),
-            _ => None,
+        self.shown().get(image)
+    }
+
+    /// The part of the images that a raster reads.
+    pub(crate) fn shown(&self) -> ShownImages<'_> {
+        ShownImages {
+            by_url: &self.by_url,
+            by_node: &self.by_node,
+            videos: &self.videos,
+            canvases: &self.canvases,
+            generations: &self.generations,
+            vector_cache: &self.vector_cache,
+            raster_cache: &self.raster_cache,
         }
     }
 
@@ -1204,11 +1198,75 @@ impl ImageSizes for Images {
 
 impl ImageSource for Images {
     fn image(&self, image: &ImageRef) -> Option<&DecodedImage> {
-        self.get(image).map(Arc::as_ref)
+        self.shown().get(image).map(Arc::as_ref)
+    }
+
+    fn shared(&self) -> Option<Box<dyn ImageSource + Sync + '_>> {
+        Some(Box::new(self.shown()))
     }
 
     fn vector_cache(&self) -> Option<&VectorCache> {
         Some(&self.vector_cache)
+    }
+
+    fn generation(&self, image: &ImageRef) -> u64 {
+        self.shown().generation(image)
+    }
+
+    fn rounds_size(&self, image: &ImageRef) -> bool {
+        self.shown().rounds_size(image)
+    }
+
+    fn raster_cache(&self) -> Option<&RasterCache> {
+        Some(&self.raster_cache)
+    }
+}
+
+/// The part of [`Images`] that a raster reads, for the threads of one
+/// raster (ADR 0082): an image decoder among the rest is for one thread.
+#[derive(Clone, Copy)]
+pub(crate) struct ShownImages<'a> {
+    by_url: &'a HashMap<Url, ImageState>,
+    by_node: &'a HashMap<NodeId, SelectedImage>,
+    videos: &'a HashMap<NodeId, VideoImage>,
+    canvases: &'a HashMap<NodeId, Arc<DecodedImage>>,
+    generations: &'a HashMap<ImageRef, u64>,
+    vector_cache: &'a VectorCache,
+    raster_cache: &'a RasterCache,
+}
+
+impl<'a> ShownImages<'a> {
+    fn get(&self, image: &ImageRef) -> Option<&'a Arc<DecodedImage>> {
+        let url = match image {
+            ImageRef::Node(node) => {
+                if !self.canvases.is_empty()
+                    && let Some(canvas) = self.canvases.get(node)
+                {
+                    return Some(canvas);
+                }
+                if let Some(video) = self.videos.get(node)
+                    && !video.poster_mode
+                {
+                    return video.frame.as_ref().map(|(_, image)| image);
+                }
+                self.by_node.get(node)?.url.clone()
+            }
+            ImageRef::Url(url) => Url::parse(url).ok()?,
+        };
+        match self.by_url.get(&url)? {
+            ImageState::Loaded(image) => Some(image),
+            _ => None,
+        }
+    }
+}
+
+impl ImageSource for ShownImages<'_> {
+    fn image(&self, image: &ImageRef) -> Option<&DecodedImage> {
+        self.get(image).map(Arc::as_ref)
+    }
+
+    fn vector_cache(&self) -> Option<&VectorCache> {
+        Some(self.vector_cache)
     }
 
     fn generation(&self, image: &ImageRef) -> u64 {
@@ -1222,7 +1280,11 @@ impl ImageSource for Images {
     }
 
     fn raster_cache(&self) -> Option<&RasterCache> {
-        Some(&self.raster_cache)
+        Some(self.raster_cache)
+    }
+
+    fn shared(&self) -> Option<Box<dyn ImageSource + Sync + '_>> {
+        Some(Box::new(self))
     }
 }
 

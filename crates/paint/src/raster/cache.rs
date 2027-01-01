@@ -19,13 +19,16 @@
 //!   owner drops the cache with the document and on a change of the
 //!   viewport or the scale.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use swb_layout::svg::ClipPath;
 use swb_layout::{Matrix, Rect};
-use tiny_skia::{IntSize, Mask, Pixmap};
+use tiny_skia::{IntSize, Pixmap};
 
 use super::filter_cache::FilterCache;
+use super::gain::Costs;
+use super::rounded_clip::Banded;
 use super::{Rasterizer, Skipped};
 use crate::display_list::DisplayItem;
 
@@ -41,6 +44,18 @@ const RECENT_MISSES: usize = 64;
 
 /// The most composited layers whose misses in a row the cache counts.
 const MAX_STREAKS: usize = 64;
+
+/// The rasters in a row that used fewer threads before the cache drops the
+/// pixmaps of the others.
+const UNUSED_RASTERS: u32 = 30;
+
+/// The pixmaps of the threads of a raster.
+#[derive(Debug, Default)]
+struct Scratch {
+    pixmaps: Vec<Option<Pixmap>>,
+    /// The last rasters in a row that used fewer threads.
+    unused: u32,
+}
 
 /// What making an entry charged to the budgets of the raster.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -131,9 +146,15 @@ pub(super) struct LayerKey {
     pub(super) parts: LayerParts,
 }
 
+impl LayerParts {
+    pub(super) fn slot(&self) -> Slot {
+        Slot(self.area, self.scale, self.nesting)
+    }
+}
+
 impl LayerKey {
     fn slot(&self) -> Slot {
-        Slot(self.parts.area, self.parts.scale, self.parts.nesting)
+        self.parts.slot()
     }
 
     fn matches(&self, items: &[DisplayItem], parts: &LayerParts) -> bool {
@@ -143,27 +164,59 @@ impl LayerKey {
 
 /// The place and size of a composited layer: a new layer replaces the
 /// layer of its slot.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Slot([u32; 4], u32, (usize, u32, u32));
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct Slot([u32; 4], u32, (usize, u32, u32));
 
 /// The coverage of a clip path for a whole layer.
 #[derive(Debug)]
 pub(super) struct Coverage {
-    /// One value per layer pixel.
-    pub(super) mask: Mask,
+    values: Values,
     /// True if every value is 0: the clip hides the group.
     pub(super) hidden: bool,
+}
+
+/// The values of a [`Coverage`].
+#[derive(Debug)]
+enum Values {
+    /// One value per layer pixel, in rows of the given width.
+    Whole(Vec<u8>, usize),
+    /// Those of a rounded rectangle.
+    Banded(Banded),
 }
 
 impl Coverage {
     /// The coverage of `values` (one per pixel, row by row) for a layer of
     /// `size`; `None` if the counts differ.
     pub(super) fn new(values: Vec<u8>, size: IntSize) -> Option<Coverage> {
-        let hidden = values.iter().all(|&v| v == 0);
-        Some(Coverage {
-            mask: Mask::from_vec(values, size)?,
-            hidden,
+        let (width, height) = (size.width() as usize, size.height() as usize);
+        (values.len() == width * height).then(|| Coverage {
+            hidden: values.iter().all(|&v| v == 0),
+            values: Values::Whole(values, width),
         })
+    }
+
+    /// The coverage of a rounded rectangle.
+    pub(super) fn banded(values: Banded) -> Coverage {
+        Coverage {
+            hidden: values.is_empty(),
+            values: Values::Banded(values),
+        }
+    }
+
+    /// The values of row `y` of the layer.
+    pub(super) fn row(&self, y: usize) -> Option<&[u8]> {
+        match &self.values {
+            Values::Whole(values, width) => values.get(y * width..(y + 1) * width),
+            Values::Banded(values) => values.row(y),
+        }
+    }
+
+    /// The bytes that it holds.
+    fn bytes(&self) -> usize {
+        match &self.values {
+            Values::Whole(values, _) => values.len(),
+            Values::Banded(values) => values.bytes(),
+        }
     }
 }
 
@@ -179,7 +232,7 @@ pub(super) enum Kept {
 impl Kept {
     fn bytes(&self) -> usize {
         match self {
-            Kept::Coverage(coverage) => coverage.mask.data().len(),
+            Kept::Coverage(coverage) => coverage.bytes(),
             Kept::Layer(pixmap) => pixmap.data().len(),
         }
     }
@@ -228,10 +281,11 @@ struct State {
     entries: Vec<Entry>,
     /// The composited layers whose content missed in the last rasters that
     /// drew them, with the number of misses in a row (at most
-    /// [`MAX_STREAKS`] slots).
-    streaks: Vec<(Slot, u32)>,
-    /// The fingerprints of the last coverage misses, oldest first.
-    misses: std::collections::VecDeque<u64>,
+    /// [`MAX_STREAKS`] slots), and the raster of the last one.
+    streaks: Vec<(Slot, u32, u64)>,
+    /// The fingerprints of the last coverage misses, oldest first, each with
+    /// its raster.
+    misses: VecDeque<(u64, u64)>,
     bytes: usize,
     clock: u64,
     stats: CacheStats,
@@ -272,10 +326,13 @@ pub struct RasterCache {
     /// False while the cache is switched off (the oracles draw frames
     /// without it): it finds nothing and keeps nothing.
     enabled: std::sync::atomic::AtomicBool,
-    /// The pixmap of the last raster of parts (`rasterize_region`), for the
-    /// next one of the same size: its pixels outside the parts do not
-    /// matter, so it need not be cleared.
-    scratch: Mutex<Option<Pixmap>>,
+    /// The pixmap of each thread of the last raster of parts
+    /// (`rasterize_region`), for the next one of the same size: its pixels
+    /// outside the parts do not matter, so it need not be cleared. A thread
+    /// draws about the same rows in every frame, and only these are in memory.
+    scratch: Mutex<Scratch>,
+    /// What the last rasters cost (`raster/gain.rs`).
+    costs: Mutex<Costs>,
     /// The results of filters (`raster/filter_cache.rs`), with limits of
     /// their own.
     filters: FilterCache,
@@ -296,27 +353,54 @@ impl RasterCache {
         RasterCache {
             state: Mutex::new(State::default()),
             enabled: std::sync::atomic::AtomicBool::new(true),
-            scratch: Mutex::new(None),
+            scratch: Mutex::default(),
+            costs: Mutex::default(),
             filters: FilterCache::default(),
             limit,
             max_entries,
         }
     }
 
-    /// A pixmap of `width` x `height` for a raster of parts, with any pixels:
-    /// the one that [`RasterCache::put_scratch`] returned, if it has that
-    /// size.
-    pub(super) fn take_scratch(&self, width: u32, height: u32) -> Option<Pixmap> {
+    /// The pixmap that [`RasterCache::put_scratch`] kept for the thread
+    /// `worker` (0: the calling one), if it has the size `size`, with any
+    /// pixels.
+    pub(super) fn kept_scratch(&self, worker: usize, size: (u32, u32)) -> Option<Pixmap> {
         let mut scratch = self.scratch.lock().unwrap_or_else(PoisonError::into_inner);
-        match scratch.take() {
-            Some(p) if p.width() == width && p.height() == height => Some(p),
-            _ => Pixmap::new(width, height),
-        }
+        let kept = scratch.pixmaps.get_mut(worker)?.take();
+        kept.filter(|p| (p.width(), p.height()) == size)
     }
 
     /// Keeps the pixmap of a raster of parts for the next one.
-    pub(super) fn put_scratch(&self, pixmap: Pixmap) {
-        *self.scratch.lock().unwrap_or_else(PoisonError::into_inner) = Some(pixmap);
+    pub(super) fn put_scratch(&self, worker: usize, pixmap: Pixmap) {
+        let mut scratch = self.scratch.lock().unwrap_or_else(PoisonError::into_inner);
+        let kept = &mut scratch.pixmaps;
+        if kept.len() <= worker {
+            kept.resize_with(worker + 1, || None);
+        }
+        if let Some(slot) = kept.get_mut(worker) {
+            *slot = Some(pixmap);
+        }
+    }
+
+    /// Drops the pixmaps of threads that did not draw for a while, not at
+    /// once: full rasters and those of a few strips can take turns. The
+    /// raster that ended used `threads` threads.
+    pub(super) fn drop_unused_scratch(&self, threads: usize) {
+        let mut kept = self.scratch.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.pixmaps.len() <= threads {
+            kept.unused = 0;
+        } else {
+            kept.unused += 1;
+            if kept.unused >= UNUSED_RASTERS {
+                kept.pixmaps.truncate(threads);
+                kept.unused = 0;
+            }
+        }
+    }
+
+    /// What the last rasters cost.
+    pub(super) fn costs(&self) -> MutexGuard<'_, Costs> {
+        self.costs.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Switches the cache on or off: while it is off, it finds nothing and
@@ -339,7 +423,7 @@ impl RasterCache {
 
     /// Drops every entry (a new viewport or scale: no entry can match).
     pub fn clear(&self) {
-        *self.scratch.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.scratch.lock().unwrap_or_else(PoisonError::into_inner) = Scratch::default();
         self.filters.clear();
         let mut state = self.lock();
         state.entries.clear();
@@ -367,8 +451,13 @@ impl RasterCache {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The coverage kept for `key`, with its charges.
-    pub(super) fn coverage(&self, key: &CoverageKey) -> Option<(Arc<Coverage>, Charges)> {
+    /// The coverage kept for `key`, with its charges. The bands of `raster`
+    /// (a raster on several threads; 0: one thread) miss a key once.
+    pub(super) fn coverage(
+        &self,
+        key: &CoverageKey,
+        raster: u64,
+    ) -> Option<(Arc<Coverage>, Charges)> {
         let found = self
             .find(|k| matches!(k, Key::Coverage(c) if c.matches(key)))
             .and_then(|(kept, charges)| match kept {
@@ -376,22 +465,27 @@ impl RasterCache {
                 Kept::Layer(_) => None,
             });
         if found.is_none() && self.is_enabled() {
+            let miss = (key.fingerprint(), raster);
             let mut state = self.lock();
-            if state.misses.len() == RECENT_MISSES {
-                state.misses.pop_front();
+            if raster == 0 || !state.misses.contains(&miss) {
+                if state.misses.len() == RECENT_MISSES {
+                    state.misses.pop_front();
+                }
+                state.misses.push_back(miss);
             }
-            state.misses.push_back(key.fingerprint());
         }
         found
     }
 
     /// The layer content kept for the content `items` and `parts`, with its
     /// charges. Also counts the misses in a row of the layer's slot
-    /// ([`RasterCache::layer_misses`]).
+    /// ([`RasterCache::layer_misses`]); the bands of `raster` (a raster on
+    /// several threads; 0: one thread) miss once.
     pub(super) fn layer(
         &self,
         items: &[DisplayItem],
         parts: &LayerParts,
+        raster: u64,
     ) -> Option<(Arc<Pixmap>, Charges)> {
         let found = self
             .find(|k| matches!(k, Key::Layer(l) if l.matches(items, parts)))
@@ -402,24 +496,32 @@ impl RasterCache {
         if !self.is_enabled() {
             return None;
         }
-        let slot = Slot(parts.area, parts.scale, parts.nesting);
+        let slot = parts.slot();
         let mut state = self.lock();
-        let at = state.streaks.iter().position(|(s, _)| *s == slot);
+        let at = state.streaks.iter().position(|(s, _, _)| *s == slot);
+        let counted = raster != 0
+            && at
+                .and_then(|at| state.streaks.get(at))
+                .is_some_and(|(_, _, last)| *last == raster);
+        if counted {
+            return found;
+        }
         match (found.is_some(), at) {
             (true, Some(at)) => {
                 state.streaks.swap_remove(at);
             }
             (true, None) => {}
             (false, Some(at)) => {
-                if let Some((_, count)) = state.streaks.get_mut(at) {
+                if let Some((_, count, last)) = state.streaks.get_mut(at) {
                     *count = count.saturating_add(1);
+                    *last = raster;
                 }
             }
             (false, None) => {
                 if state.streaks.len() == MAX_STREAKS {
                     state.streaks.remove(0);
                 }
-                state.streaks.push((slot, 1));
+                state.streaks.push((slot, 1, raster));
             }
         }
         found
@@ -428,12 +530,12 @@ impl RasterCache {
     /// The misses in a row of the layer of `parts`' slot (the last lookup
     /// included): content that changes in every raster.
     pub(super) fn layer_misses(&self, parts: &LayerParts) -> u32 {
-        let slot = Slot(parts.area, parts.scale, parts.nesting);
+        let slot = parts.slot();
         self.lock()
             .streaks
             .iter()
-            .find(|(s, _)| *s == slot)
-            .map_or(0, |(_, count)| *count)
+            .find(|(s, _, _)| *s == slot)
+            .map_or(0, |(_, count, _)| *count)
     }
 
     /// Keeps the coverage of `key` if it missed before (its last miss is
@@ -449,9 +551,11 @@ impl RasterCache {
             .lock()
             .misses
             .iter()
-            .filter(|&&m| m == fingerprint)
+            .filter(|(m, _)| *m == fingerprint)
             .count();
-        if seen >= 2 {
+        // Another band can have kept it in the meantime.
+        let kept = |k: &Key| matches!(k, Key::Coverage(c) if c.matches(&key));
+        if seen >= 2 && !self.lock().entries.iter().any(|e| kept(&e.key)) {
             self.keep(Key::Coverage(key), Kept::Coverage(coverage), charges);
         }
     }
@@ -541,7 +645,7 @@ pub(super) struct Mark {
     /// entry is made, so that a skip inside it shows even when an earlier
     /// item set the same flag.
     skipped: Skipped,
-    vectors: (f64, u64, u32),
+    vectors: ((f64, u64, u32), u32),
 }
 
 impl Rasterizer<'_> {
@@ -557,19 +661,17 @@ impl Rasterizer<'_> {
             frame_items: b.frame_items,
             path_log: b.path_log.replace(Vec::new()),
             skipped: std::mem::take(&mut b.skipped),
-            vectors: (
-                self.vectors.left().0,
-                self.vectors.left().1,
-                self.vectors.inexact(),
-            ),
+            vectors: (self.vectors.left(), self.vectors.inexact()),
         };
         b.layer_high = b.layer_pixels;
         mark
     }
 
     /// Ends the record that `mark` started: the charges since then, or
-    /// `None` if a budget left something out or an SVG image was rendered
-    /// or an image level reduced (the entry is then not kept).
+    /// `None` if a budget left something out, an SVG image was rendered or an
+    /// image level reduced, or if the raster starts again on one thread: the
+    /// band then drew nothing more, maybe in the middle of the entry (the
+    /// entry is then not kept).
     pub(super) fn end_charges(&mut self, mark: Mark) -> Option<Charges> {
         let b = &mut self.budget;
         let log = b.path_log.take().unwrap_or_default();
@@ -586,13 +688,10 @@ impl Rasterizer<'_> {
             outer.extend(log);
             outer
         });
-        let vectors = (
-            self.vectors.left().0,
-            self.vectors.left().1,
-            self.vectors.inexact(),
-        );
+        let vectors = (self.vectors.left(), self.vectors.inexact());
         let inside = std::mem::take(&mut self.budget.skipped);
-        let complete = !inside.any() && vectors == mark.vectors;
+        let cancelled = self.budget.shared.as_ref().is_some_and(|s| s.cancelled());
+        let complete = !cancelled && !inside.any() && vectors == mark.vectors;
         self.budget.skipped = mark.skipped;
         self.budget.skipped.merge(inside);
         complete.then_some(charges)
@@ -674,7 +773,7 @@ mod tests {
 
     /// Keeps the coverage of `key` (after the miss that it needs first).
     fn keep(cache: &RasterCache, key: &CoverageKey, kept: Arc<Coverage>, charges: Charges) {
-        assert!(cache.coverage(key).is_none());
+        assert!(cache.coverage(key, 0).is_none());
         cache.keep_coverage(key.clone(), kept, charges);
     }
 
@@ -693,11 +792,8 @@ mod tests {
         assert_eq!(cache.stats().entries, 1);
         // Another `Arc` with an equal clip path hits.
         let equal = CoverageKey::new(&clip(), &Matrix::translate(1.0, 2.0), (4, 3));
-        let (kept, got) = cache.coverage(&equal).expect("a hit");
-        assert_eq!(
-            (kept.mask.data().len(), kept.hidden, got),
-            (12, false, charges)
-        );
+        let (kept, got) = cache.coverage(&equal, 0).expect("a hit");
+        assert_eq!((kept.bytes(), kept.hidden, got), (12, false, charges));
         // Each part of the key misses.
         let moved = CoverageKey::new(&clip(), &Matrix::translate(1.5, 2.0), (4, 3));
         let larger = CoverageKey::new(&clip(), &Matrix::translate(1.0, 2.0), (4, 4));
@@ -709,7 +805,7 @@ mod tests {
         });
         let other = CoverageKey::new(&other, &Matrix::translate(1.0, 2.0), (4, 3));
         for key in [moved, larger, other] {
-            assert!(cache.coverage(&key).is_none(), "{key:?}");
+            assert!(cache.coverage(&key, 0).is_none(), "{key:?}");
         }
         let stats = cache.stats();
         assert_eq!((stats.hits, stats.misses, stats.entries), (1, 5, 1));
@@ -735,12 +831,12 @@ mod tests {
             }
         }
         // Use the first: the second is now the oldest.
-        assert!(cache.coverage(&key(0.0)).is_some());
+        assert!(cache.coverage(&key(0.0), 0).is_some());
         for _ in 0..2 {
             keep(&cache, &key(3.0), values(25, 0), Charges::default());
         }
-        assert!(cache.coverage(&key(1.0)).is_none());
-        assert!(cache.coverage(&key(0.0)).is_some());
+        assert!(cache.coverage(&key(1.0), 0).is_none());
+        assert!(cache.coverage(&key(0.0), 0).is_some());
         // 40 bytes: more than the limit allows with three entries left.
         for _ in 0..2 {
             keep(&cache, &key(4.0), values(40, 0), Charges::default());
@@ -751,9 +847,9 @@ mod tests {
         for _ in 0..2 {
             keep(&cache, &key(5.0), values(51, 0), Charges::default());
         }
-        assert!(cache.coverage(&key(5.0)).is_none());
+        assert!(cache.coverage(&key(5.0), 0).is_none());
         cache.clear();
         assert_eq!(cache.stats().bytes, 0);
-        assert!(cache.coverage(&key(0.0)).is_none());
+        assert!(cache.coverage(&key(0.0), 0).is_none());
     }
 }

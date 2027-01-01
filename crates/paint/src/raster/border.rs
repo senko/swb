@@ -7,6 +7,8 @@ use swb_style::{BorderStyle, Rgba};
 use tiny_skia::{IntRect, Path, PathBuilder, Stroke, StrokeDash};
 
 use super::coverage::multiply;
+use super::geometry::whole;
+use super::solid::general_only;
 use super::{
     FillRule, Mask, Paint, Pixmap, Radii, Rasterizer, Transform, push_rounded_rect, scale_radii,
     shade, snap, snap_out, solid_paint,
@@ -343,6 +345,9 @@ impl Rasterizer<'_> {
         };
         let paint = solid_paint(color, true);
         for &(from, to) in bands {
+            if self.fill_ring(&geometry.edge(from), &geometry.edge(to), color) {
+                continue;
+            }
             let Some(path) = geometry.ring(from, to) else {
                 continue;
             };
@@ -452,23 +457,50 @@ impl Rasterizer<'_> {
         else {
             return;
         };
+        let [top, bottom, left, right] = geometry.bands();
+        // The sides between the corners need no layer: a raster of the
+        // rows there does not fill the whole outline. (The fill of a
+        // translucent color rounds in another way than the layer does.)
+        let apart = whole(outer).is_some()
+            && whole(inner).is_some()
+            && left.right() <= inner.right()
+            && right.x >= inner.x;
+        let mut straight = Vec::new();
+        let mut in_layer = vec![top, bottom];
+        for (strip, side) in [(left, 3), (right, 1)] {
+            match colors[side].filter(|c| occupied[side] && c.a == 255) {
+                Some(color) if apart && !general_only() => {
+                    let (from, to) = if side == 3 {
+                        (outer.x, inner.x)
+                    } else {
+                        (inner.right(), outer.right())
+                    };
+                    straight.push((Rect::new(from, strip.y, to - from, strip.height), color));
+                }
+                _ => in_layer.push(strip),
+            }
+        }
+        // The ring has no pixels in the middle of the box: only the bands
+        // along the sides are multiplied and drawn.
+        let bands: Vec<Rect> = in_layer
+            .into_iter()
+            .filter_map(|b| b.intersection(&area))
+            .flat_map(|b| self.pieces(b))
+            .collect();
+        for (strip, color) in straight {
+            if strip.width > 0.0 && strip.height > 0.0 {
+                self.fill_pixels(strip, color);
+            }
+        }
+        if bands.is_empty() {
+            return;
+        }
         let (Some(mut layer), Some(mut ring_mask)) = (
             Pixmap::new(area.width as u32, area.height as u32),
             Mask::new(area.width as u32, area.height as u32),
         ) else {
             return;
         };
-        // The ring has no pixels in the middle of the box: only the bands
-        // along the sides are multiplied and drawn.
-        let bands: Vec<Rect> = geometry
-            .bands()
-            .into_iter()
-            .filter_map(|b| b.intersection(&area))
-            .flat_map(|b| self.pieces(b))
-            .collect();
-        if bands.is_empty() {
-            return;
-        }
         let to_layer = Transform::from_translate(-area.x, -area.y);
         for (path, paint) in &sides {
             layer.fill_path(path, paint, FillRule::Winding, to_layer, None);
@@ -482,8 +514,10 @@ impl Rasterizer<'_> {
                 IntRect::from_xywh(x, y, b.width as u32, b.height as u32)
             })
             .collect();
-        multiply(&mut layer, ring_mask.data(), &parts);
-        self.blend_layer(&layer, origin, &bands);
+        let columns = ring_mask.width() as usize;
+        let values = |row: usize| ring_mask.data().get(row * columns..(row + 1) * columns);
+        multiply(&mut layer, values, &parts);
+        self.blend_layer(&layer, origin, 1.0, &bands);
     }
 
     /// A dashed or dotted side: a stroke along the middle of the side.

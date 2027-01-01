@@ -24,9 +24,8 @@
 use swb_dom::NodeId;
 use swb_layout::{Point, Rect};
 use swb_style::{MixBlendMode, Rgba};
-use swb_text::FontContext;
 
-use super::{ImageSource, LayerKind, NewLayer, Rasterizer, snap};
+use super::{Glyphs, ImageSource, LayerKind, NewLayer, Rasterizer, snap};
 use crate::display_list::{DisplayItem, DisplayList};
 
 /// What the rasterizer needs of a frame's document.
@@ -99,7 +98,7 @@ impl Rasterizer<'_> {
         &mut self,
         node: NodeId,
         rect: Rect,
-        fonts: &mut FontContext,
+        fonts: &mut dyn Glyphs,
         images: &dyn ImageSource,
     ) {
         if self.frames.frames >= MAX_FRAME_DEPTH {
@@ -177,7 +176,7 @@ impl Rasterizer<'_> {
         }
         self.frames.frames -= 1;
         self.clips.truncate(open_clips);
-        self.mask = None;
+        self.drop_mask();
         self.translation = outer.translation;
         self.visible = outer.visible;
         self.viewport_scroll = outer.viewport_scroll;

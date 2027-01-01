@@ -20,8 +20,18 @@ use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
 use super::cache::RasterCache;
 use super::region::Region;
-use super::{Layer, LayerKind, Rasterizer, snap_out};
+use super::{Layer, LayerKind, LayerSurface, Rasterizer, snap_out};
 use crate::filter::{self, Margins, Op};
+
+/// The largest filter layer (the shadow of a card) that a raster of parts
+/// draws whole, if the part is not much smaller ([`WHOLE_TO_PART`]): the
+/// result is then that of a full raster, which the cache keeps from frame to
+/// frame, and not one for each strip of a scroll or band of a thread.
+const WHOLE_PIXELS: f32 = 256.0 * 1024.0;
+
+/// A filter layer is drawn whole if its area is at most this many times that
+/// of the part.
+const WHOLE_TO_PART: f32 = 4.0;
 
 /// What a filter group needs when it ends.
 pub(super) struct FilterLayer {
@@ -53,7 +63,7 @@ impl Rasterizer<'_> {
         fixed: Option<Rect>,
         escapes_clips: bool,
     ) {
-        self.mask = None;
+        self.drop_mask();
         let ops = filter::device_ops(list, current_color, self.params.scale);
         if ops.is_empty() {
             self.layers.push(passthrough());
@@ -91,13 +101,14 @@ impl Rasterizer<'_> {
             .intersection(&working)
             .unwrap_or(shown);
         match self.filter_layer(&ops, area) {
-            Some((pixmap, scratch)) => {
+            Some((pixels, scratch)) => {
                 // In a raster of parts, the content is drawn where the
                 // steps read it for the part.
                 let content = self
                     .region
                     .as_ref()
-                    .map(|r| r.grown(filter::backward_reach(&ops), area));
+                    .map(|r| r.grown(filter::backward_reach(&ops), area))
+                    .filter(|content| !is_drawn_whole(content.as_ref(), area));
                 let content_area = match &content {
                     None => area,
                     Some(Some(region)) => region.bounds(),
@@ -120,7 +131,7 @@ impl Rasterizer<'_> {
                     Some(None) => Region::new(vec![Rect::new(area.x, area.y, 1.0, 1.0)]),
                 };
                 self.layers.push(Layer::new(
-                    Some(pixmap),
+                    Some(pixels),
                     false,
                     (area.x as i32, area.y as i32),
                     1.0,
@@ -134,7 +145,7 @@ impl Rasterizer<'_> {
     /// The layer of a group in `area` (target device px) and whether the
     /// budget holds a scratch buffer for it, if the steps fit into the
     /// budgets.
-    pub(super) fn filter_layer(&mut self, ops: &[Op], area: Rect) -> Option<(Pixmap, bool)> {
+    pub(super) fn filter_layer(&mut self, ops: &[Op], area: Rect) -> Option<(LayerSurface, bool)> {
         let pixels = (area.width as u64).saturating_mul(area.height as u64);
         let work = filter::work(ops, pixels);
         let needs_scratch = ops.iter().any(|op| !matches!(op, Op::Colors(_)));
@@ -154,10 +165,10 @@ impl Rasterizer<'_> {
             }
             return None;
         }
-        let pixmap = self.layer_pixmap(area.width as u32, area.height as u32)?;
+        let surface = self.layer_surface(area.width as u32, area.height as u32)?;
         self.add_layer_pixels(reserve);
         self.budget.filter_pixels += work;
-        Some((pixmap, needs_scratch))
+        Some((surface, needs_scratch))
     }
 
     /// `area` (target device px) as the area that culls items: in the
@@ -191,35 +202,53 @@ impl Rasterizer<'_> {
             scratch,
         } = filter;
         self.visible = visible;
-        self.region = region;
-        let Some(mut pixmap) = layer.pixmap.take() else {
+        // In a raster of parts, what the steps read for the parts.
+        let content = std::mem::replace(&mut self.region, region);
+        let Some(surface) = layer.pixels.take() else {
             self.clips = clips;
             return;
         };
-        let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
-        apply_cached(&mut pixmap, scratch, &ops, cache);
-        let pixels = (width as u64) * (height as u64);
-        self.release(&pixmap);
-        if scratch {
-            self.budget.layer_pixels = self.budget.layer_pixels.saturating_sub(pixels);
+        let pixels = surface.count();
+        // The steps keep transparent pixels transparent: a layer that nothing
+        // drew into draws nothing.
+        let Some((mut pixmap, drawn)) = surface.into_drawn(layer.origin) else {
+            self.release_pixels(if scratch { 2 * pixels } else { pixels });
+            self.clips = clips;
+            self.drop_mask();
+            return;
+        };
+        // The steps read and write only whole rows around these.
+        let mut needed = grow(drawn, filter::peak_extent(&ops));
+        if let Some(content) = &content {
+            needed = needed.intersection(&content.bounds()).unwrap_or_default();
         }
+        let row = |y: f32| (y - layer.origin.1 as f32).clamp(0.0, pixmap.height() as f32) as u32;
+        let rows = row(needed.y)..row(needed.bottom());
+        apply_cached(&mut pixmap, rows, scratch, &ops, cache);
+        self.release_pixels(if scratch { 2 * pixels } else { pixels });
+        // The part that the results of the steps can reach.
+        let shown = grow(drawn, filter::forward_growth(&ops));
         if escapes_clips {
             // Only the viewport of an enclosing frame clips the result.
             self.clips.clear();
             self.clips.extend(self.viewport_clip);
-            self.mask = None;
-            self.composite_filtered(&pixmap, layer.origin);
+            self.drop_mask();
+            self.composite_filtered(&pixmap, layer.origin, shown);
             self.clips = clips;
         } else {
             self.clips = clips;
-            self.composite_filtered(&pixmap, layer.origin);
+            self.composite_filtered(&pixmap, layer.origin, shown);
         }
-        self.mask = None;
+        self.drop_mask();
+        // The steps changed these rows at most.
+        let (x, width) = (layer.origin.0 as f32, pixmap.width() as f32);
+        let changed = drawn.union(&Rect::new(x, needed.y.floor(), width, needed.height + 1.0));
+        self.budget.spare.keep_layer(pixmap, layer.origin, changed);
     }
 
-    /// Draws the layer `pixmap` at `origin` (target device px) into the
-    /// surface, inside the open clip.
-    fn composite_filtered(&mut self, pixmap: &Pixmap, origin: (i32, i32)) {
+    /// Draws the layer `pixmap` at `origin` (target device px), which is
+    /// transparent outside `shown`, into the surface, inside the open clip.
+    fn composite_filtered(&mut self, pixmap: &Pixmap, origin: (i32, i32), shown: Rect) {
         let Some(parent) = self.surface_rect() else {
             return;
         };
@@ -234,8 +263,8 @@ impl Rasterizer<'_> {
         let clip = self.clips.last().copied();
         if clip.is_none_or(|clip| whole_pixels(clip, parent)) {
             let area = clip.map_or(Some(device), |clip| clip.intersection(&device));
-            if let Some(area) = area {
-                self.blend_layer(pixmap, origin, &[area]);
+            if let Some(area) = area.and_then(|a| a.intersection(&shown)) {
+                self.blend_layer(pixmap, origin, 1.0, &[area]);
             }
             return;
         }
@@ -254,6 +283,15 @@ impl Rasterizer<'_> {
     }
 }
 
+/// True if the group of a filter layer in `area` is drawn whole in a raster
+/// of parts that needs the content in `part`.
+fn is_drawn_whole(part: Option<&Region>, area: Rect) -> bool {
+    let size = |r: Rect| r.width * r.height;
+    part.is_some_and(|part| {
+        size(area) <= WHOLE_PIXELS && size(area) <= WHOLE_TO_PART * size(part.bounds())
+    })
+}
+
 /// True if the clip rectangle `clip` is on whole pixels of the surface
 /// rectangle `parent`.
 fn whole_pixels(clip: Rect, parent: Rect) -> bool {
@@ -268,30 +306,40 @@ fn whole_pixels(clip: Rect, parent: Rect) -> bool {
     .all(whole)
 }
 
-/// Applies the steps `ops` to the pixels of `pixmap`: with the result that
+/// Applies the steps `ops` to the pixels of the `rows` of `pixmap`: with the result that
 /// the cache kept for these pixels and steps if it has one (see
 /// `filter_cache.rs`), else by `filter::apply`, which the cache may keep.
 /// `scratch` is true if the budget holds the buffer that the steps need.
-fn apply_cached(pixmap: &mut Pixmap, scratch: bool, ops: &[Op], cache: Option<&RasterCache>) {
-    let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
+fn apply_cached(
+    pixmap: &mut Pixmap,
+    rows: std::ops::Range<u32>,
+    scratch: bool,
+    ops: &[Op],
+    cache: Option<&RasterCache>,
+) {
+    let (width, height) = (pixmap.width() as usize, rows.len());
+    let first = rows.start as usize * width * 4;
+    let Some(data) = pixmap.data_mut().get_mut(first..first + width * height * 4) else {
+        return;
+    };
     let filters = cache.map(RasterCache::filters);
     // Only the steps that need the buffer (blurs, shadows) are worth a
     // lookup: a color pass costs about as much.
     let key = filters
         .filter(|_| scratch)
-        .and_then(|f| f.key(ops, pixmap.data(), width, height));
+        .and_then(|f| f.key(ops, data, width, height));
     if let (Some(f), Some(key)) = (filters, &key)
         && let Some(output) = f.find(key)
-        && output.len() == pixmap.data().len()
+        && output.len() == data.len()
     {
-        pixmap.data_mut().copy_from_slice(&output);
+        data.copy_from_slice(&output);
         return;
     }
     let mut buffer = vec![0_u8; if scratch { width * height * 4 } else { 0 }];
-    filter::apply(pixmap.data_mut(), &mut buffer, width, height, ops);
+    filter::apply(data, &mut buffer, width, height, ops);
     drop(buffer);
     if let (Some(f), Some(key)) = (filters, key) {
-        f.keep(key, pixmap.data());
+        f.keep(key, data);
     }
 }
 

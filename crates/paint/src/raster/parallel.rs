@@ -40,19 +40,50 @@ thread_local! {
     pub(super) static TEST_BANDS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+thread_local! {
+    /// True while this thread draws a band of a raster (`bands.rs`): the
+    /// other threads are busy with the other bands.
+    static WORKER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// True if this thread draws a band of a raster.
+pub(super) fn is_worker() -> bool {
+    WORKER.with(std::cell::Cell::get)
+}
+
+/// Runs `work`, the bands of a raster that this thread draws: the work in it
+/// starts no threads.
+pub(super) fn as_worker(work: impl FnOnce()) {
+    /// Sets the state back, also after a panic.
+    struct Before(bool);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            WORKER.with(|w| w.set(self.0));
+        }
+    }
+    let _before = Before(WORKER.with(|w| w.replace(true)));
+    work();
+}
+
+/// The threads that a raster may use: the cores that the process may run
+/// on, at most [`MAX_THREADS`].
+pub(super) fn cores() -> usize {
+    static CORES: OnceLock<usize> = OnceLock::new();
+    let cores =
+        *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, NonZeroUsize::get));
+    cores.clamp(1, MAX_THREADS)
+}
+
 /// The threads to use for work on `pixels` pixels.
 fn threads(pixels: usize) -> usize {
-    static CORES: OnceLock<usize> = OnceLock::new();
     #[cfg(test)]
     if let Some(count) = TEST_THREADS.with(std::cell::Cell::get) {
         return count;
     }
-    if pixels < MIN_PIXELS {
+    if pixels < MIN_PIXELS || is_worker() {
         return 1;
     }
-    let cores =
-        *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, NonZeroUsize::get));
-    cores.clamp(1, MAX_THREADS)
+    cores()
 }
 
 /// Runs `work` for each of `parts`, on several threads for `pixels` pixels of

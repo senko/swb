@@ -98,28 +98,26 @@ impl Rasterizer<'_> {
         let Some(part) = part.intersection(&visible) else {
             return;
         };
-        let Some((mut rows, first)) = self.surface_rows(top, top + SHADER_BAND) else {
-            return;
-        };
-        let origin = Point::new(surface.x, first);
-        let local = |p: Point| Point::new(p.x - origin.x, p.y - origin.y);
-        let shader = gradient_shader(
-            gradient,
-            current,
-            line_len,
-            (local(start), local(end)),
-            Transform::identity(),
-        );
-        let (Some(shader), Some(r)) = (shader, skia_rect(part.translate(local(Point::default()))))
-        else {
-            return;
-        };
-        let paint = Paint {
-            shader,
-            anti_alias: false,
-            ..Paint::default()
-        };
-        rows.fill_rect(r, &paint, Transform::identity(), None);
+        self.paint_rows((top, top + SHADER_BAND), part, |rows, first| {
+            let origin = Point::new(surface.x, first);
+            let local = |p: Point| Point::new(p.x - origin.x, p.y - origin.y);
+            let shader = gradient_shader(
+                gradient,
+                current,
+                line_len,
+                (local(start), local(end)),
+                Transform::identity(),
+            );
+            let rect = skia_rect(part.translate(local(Point::default())));
+            if let (Some(shader), Some(rect)) = (shader, rect) {
+                let paint = Paint {
+                    shader,
+                    anti_alias: false,
+                    ..Paint::default()
+                };
+                rows.fill_rect(rect, &paint, Transform::identity(), None);
+            }
+        });
     }
 
     /// Fills the part of `rect` inside `clip` with tiles of a gradient. A

@@ -30,12 +30,15 @@
 //!     binade of `f32` (between two powers of two) at both offsets
 //!     (measured as a black box, ADR 0075). Elsewhere the rounding of a sum
 //!     can differ: the curves are damage;
-//!   - images scale by a power of two (1, 2, 4, ...) or are damage: the
-//!     sample positions of other scales round differently at each offset
-//!     (measured); so are linear gradients (tiny-skia's shader), strokes
-//!     that the rasterizer builds in device px (dashed borders, the marks of
-//!     controls), transforms that are not translations (their layer is
-//!     resampled), masks and frames;
+//!   - single images are sampled from their own origin and move
+//!     (`raster/image_fast.rs`). Tiled ones, those in a blend group and
+//!     those that are drawn by nearest-pixel sampling at another scale than
+//!     1 go through tiny-skia's pattern: they scale by a power of two (1, 2,
+//!     4, ...) or are damage, because the sample positions of other scales
+//!     round differently at each offset (measured). So are linear gradients
+//!     (tiny-skia's shader), strokes that the rasterizer builds in device px
+//!     (dashed borders, the marks of controls), transforms that are not
+//!     translations (their layer is resampled), masks and frames;
 //!   - a border image is damage: the scales of its parts and the starts of their copies are
 //!     fractions of a pixel;
 //!   - radial and conic gradients compute each pixel from the distance to
@@ -55,9 +58,11 @@ use crate::display_list::{DisplayItem, DisplayList, ImageRef};
 use crate::filter;
 use crate::image::ImageKind;
 use crate::raster::{
-    ImageSource, PixelRect, RasterParams, SHADER_BAND, draws_rings, gradient_line, is_tiled,
-    round_half_up, snap, snap_by_size, snap_out, subpixel_position, vector_render_size,
+    ImageSource, PixelRect, RasterParams, SHADER_BAND, draws_rings, gradient_line,
+    is_placed_freely, is_tiled, round_half_up, snap, snap_by_size, snap_out, subpixel_position,
+    vector_render_size,
 };
+use crate::reduce::level_size;
 
 /// The most rectangles of damage after a scroll: they are cut into disjoint
 /// pieces (a sidebar and the exposed strip below it), not merged into their
@@ -538,7 +543,7 @@ impl Scrolled<'_> {
         };
         self.snaps_alike(state, kept, area)
             && alike
-            && self.samples_alike(image, new, drawn, pixelated)
+            && self.samples_alike(image, (new, drawn), pixelated, tiled || state.blended)
     }
 
     /// True if a radial or conic gradient in `area` with tiles of `tile`
@@ -555,31 +560,45 @@ impl Scrolled<'_> {
     }
 
     /// True if an image that fills `tile` (device px, as the rasterizer
-    /// places it in the new frame) is sampled at the same source positions
-    /// before and after the scroll: it is drawn at a scale of a power of
-    /// two (1, 2, 4, ...; `Rasterizer::image`). A reduced level of a large
-    /// reduction and the nudge of nearest-pixel scaling are not.
+    /// places it in the new frame, from `device_tile`) is sampled at the same
+    /// source positions before and after the scroll: a fast path draws it
+    /// (`is_placed_freely`), or tiny-skia's `pattern` draws it at a scale of a
+    /// power of two (1, 2, 4, ...; `Rasterizer::image`). The nudge of
+    /// nearest-pixel scaling is none.
     fn samples_alike(
         &self,
         image: &ImageRef,
-        device_tile: Rect,
-        tile: Rect,
+        (device_tile, tile): (Rect, Rect),
         pixelated: bool,
+        pattern: bool,
     ) -> bool {
         let Some(decoded) = self.images.image(image) else {
             // Nothing is drawn.
             return true;
         };
+        let scale = |size: (u32, u32)| (tile.width / size.0 as f32, tile.height / size.1 as f32);
         let size = match decoded.kind() {
-            ImageKind::Raster(pixmap) => (pixmap.width(), pixmap.height()),
+            // A large reduction is drawn from a reduced level.
+            ImageKind::Raster(pixmap) => {
+                let size = (pixmap.width(), pixmap.height());
+                if pixelated {
+                    size
+                } else {
+                    level_size(size, scale(size))
+                }
+            }
             ImageKind::Vector(_) => match vector_render_size(device_tile) {
                 Some(size) => (size.width(), size.height()),
                 None => return true,
             },
         };
-        let scales = [tile.width / size.0 as f32, tile.height / size.1 as f32];
+        let (sx, sy) = scale(size);
         let power_of_two = |v: f32| (1.0..1e6).contains(&v) && v.log2().fract() == 0.0;
-        scales.iter().all(|v| power_of_two(*v)) && (!pixelated || scales == [1.0, 1.0])
+        if pattern {
+            power_of_two(sx) && power_of_two(sy) && (!pixelated || (sx, sy) == (1.0, 1.0))
+        } else {
+            is_placed_freely(pixelated, (sx, sy))
+        }
     }
 }
 

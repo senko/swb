@@ -16,9 +16,12 @@ use swb_style::{
 };
 use swb_text::{FamilyName, FontContext, FontQuery, GenericFamily, ShapeOptions};
 
-use super::super::random_pairs::{NoImages, PAGE, Rng, finished, full, generate, group, mutate};
+use super::super::random_pairs::{
+    PAGE, PICTURES, Pictures, Rng, finished, full, generate, group, mutate,
+};
 use super::super::{backdrop_boxes, media_keys};
 use super::*;
+use crate::display_list::path_clip_item;
 use crate::raster::rasterize_region;
 
 fn at(scroll: Point, scale: f32) -> RasterParams {
@@ -242,6 +245,66 @@ fn path_item(r: &mut Rng) -> DisplayItem {
     }
 }
 
+/// A rounded `overflow` clip, as the builder makes it.
+fn rounded(rect: Rect, radius: f32) -> Option<DisplayItem> {
+    let path = swb_layout::rounded_path(rect, &[(radius, radius); 4])?;
+    let (rule, origin) = (FillRule::NonZero, Matrix::IDENTITY);
+    Some(path_clip_item(path, rule, origin, rect, false))
+}
+
+/// A random image as pages have them: at its size, scaled to a width or to
+/// a box, cropped (`object-fit: cover`), tiled, pixelated; for some in a clip
+/// with rounded corners.
+fn image_items(r: &mut Rng) -> Vec<DisplayItem> {
+    let index = r.below(PICTURES.len());
+    let (width, height) = (PICTURES[index].0 as f32, PICTURES[index].1 as f32);
+    let whole = r.below(2) == 0;
+    let place = |v: f32| if whole { v.round() } else { v };
+    let origin = Point::new(place(r.f(-20.0, 120.0)), place(r.f(-20.0, 90.0)));
+    let k = match r.below(8) {
+        0 => 1.0,
+        1 => 0.5,
+        2 => 2.0,
+        3 => 0.25,
+        _ => r.f(0.1, 1.7),
+    };
+    let size = match r.below(4) {
+        // The width is given, the height follows.
+        0 | 1 => {
+            let w = (width * k).round().max(1.0);
+            (w, w * height / width)
+        }
+        2 => (width * k, height * k),
+        _ => (r.f(4.0, 120.0), r.f(4.0, 90.0)),
+    };
+    let rect = Rect::new(origin.x, origin.y, size.0, size.1);
+    let (mut tile, mut clip) = (rect, rect);
+    match r.below(6) {
+        // Cropped to a box.
+        0 | 1 => {
+            clip.height = (rect.height * r.f(0.4, 0.9)).max(1.0);
+            clip.y += (rect.height - clip.height) / 2.0;
+        }
+        2 if width * height > 30.0 => {
+            tile.width = (rect.width * r.f(0.3, 0.9)).max(2.0);
+            tile.height = (rect.height * r.f(0.3, 0.9)).max(2.0);
+        }
+        _ => {}
+    }
+    let image = DisplayItem::Image {
+        image: ImageRef::Url(index.to_string().into()),
+        rect,
+        tile,
+        clip,
+        pixelated: r.below(8) == 0,
+    };
+    let radius = r.f(1.0, 12.0).min(clip.width / 2.0).min(clip.height / 2.0);
+    match rounded(clip, radius).filter(|_| r.below(4) == 0) {
+        Some(start) => vec![start, image, DisplayItem::PopSvgClip],
+        None => vec![image],
+    }
+}
+
 /// For a failure: the groups of `list` and the items whose bounds (at the
 /// offset `to` and `scale`, without the groups' transforms) are near the
 /// device pixel `at`, one per line.
@@ -298,7 +361,7 @@ fn scrolled(
     let (from, to) = (at(from, scale), at(to, scale));
     let shift = Shift::between(from, to)?;
     let mut kept = full(old, fonts, size, from);
-    let (old_keys, new_keys) = (media_keys(old, &NoImages), media_keys(new, &NoImages));
+    let (old_keys, new_keys) = (media_keys(old, &Pictures), media_keys(new, &Pictures));
     let (old, side) = (
         Side {
             list: old,
@@ -312,10 +375,10 @@ fn scrolled(
     // The whole walk, to test the predicates also where the damage covers
     // most of the target; the walk that stops early must then give a full
     // raster.
-    let found = walk_scrolled(old, side, (from, to), (shift, size), (&NoImages, false));
+    let found = walk_scrolled(old, side, (from, to), (shift, size), (&Pictures, false));
     assert!(!found.full, "the groups nest");
     let boxes = backdrop_boxes(new, &new_keys, to);
-    let stopped = scroll_damage(old, side, (from, to), (shift, size), &NoImages);
+    let stopped = scroll_damage(old, side, (from, to), (shift, size), &Pictures);
     if stopped.full {
         let merged = merge_scroll_damage(&found.rects, &boxes, shift, size);
         assert_eq!(merged, Damage::Full, "the walk stopped early");
@@ -325,7 +388,7 @@ fn scrolled(
     let parts = scroll_parts(&found.rects, &boxes, shift, size)?;
     shift.apply(&mut kept);
     let white = Some(Rgba::WHITE);
-    rasterize_region(new, &mut kept, to, &parts, white, fonts, &NoImages);
+    rasterize_region(new, &mut kept, to, &parts, white, fonts, &Pictures);
     let want = full(new, fonts, size, to);
     let mut difference = Difference::default();
     for (i, (a, b)) in kept.data().chunks(4).zip(want.data().chunks(4)).enumerate() {
@@ -392,9 +455,21 @@ fn translated(items: &[DisplayItem], by: Point) -> Vec<DisplayItem> {
             }
             | DisplayItem::RadialGradient {
                 rect, tile, clip, ..
+            }
+            | DisplayItem::Image {
+                rect, tile, clip, ..
             } => {
                 for r in [rect, tile, clip] {
                     *r = r.translate(by);
+                }
+            }
+            DisplayItem::PushSvgClip { clip, bounds, .. } => {
+                let start = match clip.shapes.first().map(|s| s.path.segments().first()) {
+                    Some(Some(PathSegment::MoveTo(start))) => start.x,
+                    _ => bounds.x,
+                };
+                if let Some(moved) = rounded(bounds.translate(by), start - bounds.x) {
+                    item = moved;
                 }
             }
             DisplayItem::Text { origin, .. } => *origin = point(*origin),
@@ -436,6 +511,10 @@ fn random_scrolls_render_like_a_full_raster() {
             for _ in 0..rng.below(4) {
                 let at = rng.below(part.len() + 1);
                 part.insert(at, rich(&mut rng, &mut fonts));
+            }
+            for _ in 0..rng.below(3) {
+                let at = rng.below(part.len() + 1);
+                part.splice(at..at, image_items(&mut rng));
             }
             if rng.below(3) == 0 {
                 part = stuck(&mut rng, part);

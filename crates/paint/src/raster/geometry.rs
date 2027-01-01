@@ -5,7 +5,9 @@
 
 use swb_layout::Rect;
 use swb_style::{BorderStyle, Rgba};
-use tiny_skia::{FillRule, IntSize, Mask, Paint, Path, PathBuilder, PixmapMut, Shader, Transform};
+#[cfg(test)]
+use tiny_skia::{FillRule, Mask, Transform};
+use tiny_skia::{IntSize, Paint, Path, PathBuilder, PixmapMut, Shader};
 
 use crate::display_list::Radii;
 use crate::image::MAX_DIMENSION;
@@ -51,7 +53,25 @@ pub(crate) fn render_size(device: Rect, max_pixels: u32) -> Option<IntSize> {
     IntSize::from_wh(width as u32, height as u32)
 }
 
+/// The largest coordinate (device px) of a fast draw: whole numbers up to
+/// it are exact in `f32` and in `i32`.
+const MAX_COORDINATE: f32 = 16_777_216.0;
+
+/// The edges of `r` (`x0, y0, x1, y1`) if they are whole numbers of at most
+/// [`MAX_COORDINATE`].
+pub(super) fn whole(r: Rect) -> Option<(i32, i32, i32, i32)> {
+    let edges = [r.x, r.y, r.right(), r.bottom()];
+    edges
+        .iter()
+        .all(|v| v.fract() == 0.0 && v.abs() <= MAX_COORDINATE)
+        .then(|| {
+            let [x0, y0, x1, y1] = edges.map(|v| v as i32);
+            (x0, y0, x1, y1)
+        })
+}
+
 /// A mask that covers `clip` (target device px) on a surface at `surface`.
+#[cfg(test)]
 pub(super) fn clip_mask(clip: Rect, surface: Rect) -> Option<Mask> {
     let mut mask = Mask::new(surface.width as u32, surface.height as u32)?;
     if let Some(rect) = tiny_skia::Rect::from_xywh(

@@ -4,7 +4,38 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
-## 2027-01-02: M30 step 3b: cheaper calls of built-in and browser functions
+## 2027-01-02: M30 step 8a: the raster on threads, scaled images move
+
+- A raster that takes 5 ms or more is cut into bands of rows that up to three threads draw (ADR 0082). Each
+  band is a raster of parts, so the pixels do not depend on the number of threads; all oracles run with
+  2, 3 and 6 threads against one.
+- Single images take their samples from their own origin and move with a scroll at every scale (ADR 0075
+  section 9). A sample changes by at most one level, which a clip or a filter over it can make two. Filled
+  boxes, borders, rounded clips and faded layers need less work for each pixel, with the same bytes.
+- A wheel step (layout, paint and raster; two slow cores): Ars Technica 19.1 to 7.9 ms, BBC 15.3 to 9.3 ms,
+  GitHub 5.2 to 3.9 ms; the raster of YouTube 36.8 to 20.9 ms.
+- The first review found three errors, now repaired: a frame in a composited group could show old content, a
+  failed attempt with threads left its images in the caches, and every band repeated turned groups,
+  masks and clip paths (up to 8 times the CPU time). Each thread also held a whole window of pixels. Now
+  measured costs decide about threads and cuts, pages without a gain go back to one thread, and a
+  band holds only its rows: the peak memory stays within 5 % of the base at scales 1 and 2.
+- The second review, of these repairs, found one more: when a raster gives up its threads, a band could
+  leave a half-drawn composited layer in the cache, which the page then showed until the layer changed.
+- Bugs fixed on the way: the bounds of fixed content with a filter, a backdrop filter in a turned group, the
+  snapping of images in pages with frames. The error of a GPU process that ends before the browser writes
+  to it names the likely cause again (the false failure of `gpu_process_flag`).
+
+## 2027-01-01: M30 step 8: a build for daily use
+
+- `just dist` and `just run-dist` build the browser with every feature and with link-time optimization of
+  the whole program (Cargo profile `dist`). Page loads are 2 to 9 % faster than with the release build, the
+  build takes 6 to 7 minutes. Tests and tools keep the release build.
+- The same measurement compares with the base of M30: the loads of YouTube, BBC, Craigslist, GitHub and Ars
+  Technica are 1.45 times faster on a slow core (1.55 with `dist`; the goal is 1.4), `vm_bench` 1.63 times
+  (1.66; the goal is 1.5). Steps 5 and 8a are not in it. One program is slower than the base: BigInt
+  arithmetic.
+
+## 2027-01-01: M30 step 3b: cheaper calls of built-in and browser functions
 
 - A call of a built-in or browser function has a short way in the interpreter loop: one lookup of the
   function, a handle scope without a number, and a result that goes directly to its register (ADR 0026

@@ -15,7 +15,7 @@
 //! the levels at most double its memory.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tiny_skia::Pixmap;
 
@@ -32,7 +32,8 @@ const FRAME_PIXELS: u64 = 64 << 20;
 /// of halvings in each axis.
 #[derive(Debug, Default)]
 pub(crate) struct Reductions {
-    state: Mutex<State>,
+    /// Shared with an [`Attempt`] that made levels of the image.
+    state: Arc<Mutex<State>>,
 }
 
 #[derive(Debug, Default)]
@@ -42,6 +43,37 @@ struct State {
     bytes: usize,
 }
 
+/// The levels that the bands of a raster on several threads made
+/// (`raster/bands.rs`). They join the image's levels only when the raster
+/// counts ([`Attempt::publish`]): a raster that starts again on one thread
+/// then finds the levels, and has the work, as if the bands had not been.
+#[derive(Debug, Default)]
+pub(crate) struct Attempt {
+    images: Mutex<HashMap<usize, Made>>,
+}
+
+/// The new levels of one image, by the address of its state.
+#[derive(Debug)]
+struct Made {
+    image: Arc<Mutex<State>>,
+    state: State,
+}
+
+impl Attempt {
+    fn lock(&self) -> MutexGuard<'_, HashMap<usize, Made>> {
+        self.images.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Adds the new levels to those of their images.
+    pub(crate) fn publish(&self) {
+        for (_, made) in self.lock().drain() {
+            let mut state = made.image.lock().unwrap_or_else(PoisonError::into_inner);
+            state.bytes += made.state.bytes;
+            state.levels.extend(made.state.levels);
+        }
+    }
+}
+
 /// What a frame may still average.
 #[derive(Debug)]
 pub(crate) struct ReduceBudget {
@@ -49,6 +81,10 @@ pub(crate) struct ReduceBudget {
     skipped: bool,
     /// How many levels the frame left out.
     skips: u32,
+    /// The levels of the raster's bands; `None` on one thread.
+    attempt: Option<Arc<Attempt>>,
+    /// How often this band used a level of `attempt`.
+    borrowed: u32,
 }
 
 impl ReduceBudget {
@@ -58,6 +94,8 @@ impl ReduceBudget {
             pixels: FRAME_PIXELS,
             skipped: false,
             skips: 0,
+            attempt: None,
+            borrowed: 0,
         }
     }
 
@@ -80,9 +118,28 @@ impl ReduceBudget {
     pub(crate) fn with_pixels(pixels: u64) -> Self {
         ReduceBudget {
             pixels,
-            skipped: false,
-            skips: 0,
+            ..ReduceBudget::new()
         }
+    }
+
+    /// The same pixels for one band of a raster on several threads, whose
+    /// new levels are in `attempt`.
+    pub(crate) fn of_band(&self, attempt: &Arc<Attempt>) -> Self {
+        ReduceBudget {
+            pixels: self.pixels,
+            attempt: Some(Arc::clone(attempt)),
+            ..ReduceBudget::new()
+        }
+    }
+
+    /// How often this band used a level that the bands made.
+    pub(crate) fn borrowed(&self) -> u32 {
+        self.borrowed
+    }
+
+    /// Takes `pixels` that bands reduced.
+    pub(crate) fn use_up(&mut self, pixels: u64) {
+        self.pixels = self.pixels.saturating_sub(pixels);
     }
 
     fn take(&mut self, pixels: u64) -> bool {
@@ -90,11 +147,83 @@ impl ReduceBudget {
             self.pixels -= pixels;
             true
         } else {
-            self.skipped = true;
-            self.skips = self.skips.saturating_add(1);
+            self.skip();
             false
         }
     }
+
+    fn skip(&mut self) {
+        self.skipped = true;
+        self.skips = self.skips.saturating_add(1);
+    }
+
+    /// The level `halvings` of the image `reductions` that a band made.
+    fn made(&mut self, reductions: &Reductions, halvings: (u8, u8)) -> Option<Arc<Pixmap>> {
+        let made = self.attempt.as_ref()?.lock();
+        let level = made.get(&reductions.address())?.state.levels.get(&halvings);
+        let level = Arc::clone(level?);
+        drop(made);
+        self.borrowed = self.borrowed.saturating_add(1);
+        Some(level)
+    }
+
+    /// Keeps a new level of the image `reductions`, which has `state`, if its
+    /// levels stay below `most` bytes.
+    fn keep(
+        &mut self,
+        reductions: &Reductions,
+        state: &mut State,
+        (halvings, level): ((u8, u8), &Arc<Pixmap>),
+        most: usize,
+    ) {
+        let bytes = level.data().len();
+        let Some(attempt) = &self.attempt else {
+            if state.bytes + bytes <= most {
+                state.bytes += bytes;
+                state.levels.insert(halvings, Arc::clone(level));
+            }
+            return;
+        };
+        let mut images = attempt.lock();
+        let made = images.entry(reductions.address()).or_insert_with(|| Made {
+            image: Arc::clone(&reductions.state),
+            state: State::default(),
+        });
+        if state.bytes + made.state.bytes + bytes <= most {
+            made.state.bytes += bytes;
+            made.state.levels.insert(halvings, Arc::clone(level));
+        } else {
+            // Which levels are kept, and so the work of the raster, depends
+            // on the order of the draws: one thread decides.
+            drop(images);
+            self.skip();
+        }
+    }
+}
+
+/// The size of the level that [`Reductions::level`] gives for a source of
+/// `size` at the scale `sx` by `sy` when no budget runs out.
+pub(crate) fn level_size(
+    (mut width, mut height): (u32, u32),
+    (mut sx, mut sy): (f32, f32),
+) -> (u32, u32) {
+    if width as usize * height as usize > FRAME_PIXELS as usize {
+        return (width, height);
+    }
+    while (sx < 0.5 && width > 1) || (sy < 0.5 && height > 1) {
+        let (halve_x, halve_y) = (sx < 0.5 && width > 1, sy < 0.5 && height > 1);
+        if halve_x {
+            let next = width.div_ceil(2);
+            sx *= width as f32 / next as f32;
+            width = next;
+        }
+        if halve_y {
+            let next = height.div_ceil(2);
+            sy *= height as f32 / next as f32;
+            height = next;
+        }
+    }
+    (width, height)
 }
 
 impl Reductions {
@@ -130,6 +259,7 @@ impl Reductions {
                 halvings.1 + u8::from(halve_y),
             );
             let kept = state.levels.get(&halvings).map(Arc::clone);
+            let kept = kept.or_else(|| budget.made(self, halvings));
             let next = if let Some(level) = kept {
                 level
             } else {
@@ -137,10 +267,7 @@ impl Reductions {
                     break;
                 }
                 let level = Arc::new(halve(from, halve_x, halve_y)?);
-                if state.bytes + level.data().len() <= keep_bytes {
-                    state.bytes += level.data().len();
-                    state.levels.insert(halvings, Arc::clone(&level));
-                }
+                budget.keep(self, &mut state, (halvings, &level), keep_bytes);
                 level
             };
             if halve_x {
@@ -152,6 +279,11 @@ impl Reductions {
             current = Some(next);
         }
         current
+    }
+
+    /// Names the image in an [`Attempt`].
+    fn address(&self) -> usize {
+        Arc::as_ptr(&self.state) as usize
     }
 
     /// The bytes of the kept levels.

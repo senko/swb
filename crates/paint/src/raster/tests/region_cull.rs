@@ -341,6 +341,8 @@ fn a_large_image_in_parts_equals_the_full_raster() {
 /// switch keeps its code from rotting, ADR 0068).
 #[test]
 fn a_large_image_in_parts_equals_the_full_raster_with_bands() {
+    // The switch is for this thread: the check would draw without it.
+    on_threads::CHECK.with(|c| c.set(false));
     parallel::TEST_BANDS.with(|b| b.set(true));
     an_image_in_parts_equals_the_full_raster();
     parallel::TEST_BANDS.with(|b| b.set(false));

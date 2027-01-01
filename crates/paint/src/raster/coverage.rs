@@ -15,15 +15,23 @@ use tiny_skia::{IntRect, IntSize, Mask, Pixmap};
 /// gathered copy stays small for any layer.
 const MAX_GATHERED: usize = 1 << 20;
 
+/// Pixels of a row that are skipped together when all their values are 255.
+const KEPT: usize = 32;
+
 /// Multiplies the pixels of `pixmap` in `parts` (which do not overlap) by
-/// `coverage`, one value per pixel of the pixmap (callers make both from one
-/// layer plan; a mismatch is a bug, logged, and leaves the pixmap as it is).
-pub(super) fn multiply(pixmap: &mut Pixmap, coverage: &[u8], parts: &[IntRect]) {
+/// `coverage`, which gives the values of a row of the pixmap, one per pixel
+/// (callers make both from one layer plan; a mismatch is a bug, logged).
+pub(super) fn multiply<'a>(
+    pixmap: &mut Pixmap,
+    coverage: impl Fn(usize) -> Option<&'a [u8]>,
+    parts: &[IntRect],
+) {
     let (width, height) = (pixmap.width() as usize, pixmap.height() as usize);
     let inside = |r: &IntRect| {
         r.x() >= 0 && r.y() >= 0 && r.right() as usize <= width && r.bottom() as usize <= height
     };
-    let fits = coverage.len() >= width * height && parts.iter().all(inside);
+    let fits =
+        coverage(height - 1).is_some_and(|row| row.len() >= width) && parts.iter().all(inside);
     if !fits {
         debug_assert!(fits, "a clip coverage that does not fit its layer");
         log::warn!("clip coverage: the coverage does not fit the layer; the clip is not applied");
@@ -35,24 +43,30 @@ pub(super) fn multiply(pixmap: &mut Pixmap, coverage: &[u8], parts: &[IntRect]) 
     let mut values: Vec<u8> = Vec::new();
     let rows = parts.iter().flat_map(|r| {
         let (x, columns) = (r.x() as usize, r.width() as usize);
-        (r.y() as usize..r.bottom() as usize).map(move |row| (row * width + x, columns))
+        (r.y() as usize..r.bottom() as usize).map(move |row| (row, x, columns))
     });
-    for (from, columns) in rows {
+    for (row, x, columns) in rows {
+        let from = row * width + x;
         let data = pixmap.data_mut();
         let (Some(line), Some(out)) = (
-            coverage.get(from..from + columns),
+            coverage(row).and_then(|values| values.get(x..x + columns)),
             data.get_mut(from * 4..(from + columns) * 4),
         ) else {
             return;
         };
-        let (pixels, _) = out.as_chunks_mut::<4>();
-        for (column, (&c, px)) in line.iter().zip(pixels.iter_mut()).enumerate() {
-            match c {
-                255 => {}
-                0 => *px = [0; 4],
-                _ => {
-                    places.push(from + column);
-                    values.push(c);
+        for (piece, (line, out)) in line.chunks(KEPT).zip(out.chunks_mut(KEPT * 4)).enumerate() {
+            if line.iter().all(|c| *c == 255) {
+                continue;
+            }
+            let (pixels, _) = out.as_chunks_mut::<4>();
+            for (column, (&c, px)) in line.iter().zip(pixels.iter_mut()).enumerate() {
+                match c {
+                    255 => {}
+                    0 => *px = [0; 4],
+                    _ => {
+                        places.push(from + piece * KEPT + column);
+                        values.push(c);
+                    }
                 }
             }
         }
@@ -162,13 +176,14 @@ mod tests {
         whole.apply_mask(&Mask::from_vec(coverage.clone(), size).unwrap());
         let all = IntRect::from_xywh(0, 0, width, height).unwrap();
         let mut fast = pixmap.clone();
-        multiply(&mut fast, &coverage, &[all]);
+        let rows = |y: usize| coverage.chunks_exact(width as usize).nth(y);
+        multiply(&mut fast, rows, &[all]);
         assert_eq!(fast.data(), whole.data());
         // Parts of the layer; the other pixels stay.
         let parts = [(7, 5, 30, 20), (40, 0, 21, 37)]
             .map(|(x, y, w, h)| IntRect::from_xywh(x, y, w, h).unwrap());
         let mut some = pixmap.clone();
-        multiply(&mut some, &coverage, &parts);
+        multiply(&mut some, rows, &parts);
         for y in 0..height as i32 {
             for x in 0..width as i32 {
                 let inside = |r: &IntRect| {

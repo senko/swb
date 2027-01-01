@@ -34,29 +34,32 @@ use tiny_skia::{
 
 use super::filter_layer::grow;
 use super::{
-    Layer, LayerKind, Rasterizer, rounded_rect_path, scale_radii, skia_rect, snap, snap_out,
+    Layer, LayerKind, LayerSurface, Rasterizer, rounded_rect_path, scale_radii, skia_rect, snap,
+    snap_out,
 };
 use crate::display_list::{DisplayItem, Radii};
 use crate::filter;
 
 /// The pixels of the backdrop root.
 pub(super) struct Root<'a> {
-    /// Premultiplied RGBA rows.
+    /// Premultiplied RGBA rows; empty if nothing drew into the root yet.
     data: &'a [u8],
     /// The width in pixels.
     width: usize,
     /// The root's place on the target (device px).
     pub(super) rect: Rect,
+    /// The part of `rect` that `data` holds: whole rows.
+    held: Rect,
 }
 
 impl Root<'_> {
-    /// Copies the part `area` (whole device px inside `rect`) into `into`,
+    /// Copies the part `area` (whole device px inside `held`) into `into`,
     /// which has the size of `area`.
     fn copy(&self, area: Rect, into: &mut Pixmap) {
         let width = into.width() as usize;
         let rows = into.height() as usize;
-        let x = (area.x - self.rect.x) as usize;
-        let y = (area.y - self.rect.y) as usize;
+        let x = (area.x - self.held.x) as usize;
+        let y = (area.y - self.held.y) as usize;
         let out = into.data_mut();
         for row in 0..rows {
             let from = ((y + row) * self.width + x) * 4;
@@ -128,13 +131,17 @@ impl Rasterizer<'_> {
             .visible_in(surface)
             .and_then(|v| v.intersection(&source))
             .filter(|r| r.width >= 1.0 && r.height >= 1.0)
+            .filter(|r| self.region.as_ref().is_none_or(|part| part.touches(r)))
         else {
             return;
         };
         let working = grow(output, filter::backward_reach(&ops))
             .intersection(&source)
             .unwrap_or(output);
-        let Some((mut pixmap, scratch)) = self.filter_layer(&ops, working) else {
+        let Some((pixels, scratch)) = self.filter_layer(&ops, working) else {
+            return;
+        };
+        let Some(mut pixmap) = pixels.into_pixmap() else {
             return;
         };
         self.read_backdrop(own_layers, working, &mut pixmap);
@@ -145,7 +152,7 @@ impl Rasterizer<'_> {
         self.release(&pixmap);
         if scratch {
             let pixels = (width as u64) * (height as u64);
-            self.budget.layer_pixels = self.budget.layer_pixels.saturating_sub(pixels);
+            self.release_pixels(pixels);
         }
         self.draw_backdrop(&pixmap, working, (device, output), (radii, alpha));
     }
@@ -162,28 +169,20 @@ impl Rasterizer<'_> {
             |l: &Layer| !l.direct && !matches!(&l.kind, LayerKind::SvgClip(c) if !c.backdrop_root);
         let Some(at) = stack.iter().rposition(is_root) else {
             let root = Root {
-                data: self.target,
-                width: self.target_size.0 as usize,
-                rect: Rect::new(
-                    0.0,
-                    0.0,
-                    self.target_size.0 as f32,
-                    self.target_size.1 as f32,
-                ),
+                data: self.target.data(),
+                width: self.target.rect().width as usize,
+                rect: self.target.rect(),
+                held: self.target.held(),
             };
             return Some((root, stack));
         };
         let layer = stack.get(at)?;
-        let root = layer.pixmap.as_ref().map(|p| Root {
-            data: p.data(),
-            width: p.width() as usize,
-            rect: Rect::new(
-                layer.origin.0 as f32,
-                layer.origin.1 as f32,
-                p.width() as f32,
-                p.height() as f32,
-            ),
-        })?;
+        let root = Root {
+            data: layer.pixels.as_ref()?.get().map_or(&[], Pixmap::data),
+            width: layer.pixels.as_ref()?.width() as usize,
+            rect: layer.rect()?,
+            held: layer.rect()?,
+        };
         Some((root, stack.get(at + 1..)?))
     }
 
@@ -193,9 +192,15 @@ impl Rasterizer<'_> {
         let Some((root, above)) = self.backdrop_root(own_layers) else {
             return;
         };
+        if !root.held.contains_rect(&area, 0.0) {
+            // No band may cut the box of a backdrop: one thread draws it.
+            self.budget.give_up();
+            return;
+        }
         root.copy(area, into);
         for layer in above {
-            if let (false, Some(pixmap)) = (layer.direct, &layer.pixmap) {
+            let pixels = layer.pixels.as_ref().and_then(LayerSurface::get);
+            if let (false, Some(pixmap)) = (layer.direct, pixels) {
                 into.draw_pixmap(
                     layer.origin.0 - area.x as i32,
                     layer.origin.1 - area.y as i32,

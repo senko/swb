@@ -7,11 +7,13 @@ use swb_style::Rgba;
 use swb_text::FontContext;
 use tiny_skia::Pixmap;
 
+use super::bands::{area_of, is_short, rasterize_on_threads};
+use super::gain::{Area, MIN_PIXELS};
 use super::region::Region;
+use super::target::Target;
 use super::{
-    Budget, FrameNesting, ImageSource, MAX_FILTER_PIXELS, MAX_GROUP_LAYER_PIXELS, MAX_MASK_PIXELS,
-    MAX_TRANSFORM_PIXELS, PixelRect, REGION_SLACK, ROW_COST_PIXELS, RasterParams, RasterReport,
-    Rasterizer, Skipped, path, to_skia_color,
+    Budget, FrameNesting, Glyphs, ImageSource, PixelRect, REGION_SLACK, RasterParams, RasterReport,
+    Rasterizer, Skipped, to_skia_color,
 };
 use crate::display_list::DisplayList;
 use crate::group_bounds::transform_ends;
@@ -38,6 +40,29 @@ pub fn rasterize(
     rasterize_in_strips(list, target, params, rows, fonts, images)
 }
 
+/// Fills `target` with `color` and draws `list` over it as [`rasterize`]
+/// does. On several threads, this saves a pass over the pixels.
+pub fn rasterize_over(
+    list: &DisplayList,
+    target: &mut Pixmap,
+    params: RasterParams,
+    color: Rgba,
+    fonts: &mut FontContext,
+    images: &dyn ImageSource,
+) -> RasterReport {
+    let (rows, color) = (target.height(), Some(color));
+    #[cfg(test)]
+    return super::tests::on_threads::check(
+        (list, true),
+        target,
+        fonts,
+        images,
+        |target, fonts| all_strips(list, target, params, (rows, color), fonts, images),
+    );
+    #[cfg(not(test))]
+    all_strips(list, target, params, (rows, color), fonts, images)
+}
+
 /// [`rasterize`] in strips of at most `strip_rows` device rows (at least
 /// 1), as if each strip were a viewport of its own: the budgets of group
 /// layers, masks, transform layers and paths apply to each strip, and
@@ -60,6 +85,27 @@ pub fn rasterize_in_strips(
     fonts: &mut FontContext,
     images: &dyn ImageSource,
 ) -> RasterReport {
+    #[cfg(test)]
+    return super::tests::on_threads::check(
+        (list, true),
+        target,
+        fonts,
+        images,
+        |target, fonts| all_strips(list, target, params, (strip_rows, None), fonts, images),
+    );
+    #[cfg(not(test))]
+    all_strips(list, target, params, (strip_rows, None), fonts, images)
+}
+
+/// [`rasterize_in_strips`], over `background` or over the target's pixels.
+fn all_strips(
+    list: &DisplayList,
+    target: &mut Pixmap,
+    params: RasterParams,
+    (strip_rows, background): (u32, Option<Rgba>),
+    fonts: &mut FontContext,
+    images: &dyn ImageSource,
+) -> RasterReport {
     let mut vectors = FrameBudget::new();
     let (width, height) = (target.width(), target.height());
     let rows = equal_strip_rows(height, strip_rows);
@@ -71,26 +117,70 @@ pub fn rasterize_in_strips(
         .chunks_mut(rows as usize * row_bytes)
         .enumerate()
     {
-        let strip = Strip {
+        let mut strip = Strip {
             height: data_rows(data.len(), row_bytes),
             data,
             width,
             top: k as u32 * rows,
             budget_rows: rows,
         };
-        let s = rasterize_strip(
+        let on_threads = rasterize_on_threads(
             list,
             &ends,
-            strip,
+            &mut strip,
             params,
             None,
+            background,
             &mut vectors,
             fonts,
             images,
         );
+        let s = on_threads.unwrap_or_else(|| {
+            if let Some(color) = background {
+                let whole = PixelRect::from_edges(0, 0, width, strip.height);
+                fill_rows(strip.data, width, whole, pixel_of(color));
+            }
+            let size = (width, strip.height);
+            let whole = Rect::new(0.0, 0.0, width as f32, strip.height as f32);
+            let area = area_of(&[whole], params, strip.top);
+            let budget = Budget::for_strip(width, rows);
+            timed((list, images), &area, || {
+                rasterize_strip(
+                    list,
+                    &ends,
+                    (Target::whole(strip.data, size), strip.top),
+                    params,
+                    None,
+                    budget,
+                    &mut vectors,
+                    fonts,
+                    images,
+                )
+            })
+        });
         skipped.merge(s);
     }
     finish_report(&vectors, skipped)
+}
+
+/// Runs `raster`, a raster of `area` on one thread, and notes its time in the
+/// document's cache: the next raster starts threads if its cost pays for
+/// them.
+fn timed(
+    (list, images): (&DisplayList, &dyn ImageSource),
+    area: &Area,
+    raster: impl FnOnce() -> Budget,
+) -> Skipped {
+    let started = std::time::Instant::now();
+    let budget = raster();
+    // A short list or a small part says nothing about the page.
+    let tells = area.pixels >= MIN_PIXELS && !is_short(list);
+    if let Some(cache) = images.raster_cache().filter(|_| tells) {
+        let ns = started.elapsed().as_nanos() as f64;
+        cache.costs().note_one(area, ns, budget.repeated);
+        cache.drop_unused_scratch(1);
+    }
+    budget.skipped
 }
 
 /// Logs what the budgets left out, and makes the report.
@@ -144,6 +234,28 @@ pub fn rasterize_region(
     fonts: &mut FontContext,
     images: &dyn ImageSource,
 ) -> RasterReport {
+    #[cfg(test)]
+    return super::tests::on_threads::check(
+        (list, false),
+        target,
+        fonts,
+        images,
+        |target, fonts| region(list, target, params, rects, background, fonts, images),
+    );
+    #[cfg(not(test))]
+    region(list, target, params, rects, background, fonts, images)
+}
+
+/// [`rasterize_region`].
+fn region(
+    list: &DisplayList,
+    target: &mut Pixmap,
+    params: RasterParams,
+    rects: &[PixelRect],
+    background: Option<Rgba>,
+    fonts: &mut FontContext,
+    images: &dyn ImageSource,
+) -> RasterReport {
     let (width, height) = (target.width(), target.height());
     let parts: Vec<PixelRect> = rects
         .iter()
@@ -153,24 +265,42 @@ pub fn rasterize_region(
     if parts.is_empty() {
         return RasterReport::default();
     }
-    // The pixmap of the last raster of parts, if it has this size: its
-    // pixels outside the parts do not matter.
-    let cache = images.raster_cache();
-    let scratch = match cache {
-        Some(cache) => cache.take_scratch(width, height),
-        None => Pixmap::new(width, height),
-    };
-    let Some(mut scratch) = scratch else {
-        return RasterReport { incomplete: true };
-    };
     // One pass for all parts, so that the work of a drawing that does not
     // depend on the parts (a layer's clip path, a filter) is done once. The
     // parts are made disjoint, so that each pixel is drawn once.
     let Some(region) = Region::new(parts.iter().map(|p| p.to_rect()).collect()) else {
-        if let Some(cache) = cache {
-            cache.put_scratch(scratch);
-        }
         return RasterReport::default();
+    };
+    let mut vectors = FrameBudget::new();
+    let ends = transform_ends(&list.items);
+    let mut strip = Strip {
+        data: target.data_mut(),
+        width,
+        height,
+        top: 0,
+        budget_rows: height,
+    };
+    let on_threads = rasterize_on_threads(
+        list,
+        &ends,
+        &mut strip,
+        params,
+        Some(&region),
+        background,
+        &mut vectors,
+        fonts,
+        images,
+    );
+    if let Some(skipped) = on_threads {
+        return finish_report(&vectors, skipped);
+    }
+    // The pixmap of the last raster of parts, if it has this size: its
+    // pixels outside the parts do not matter.
+    let cache = images.raster_cache();
+    let kept = cache.and_then(|c| c.kept_scratch(0, (width, height)));
+    let scratch = kept.or_else(|| Pixmap::new(width, height));
+    let Some(mut scratch) = scratch else {
+        return RasterReport { incomplete: true };
     };
     let parts: Vec<PixelRect> = region
         .pieces(region.bounds())
@@ -179,83 +309,70 @@ pub fn rasterize_region(
         .collect();
     for &part in &parts {
         match background {
-            Some(color) => fill_part(&mut scratch, part, color),
-            None => copy_part(target, &mut scratch, part),
+            Some(color) => fill_rows(scratch.data_mut(), width, part, pixel_of(color)),
+            None => copy_rows((target.data(), 0), (scratch.data_mut(), 0), width, part),
         }
     }
-    let mut vectors = FrameBudget::new();
-    let ends = transform_ends(&list.items);
-    let strip = Strip {
-        data: scratch.data_mut(),
-        width,
-        height,
-        top: 0,
-        budget_rows: height,
-    };
-    let skipped = rasterize_strip(
-        list,
-        &ends,
-        strip,
-        params,
-        Some(region),
-        &mut vectors,
-        fonts,
-        images,
-    );
+    let area = area_of(&region.pieces(region.bounds()), params, 0);
+    let skipped = timed((list, images), &area, || {
+        rasterize_strip(
+            list,
+            &ends,
+            (Target::whole(scratch.data_mut(), (width, height)), 0),
+            params,
+            Some(region),
+            Budget::for_strip(width, height),
+            &mut vectors,
+            fonts,
+            images,
+        )
+    });
     for &part in &parts {
-        copy_part(&scratch, target, part);
+        copy_rows((scratch.data(), 0), (target.data_mut(), 0), width, part);
     }
     if let Some(cache) = cache {
-        cache.put_scratch(scratch);
+        cache.put_scratch(0, scratch);
     }
     finish_report(&vectors, skipped)
 }
 
 /// A rectangle of whole device px as a [`PixelRect`].
-fn pixel_part(r: Rect) -> PixelRect {
+pub(super) fn pixel_part(r: Rect) -> PixelRect {
     let edge = |v: f32| v.max(0.0) as u32;
     PixelRect::from_edges(edge(r.x), edge(r.y), edge(r.right()), edge(r.bottom()))
 }
 
-/// Fills the pixels of `part` (inside `target`) with `color`.
-fn fill_part(target: &mut Pixmap, part: PixelRect, color: Rgba) {
+/// The bytes of a pixel of `color`.
+pub(super) fn pixel_of(color: Rgba) -> [u8; 4] {
     let pixel = to_skia_color(color).premultiply().to_color_u8();
-    let bytes = [pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()];
-    let width = target.width() as usize;
-    let data = target.data_mut();
-    // The first row is filled pixel by pixel, the others are copies of it
-    // (a copy is much faster than the per-pixel loop).
-    let span = |row: u32| {
-        let from = (row as usize * width + part.x as usize) * 4;
-        from..from + part.width as usize * 4
-    };
-    let Some(first) = data.get_mut(span(part.y)) else {
-        return;
-    };
-    for px in first.as_chunks_mut::<4>().0 {
-        *px = bytes;
-    }
-    for row in part.y + 1..part.bottom() {
-        if span(row).end > data.len() {
-            break;
+    [pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()]
+}
+
+/// Fills the pixels of `part` of `data` (rows of `width` pixels) with
+/// `pixel`.
+pub(super) fn fill_rows(data: &mut [u8], width: u32, part: PixelRect, pixel: [u8; 4]) {
+    for row in part.y..part.bottom() {
+        let from = (row as usize * width as usize + part.x as usize) * 4;
+        if let Some(line) = data.get_mut(from..from + part.width as usize * 4) {
+            line.as_chunks_mut::<4>().0.fill(pixel);
         }
-        data.copy_within(span(part.y), span(row).start);
     }
 }
 
-/// Copies the pixels of `part` from `from` to `to` (two pixmaps of one
-/// size).
-fn copy_part(from: &Pixmap, to: &mut Pixmap, part: PixelRect) {
-    let width = from.width() as usize;
-    if to.width() as usize != width || to.height() != from.height() {
-        return;
-    }
-    let src = from.data();
-    let dst = to.data_mut();
-    for row in part.y..part.bottom() {
-        let start = (row as usize * width + part.x as usize) * 4;
-        let end = start + part.width as usize * 4;
-        if let (Some(a), Some(b)) = (src.get(start..end), dst.get_mut(start..end)) {
+/// Copies the pixels of `part` of a target of `width` pixels per row: each
+/// side is its bytes from the row given on.
+pub(super) fn copy_rows(
+    (from, from_top): (&[u8], u32),
+    (to, to_top): (&mut [u8], u32),
+    width: u32,
+    part: PixelRect,
+) {
+    let span = |row: u32, top: u32| {
+        let start = ((row - top) as usize * width as usize + part.x as usize) * 4;
+        start..start + part.width as usize * 4
+    };
+    for row in part.y.max(from_top).max(to_top)..part.bottom() {
+        if let (Some(a), Some(b)) = (from.get(span(row, from_top)), to.get_mut(span(row, to_top))) {
             b.copy_from_slice(a);
         }
     }
@@ -276,47 +393,44 @@ fn data_rows(bytes: usize, row_bytes: usize) -> u32 {
 }
 
 /// One strip of the target: its rows, in place.
-struct Strip<'a> {
+pub(super) struct Strip<'a> {
     /// The strip's pixels (premultiplied RGBA, rows of `width` pixels).
-    data: &'a mut [u8],
-    width: u32,
-    height: u32,
+    pub(super) data: &'a mut [u8],
+    pub(super) width: u32,
+    pub(super) height: u32,
     /// The strip's first row in the target.
-    top: u32,
+    pub(super) top: u32,
     /// The rows of a strip for the budgets (all strips of a target get the
     /// same budgets).
-    budget_rows: u32,
+    pub(super) budget_rows: u32,
 }
 
-/// Rasterizes one strip of the target. `ends` comes from [`transform_ends`].
+/// Rasterizes one strip of the target, which starts at the row `top` of it,
+/// inside `budget`, and returns what is left of it. `ends` comes from [`transform_ends`].
 /// With `region` (device px of the strip), only the pixels there matter
 /// (see [`rasterize_region`]).
 #[allow(clippy::too_many_arguments)]
-fn rasterize_strip(
+pub(super) fn rasterize_strip(
     list: &DisplayList,
     ends: &[usize],
-    Strip {
-        data,
-        width,
-        height,
-        top,
-        budget_rows,
-    }: Strip<'_>,
+    (target, top): (Target<'_>, u32),
     params: RasterParams,
     region: Option<Region>,
+    budget: Budget,
     vectors: &mut FrameBudget,
-    fonts: &mut FontContext,
+    fonts: &mut dyn Glyphs,
     images: &dyn ImageSource,
-) -> Skipped {
+) -> Budget {
     // The strip (or the region) in CSS px, 1 device px larger on every
     // side: snapping can move a thin rectangle into the next row.
     let s = params.scale;
+    let size = target.rect();
     let viewport = match region.as_ref().map(Region::bounds) {
         None => Rect::new(
             params.scroll.x - 1.0 / s,
             params.scroll.y + (top as f32 - 1.0) / s,
-            (width as f32 + 2.0) / s,
-            (height as f32 + 2.0) / s,
+            (size.width + 2.0) / s,
+            (size.height + 2.0) / s,
         ),
         // A region culls with more slack (see `REGION_SLACK`).
         Some(area) => {
@@ -329,26 +443,13 @@ fn rasterize_strip(
             )
         }
     };
-    let rows = u64::from(budget_rows);
-    let pixels = rows.saturating_mul(u64::from(width));
-    let mask_budget = rows
-        .saturating_mul(u64::from(width) + 2 * ROW_COST_PIXELS)
-        .saturating_mul(4);
     let mut r = Rasterizer {
-        target: data,
-        target_size: (width, height),
+        target,
         offset_y: top as f32,
         params,
         whole_scroll: params.whole_device_scroll(),
         layers: Vec::new(),
-        budget: Budget {
-            max_layer_pixels: MAX_GROUP_LAYER_PIXELS.max(pixels.saturating_mul(4)),
-            max_mask_pixels: MAX_MASK_PIXELS.max(mask_budget),
-            max_filter_pixels: MAX_FILTER_PIXELS.max(pixels.saturating_mul(8)),
-            max_transform_pixels: MAX_TRANSFORM_PIXELS.max(pixels.saturating_mul(8)),
-            max_path_work: path::MAX_PATH_WORK,
-            ..Budget::default()
-        },
+        budget,
         clips: Vec::new(),
         mask: None,
         vectors,
@@ -363,11 +464,21 @@ fn rasterize_strip(
         sticky: StickyCache::default(),
         image_blend: None,
         nearest_images: false,
+        glyphs: Vec::new(),
     };
+    let before = r.budget.start_note();
     r.run(&list.items, 0..list.items.len(), ends, fonts, images);
     // Close unbalanced groups.
     while !r.layers.is_empty() {
         r.pop_layer(images, fonts);
     }
-    r.budget.skipped
+    r.budget.end_note(0, before);
+    #[cfg(test)]
+    if r.budget.shared.is_none() {
+        super::bands::CHARGES.with(|c| {
+            let (sum, more) = (c.get(), r.budget.charged());
+            c.set(std::array::from_fn(|i| sum[i] + more[i]));
+        });
+    }
+    r.budget
 }

@@ -9,10 +9,12 @@ use tiny_skia::{
 };
 
 use super::region::Region;
+use super::target::Target;
 use super::{
-    FontContext, ImageSource, MAX_TRANSFORM_DEPTH, MAX_TRANSFORM_LAYER_PIXELS,
-    MAX_TRANSFORM_LAYER_SIDE, RasterParams, Rasterizer, snap_out,
+    Glyphs, ImageSource, MAX_TRANSFORM_DEPTH, MAX_TRANSFORM_LAYER_PIXELS, MAX_TRANSFORM_LAYER_SIDE,
+    RasterParams, Rasterizer, snap_out,
 };
+use crate::damage::has_readers;
 use crate::display_list::DisplayItem;
 
 /// `area` (a part of `bounds`, in a group's coordinates) grown by two
@@ -136,7 +138,7 @@ impl Rasterizer<'_> {
         group: GroupItems<'_>,
         m: &Matrix,
         bounds: Rect,
-        fonts: &mut FontContext,
+        fonts: &mut dyn Glyphs,
         images: &dyn ImageSource,
     ) {
         if self.depth >= MAX_TRANSFORM_DEPTH {
@@ -161,9 +163,13 @@ impl Rasterizer<'_> {
         } = plan;
         // In a raster of parts, the layer has its place and size of a full
         // raster (its resampling depends on them), but only its pixels that
-        // the part reads are drawn.
+        // the part reads are drawn. A `backdrop-filter` reads its whole box,
+        // also where the box leaves the target: the layer is then drawn
+        // whole.
+        let inner = group.items.get(group.range.clone()).unwrap_or_default();
         let (visible, region) = match &self.region {
             None => (area, None),
+            Some(_) if has_readers(inner, images) => (area, None),
             Some(region) => match layer_part(&to_device, area, k, region.bounds()) {
                 Some(part) => part,
                 None => return,
@@ -210,14 +216,13 @@ impl Rasterizer<'_> {
         (origin, scale): (Point, f32),
         (visible, region): (Rect, Option<Region>),
         group: GroupItems<'_>,
-        (fonts, images): (&mut FontContext, &dyn ImageSource),
+        (fonts, images): (&mut dyn Glyphs, &dyn ImageSource),
     ) {
         let budget = std::mem::take(&mut self.budget);
         let size = (layer.width(), layer.height());
         self.budget = {
             let mut nested = Rasterizer {
-                target: layer.data_mut(),
-                target_size: size,
+                target: Target::whole(layer.data_mut(), size),
                 offset_y: 0.0,
                 params: RasterParams {
                     scroll: origin,
@@ -242,6 +247,7 @@ impl Rasterizer<'_> {
                 sticky: std::mem::take(&mut self.sticky),
                 image_blend: None,
                 nearest_images: false,
+                glyphs: Vec::new(),
             };
             nested.run(group.items, group.range, group.ends, fonts, images);
             while !nested.layers.is_empty() {

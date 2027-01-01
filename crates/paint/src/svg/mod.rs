@@ -48,8 +48,8 @@ use svgtypes::{Align, LengthUnit};
 use swb_layout::{DEFAULT_OBJECT_SIZE, NaturalSize};
 use tiny_skia::{IntSize, NonZeroRect, Pixmap, Transform};
 
-pub(crate) use cache::FrameBudget;
 pub use cache::VectorCache;
+pub(crate) use cache::{Attempt, FrameBudget};
 pub use cost::CountBudget;
 
 use crate::image::{ImageError, SVG_MIME_TYPE};

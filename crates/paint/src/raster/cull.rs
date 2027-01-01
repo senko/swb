@@ -296,6 +296,21 @@ fn count(change: impl FnOnce(&mut CullCounts)) {
     });
 }
 
+/// Adds the counts of another thread to those of this one.
+pub(super) fn add_counts(other: CullCounts) {
+    count(|c| {
+        c.drawn += other.drawn;
+        c.culled += other.culled;
+        c.layers_skipped += other.layers_skipped;
+    });
+}
+
+/// Replaces the counts of this thread.
+#[cfg(test)]
+pub(super) fn set_counts(counts: CullCounts) {
+    COUNTS.with(|c| c.set(counts));
+}
+
 /// Counts a path that a rasterizer filled.
 pub(super) fn count_drawn() {
     count(|c| c.drawn += 1);

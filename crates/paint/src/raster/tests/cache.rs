@@ -20,6 +20,10 @@ impl ImageSource for Cached {
     fn raster_cache(&self) -> Option<&RasterCache> {
         Some(&self.0)
     }
+
+    fn shared(&self) -> Option<Box<dyn ImageSource + Sync + '_>> {
+        Some(Box::new(self))
+    }
 }
 
 /// A polygon path through `points`.

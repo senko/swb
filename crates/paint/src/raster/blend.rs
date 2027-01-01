@@ -64,7 +64,7 @@ pub(super) fn blend_mode(mode: MixBlendMode) -> tiny_skia::BlendMode {
 /// True for a layer that holds pixels and is no direct layer: the layer of
 /// a rounded `overflow` clip, which draws over the backdrop root.
 fn is_clip_layer(layer: &Layer) -> bool {
-    !layer.direct && layer.pixmap.is_some()
+    !layer.direct && layer.pixels.is_some()
 }
 
 impl Rasterizer<'_> {
@@ -184,17 +184,14 @@ impl Rasterizer<'_> {
             Transform::identity(),
             None,
         );
-        let Some(surface) = self.surface_rect() else {
-            return true;
-        };
         let replace = PixmapPaint {
             blend_mode: tiny_skia::BlendMode::Source,
             ..PixmapPaint::default()
         };
-        if let Some(mut surface_pixels) = self.surface_mut() {
+        if let Some((mut surface_pixels, place)) = self.surface_mut(area) {
             surface_pixels.draw_pixmap(
-                (area.x - surface.x) as i32,
-                (area.y - surface.y) as i32,
+                (area.x - place.x) as i32,
+                (area.y - place.y) as i32,
                 tmp.as_ref(),
                 &replace,
                 Transform::identity(),
