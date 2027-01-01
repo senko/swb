@@ -30,6 +30,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::FontId;
+use crate::cache::QueryCache;
 use crate::context::{Face, FaceState, FontContext, Synthesis, Variations};
 use crate::error::TextError;
 use crate::face::{FaceDesc, LoadedFace, MetricOverrides, normalize_ranges, ranges_contain};
@@ -243,6 +244,9 @@ pub(crate) struct WebFonts {
     /// face changes state.
     composites: Vec<Composite>,
     composite_ids: HashMap<(String, CompositeKey), usize>,
+    /// The results of font queries against these faces (see `cache.rs`);
+    /// cleared with the composite fonts.
+    pub(crate) queries: QueryCache,
 }
 
 /// The web font faces of a document that is not the current one of its
@@ -295,6 +299,15 @@ impl WebFonts {
         self.composites.clear();
         self.composite_ids.clear();
         self.wishes.clear();
+        self.queries.0.clear();
+    }
+
+    pub(crate) fn wish_count(&self) -> usize {
+        self.wishes.len()
+    }
+
+    pub(crate) fn truncate_wishes(&mut self, count: usize) {
+        self.wishes.truncate(count);
     }
 }
 
@@ -681,7 +694,28 @@ impl FontContext {
     /// The fonts (and pending faces) of the families of `query`, in
     /// matching order. A web family contributes the faces of its
     /// composite font; a system family its selected font.
-    pub(crate) fn family_slots(&mut self, query: &FontQuery<'_>) -> Vec<FamilySlot> {
+    pub(crate) fn family_slots(&mut self, query: &FontQuery<'_>) -> Arc<[FamilySlot]> {
+        if !self.web.queries.accepts(query) {
+            return self.family_slots_uncached(query).into();
+        }
+        let hash = self.web.queries.hash(query);
+        let known = self
+            .web
+            .queries
+            .get(hash, query)
+            .and_then(|e| e.slots.clone());
+        if let Some(slots) = known {
+            debug_assert_eq!(*slots, *self.family_slots_uncached(query), "stale slots");
+            return slots;
+        }
+        let slots: Arc<[FamilySlot]> = self.family_slots_uncached(query).into();
+        self.web
+            .queries
+            .insert(hash, query, None, Some(Arc::clone(&slots)));
+        slots
+    }
+
+    fn family_slots_uncached(&mut self, query: &FontQuery<'_>) -> Vec<FamilySlot> {
         let mut slots: Vec<FamilySlot> = Vec::with_capacity(query.families.len());
         for &family in query.families {
             match (family, self.web_family(family)) {

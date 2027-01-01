@@ -31,8 +31,8 @@ times:
 
 Before each run, all results are discarded (`Page::restart_pipeline`), so
 every stage runs again. Fonts, shape plans and glyph masks stay cached
-between runs, as they do in the browser (shaping results are cached only
-within one layout pass). `--bench` prints JSON:
+between runs, as they do in the browser; so do shaped text, the fonts of a
+query and font metrics (M30 step 6). `--bench` prints JSON:
 
 ```json
 {
@@ -3723,3 +3723,67 @@ Fast core (CPU 8):
 | videojs-player | 0.72 | 0.62 | 158 | 0.23 | 11, 31 | 31, 30 | 1, 9 | 322 | no |
 | wikipedia-web-browser | 0.48 | 0.42 | 51 | 0.05 | 6, 83 | 6, 69 | 1, 5 | 104 | no |
 | youtube-watch | 13.84 | 11.75 | 2956 | 11.90 | 195, 1103 | 253, 1162 | 11, 1218 | 703 | no |
+
+## M30 step 6: shaped text stays cached (2027-01-01)
+
+A layout pass shaped all its text again. Now the `text` crate keeps, from
+one pass to the next: shaped runs (at most 4 MiB), the selected
+font and the family fonts of each query (512 KiB, part of the web font
+state) and font metrics (4,096 entries). The module docs of
+`crates/text/src/cache.rs` say why the keys are complete.
+
+A callgrind profile of `--bench 5` on ars-technica before the change: layout
+4,350 million instructions, of which shaping 884 million and `select` 848
+million (315,000 calls: line boxes and struts ask for the primary font, and
+a web font family allocated and hashed several strings for each call). After:
+layout 2,470 million, shaping 30 million, `select` 144 million. What did not
+help enough for its size: a cache of itemization results (itemization is
+below 5 % of layout after the query cache; a single ASCII character in the
+first font now skips the walk over the fonts). The standard hasher cost about
+1,000 instructions for the families of a query; the caches use a fast one.
+
+Layout medians of `--bench 20` in ms, best of five, base and new in turn,
+release build, one fast core and one slow core:
+
+| Fixture | Fast base | Fast new | Slow base | Slow new |
+|---------|----------:|---------:|----------:|---------:|
+| ars-technica | 6.59 | 4.00 | 12.10 | 7.23 |
+| bbc | 9.51 | 6.38 | 18.63 | 11.70 |
+| craigslist-posting | 0.22 | 0.16 | 0.40 | 0.28 |
+| github-swb | 5.21 | 4.40 | 9.79 | 7.72 |
+| hacker-news | 1.59 | 1.16 | 3.03 | 2.10 |
+| osm-zagreb | 0.30 | 0.24 | 0.55 | 0.41 |
+| senko-clock | 0.03 | 0.03 | 0.08 | 0.06 |
+| senko-net | 0.32 | 0.23 | 0.59 | 0.41 |
+| senko-rts | 0.38 | 0.31 | 0.72 | 0.51 |
+| sunvale | 0.14 | 0.10 | 0.28 | 0.18 |
+| super-on-and-off-road | 0.01 | 0.01 | 0.03 | 0.02 |
+| videojs | 1.64 | 1.21 | 2.88 | 2.05 |
+| wikipedia-web-browser | 11.63 | 8.59 | 21.62 | 14.11 |
+| youtube-watch | 0.12 | 0.11 | 0.17 | 0.14 |
+
+The other stages did not change, apart from hover on ars-technica (7.52 to
+5.00 ms fast, 14.76 to 9.96 ms slow; it lays out). (The table is from the
+first form of the change, with a bound of 32 MiB; the hit counts below are
+the same at 4 MiB.) Loads with JavaScript
+(ars-technica, bbc, youtube-watch, wikipedia-web-browser) are equal within
+the noise of the measurement: their time is scripts. Peak memory of the
+loads of youtube-watch (about 790 MiB) and wikipedia-web-browser (about
+164 MiB) is unchanged.
+
+The bound. The shape lookups that miss, counted on all page fixtures
+(`--bench 5`) and on the loads of ars-technica, bbc, youtube-watch,
+wikipedia-web-browser and github-swb with JavaScript, are the same with
+2, 4 and 32 MiB: the largest of these pages puts about 0.9 MiB into the
+cache. The bound is 4 MiB, room for a page several times as large.
+
+Memory. The first form freed a generation of the cache as a whole. On a
+page with more text than the cache holds (6,000 distinct paragraphs,
+2.2 MB of text, laid out 7 times), the allocator kept those pages for a
+while, and the peak was 100 to 350 MiB above the base (also with a bound
+of 4 MiB; with 1 MiB or less it was not). Now entries leave one at a time
+(the "clock" rule), and the peak of that page is that of the base: 643 to
+688 MiB against 633 to 695 MiB. The instructions of its layout are the
+same as in the base (callgrind, 600 paragraphs: -0.7 %). A page with
+endless new text (hostile case `text-always-new`) holds at most the bound
+more than before.

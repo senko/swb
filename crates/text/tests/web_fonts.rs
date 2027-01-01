@@ -961,3 +961,80 @@ fn rule_faces_with_a_missing_and_an_initial_descriptor_are_one_composite_font() 
         assert_eq!(run_sources(&mut ctx, "ai", &q), ["DejaVuSans.ttf", i]);
     }
 }
+
+#[test]
+fn kept_results_follow_the_web_fonts() {
+    let mut ctx = FontContext::for_tests();
+    ctx.set_web_fonts(vec![face("W", DV)]);
+    let families = [Named("W"), Generic(GenericFamily::SansSerif)];
+    let q = query(&families, 400.0, FontStyle::Normal);
+    let text = "office";
+    let options = ShapeOptions::default();
+
+    // Before the load: the fallback, twice (the second time from the cache).
+    let fallback = ctx.itemize(text, &q)[0].font;
+    assert_eq!(ctx.itemize(text, &q)[0].font, fallback);
+    assert_eq!(ctx.select(&q), fallback);
+    let before = ctx.shape(fallback, 16.0, text, &options);
+    load_requests(&mut ctx);
+
+    // The loaded face replaces the fallback.
+    let web = ctx.itemize(text, &q)[0].font;
+    assert!(ctx.is_web_font(web));
+    assert_eq!(ctx.select(&q), web);
+    let after = ctx.shape(web, 16.0, text, &options);
+    assert_ne!(after.advance, before.advance);
+    assert_eq!(ctx.shape(fallback, 16.0, text, &options), before);
+    assert_eq!(ctx.metrics(web, 16.0), ctx.metrics(web, 16.0));
+
+    // Another document's faces: the fallback; back again: the face.
+    let mut other = swb_text::WebFontSet::default();
+    ctx.swap_web_fonts(&mut other);
+    assert_eq!(ctx.select(&q), fallback);
+    ctx.swap_web_fonts(&mut other);
+    assert_eq!(ctx.select(&q), web);
+
+    // The face goes: its font becomes the placeholder, also for a text
+    // and a size that were shaped with it.
+    let metrics = ctx.metrics(web, 16.0);
+    ctx.set_web_fonts(Vec::new());
+    assert_ne!(ctx.shape(web, 16.0, text, &options), after);
+    assert_ne!(ctx.metrics(web, 16.0), metrics);
+    assert_eq!(ctx.select(&q), fallback);
+}
+
+#[test]
+fn changed_descriptors_of_a_script_face_give_new_results() {
+    let mut ctx = FontContext::for_tests();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(DV);
+    let bytes = std::fs::read(path).expect("the bundled font exists");
+    let data = decode_web_font(DV, &bytes).expect("the bundled font is valid");
+    let id = ctx.add_script_face(face("S", DV));
+    ctx.attach_script_face(id, true);
+    ctx.load_script_face(id, &data).expect("the data loads");
+
+    let families = [Named("S")];
+    let q = query(&families, 400.0, FontStyle::Normal);
+    let options = ShapeOptions::default();
+    let font = ctx.itemize("office", &q)[0].font;
+    assert_eq!(ctx.select(&q), font);
+    let before = ctx.shape(font, 16.0, "office", &options);
+    let metrics = ctx.metrics(font, 16.0);
+
+    ctx.update_script_face(
+        id,
+        WebFontFace {
+            size_adjust: 2.0,
+            ..face("S", DV)
+        },
+    );
+    let new_font = ctx.itemize("office", &q)[0].font;
+    assert_ne!(new_font, font);
+    assert_eq!(ctx.select(&q), new_font);
+    let after = ctx.shape(new_font, 16.0, "office", &options);
+    assert!((after.advance - 2.0 * before.advance).abs() < 0.5);
+    assert!(ctx.metrics(new_font, 16.0).ascent > 1.5 * metrics.ascent);
+    // The old font is the placeholder now.
+    assert_ne!(ctx.shape(font, 16.0, "office", &options), before);
+    assert_ne!(ctx.metrics(font, 16.0), metrics);
+}

@@ -8,11 +8,13 @@
 
 use std::ops::Range;
 use std::str::FromStr;
+use std::sync::Arc;
 
 use harfrust::{Language, ShapePlan, ShapePlanKey, UnicodeBuffer, script};
 use skrifa::MetadataProvider;
 use skrifa::instance::{LocationRef, Size};
 
+use crate::cache::ShapeKey;
 use crate::context::{FontContext, Instance, sanitize_size};
 use crate::{FontId, GlyphId};
 
@@ -113,8 +115,54 @@ pub struct ShapedRun {
 
 impl FontContext {
     /// Shapes `text` with one font in one direction, at `size` pixels.
-    /// Clusters are byte offsets into `text`. Results are not cached.
+    /// Clusters are byte offsets into `text`. The results of recent calls
+    /// are kept and shared (see the module `cache`).
     pub fn shape(
+        &mut self,
+        font: FontId,
+        size: f32,
+        text: &str,
+        options: &ShapeOptions<'_>,
+    ) -> Arc<ShapedRun> {
+        // The shaper reads no more context than this.
+        let before = options.pre_context;
+        let (pre_context, _) = context_around(before, before.len()..before.len());
+        let (_, post_context) = context_around(options.post_context, 0..0);
+        let options = ShapeOptions {
+            pre_context,
+            post_context,
+            ..*options
+        };
+        let key = ShapeKey {
+            font,
+            size: size.to_bits(),
+            direction: options.direction,
+            bidi_override: options.bidi_override,
+            language: options.language,
+            features: options.features,
+            pre_context,
+            text,
+            post_context,
+        };
+        if !self.shaped.accepts(&key) {
+            return Arc::new(self.shape_uncached(font, size, text, &options));
+        }
+        let hash = self.shaped.0.hash(&key);
+        if let Some(run) = self.shaped.get(hash, &key) {
+            if cfg!(debug_assertions) {
+                let fresh = self.shape_uncached(font, size, text, &options);
+                assert_eq!(*run, fresh, "a stale shaped run of {text:?}");
+            }
+            return run;
+        }
+        let mut run = self.shape_uncached(font, size, text, &options);
+        run.glyphs.shrink_to_fit();
+        let run = Arc::new(run);
+        self.shaped.insert(hash, &key, &run);
+        run
+    }
+
+    fn shape_uncached(
         &mut self,
         font: FontId,
         size: f32,
@@ -419,7 +467,11 @@ fn placeholder_shape(text: &str, size: f32) -> ShapedRun {
 
 #[cfg(test)]
 mod tests {
-    use super::chromium_sizes;
+    use std::sync::Arc;
+
+    use super::{Direction, Feature, ShapeOptions, chromium_sizes};
+    use crate::cache::ShapeCache;
+    use crate::{FamilyName, FontContext, FontId, FontQuery};
 
     /// The sizes of Chromium 148 for each CSS size (`swbtools measure
     /// font-size-sweep`).
@@ -473,5 +525,149 @@ mod tests {
         assert_eq!(chromium_sizes(16.22), (16.21, 1037.0 / 64.0));
         assert_eq!(chromium_sizes(16.0), (16.0, 16.0));
         assert_eq!(chromium_sizes(14.4), (14.4, 14.390_625));
+    }
+
+    fn font(fonts: &mut FontContext, name: &str) -> FontId {
+        let families = [FamilyName::Named(name)];
+        fonts.select(&FontQuery::new(&families))
+    }
+
+    /// The texts of `cached_results_equal_fresh_ones`: ligatures, kerning,
+    /// joining with and without context, marks, mixed directions, Hebrew,
+    /// emoji sequences, Devanagari.
+    const TEXTS: &[&str] = &[
+        "office AVATAR To. fi ffl 1/2",
+        "\u{0643}\u{062A}\u{0627}\u{0628}",
+        "\u{0643}",
+        "abc \u{0628}\u{0627}\u{0644} def (\u{05E9}\u{05DC})",
+        "\u{05E9}\u{05B8}\u{05DC}\u{05D5}\u{05DD}",
+        "e\u{0301}\u{0301} \u{0301}",
+        "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}",
+        "\u{0915}\u{094D}\u{0937}\u{093F}",
+        "",
+    ];
+
+    #[test]
+    fn cached_results_equal_fresh_ones() {
+        let mut fonts = FontContext::for_tests();
+        let small_caps = [Feature {
+            tag: *b"smcp",
+            value: 1,
+        }];
+        let contexts = [("", ""), ("\u{0628}", "\u{0628}"), ("xx f", "i yy")];
+        for name in ["Liberation Serif", "DejaVu Sans"] {
+            let font = font(&mut fonts, name);
+            for &text in TEXTS {
+                for (pre_context, post_context) in contexts {
+                    for (direction, bidi_override) in [
+                        (Direction::Ltr, false),
+                        (Direction::Rtl, false),
+                        (Direction::Ltr, true),
+                    ] {
+                        for features in [&[][..], &small_caps] {
+                            let options = ShapeOptions {
+                                direction,
+                                bidi_override,
+                                features,
+                                pre_context,
+                                post_context,
+                                language: Some("sr"),
+                            };
+                            let fresh = fonts.shape_uncached(font, 17.3, text, &options);
+                            let first = fonts.shape(font, 17.3, text, &options);
+                            let again = fonts.shape(font, 17.3, text, &options);
+                            assert_eq!(*first, fresh, "{name} {text:?} {options:?}");
+                            assert!(Arc::ptr_eq(&first, &again), "no hit for {text:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_part_of_the_key_counts() {
+        let mut fonts = FontContext::for_tests();
+        let serif = font(&mut fonts, "Liberation Serif");
+        let sans = font(&mut fonts, "Liberation Sans");
+        let plain = ShapeOptions::default();
+        let base = fonts.shape(serif, 16.0, "AV", &plain);
+        let no_kerning = [Feature {
+            tag: *b"kern",
+            value: 0,
+        }];
+        let options = ShapeOptions {
+            features: &no_kerning,
+            ..plain
+        };
+        assert_ne!(*fonts.shape(serif, 16.0, "AV", &options), *base);
+        assert_ne!(*fonts.shape(serif, 17.0, "AV", &plain), *base);
+        assert_ne!(*fonts.shape(sans, 16.0, "AV", &plain), *base);
+        // The same bytes, split at another place between text and context.
+        let after = ShapeOptions {
+            post_context: "V",
+            ..plain
+        };
+        assert_eq!(fonts.shape(serif, 16.0, "A", &after).glyphs.len(), 1);
+        assert_eq!(base.glyphs.len(), 2);
+    }
+
+    /// harfrust keeps five characters of context on each side, so `shape`
+    /// cuts the context there before it looks up a result. Joining skips
+    /// marks (U+064E): the letter behind them joins if the shaper reads it.
+    #[test]
+    fn only_five_characters_of_context_count() {
+        let mut fonts = FontContext::for_tests();
+        let font = font(&mut fonts, "DejaVu Sans");
+        let shape = |fonts: &mut FontContext, pre: &str, post: &str| {
+            let options = ShapeOptions {
+                pre_context: pre,
+                post_context: post,
+                ..ShapeOptions::default()
+            };
+            fonts
+                .shape_uncached(font, 16.0, "\u{0643}", &options)
+                .glyphs
+        };
+        let alone = shape(&mut fonts, "", "");
+        let marks = |n: usize| "\u{064E}".repeat(n);
+        let before = |n| format!("\u{0628}{}", marks(n));
+        let after = |n| format!("{}\u{0628}", marks(n));
+        assert_ne!(shape(&mut fonts, &before(4), ""), alone);
+        assert_eq!(shape(&mut fonts, &before(5), ""), alone);
+        assert_ne!(shape(&mut fonts, "", &after(4)), alone);
+        assert_eq!(shape(&mut fonts, "", &after(5)), alone);
+        // Longer contexts that agree in the five characters are one key.
+        let options = |pre| ShapeOptions {
+            pre_context: pre,
+            ..ShapeOptions::default()
+        };
+        let a = fonts.shape(font, 16.0, "\u{0643}", &options("xyz\u{0628}abcde"));
+        let b = fonts.shape(font, 16.0, "\u{0643}", &options("abcde"));
+        assert!(Arc::ptr_eq(&a, &b));
+    }
+
+    #[test]
+    fn new_text_without_end_stays_within_the_bound() {
+        let mut fonts = FontContext::for_tests();
+        let font = font(&mut fonts, "Liberation Serif");
+        let budget = 64 << 10;
+        fonts.shaped = ShapeCache::new(budget);
+        let options = ShapeOptions::default();
+        let kept = fonts.shape(font, 16.0, "used in every pass", &options);
+        for i in 0..2000 {
+            fonts.shape(font, 16.0, &format!("new text number {i}"), &options);
+            let again = fonts.shape(font, 16.0, "used in every pass", &options);
+            assert!(Arc::ptr_eq(&kept, &again), "evicted at {i}");
+            assert!(fonts.shaped.0.bytes() <= budget);
+        }
+        assert!(fonts.shaped.0.len() < 500);
+        // A text too large to be kept is shaped all the same.
+        let long = "a".repeat(budget);
+        assert_eq!(
+            fonts.shape(font, 16.0, &long, &options).glyphs.len(),
+            budget
+        );
+        assert!(fonts.shaped.0.bytes() <= budget);
     }
 }

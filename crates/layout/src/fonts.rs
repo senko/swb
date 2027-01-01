@@ -1,6 +1,8 @@
 //! Bridges computed font properties to the `text` crate, and computes the
 //! font metrics that line layout uses.
 
+use std::sync::Arc;
+
 use swb_style::{ComputedStyle, FontFamily, FontUnitKey, FontUnitRatios, GenericFamily};
 use swb_text::{
     FamilyName, FontContext, FontId, FontQuery, FontStyle as TextFontStyle, ShapeOptions, ShapedRun,
@@ -115,9 +117,11 @@ pub(crate) fn shape(
     scale: f32,
     text: &str,
     options: &ShapeOptions<'_>,
-) -> ShapedRun {
+) -> Arc<ShapedRun> {
     let mut run = fonts.shape(font, size * scale, text, options);
     if scale != 1.0 {
+        // A copy: the text crate keeps the run in device px.
+        let run = Arc::make_mut(&mut run);
         for glyph in &mut run.glyphs {
             glyph.x_advance /= scale;
             glyph.x_offset /= scale;

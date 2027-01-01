@@ -1,5 +1,6 @@
 //! [`FontContext`]: the font database, font selection and all caches.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -8,6 +9,7 @@ use harfrust::{ShapePlan, ShaperInstance};
 use skrifa::instance::NormalizedCoord;
 use skrifa::{MetadataProvider, Tag};
 
+use crate::cache::{MAX_CACHED_METRICS, SHAPE_CACHE_BUDGET, ShapeCache};
 use crate::error::TextError;
 use crate::face::{self, FaceDesc, FamilyDesc, LoadedFace};
 use crate::mask_cache::{MASK_CACHE_BUDGET, MaskCache, MaskKey};
@@ -160,7 +162,8 @@ struct SelectionKey {
 }
 
 /// The font database and all font caches: family resolution, selected
-/// fonts, fallback results, shape plans and glyph masks.
+/// fonts, fallback results, shape plans, shaped text, metrics and glyph
+/// masks.
 ///
 /// Use one context per thread; it is `Send` but not `Sync`.
 pub struct FontContext {
@@ -185,6 +188,10 @@ pub struct FontContext {
     /// System fallback result per language and character.
     fallback: HashMap<String, HashMap<char, Option<usize>>>,
     masks: MaskCache,
+    /// The shaped text of recent calls (see `cache.rs`).
+    pub(crate) shaped: ShapeCache,
+    /// [`FontContext::metrics`] by font and size (bits).
+    metrics: RefCell<HashMap<(FontId, u32), FontMetrics>>,
     /// Faces for which "color glyphs are not supported" was logged.
     color_warned: HashSet<usize>,
     /// The web font faces of the document.
@@ -213,6 +220,8 @@ impl FontContext {
             variation_set_ids: HashMap::new(),
             fallback: HashMap::new(),
             masks: MaskCache::new(MASK_CACHE_BUDGET),
+            shaped: ShapeCache::new(SHAPE_CACHE_BUDGET),
+            metrics: RefCell::default(),
             color_warned: HashSet::new(),
             web: WebFonts::default(),
             unit_ratios: HashMap::new(),
@@ -263,6 +272,26 @@ impl FontContext {
     /// that covers U+0020 (CSS Fonts 4 §5.2, "first available font"), if it
     /// is loaded.
     pub fn select(&mut self, query: &FontQuery<'_>) -> FontId {
+        if !self.web.queries.accepts(query) {
+            return self.select_uncached(query);
+        }
+        let hash = self.web.queries.hash(query);
+        let known = self.web.queries.get(hash, query).and_then(|e| e.selected);
+        if let Some(font) = known {
+            if cfg!(debug_assertions) {
+                // The check must not add a wish that a release build lacks.
+                let wishes = self.web.wish_count();
+                assert_eq!(self.select_uncached(query), font, "a stale selection");
+                self.web.truncate_wishes(wishes);
+            }
+            return font;
+        }
+        let font = self.select_uncached(query);
+        self.web.queries.insert(hash, query, Some(font), None);
+        font
+    }
+
+    fn select_uncached(&mut self, query: &FontQuery<'_>) -> FontId {
         for &family in query.families {
             let font = match (family, self.web_family(family)) {
                 (FamilyName::Named(name), Some(faces)) => self.web_primary(name, &faces, query),
@@ -277,6 +306,21 @@ impl FontContext {
 
     /// Font metrics in pixels for a font size of `size` pixels.
     pub fn metrics(&self, font: FontId, size: f32) -> FontMetrics {
+        let key = (font, size.to_bits());
+        if let Some(&known) = self.metrics.borrow().get(&key) {
+            debug_assert_eq!(known, self.compute_metrics(font, size), "stale metrics");
+            return known;
+        }
+        let metrics = self.compute_metrics(font, size);
+        let mut cache = self.metrics.borrow_mut();
+        if cache.len() >= MAX_CACHED_METRICS {
+            cache.clear();
+        }
+        cache.insert(key, metrics);
+        metrics
+    }
+
+    fn compute_metrics(&self, font: FontId, size: f32) -> FontMetrics {
         match self
             .instance(font)
             .and_then(|i| i.face.as_ref().map(|f| (i, f)))
@@ -526,6 +570,9 @@ impl FontContext {
             entry.state = FaceState::Failed;
             entry.desc.data = None;
         }
+        // The fonts of the face change their meaning.
+        self.shaped.0.clear();
+        self.metrics.get_mut().clear();
         for instance in &mut self.instances {
             if instance.key.face == Some(face) {
                 instance.face = None;

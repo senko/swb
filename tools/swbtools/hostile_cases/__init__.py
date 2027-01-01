@@ -102,6 +102,7 @@ MODULES = (
     "aspect_ratio",
     "css_small_properties",
     "scroll_shift",
+    "text_cache",
     "border_image",
     "transforms_3d",
     "smooth_scrolling",

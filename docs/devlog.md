@@ -4,6 +4,23 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-01: M30 step 6: shaped text stays cached
+
+- Each layout pass shaped all text again and chose the fonts of each style again. Shaped runs (at
+  most 4 MiB), the results of font queries and font metrics stay now from one pass to the next
+  (`crates/text/src/cache.rs`). Layout takes 15 to 40 % less time on the page fixtures (slow core:
+  Ars Technica 12.1 to 7.2 ms, BBC 18.6 to 11.7 ms, Wikipedia 21.6 to 14.1 ms); the snapshots are byte
+  equal. Loads with JavaScript are equal: other work dominates them.
+- A key holds all inputs of the shaper, with five characters of context on each side: harfrust reads
+  no more. In builds with debug assertions, so in all tests, each hit is compared with a fresh result.
+- The review measured up to 260 MiB more memory at the peak of a page with more text than the cache.
+  The cause was not the bound (32 MiB at first) but that half of the cache was freed at once. Entries
+  leave one at a time now, and the peak is that of the base.
+- `engine/held_completions` `the_completion_of_a_request_in_real_time_does_not_wait` failed once
+  beside other programs, and passed in 30 of 30 runs after that: in `load_sensitive.toml`.
+- `network_frames` lists `fetch-parse` beside `fetch-load` now, so a slow thread of the fake server no
+  longer fails it (see step 1). Its entry in `load_sensitive.toml` is gone.
+
 ## 2027-01-01: M30 step 1: time limits that do not stop pages that work
 
 - A script task may take 30 s (5 s before). The budget of long tasks was 30 s for the life of a

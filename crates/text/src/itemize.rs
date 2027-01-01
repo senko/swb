@@ -81,6 +81,11 @@ impl FontContext {
             fonts
         };
         let language = fallback_language(query);
+        // The first family font, if the first slot is one.
+        let first = match slots.first() {
+            Some(FamilySlot::Font(font)) => Some(*font),
+            _ => None,
+        };
 
         let mut runs: Vec<FontRun> = Vec::new();
         // The family fonts that cover a cluster, per distinct cluster: the
@@ -93,6 +98,13 @@ impl FontContext {
             let previous = runs.last().map(|run| run.font);
             let font = match previous {
                 Some(font) if is_neutral(cluster) && self.covers_cluster(font, cluster) => font,
+                // One ASCII character in the first font (a bit test): no
+                // walk over the fonts and no look-up.
+                _ if cluster.len() == 1
+                    && first.is_some_and(|f| self.covers_cluster(f, cluster)) =>
+                {
+                    primary
+                }
                 _ => {
                     let family_font = *slot_cache
                         .entry(cluster)

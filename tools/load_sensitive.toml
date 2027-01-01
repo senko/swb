@@ -43,10 +43,8 @@ name = "the_probe_cases_match_chromium"
 note = "`terminate.ticks`: the case waits 100 ms for the first ticks of a worker, whose thread starts late under load."
 seen = ["parallel run"]
 
-# --- swb-automation ---
-
 [[test]]
-program = "automation/network_frames"
-name = "frames_between_a_request_and_its_completion_match_chromium"
-note = "`fetch-parse` #0 gives 1 frame when the loader's thread answers late (also at 26dea78f with a server that waits 60 ms): the first animation frame is due at page time 0, as in the departure `fetch-load`."
-seen = ["M30 step 1"]
+program = "engine/held_completions"
+name = "the_completion_of_a_request_in_real_time_does_not_wait"
+note = "The thread of the fake server must answer before the next frame, 16.7 ms of real time. 30 of 30 runs passed alone."
+seen = ["M30 step 6"]

@@ -36,15 +36,25 @@ const ORIGIN: &str = "http://probe.test";
 
 /// The results where swb may also give another count than Chromium: (case,
 /// position, the extra count, why).
-const DEPARTURES: &[(&str, usize, u64, &str)] = &[(
-    "fetch-load",
-    0,
-    1,
-    "a request that the `load` handler starts is not held; while the first animation \
-     frame is still due at page time 0, the frame can run before the completion when the \
-     loader's thread answers late (seen in two runs under load; Chromium gave 1 in one run \
-     of three)",
-)];
+const DEPARTURES: &[(&str, usize, u64, &str)] = &[
+    (
+        "fetch-load",
+        0,
+        1,
+        "a request that the `load` handler starts is not held; while the first animation \
+         frame is still due at page time 0, the frame can run before the completion when the \
+         loader's thread answers late (seen in two runs under load; Chromium gave 1 in one run \
+         of three)",
+    ),
+    (
+        "fetch-parse",
+        0,
+        1,
+        "the same for a request that the parser starts (seen in one run under load, and in \
+         each run with a server that waits 60 ms; Chromium gave 1 in one run of three for \
+         `xhr-parse` and `script-parse`)",
+    ),
+];
 
 /// Serves the page of a case at `/case.html` and its resources.
 struct Site {

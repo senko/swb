@@ -582,7 +582,12 @@ Format: source, license (for code), what it influenced.
 - The handle hash of `js-text/src/hash.rs`: the multiply-rotate step of
   the FxHash scheme (Firefox, rustc; MIT/Apache-2.0) and the 64-bit
   finalizer of MurmurHash3 (Austin Appleby, public domain), written from
-  their published descriptions; no code copied.
+  their published descriptions; no code copied. The hash of the text caches
+  (`text/src/cache.rs`) is the same step with the finalizer of splitmix64
+  (Sebastiano Vigna, public domain).
+- The order in which entries leave the text caches: the "clock" (second
+  chance) rule of page replacement, known from operating system textbooks
+  (F. J. Corbató, "A Paging Experiment with the Multics System", 1968).
 - Jones, Hosking, Moss, The Garbage Collection Handbook (mark-and-sweep
   with a work list, weak tables) and the study memos 3 and 4 (shapes,
   dictionary mode, generational indices, the array density idea of Lua

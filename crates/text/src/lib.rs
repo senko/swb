@@ -16,6 +16,7 @@
 //! Units: sizes and all returned lengths are pixels. Vertical offsets use y
 //! down.
 
+mod cache;
 mod context;
 mod decode;
 mod error;
