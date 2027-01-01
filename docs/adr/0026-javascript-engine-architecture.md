@@ -3787,7 +3787,8 @@ mostly the work around the body. This section replaces the parts of section
   character methods of strings, `push` and `pop`, `Map`, `Set` and `WeakMap`
   access, tests of numbers). To add one, add a line. A call of another
   built-in function pays about 80 machine instructions for the tests
-  of the two short ways (3 to 5 ns on a fast core).
+  of the two short ways (3 to 5 ns on a fast core). (Section 21 removes
+  this.)
 - **The prototype of `new`.** A memo of 8 entries maps a function to the
   place of its `prototype` property. It is checked against the shape of
   the function, so a change of the property is seen.
@@ -3921,6 +3922,65 @@ Not taken:
   the lists would make each code object larger.
 - A smaller object record. It has 88 bytes, and its parts are in use.
 - An incremental or generational collector (out of the scope of M30).
+
+### 21. Calls of native functions (M30 step 3b, amendment, 2027-01-01)
+
+The numbers are in docs/performance.md, "Cheaper calls of native functions
+(M30 step 3b)". After section 19 a call of a built-in or browser function
+without a leaf cost about 250 machine instructions around its body, more
+than before. Now the way in and out costs about 140, for every native
+function.
+
+- **One lookup of the callee** (`vm/frames.rs`, `enter_call`). The quick call
+  reads the function object once and says what it is: a script function (its
+  frame is entered), a native function with its Rust function, realm and leaf
+  (`NativeCallee`), or another case. The leaf and the native call work with
+  this result. So the test for one short way is not a cost for the other.
+- **The quick native call** (`vm/native_call.rs`, `call_native_quick`). It
+  takes a plain call whose result goes to a register of the top frame, of a
+  function in the realm of that frame. Every other case (`new`, another realm,
+  a request for more calls at a limit) goes to the general form, before
+  anything changed. The result goes from the place where the function wrote it
+  to the register, without the `Step` in between. Its kind and content are
+  copied one by one, because one wide load would wait for the two stores.
+- **The scope of a native call** (`Heap::open_native_scope`) has no number of its
+  own: the caller holds only the depth until the function returns. The check
+  that scopes close in order stays.
+- **Accessors** use the same functions (`read_getter_quick`,
+  `call_accessor_quick`). They push the window of the call in one step
+  (`push_call`). A getter with a leaf (`map.size`, the `length` of a typed
+  array) needs no window. The special case of `length` in the interpreter and
+  its intrinsic are gone.
+- **`f.call(this, ...)`** of a native function and of a leaf runs in place like
+  that of a script function, with the same steps of the countdown.
+- **More leaves**, chosen by the counts of calls in the loads of the JavaScript
+  fixtures: `hasOwnProperty`, `Object.hasOwn`, `Object.is`,
+  `Object.getPrototypeOf`, `Object(x)` of an object, `String(x)` and
+  `toString`/`valueOf` of a string, `Number(x)`, `startsWith`, `endsWith`,
+  `toLowerCase` of a text without capitals, `Math.hypot`, and the `size` and
+  `length` getters. The table has 68. A leaf that uses the heap gives
+  `Value::Empty` for "not my case", which costs less than an `Option` around the
+  value, and its result goes to the register in two parts like that of a native
+  function.
+- **Host data in one word.** `HostSlot` keeps its data as one 64-bit word, like
+  a handle. Before, two 32-bit stores and one 64-bit load made each method of a
+  stream wait.
+
+The rules of section 19 stay: the steps of the countdown, positions, stack
+texts, realms and limits are unchanged.
+`each_leaf_has_the_result_of_its_function` (`builtins/leaf.rs`) calls each leaf
+and its native function with about 44 kinds of `this` and arguments and compares
+results and steps. `crates/engine/tests/frames/native_calls.rs` has Chromium's
+values for wrong receivers, other realms, proxies, conversions and the places of
+the custom element reactions and mutation observers.
+
+Not taken:
+
+- A cache of the callee at the call site, as in section 19.
+- `parseInt` as a leaf: its steps of the countdown depend on the text.
+- `Math.random` as a leaf: its state is in the VM, and a leaf gets only the heap.
+- The short way for `new` of a native function (`new Map()`): about 250 of
+  about 1,600 instructions; the rest is the creation (step 4).
 
 ## Consequences
 

@@ -73,8 +73,8 @@ mod writable_stream;
 use std::collections::VecDeque;
 
 use swb_js::{
-    ClassId, ClassSpec, Gc, GenericData, HostData, Object, ReactionKind, Runtime, ThrowKind,
-    Tracer, Value, VmError, VmResult,
+    ClassId, ClassSpec, Gc, GenericData, Object, ReactionKind, Runtime, ThrowKind, Tracer, Value,
+    VmError, VmResult,
 };
 
 use crate::bindings::glue::realm_of;
@@ -150,13 +150,8 @@ pub(crate) fn new_internal<T: GenericData>(
 
 /// The generic data of a platform or internal object as a `T`.
 pub(crate) fn data_mut<T: GenericData>(rt: &mut Runtime, object: Gc<Object>) -> VmResult<&mut T> {
-    let illegal = || VmError::type_error("Illegal invocation");
-    let Some((_, HostData::Generic(handle))) = rt.host_object(object.into()) else {
-        return Err(illegal());
-    };
-    rt.heap_mut()
-        .generic_mut::<T>(handle)
-        .map_err(|_| illegal())
+    rt.host_generic_mut(object)
+        .ok_or(VmError::type_error("Illegal invocation"))
 }
 
 /// The value of an exception, to error a stream with (an exception of the

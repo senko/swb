@@ -4,6 +4,23 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-02: M30 step 3b: cheaper calls of built-in and browser functions
+
+- A call of a built-in or browser function has a short way in the interpreter loop: one lookup of the
+  function, a handle scope without a number, and a result that goes directly to its register (ADR 0026
+  section 21). The way in and out takes about 140 machine instructions, before about 250. Getters,
+  setters and `f.call` use it too.
+- Sixteen more built-in functions have a second form without scope and frame, chosen by the calls in the
+  loads of the JavaScript fixtures. The glue of the browser members keeps only the quiet case in each
+  member, which makes the browser 3.5 MB smaller (ADR 0028, "Member calls notes").
+- `node.firstChild` takes 29 ns (55), `map.size` 29 (51), `controller.enqueue` 69 (149). Loads take 0.2
+  to 4.5 % fewer instructions. Browser functions, which step 3 had made 10 to 40 % slower without a
+  benchmark that showed it, are at least as fast as in step 2. The new tool `just tools web-calls` measures them.
+- The review compared 290,000 calls of 46 built-in functions with unusual arguments, 61 browser queries
+  and the recursion limits with the code before: no difference. One benchmark row is 11 % slower
+  with the same number of instructions (`replace` with a `/g` pattern); the release build of step 8
+  decides the placement of the code.
+
 ## 2027-01-01: M30 step 4: cheaper objects
 
 - The places in scripts that read or write properties share a second level of cache entries. A place that

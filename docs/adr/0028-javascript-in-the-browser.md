@@ -6003,6 +6003,26 @@ Annex B.3.6: `typeof` gives `"undefined"`, `ToBoolean` gives `false`, `== null` 
   leaves the tree). `crates/automation/tests/youtube_watch.rs` lost the "share open"
   departure. The hostile cases are in `tools/swbtools/hostile_cases/document_all.py`.
 
+### Member calls notes (M30 step 3b, 2027-01-01)
+
+Each generated member has its own copy of the code around its body. The copy has
+now only what each call without an exception does; one place has the rest
+(`crates/web/src/bindings/glue.rs`). The generator is unchanged.
+
+- **`run`** enters the document of `this`, runs the body and returns the value if
+  the document was not switched and no mutation record waits. All other ends (an
+  exception, an `Attr` as a node, queued mutation records, a switched document)
+  are in `finish_slowly`, in the same order as before. This removed 3.5 MB of
+  machine code from the browser binary (48.4 to 44.8 MB).
+- **The brand check** (`this_node`, `this_platform`) is one lookup of the host
+  slot that gives the data (`Runtime::this_host_word`, `Runtime::host_data_if`).
+  Only when it fails, the long form runs and makes the error (`Illegal invocation`,
+  or a `SecurityError` of another origin).
+- **Arguments** that are nodes or platform objects are converted with the same
+  lookup (`convert.rs`).
+- **Streams** read their generic data without the steps over `HostData`
+  (`Runtime::host_generic_mut`).
+
 ## Consequences
 
 - The engine gets the structure that scripts need: a resumable parser,

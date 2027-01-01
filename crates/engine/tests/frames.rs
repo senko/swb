@@ -41,6 +41,8 @@ mod document_all;
 mod input;
 #[path = "frames/messages.rs"]
 mod messages;
+#[path = "frames/native_calls.rs"]
+mod native_calls;
 #[path = "frames/node_iterator.rs"]
 mod node_iterator;
 #[path = "frames/nodes.rs"]

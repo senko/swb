@@ -166,10 +166,6 @@ pub(crate) enum Intrinsic {
     /// `TypedArraySpeciesCreate` needs no call while a typed array
     /// constructor has the built-in getter.
     TypedArraySpeciesGetter,
-    /// The getter of `%TypedArray%.prototype.length` (§23.2.3.22), set when
-    /// the built-in functions are installed: the interpreter's read of
-    /// `ta.length` gives the length without the call.
-    TypedArrayLengthGetter,
     /// `%StringIteratorPrototype%.next`, `%RegExpStringIteratorPrototype%.next`
     /// and `%GeneratorPrototype%.next`, set when the built-in functions are
     /// installed: the compiled iteration steps recognize them

@@ -4048,6 +4048,129 @@ also placement. BigInt was within 5 % of step 3.
 Without effect, not kept: shared tables of 4,096 places (the loads took 0.952
 of step 3, with 1,024 places 0.953).
 
+## Cheaper calls of native functions (M30 step 3b)
+
+2027-01-01. Base: the tree with step 3; neither build has step 4, which came
+into main before this step. ADR 0026 section 21 and ADR 0028, "Member calls
+notes", have the changes. Release builds, base and new in turn on
+one core; other agents used other cores of the machine, so the times have a
+noise of several percent. Machine instructions (callgrind) have little noise.
+
+Loads of the JavaScript fixtures. Instructions in billions; CPU time is the least
+of 6 runs in s (BBC and OpenStreetMap on the fast core: of 12):
+
+| Page | Instructions | | CPU, fast core | | CPU, slow core | |
+|------|-------------:|--:|------:|--:|------:|--:|
+| Ars Technica | 9.21 → 9.12 | -0.9 % | 0.789 → 0.778 | -1.4 % | 1.394 → 1.383 | -0.8 % |
+| BBC | 28.27 → 27.72 | -2.0 % | 2.234 → 2.169 | -2.9 % | 4.226 → 4.087 | -3.3 % |
+| GitHub | 10.86 → 10.80 | -0.6 % | 1.149 → 1.086 | -5.5 % | 1.726 → 1.687 | -2.3 % |
+| Craigslist posting | 31.22 → 30.33 | -2.8 % | 2.117 → 2.039 | -3.7 % | 3.484 → 3.347 | -3.9 % |
+| YouTube watch | 57.97 → 57.73 | -0.4 % | 6.826 → 6.460 | -5.4 % | 10.488 → 10.429 | -0.6 % |
+| OpenStreetMap | 2.08 → 2.07 | -0.2 % | 0.200 → 0.202 | +1.0 % | 0.341 → 0.342 | +0.3 % |
+| rts-astra | 119.74 → 115.19 | -3.8 % | | | | |
+| super-on-and-off-road | 113.64 → 108.58 | -4.5 % | | | | |
+| videojs | 3.76 → 3.74 | -0.5 % | | | | |
+| Wikipedia | 2.85 → 2.84 | -0.3 % | | | | |
+| senko-rts | 299.05 → 296.61 | -0.8 % | | | | |
+| git.kernel.org | 0.871 → 0.868 | -0.4 % | | | | |
+
+The instructions are from a build before the last change of the step, which makes
+the calls of leaves about 3 ns shorter. The time differences of GitHub and YouTube on the
+fast core are larger than their instructions explain: noise. The browser binary
+has 3.5 MB less machine code (48.4 → 44.8 MB).
+
+`vm_bench` (119 programs, step 3 and new in turn for each program, best of 4):
+geometric mean 0.966 on a fast core and 0.993 on a slow one (the slow core with
+the build before the last change). Rows that gained in every run: `map` with string keys
+0.82, `Date.parse` 0.79, `setUint32` 0.81, `slice` and `charCodeAt` 0.87. Rows above 1.05
+differ from run to run. callgrind counted the 27 programs that were more than 5 %
+slower in one of the four runs: none takes more than 0.6 % more machine instructions than
+in step 3. Two stay slower on the slow cores (0.69 to 1.02 and 1.02 on
+fast ones): `for await` over an array 1.08 with 0.993 of the instructions and
+`replace` of a short string 1.08 with 0.990. The cause is not known; the
+changed push of the call window is not it. It can be the placement of the code, which
+step 8 decides. On top of step 4 the review measured `for await` equal to the base, and
+`replace` of a short string with a `/g` pattern 1.11 on a fast core, again with the same
+number of instructions.
+
+One call of a member (`just tools web-calls`, ns, with about 5 ns (fast) and 10 ns
+(slow) for the loop):
+
+| Member | Fast core | | Slow core | |
+|--------|----:|--:|----:|--:|
+| `node.nodeType` | 55 → 30 | 0.54 | 88 → 52 | 0.59 |
+| `node.firstChild` | 55 → 29 | 0.54 | 82 → 53 | 0.65 |
+| `node.parentNode` | 55 → 29 | 0.53 | 82 → 53 | 0.65 |
+| `node.contains(n)` | 53 → 36 | 0.69 | 84 → 64 | 0.77 |
+| `text.data` | 91 → 65 | 0.71 | 120 → 84 | 0.70 |
+| `childNodes.length` | 151 → 141 | 0.93 | 204 → 188 | 0.93 |
+| `childNodes[0]` | 109 → 109 | 1.00 | 174 → 172 | 0.99 |
+| `element.id` | 89 → 78 | 0.87 | 129 → 88 | 0.68 |
+| `element.className` | 89 → 54 | 0.60 | 124 → 88 | 0.71 |
+| `element.classList` | 64 → 38 | 0.59 | 98 → 67 | 0.68 |
+| `element.getAttribute(s)` | 123 → 109 | 0.89 | 190 → 170 | 0.89 |
+| `element.hasAttribute(s)` | 86 → 62 | 0.72 | 130 → 108 | 0.83 |
+| `element.setAttribute(s, s)` | 208 → 208 | 1.00 | 323 → 305 | 0.94 |
+| `element.matches(s)` | 163 → 145 | 0.89 | 269 → 243 | 0.90 |
+| `classList.contains(s)` | 165 → 149 | 0.90 | 272 → 223 | 0.82 |
+| `style.color` | 319 → 335 | 1.05 | 595 → 624 | 1.05 |
+| `document` | 45 → 30 | 0.66 | 73 → 53 | 0.73 |
+| `document.body` | 103 → 60 | 0.59 | 156 → 106 | 0.68 |
+| `document.getElementById(s)` | 126 → 88 | 0.70 | 198 → 153 | 0.78 |
+| `customElements.get(s)` | 168 → 126 | 0.75 | 251 → 200 | 0.80 |
+| `performance.now()` | 121 → 82 | 0.67 | 180 → 130 | 0.72 |
+| `event.type` | 91 → 62 | 0.69 | 117 → 85 | 0.73 |
+| `target.dispatchEvent(e)` | 234 → 206 | 0.88 | 338 → 299 | 0.88 |
+| `controller.desiredSize` | 70 → 34 | 0.49 | 98 → 58 | 0.59 |
+| `controller.enqueue(v)` | 149 → 69 | 0.46 | 184 → 126 | 0.68 |
+| `canvas.fillStyle = s` | 109 → 69 | 0.64 | 174 → 108 | 0.62 |
+| `Math.floor(x)` | 22 → 23 | 1.02 | 38 → 38 | 1.01 |
+| `Math.hypot(x, y)` | 50 → 34 | 0.68 | 82 → 58 | 0.70 |
+| `Object.keys(o)` | 126 → 153 | 1.21 | 196 → 190 | 0.97 |
+| `o.hasOwnProperty(s)` | 52 → 45 | 0.87 | 95 → 67 | 0.70 |
+| `hasOwnProperty.call(o, s)` | 62 → 41 | 0.67 | 115 → 70 | 0.61 |
+| `f.call(o, x)` | 45 → 33 | 0.74 | 71 → 58 | 0.80 |
+| `map.get(k)` | 32 → 33 | 1.03 | 53 → 55 | 1.04 |
+| `map.size` | 51 → 29 | 0.55 | 72 → 39 | 0.54 |
+| `bytes.length` | 36 → 35 | 0.97 | 54 → 50 | 0.92 |
+| `s.startsWith(s)` | 52 → 28 | 0.54 | 82 → 48 | 0.58 |
+| `s.slice(a, b)` | 73 → 72 | 0.99 | 99 → 88 | 0.89 |
+| `String(x)` | 29 → 17 | 0.57 | 51 → 36 | 0.70 |
+| `Date.now()` | 58 → 47 | 0.82 | 95 → 81 | 0.86 |
+
+The row `Object.keys(o)` on the fast core is noise: the review measured 131 (step 3),
+145 (step 4) and 134 (new).
+
+Against step 2 (`out/m30/webcalls.html`, ns, step 2 → new, best of 3): the
+browser functions that step 3 made slower are now faster than in step 2.
+
+| Member | Fast core | Slow core |
+|--------|----------:|----------:|
+| `getAttribute` | 151 → 122 | 221 → 200 |
+| `firstChild` | 53 → 30 | 80 → 54 |
+| `contains` | 52 → 37 | 84 → 66 |
+| `classList.contains` | 158 → 151 | 242 → 233 |
+| `performance.now` | 119 → 84 | 178 → 131 |
+| `setAttribute` | 212 → 192 | 333 → 308 |
+| `getElementById` | 131 → 90 | 195 → 155 |
+| `enqueue` (100,000 and more calls) | 100 → 88 | 172 → 135 |
+| `desiredSize` | 59 → 34 | 92 → 58 |
+| `Math.hypot` | 49 → 39 | 80 → 60 |
+| `Object.keys` | 129 → 127 | 198 → 196 |
+
+Where the instructions of a call go: the way into and out of a native function took
+about 250, now about 140.
+`node.firstChild` takes 748 per step of the loop in place of 1,171,
+`customElements.get` 1,147 in place of 1,355, `Object(x)` 499 in place of 720.
+
+The hostile case `streams-transform-enqueues-without-end` (CPU time, fast and slow
+core): step 2 2.25 and 3.75 s, step 3 4.6 and 5.7 s, now 1.98 and 3.4 s. The cause was a
+64-bit load of two 32-bit stores in the host data of an object.
+
+What a load still pays for native calls: 0.3 to 2.3 % in `call_native_function`
+and at most 1.8 % in the leaves. The next larger costs around them are not calls:
+SipHash of the `HashMap`s is about 5 % of the GitHub load and 8 % of Ars Technica.
+
 ## M30 step 7: a layout takes the results of the layout before (2027-01-01)
 
 Base: the tree with step 6. ADR 0080 has the design. Release builds, base and

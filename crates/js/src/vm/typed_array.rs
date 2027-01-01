@@ -14,11 +14,11 @@
 //! typed array itself keeps the buffer alive; the caller holds the array.
 
 use crate::heap::Gc;
-use crate::object::{Object, ObjectKind, Property, PropertyDescriptor, TypedArrayData};
+use crate::object::{Object, Property, PropertyDescriptor, TypedArrayData};
 use crate::runtime::Runtime;
 use crate::string::PropertyKey;
 use crate::value::Value;
-use crate::vm::{Intrinsic, VmResult};
+use crate::vm::VmResult;
 
 /// V8's message for a definition at a numeric key that is not a valid
 /// index of the typed array (measured in Chromium 148).
@@ -37,38 +37,6 @@ impl Runtime {
             return Ok(None);
         };
         Ok(self.heap.numeric_index(key)?.map(|index| (data, index)))
-    }
-
-    /// The value of a call of `getter` with `receiver` when `getter` is
-    /// the built-in getter of `%TypedArray%.prototype.length` (of any realm)
-    /// and `receiver` a typed array: the length (0 when out of bounds),
-    /// which the call would return without running script code. `None`
-    /// for any other getter or receiver (the call runs, and throws for a
-    /// receiver that is not a typed array).
-    pub(crate) fn typed_length_getter_value(
-        &self,
-        getter: Value,
-        receiver: Value,
-    ) -> VmResult<Option<Value>> {
-        let (Value::Object(getter), Value::Object(receiver)) = (getter, receiver) else {
-            return Ok(None);
-        };
-        let ObjectKind::Native(native) = &self.heap.object(getter)?.kind else {
-            return Ok(None);
-        };
-        let builtin = self
-            .vm
-            .realms
-            .get(native.realm as usize)
-            .and_then(|realm| realm.intrinsic(Intrinsic::TypedArrayLengthGetter));
-        if builtin != Some(getter) {
-            return Ok(None);
-        }
-        let Some(data) = self.heap.typed_array(receiver)? else {
-            return Ok(None);
-        };
-        let length = self.heap.typed_length(&data)?.unwrap_or(0);
-        Ok(Some(Value::number(length as f64)))
     }
 
     /// `TypedArrayGetElement` for an element index: the value, or

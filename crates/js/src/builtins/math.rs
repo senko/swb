@@ -311,35 +311,45 @@ fn min(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
 /// results). Charged two time steps per argument.
 fn hypot(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
     rt.charge(call.argc() * 2)?;
-    let mut largest = 0.0f64;
-    let mut infinite = false;
-    let mut nan = false;
     for index in 0..call.argc() {
         let n = number_arg(rt, call, index)?;
         rt.set_arg(call, index, Value::Double(n))?;
+    }
+    let numbers = (0..call.argc()).map(|index| rt.arg(call, index).as_number());
+    result(hypotenuse(numbers).unwrap_or(f64::NAN))
+}
+
+/// The square root of the sum of the squares of `numbers`; `None` if one
+/// of them is `None`.
+pub(super) fn hypotenuse(numbers: impl Iterator<Item = Option<f64>> + Clone) -> Option<f64> {
+    let mut largest = 0.0f64;
+    let mut infinite = false;
+    let mut nan = false;
+    for n in numbers.clone() {
+        let n = n?;
         infinite |= n.is_infinite();
         nan |= n.is_nan();
         largest = largest.max(n.abs());
     }
     if infinite {
-        return result(f64::INFINITY);
+        return Some(f64::INFINITY);
     }
     if nan {
-        return result(f64::NAN);
+        return Some(f64::NAN);
     }
     if largest == 0.0 {
-        return result(0.0);
+        return Some(0.0);
     }
     let mut sum = 0.0;
     let mut compensation = 0.0;
-    for index in 0..call.argc() {
-        let n = rt.arg(call, index).as_number().unwrap_or(0.0).abs() / largest;
+    for n in numbers.flatten() {
+        let n = n.abs() / largest;
         let term = n * n - compensation;
         let total = sum + term;
         compensation = (total - sum) - term;
         sum = total;
     }
-    result(sum.sqrt() * largest)
+    Some(sum.sqrt() * largest)
 }
 
 /// `Math.random()` (§21.3.2.27).

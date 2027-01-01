@@ -239,9 +239,8 @@ impl Runtime {
         if site.construct || u64::from(countdown) <= steps + 1 || window + count > vm.stack_limit {
             return false;
         }
-        vm.stack.push(Value::Object(bound.target));
-        vm.stack.push(bound.this);
-        vm.stack.extend_from_slice(&bound.args);
+        vm.stack
+            .push_call(Value::Object(bound.target), bound.this, &bound.args);
         vm.stack
             .extend_from_within(site.window..site.window + site.argc);
         vm.countdown.set(countdown - steps as u32);
@@ -816,7 +815,11 @@ impl Runtime {
     /// The deferred call or generator resumption that a native function
     /// returned (out of line: most natives return a value).
     #[inline(never)]
-    fn native_request(&mut self, request: NativeReturn, site: CallSite) -> VmResult<Step> {
+    pub(super) fn native_request(
+        &mut self,
+        request: NativeReturn,
+        site: CallSite,
+    ) -> VmResult<Step> {
         match request {
             NativeReturn::Value(value) => Ok(Step::Value(native_value(value)?)),
             NativeReturn::Call { callee, this, args } => self.invoke_tail_calls(
@@ -939,12 +942,10 @@ impl Runtime {
             argc: site.argc,
             realm,
         };
-        let depth = self.heap.scope_depth();
-        let scope = self.heap.open_scope();
+        let depth = self.heap.open_native_scope();
         let result = func(self, &call);
-        match result {
-            Ok(_) => self.heap.close_scope(scope)?,
-            Err(_) => self.heap.close_scopes_to(depth),
+        if !self.heap.close_native_scope(depth) && result.is_ok() {
+            return Err(VmError::invariant("handle scopes closed out of order"));
         }
         result
     }
@@ -968,11 +969,7 @@ impl Runtime {
         if stack.len() + 2 + args.len() > self.vm.stack_limit {
             return Err(VmError::range_error(STACK_OVERFLOW));
         }
-        stack.push(callee);
-        stack.push(this);
-        let window = stack.len();
-        stack.extend_from_slice(args);
-        Ok(window)
+        Ok(stack.push_call(callee, this, args))
     }
 
     /// Pops the top frame after a `return` (§10.2.1.4, §10.2.2 step 10 for

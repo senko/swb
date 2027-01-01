@@ -219,9 +219,15 @@ pub(crate) fn word_parts(word: u64) -> Option<(u32, NodeId)> {
 /// wrapper, use [`node_here`].
 pub fn node_of(data: HostData) -> Option<NodeId> {
     match data {
-        HostData::Word(word) => NodeId::from_index(word as u32 as usize),
+        HostData::Word(word) => node_of_word(word),
         HostData::Generic(_) => None,
     }
+}
+
+/// [`node_of`] of the word of the host data.
+#[inline]
+fn node_of_word(word: u64) -> Option<NodeId> {
+    NodeId::from_index(word as u32 as usize)
 }
 
 /// The node of a wrapper's host data if the node belongs to the current

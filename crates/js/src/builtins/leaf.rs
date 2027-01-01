@@ -1,4 +1,4 @@
-//! Leaf natives (ADR 0026 section 19): the frequent cases of built-in
+//! Leaf natives (ADR 0026 sections 19 and 21): the frequent cases of built-in
 //! functions that compute one value and do nothing else.
 //!
 //! A leaf ([`Leaf`]) is a second, short form of a native function. It gets
@@ -18,17 +18,35 @@
 use crate::heap::{Gc, Heap};
 use crate::object::{Object, ObjectKind, Property, WeakKey};
 use crate::runtime::Runtime;
-use crate::string::JsString;
+use crate::string::{JsString, PropertyKey};
 use crate::value::Value;
 use crate::vm::convert::{exponentiate, to_int32, to_integer_or_infinity, to_uint32};
 use crate::vm::time::UNITS_PER_STEP;
 use crate::vm::{Intrinsic, VmError, VmResult};
 
-use super::math::{extreme, fround, round_half_up, sign};
+use swb_js_text::Str16;
+
+use super::math::{extreme, fround, hypotenuse, round_half_up, sign};
 use super::number::{is_integral, is_safe_integral};
 
-/// A function that reads and writes the heap: `this`, the arguments.
-type HeapLeaf = fn(&mut Heap, Value, &[Value]) -> Option<Value>;
+/// A function that reads and writes the heap: the window of the call from
+/// `this` on. Gives [`Value::Empty`] for a case that it does not have: one
+/// more kind costs less than an `Option` around the value. [`heap_leaf`]
+/// makes it from a function of `this` and the arguments.
+type HeapLeaf = fn(&mut Heap, &[Value]) -> Value;
+
+/// The [`Leaf::Heap`] of `$function`, a
+/// `fn(&mut Heap, this: Value, args: &[Value]) -> Option<Value>`.
+macro_rules! heap_leaf {
+    ($function:path) => {
+        Leaf::Heap(|heap, window| {
+            let [this, args @ ..] = window else {
+                return Value::Empty;
+            };
+            $function(heap, *this, args).unwrap_or(Value::Empty)
+        })
+    };
+}
 
 /// The form of a leaf.
 #[derive(Clone, Copy)]
@@ -47,6 +65,9 @@ enum Leaf {
 struct Entry {
     /// The object that has the function, as a path from the global object.
     holder: &'static str,
+    /// The property: a method, or an accessor with this getter. Empty for
+    /// the holder itself, a constructor, which has a leaf for the calls
+    /// without `new`.
     name: &'static str,
     leaf: Leaf,
     /// The steps of the time countdown per argument.
@@ -63,11 +84,11 @@ const fn entry(holder: &'static str, name: &'static str, leaf: Leaf) -> Entry {
 }
 
 /// An [`Entry`] with one step per argument.
-const fn counted(holder: &'static str, name: &'static str, leaf: HeapLeaf) -> Entry {
+const fn counted(holder: &'static str, name: &'static str, leaf: Leaf) -> Entry {
     Entry {
         holder,
         name,
-        leaf: Leaf::Heap(leaf),
+        leaf,
         steps: 1,
     }
 }
@@ -76,8 +97,14 @@ const fn counted(holder: &'static str, name: &'static str, leaf: HeapLeaf) -> En
 /// interpreter calls its receiver directly (`vm/call.rs`).
 pub(crate) const CALL: u8 = u8::MAX;
 
+/// The name of the prototype of an object in [`Entry::holder`].
+const PROTOTYPE: &str = "[[Prototype]]";
+
+/// `%TypedArray.prototype%`, which has no name.
+const TYPED_ARRAY_PROTOTYPE: &str = "Uint8Array.prototype.[[Prototype]]";
+
 /// The leaves. The number of a leaf is its index plus one.
-static LEAVES: [Entry; 52] = [
+static LEAVES: [Entry; 68] = [
     entry("Math", "abs", Leaf::Unary(f64::abs)),
     entry("Math", "acos", Leaf::Unary(f64::acos)),
     entry("Math", "asin", Leaf::Unary(f64::asin)),
@@ -90,12 +117,16 @@ static LEAVES: [Entry; 52] = [
     entry("Math", "exp", Leaf::Unary(f64::exp)),
     entry("Math", "floor", Leaf::Unary(f64::floor)),
     entry("Math", "fround", Leaf::Unary(fround)),
+    Entry {
+        steps: 2,
+        ..entry("Math", "hypot", heap_leaf!(hypot))
+    },
     entry("Math", "imul", Leaf::Binary(imul)),
     entry("Math", "log", Leaf::Unary(f64::ln)),
     entry("Math", "log2", Leaf::Unary(f64::log2)),
     entry("Math", "log10", Leaf::Unary(f64::log10)),
-    counted("Math", "max", max),
-    counted("Math", "min", min),
+    counted("Math", "max", heap_leaf!(max)),
+    counted("Math", "min", heap_leaf!(min)),
     entry("Math", "pow", Leaf::Binary(exponentiate)),
     entry("Math", "round", Leaf::Unary(round_half_up)),
     entry("Math", "sign", Leaf::Unary(sign)),
@@ -108,40 +139,59 @@ static LEAVES: [Entry; 52] = [
     entry("Math", "tanh", Leaf::Unary(f64::tanh)),
     entry("Math", "expm1", Leaf::Unary(f64::exp_m1)),
     entry("Math", "log1p", Leaf::Unary(f64::ln_1p)),
-    entry("String.prototype", "charAt", Leaf::Heap(char_at)),
-    entry("String.prototype", "charCodeAt", Leaf::Heap(char_code_at)),
-    entry("String.prototype", "codePointAt", Leaf::Heap(code_point_at)),
-    counted("String", "fromCharCode", from_char_code),
-    counted("Array.prototype", "push", push),
-    entry("Array.prototype", "pop", Leaf::Heap(pop)),
-    entry("Array", "isArray", Leaf::Heap(is_array)),
-    entry("Map.prototype", "get", Leaf::Heap(map_get)),
-    entry("Map.prototype", "has", Leaf::Heap(map_has)),
-    entry("Map.prototype", "set", Leaf::Heap(map_set)),
-    entry("Map.prototype", "delete", Leaf::Heap(map_delete)),
-    entry("Set.prototype", "has", Leaf::Heap(set_has)),
-    entry("Set.prototype", "add", Leaf::Heap(set_add)),
-    entry("Set.prototype", "delete", Leaf::Heap(set_delete)),
-    entry("WeakMap.prototype", "get", Leaf::Heap(weak_map_get)),
-    entry("WeakMap.prototype", "has", Leaf::Heap(weak_map_has)),
+    entry("String.prototype", "charAt", heap_leaf!(char_at)),
+    entry("String.prototype", "charCodeAt", heap_leaf!(char_code_at)),
+    entry("String.prototype", "codePointAt", heap_leaf!(code_point_at)),
+    counted("String", "fromCharCode", heap_leaf!(from_char_code)),
+    counted("Array.prototype", "push", heap_leaf!(push)),
+    entry("Array.prototype", "pop", heap_leaf!(pop)),
+    entry("Array", "isArray", heap_leaf!(is_array)),
+    entry("Map.prototype", "get", heap_leaf!(map_get)),
+    entry("Map.prototype", "has", heap_leaf!(map_has)),
+    entry("Map.prototype", "set", heap_leaf!(map_set)),
+    entry("Map.prototype", "delete", heap_leaf!(map_delete)),
+    entry("Set.prototype", "has", heap_leaf!(set_has)),
+    entry("Set.prototype", "add", heap_leaf!(set_add)),
+    entry("Set.prototype", "delete", heap_leaf!(set_delete)),
+    entry("WeakMap.prototype", "get", heap_leaf!(weak_map_get)),
+    entry("WeakMap.prototype", "has", heap_leaf!(weak_map_has)),
     entry("Number", "isFinite", Leaf::Test(f64::is_finite)),
     entry("Number", "isInteger", Leaf::Test(is_integral)),
     entry("Number", "isNaN", Leaf::Test(f64::is_nan)),
     entry("Number", "isSafeInteger", Leaf::Test(is_safe_integral)),
     entry("", "isFinite", Leaf::Test(f64::is_finite)),
     entry("", "isNaN", Leaf::Test(f64::is_nan)),
+    entry("Object", "", heap_leaf!(object)),
+    entry("Object", "is", heap_leaf!(object_is)),
+    entry("Object", "hasOwn", heap_leaf!(has_own)),
+    entry("Object", "getPrototypeOf", heap_leaf!(get_prototype_of)),
+    entry(
+        "Object.prototype",
+        "hasOwnProperty",
+        heap_leaf!(has_own_property),
+    ),
+    entry("String", "", heap_leaf!(string)),
+    entry("Number", "", heap_leaf!(number)),
+    entry("String.prototype", "toString", heap_leaf!(this_string)),
+    entry("String.prototype", "valueOf", heap_leaf!(this_string)),
+    entry("String.prototype", "startsWith", heap_leaf!(starts_with)),
+    entry("String.prototype", "endsWith", heap_leaf!(ends_with)),
+    entry("String.prototype", "toLowerCase", heap_leaf!(to_lower_case)),
+    entry("Map.prototype", "size", heap_leaf!(map_size)),
+    entry("Set.prototype", "size", heap_leaf!(set_size)),
+    entry(TYPED_ARRAY_PROTOTYPE, "length", heap_leaf!(typed_length)),
 ];
 
 /// Gives the function objects of `realm` the numbers of their leaves (after
 /// all built-in objects exist).
 pub(super) fn install(rt: &mut Runtime, realm: u32) -> VmResult<()> {
     for (index, entry) in LEAVES.iter().enumerate() {
-        let mut holder = rt.global_object(realm)?;
-        for name in entry.holder.split('.').filter(|name| !name.is_empty()) {
-            holder = own_object(rt, holder, name)?;
+        let mut object = rt.global_object(realm)?;
+        let path = entry.holder.split('.').chain([entry.name]);
+        for name in path.filter(|name| !name.is_empty()) {
+            object = own_object(rt, object, name)?;
         }
-        let function = own_object(rt, holder, entry.name)?;
-        set_number(rt, function, index as u8 + 1)?;
+        set_number(rt, object, index as u8 + 1)?;
     }
     let function = rt.intrinsic(realm, Intrinsic::FunctionPrototype)?;
     let call = own_object(rt, function, "call")?;
@@ -159,86 +209,89 @@ fn set_number(rt: &mut Runtime, function: Gc<Object>, number: u8) -> VmResult<()
     Ok(())
 }
 
-/// The object in the own data property `name` of a built-in object.
+/// The object in the own property `name` of a built-in object: the value or
+/// the getter.
 fn own_object(rt: &mut Runtime, holder: Gc<Object>, name: &str) -> VmResult<Gc<Object>> {
+    if name == PROTOTYPE {
+        let prototype = rt.heap.get_prototype_of(holder)?;
+        return prototype.ok_or(VmError::invariant("a leaf without its holder"));
+    }
     let key = rt.heap.key_from_str(name)?;
     match rt.heap.get_own_property(holder, key)? {
-        Some(Property::Data {
-            value: Value::Object(object),
-            ..
-        }) => Ok(object),
+        Some(
+            Property::Data {
+                value: Value::Object(object),
+                ..
+            }
+            | Property::Accessor {
+                get: Value::Object(object),
+                ..
+            },
+        ) => Ok(object),
         _ => Err(VmError::invariant("a leaf without its function")),
     }
 }
 
 impl Runtime {
-    /// Runs the call with its first argument at `window` and `argc`
-    /// arguments (as in [`crate::vm::call::CallSite`]) if the callee is a
-    /// native function with a leaf that has this case: writes the result
-    /// to the slot `dst` of the value stack and returns true. False
+    /// Runs the leaf with the number `leaf` for the call with its first
+    /// argument at `window` and `argc` arguments (as in
+    /// [`crate::vm::call::CallSite`]), if the leaf has this case: writes the
+    /// result to the slot `dst` of the value stack and returns true. False
     /// without an effect if not.
-    #[allow(clippy::inline_always)] // a part of the interpreter loop
-    #[inline(always)]
-    pub(crate) fn call_leaf(&mut self, window: usize, argc: usize, dst: usize) -> bool {
-        // Here only the test for a leaf: the other native functions have no
-        // call more on their way.
-        if let Some(Value::Object(function)) = self.vm.stack.get(window.wrapping_sub(2))
-            && let Ok(object) = self.heap.object(*function)
-            && let ObjectKind::Native(native) = &object.kind
-            && let Some(entry) = LEAVES.get(usize::from(native.leaf).wrapping_sub(1))
-        {
-            return self.run_leaf(entry, window, argc, dst);
-        }
-        false
-    }
-
-    /// [`Runtime::call_leaf`] of the leaf `entry`.
     #[inline(never)]
-    fn run_leaf(&mut self, entry: &Entry, window: usize, argc: usize, dst: usize) -> bool {
-        let Runtime { heap, vm, .. } = self;
-        let Some([this, args @ ..]) = vm.stack.get(window.wrapping_sub(1)..window + argc) else {
+    pub(crate) fn call_leaf(&mut self, leaf: u8, window: usize, argc: usize, dst: usize) -> bool {
+        let Some(entry) = LEAVES.get(usize::from(leaf).wrapping_sub(1)) else {
             return false;
         };
-        let steps = entry.steps.saturating_mul(argc as u32);
-        let countdown = vm.countdown.get();
-        if countdown <= steps {
-            return false;
-        }
+        let Runtime { heap, vm, .. } = self;
+        let values = vm.stack.call_window(window, argc);
         // (The variant and the payload of a result are written one by one:
         // a whole `Value` that was just put together in memory costs more
         // than the function.)
-        let number = match (entry.leaf, args) {
-            (Leaf::Unary(run), [x, ..]) => x.as_number().map(run),
-            (Leaf::Binary(run), [x, y, ..]) => match (x.as_number(), y.as_number()) {
+        let number = match (entry.leaf, values) {
+            (Leaf::Heap(run), values) => {
+                let countdown = vm.countdown.get();
+                let steps = match entry.steps {
+                    0 => 0,
+                    steps => steps.saturating_mul(argc as u32),
+                };
+                if countdown <= steps {
+                    return false;
+                }
+                let value = run(heap, values);
+                if value.is_empty() {
+                    return false;
+                }
+                vm.countdown.set(countdown - steps);
+                return vm.stack.put_in_parts(dst, &value);
+            }
+            (Leaf::Unary(run), [_, x, ..]) => x.as_number().map(run),
+            (Leaf::Binary(run), [_, x, y, ..]) => match (x.as_number(), y.as_number()) {
                 (Some(x), Some(y)) => Some(run(x, y)),
                 _ => None,
             },
-            (Leaf::Test(run), [x, ..]) => {
-                let (Some(x), Some(slot)) = (x.as_number(), vm.stack.get_mut(dst)) else {
+            (Leaf::Test(run), [_, x, ..]) => {
+                let Some(x) = x.as_number() else {
                     return false;
                 };
-                *slot = Value::Bool(run(x));
-                return true;
-            }
-            (Leaf::Heap(run), args) => {
-                let (Some(value), Some(slot)) = (run(heap, *this, args), vm.stack.get_mut(dst))
-                else {
-                    return false;
-                };
-                *slot = match value {
-                    Value::Int(int) => Value::Int(int),
-                    value => value,
-                };
-                vm.countdown.set(countdown - steps);
-                return true;
+                return vm.stack.put(dst, Value::Bool(run(x)));
             }
             _ => None,
         };
-        let (Some(number), Some(slot)) = (number, vm.stack.get_mut(dst)) else {
+        number.is_some_and(|number| vm.stack.put(dst, Value::number(number)))
+    }
+
+    /// [`Runtime::call_leaf`] of a getter with the receiver `this`.
+    #[inline]
+    pub(crate) fn call_getter_leaf(&mut self, leaf: u8, this: Value, dst: usize) -> bool {
+        let Some(Leaf::Heap(run)) = LEAVES
+            .get(usize::from(leaf).wrapping_sub(1))
+            .map(|entry| entry.leaf)
+        else {
             return false;
         };
-        *slot = Value::number(number);
-        true
+        let value = run(&mut self.heap, &[this]);
+        !value.is_empty() && self.vm.stack.put_in_parts(dst, &value)
     }
 }
 
@@ -260,7 +313,131 @@ fn min(_: &mut Heap, _: Value, args: &[Value]) -> Option<Value> {
     extreme(args.iter().map(|value| value.as_number()), false).map(Value::number)
 }
 
+/// (Only for Numbers: the conversion of another argument can have an
+/// effect.)
+fn hypot(_: &mut Heap, _: Value, args: &[Value]) -> Option<Value> {
+    hypotenuse(args.iter().map(|value| value.as_number())).map(Value::number)
+}
+
+// --- Objects ---
+
+/// `Object(value)` of an object.
+fn object(_: &mut Heap, _: Value, args: &[Value]) -> Option<Value> {
+    let value = *args.first()?;
+    matches!(value, Value::Object(_)).then_some(value)
+}
+
+fn object_is(heap: &mut Heap, _: Value, args: &[Value]) -> Option<Value> {
+    let first = args.first().copied().unwrap_or(Value::Undefined);
+    heap.same_value(first, second(args)).ok().map(Value::Bool)
+}
+
+fn has_own_property(heap: &mut Heap, this: Value, args: &[Value]) -> Option<Value> {
+    own_property(heap, this, args.first())
+}
+
+fn has_own(heap: &mut Heap, _: Value, args: &[Value]) -> Option<Value> {
+    own_property(heap, *args.first()?, args.get(1))
+}
+
+/// Whether `object` has the own property `key`. Only for an object whose
+/// own properties are in the heap, and a key without a conversion.
+fn own_property(heap: &mut Heap, object: Value, key: Option<&Value>) -> Option<Value> {
+    let (Value::Object(object), Some(key)) = (object, key) else {
+        return None;
+    };
+    match heap.object(object).ok()?.kind {
+        ObjectKind::Proxy(_)
+        | ObjectKind::WindowProxy(_)
+        | ObjectKind::HostExotic(_)
+        | ObjectKind::ModuleNamespace(_)
+        | ObjectKind::TypedArray(_)
+        | ObjectKind::StringWrapper(_) => return None,
+        _ => {}
+    }
+    let key = match *key {
+        Value::Int(index) => PropertyKey::Index(u32::try_from(index).ok()?),
+        Value::Symbol(symbol) => PropertyKey::Symbol(symbol),
+        Value::String(string) if !heap.string(string).ok()?.is_rope() => {
+            heap.key_from_string(string).ok()?
+        }
+        _ => return None,
+    };
+    let property = heap.get_own_property(object, key).ok()?;
+    Some(Value::Bool(property.is_some()))
+}
+
+fn get_prototype_of(heap: &mut Heap, _: Value, args: &[Value]) -> Option<Value> {
+    let Some(&Value::Object(object)) = args.first() else {
+        return None;
+    };
+    if heap.is_proxy_like(object).ok()? {
+        return None;
+    }
+    let prototype = heap.get_prototype_of(object).ok()?;
+    Some(prototype.map_or(Value::Null, Value::Object))
+}
+
+/// `Number(value)` of a Number.
+fn number(_: &mut Heap, _: Value, args: &[Value]) -> Option<Value> {
+    args.first()?.as_number().map(Value::number)
+}
+
 // --- Strings ---
+
+/// `String(value)` of a string.
+fn string(_: &mut Heap, _: Value, args: &[Value]) -> Option<Value> {
+    let value = *args.first()?;
+    matches!(value, Value::String(_)).then_some(value)
+}
+
+fn this_string(_: &mut Heap, this: Value, _: &[Value]) -> Option<Value> {
+    matches!(this, Value::String(_)).then_some(this)
+}
+
+fn starts_with(heap: &mut Heap, this: Value, args: &[Value]) -> Option<Value> {
+    part_matches(heap, this, args, |_, _| Some(0))
+}
+
+fn ends_with(heap: &mut Heap, this: Value, args: &[Value]) -> Option<Value> {
+    part_matches(heap, this, args, usize::checked_sub)
+}
+
+/// Whether the only argument, a short string, is in the string `this` at
+/// the position that `start` gives for the two lengths (`None`: nowhere).
+fn part_matches(
+    heap: &Heap,
+    this: Value,
+    args: &[Value],
+    start: fn(usize, usize) -> Option<usize>,
+) -> Option<Value> {
+    let (Value::String(string), &[Value::String(search)]) = (this, args) else {
+        return None;
+    };
+    let text = heap.string(string).ok()?.as_flat()?;
+    let search = heap.string(search).ok()?.as_flat()?;
+    if search.len() >= UNITS_PER_STEP {
+        return None;
+    }
+    let region =
+        start(text.len(), search.len()).and_then(|start| text.slice(start, start + search.len()));
+    Some(Value::Bool(region.is_some_and(|region| region == search)))
+}
+
+/// A short text that is in lower case already.
+fn to_lower_case(heap: &mut Heap, this: Value, _: &[Value]) -> Option<Value> {
+    let Value::String(string) = this else {
+        return None;
+    };
+    let Str16::Latin1(bytes) = heap.string(string).ok()?.as_flat()? else {
+        return None;
+    };
+    let unchanged = bytes.len() < UNITS_PER_STEP
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii() && !byte.is_ascii_uppercase());
+    unchanged.then_some(this)
+}
 
 /// The string `this`, which is flat, and the position that is the first
 /// argument; `None` if it is not in the string.
@@ -379,6 +556,30 @@ fn this_set(heap: &Heap, this: Value) -> Option<Gc<Object>> {
     matches!(heap.object(object).ok()?.kind, ObjectKind::Set(_)).then_some(object)
 }
 
+/// A length as a result.
+fn count(length: usize) -> Value {
+    Value::number(length as f64)
+}
+
+fn map_size(heap: &mut Heap, this: Value, _: &[Value]) -> Option<Value> {
+    let table = heap.collection_table(this_map(heap, this)?).ok()??;
+    Some(count(table.len()))
+}
+
+fn set_size(heap: &mut Heap, this: Value, _: &[Value]) -> Option<Value> {
+    let table = heap.collection_table(this_set(heap, this)?).ok()??;
+    Some(count(table.len()))
+}
+
+/// (0 for one that is out of the bounds of its buffer.)
+fn typed_length(heap: &mut Heap, this: Value, _: &[Value]) -> Option<Value> {
+    let Value::Object(object) = this else {
+        return None;
+    };
+    let data = heap.typed_array(object).ok()??;
+    Some(count(heap.typed_length(&data).ok()?.unwrap_or(0)))
+}
+
 /// The first argument as the key of a collection
 /// (`Runtime::collection_key`): a string that is a rope must be flattened,
 /// and the hash of a long one counts as time; both are `None` here.
@@ -463,4 +664,111 @@ fn weak_map_get(heap: &mut Heap, this: Value, args: &[Value]) -> Option<Value> {
 
 fn weak_map_has(heap: &mut Heap, this: Value, args: &[Value]) -> Option<Value> {
     weak_answer(heap, this, args, |value| Value::Bool(value.is_some()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::RuntimeConfig;
+
+    /// The values that [`each_leaf_has_the_result_of_its_function`] uses as
+    /// `this` and as arguments (new ones for each call), and the calls.
+    const SCRIPT: &str = r"
+        var rope = 'ab'; for (var i = 0; i < 9; i++) rope = rope + 'cdefghijklmnop' + i;
+        var long = 'x'.repeat(200), K = { k: 1 };
+        var V = [() => undefined, () => null, () => true, () => 0, () => 1, () => -1, () => -0, () => 2.5,
+            () => NaN, () => Infinity, () => 3000000000, () => 'abc', () => 'ABC', () => '\xe9', () => 'a\u20ac',
+            () => '', () => 'a', () => '1', () => 'length', () => 'x' + long, () => long, () => rope + 'z',
+            () => Symbol.iterator, () => 10n, () => ({ a: 1, 1: 2, [Symbol.iterator]: 3 }), () => [1, 2, 3],
+            () => Object.freeze([1, 2]), () => new String('abc'), () => new Number(1), () => new Uint8Array(3),
+            () => new Map([[1, 2], ['a', 'b']]), () => new Set([1, 'a']), () => new WeakMap([[K, 1]]), () => K,
+            () => new Proxy({ a: 1 }, { getOwnPropertyDescriptor: (t, k) => (log.push(k), Reflect.getOwnPropertyDescriptor(t, k)) }),
+            () => new Proxy([], {}), () => function () {}, () => Object.create(null), () => Object.create(new Map),
+            () => ({ valueOf() { log.push('valueOf'); return 1; }, toString() { log.push('toString'); return 'a'; } }),
+            () => ({ toString() { throw new RangeError('no'); } }), () => /a/, () => Map.prototype, () => String.prototype];
+        var log = [];
+        function show(v) {
+            if (typeof v === 'number') return Object.is(v, -0) ? '-0' : String(v);
+            if (typeof v === 'symbol' || typeof v === 'function') return typeof v;
+            if (typeof v !== 'object' || v === null) return typeof v + String(v);
+            var tag = Object.prototype.toString.call(v);
+            return Array.isArray(v) ? tag + v.length + v.map(show).join() : tag;
+        }
+        function call(F, t, args) {
+            log.length = 0;
+            var text;
+            try {
+                var r = args.length === 0 ? F.call(t) : args.length === 1 ? F.call(t, args[0]) : F.call(t, args[0], args[1]);
+                text = r === t ? 'this' : args.length && r === args[0] ? 'argument' : show(r);
+            } catch (e) { text = e.name + ': ' + e.message; }
+            return text + ' ' + log.map(String).join() + ' ' + show(t);
+        }
+        function all(F) {
+            var out = [];
+            for (var t of V) {
+                out.push(call(F, t(), []));
+                for (var a of V) { out.push(call(F, t(), [a()])); out.push(call(F, t(), [a(), 1])); }
+                out.push(call(F, t(), ['bc', 3]));
+            }
+            for (var a of V) for (var b of V) out.push(call(F, undefined, [a(), b()]));
+            return out.join('\n');
+        }
+        // The same with a window and a getter of their own.
+        function getters() {
+            var out = [], map = new Map([[1, 2]]), set = new Set([1]), typed = new Uint16Array(5);
+            var read = { size: o => o.size, length: o => o.length };
+            for (var o of [map, set, typed, Object.create(map), Object.create(typed), new Uint8Array(new ArrayBuffer(8), 2)])
+                for (var name in read) for (var i = 0; i < 3; i++)
+                    try { out.push(show(read[name](o))); } catch (e) { out.push(e.name + ': ' + e.message); }
+            return out.join('\n');
+        }
+    ";
+
+    /// The path of the function in a script.
+    fn path(entry: &Entry) -> String {
+        let holder = entry
+            .holder
+            .replace(".[[Prototype]]", "['__proto__']")
+            .replace("prototype['__proto__']", "prototype.__proto__");
+        match (holder.as_str(), entry.name) {
+            (holder, "") => holder.to_owned(),
+            ("", name) => name.to_owned(),
+            (holder, name) => format!(
+                "(d => d.get || d.value)(Object.getOwnPropertyDescriptor({holder}, '{name}'))"
+            ),
+        }
+    }
+
+    /// Each leaf gives the result of its native function, or leaves the call
+    /// to it without an effect, and takes the same steps of the countdown:
+    /// the same calls in a runtime without leaves.
+    #[test]
+    fn each_leaf_has_the_result_of_its_function() {
+        let mut runtimes = [true, false].map(|leaves| {
+            let mut rt = Runtime::new(RuntimeConfig::default()).unwrap();
+            rt.eval(SCRIPT).unwrap();
+            if !leaves {
+                for entry in &LEAVES {
+                    let Value::Object(function) = rt.eval(&path(entry)).unwrap() else {
+                        panic!("{}", path(entry));
+                    };
+                    set_number(&mut rt, function, 0).unwrap();
+                }
+            }
+            rt
+        });
+        let bodies = LEAVES.iter().map(|entry| format!("all({})", path(entry)));
+        for body in bodies.chain(["getters()".to_owned()]) {
+            let [with, without] = &mut runtimes;
+            let [with, without] = [with, without].map(|rt| {
+                rt.vm.countdown.set(1_000_000_000);
+                let text = rt.eval(&format!("String({body})")).unwrap();
+                (rt.to_rust_string(text).unwrap(), rt.vm.countdown.get())
+            });
+            for (index, (a, b)) in with.0.lines().zip(without.0.lines()).enumerate() {
+                assert_eq!(a, b, "case {index} of {body}");
+            }
+            assert_eq!(with.1, without.1, "the steps of {body}");
+        }
+    }
 }

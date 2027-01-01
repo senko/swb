@@ -44,6 +44,7 @@ use crate::vm::call::{CallSite, Step};
 use crate::vm::class::{DERIVED_RESULT, MemberKind, SUPER_DELETE, SUPER_TWICE, THIS_BEFORE_SUPER};
 use crate::vm::fast_loop::{Flow, QuickWrite};
 use crate::vm::function::ClosureParts;
+use crate::vm::native_call::NativeStep;
 use crate::vm::private::PrivateFunction;
 use crate::vm::property::{Lookup, SetOutcome};
 use crate::vm::{Intrinsic, ReturnTo, VmError, VmResult};
@@ -220,8 +221,10 @@ impl Runtime {
         ret: ReturnTo,
     ) -> VmResult<bool> {
         let restore_top = base + code.register_count as usize;
-        if self.enter_quick_with((callee, this, args), ret, restore_top) {
-            return Ok(true);
+        match self.call_accessor_quick((callee, this, args), ret, restore_top)? {
+            NativeStep::Done => return Ok(false),
+            NativeStep::Entered => return Ok(true),
+            NativeStep::General => {}
         }
         let window = self.push_window(callee, this, args)?;
         let site = CallSite {
@@ -256,13 +259,6 @@ impl Runtime {
         (getter, receiver): (Value, Value),
         dst: u16,
     ) -> VmResult<bool> {
-        // `ta.length` of a typed array with the built-in getter: the
-        // length, without the call (nothing can observe it).
-        if let Some(length) = self.typed_length_getter_value(getter, receiver)? {
-            let slot = self.vm.stack.get_mut(base + usize::from(dst));
-            *slot.ok_or(VmError::invariant("a register outside the stack"))? = length;
-            return Ok(false);
-        }
         self.call_accessor(code, base, (getter, receiver, &[]), ReturnTo::Register(dst))
     }
 
@@ -283,10 +279,11 @@ impl Runtime {
                 let base = self.vm.frames.last().map_or(0, |frame| frame.base as usize);
                 let restore_top = base + code.register_count as usize;
                 let call = (setter, object.into(), &[value][..]);
-                if self.enter_quick_with(call, ReturnTo::Discard, restore_top) {
-                    return Ok(QuickWrite::Entered);
+                match self.call_accessor_quick(call, ReturnTo::Discard, restore_top)? {
+                    NativeStep::Done => return Ok(QuickWrite::Done),
+                    NativeStep::Entered => return Ok(QuickWrite::Entered),
+                    NativeStep::General => false,
                 }
-                false
             }
             Ok(Some(SetPlan::Add)) => match entry {
                 SiteCache::Add { to, .. } => {

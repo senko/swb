@@ -60,6 +60,24 @@ impl<T> Gc<T> {
         }
     }
 
+    /// The handle with the word `bits` of another one ([`Gc::bits`]).
+    #[inline]
+    pub(crate) const fn from_bits(bits: u64) -> Option<Self> {
+        match NonZeroU64::new(bits) {
+            Some(bits) => Some(Gc {
+                bits,
+                kind: PhantomData,
+            }),
+            None => None,
+        }
+    }
+
+    /// The handle as one word, for a structure that packs it.
+    #[inline]
+    pub(crate) const fn bits(self) -> u64 {
+        self.bits.get()
+    }
+
     /// The slot index.
     pub const fn index(self) -> u32 {
         self.bits.get() as u32

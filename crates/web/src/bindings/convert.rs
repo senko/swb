@@ -335,8 +335,7 @@ pub fn node_ref(
     name: &'static str,
 ) -> Result<super::NodeRef> {
     if let Value::Object(object) = value
-        && rt.implements(value, class)
-        && let Some((_, data)) = rt.host_object(value)
+        && let Some(data) = rt.host_data_if(object, class)
         && let Some(node) = super::NodeRef::of(object, data)
     {
         return Ok(node);
@@ -357,8 +356,7 @@ pub fn platform(
     name: &'static str,
 ) -> Result<Platform> {
     if let Value::Object(object) = value
-        && rt.implements(value, class)
-        && let Some((_, data)) = rt.host_object(value)
+        && let Some(data) = rt.host_data_if(object, class)
     {
         return Ok(Platform { object, data });
     }

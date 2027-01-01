@@ -64,6 +64,7 @@ pub(crate) mod jobs;
 mod lazy;
 mod literal;
 pub(crate) mod messages;
+mod native_call;
 pub(crate) mod native_loop;
 pub(crate) mod number;
 mod plain_array;

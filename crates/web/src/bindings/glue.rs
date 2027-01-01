@@ -8,17 +8,25 @@
 //! their first read: ADR 0028 section 5, "Lazy interfaces notes"), and the
 //! built-in objects that interfaces use, kept from before any script.
 
+// The parts of a member's short way must be a part of its machine code.
+#![allow(clippy::inline_always)]
+
 use swb_js::{
     Attributes, ClassId, ClassSpec, Gc, HostData, Interface, NativeCall, NativeReturn, Object,
     Property, PropertyDescriptor, Runtime, Value, VmError, VmResult,
 };
 
 use super::exception::{Context, Exception, not_enough_arguments, throw};
-use super::{Exposure, Host, NodeId, Platform, RealmTraits, Result, glue_state, node_of};
+use super::{
+    Exposure, Host, NodeId, Platform, RealmTraits, Result, glue_state, node_of, node_of_word,
+};
 
 /// Runs the body of a member in the document of its `this`
 /// ([`crate::state::enter_call`]) and converts its exception
-/// ([`super::exception::throw`]).
+/// ([`super::exception::throw`]). Each member has its own copy of this
+/// function, so it has only the way of a call without an exception; the
+/// rest is in [`finish_slowly`].
+#[inline(always)]
 pub fn run(
     rt: &mut Runtime,
     call: &NativeCall,
@@ -28,24 +36,18 @@ pub fn run(
 ) -> VmResult<NativeReturn> {
     let entered = crate::state::enter_call(rt, call)?;
     let result = body(rt);
-    let result = match result {
-        // `Attr` inherits from `Node` without being a node of the arena.
-        Err(Exception::AttrNode) => crate::dom::attr_node::node_member(rt, call, context),
-        other => other,
-    };
     // A change that the call made may have queued mutation records: the
     // mutation observer microtask takes its place in the job queue now.
-    if crate::mutation_observer::needs_attention(rt) || entered != crate::state::NO_SWITCH {
-        return finish_slowly(rt, call, (context, dom_exception), result, entered);
-    }
+    let quiet =
+        entered == crate::state::NO_SWITCH && !crate::mutation_observer::needs_attention(rt);
     match result {
-        Ok(value) => Ok(NativeReturn::Value(value)),
-        Err(exception) => Err(throw(rt, call.realm(), context, dom_exception, exception)),
+        Ok(value) if quiet => Ok(NativeReturn::Value(value)),
+        result => finish_slowly(rt, call, (context, dom_exception), result, entered),
     }
 }
 
-/// The end of [`run`] after mutation records were queued or the document
-/// was switched.
+/// The end of [`run`] after an exception, after mutation records were queued
+/// or after the document was switched.
 #[cold]
 #[inline(never)]
 fn finish_slowly(
@@ -55,6 +57,11 @@ fn finish_slowly(
     result: Result<Value>,
     entered: crate::state::Entered,
 ) -> VmResult<NativeReturn> {
+    let result = match result {
+        // `Attr` inherits from `Node` without being a node of the arena.
+        Err(Exception::AttrNode) => crate::dom::attr_node::node_member(rt, call, context),
+        other => other,
+    };
     let attention = if crate::mutation_observer::needs_attention(rt) {
         crate::mutation_observer::after_request(rt)
     } else {
@@ -132,7 +139,18 @@ fn run_promise_body(
 
 /// The brand check of `this` for a member of an interface that inherits
 /// from `Node`: the node, or `TypeError: Illegal invocation`.
+#[inline(always)]
 pub fn this_node(rt: &Runtime, call: &NativeCall, class: ClassId) -> Result<NodeId> {
+    match rt.this_host_word(call, class).and_then(node_of_word) {
+        Some(node) => Ok(node),
+        None => this_node_slowly(rt, call, class),
+    }
+}
+
+/// [`this_node`] of a `this` that is no node, or no object.
+#[cold]
+#[inline(never)]
+fn this_node_slowly(rt: &Runtime, call: &NativeCall, class: ClassId) -> Result<NodeId> {
     let data = match rt.this_host_data(call, class) {
         Ok(data) => data,
         Err(error) => return Err(refused(rt, call, error)),
@@ -149,15 +167,26 @@ pub fn this_node(rt: &Runtime, call: &NativeCall, class: ClassId) -> Result<Node
 
 /// The brand check of `this` for a member of another interface.
 pub fn this_platform(rt: &Runtime, call: &NativeCall, class: ClassId) -> Result<Platform> {
-    let this = rt.this_or_global(call)?;
-    let data = match rt.host_data_of(this, class) {
-        Ok(data) => data,
-        Err(error) => return Err(refused(rt, call, error)),
-    };
-    match this {
-        Value::Object(object) => Ok(Platform { object, data }),
-        _ => Err(VmError::type_error("Illegal invocation").into()),
+    if let Some(this) = platform_this(rt, call, class) {
+        return Ok(this);
     }
+    let this = rt.this_or_global(call)?;
+    match rt.host_data_of(this, class) {
+        Ok(_) => Err(illegal_invocation()),
+        Err(error) => Err(refused(rt, call, error)),
+    }
+}
+
+/// `this` if it is a platform object of `class` or of a subclass.
+#[inline(always)]
+fn platform_this(rt: &Runtime, call: &NativeCall, class: ClassId) -> Option<Platform> {
+    let object = match call.this() {
+        Value::Object(object) => object,
+        Value::Undefined | Value::Null => rt.global_this(call.realm()).ok()?,
+        _ => return None,
+    };
+    let data = rt.host_data_if(object, class)?;
+    Some(Platform { object, data })
 }
 
 /// The `TypeError: Illegal invocation` of a failed brand check.
@@ -233,14 +262,13 @@ pub fn this_platform_cross_origin(
     call: &NativeCall,
     class: ClassId,
 ) -> Result<Platform> {
+    if let Some(this) = platform_this(rt, call, class) {
+        return Ok(this);
+    }
     let this = rt.this_or_global(call)?;
-    let data = match rt.host_data_of(this, class) {
-        Ok(data) => data,
-        Err(error) => return cross_origin_platform(rt, this, class, error),
-    };
-    match this {
-        Value::Object(object) => Ok(Platform { object, data }),
-        _ => Err(VmError::type_error("Illegal invocation").into()),
+    match rt.host_data_of(this, class) {
+        Ok(_) => Err(illegal_invocation()),
+        Err(error) => cross_origin_platform(rt, this, class, error),
     }
 }
 

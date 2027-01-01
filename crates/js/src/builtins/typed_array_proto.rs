@@ -85,8 +85,7 @@ pub(super) fn install(
     super::getter(rt, realm, proto, "buffer", buffer)?;
     super::getter(rt, realm, proto, "byteLength", byte_length)?;
     super::getter(rt, realm, proto, "byteOffset", byte_offset)?;
-    let length_getter = super::getter(rt, realm, proto, "length", length)?;
-    rt.set_intrinsic(realm, Intrinsic::TypedArrayLengthGetter, length_getter);
+    super::getter(rt, realm, proto, "length", length)?;
     let mut values_function = None;
     for (name, length, func) in METHODS {
         let Some(func) = func else { continue };

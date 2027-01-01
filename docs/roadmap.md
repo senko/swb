@@ -2663,9 +2663,12 @@ findings to the area where they belong.
     registers out of the generator object and back (about 580 of the
     1,450 machine instructions of a step of `for`-`of`). Frames that stay
     in place would avoid it. (M30 step 3)
-  - A call of a built-in function without a leaf (ADR 0026 section 19)
-    costs about 180 machine instructions around its body: the handle
-    scope, the `NativeCall`, the realm and the budget. (M30 step 3)
+  - `new` of a built-in function (`new Map()`, `new Set()`) takes the general
+    form of a call, about 250 machine instructions around its body (ADR
+    0026 section 21). (M30 step 3b)
+  - V8 writes a receiver of another realm than the function's as
+    `[object Set]` in "incompatible receiver" messages, swb as `#<Set>`.
+    (M30 step 3b)
   - A call of a chain of 100,000 bound functions ends with "Invalid
     string length"; Node calls it (13b review; also at 13a).
 - `[[VarNames]]`: the global environment does not record var names, so a
@@ -3255,7 +3258,10 @@ findings to the area where they belong.
   feature 2)
 - `web`: the legacy `webkit` renames of animation events. (M8)
 - `web`: nested `dispatchEvent` ends with a RangeError at about 408 levels
-  (release build); Chromium allows more. No page needs it. (M8)
+  (release build); Chromium allows more. No page needs it. (M8) Seen
+  later: a listener of an `EventTarget` that dispatches a new event to the
+  same target runs at most 50 times in Chromium 148 and more often in swb; the
+  exact number and its cause were not measured. (M30 step 3b)
 - `web`: a non-callable `handleEvent` reports a TypeError in swb's own
   words; Chromium's console text is not observable with the probe. (M8)
 - `web`: `reportError(v)` of a value that is not an error object has no

@@ -58,6 +58,7 @@ from swbtools.replay import DEFAULT_PAUSE_MS, replay_command
 from swbtools.scoring import DEFAULT_TOLERANCE, Scores
 from swbtools.substitute import substitute
 from swbtools.traces import TraceError, load_trace
+from swbtools.web_calls import web_calls
 from swbtools.web_cases import write_web_cases
 from swbtools.webgl_cts import record as webgl_cts_record
 from swbtools.webgl_design import write as webgl_design_write
@@ -588,6 +589,7 @@ def _add_commands(commands: Commands) -> None:
     _add_layout_refs(commands)
     _add_perf(commands)
     _add_load_times(commands)
+    _add_web_calls(commands)
     _add_gui_latency(commands)
     _add_gui_pointer_lock(commands)
     _add_gui_zoom(commands)
@@ -921,6 +923,26 @@ def _add_load_times(commands: Commands) -> None:
     )
     p.add_argument("--json", action="store_true", help="print JSON instead of a table")
     p.set_defaults(func=cmd_load_times)
+
+
+def cmd_web_calls(args: argparse.Namespace) -> int:
+    return web_calls(args.swb or [], args.cores, args.runs)
+
+
+def _add_web_calls(commands: Commands) -> None:
+    p = commands.add_parser(
+        "web-calls", help="ns per call of built-in and browser members (docs/performance.md)"
+    )
+    p.add_argument(
+        "--swb",
+        type=Path,
+        action="append",
+        metavar="PATH",
+        help="path of an swb binary; repeat the option to compare binaries in turns",
+    )
+    p.add_argument("--cores", metavar="LIST", help="pin swb with taskset -c LIST")
+    p.add_argument("--runs", type=int, default=3, help="loads of each; the best counts (default 3)")
+    p.set_defaults(func=cmd_web_calls)
 
 
 def _add_perf(commands: Commands) -> None:

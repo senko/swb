@@ -41,8 +41,9 @@ use crate::object::{GetResult, SiteCache};
 use crate::runtime::Runtime;
 use crate::value::Value;
 use crate::vm::call::{CallSite, Step};
-use crate::vm::frames::QuickCall;
+use crate::vm::frames::{QuickCall, QuickEntry};
 use crate::vm::inline_cache::{method_value, shared_value};
+use crate::vm::native_call::NativeStep;
 use crate::vm::{ReturnTo, VmError, VmResult};
 
 /// Where the loop continues after [`Runtime::run_instruction`].
@@ -353,13 +354,17 @@ impl Runtime {
                                     };
                                     frame.pc = pc;
                                     let base = frame.base as usize;
-                                    if self.enter_quick_with(
-                                        (getter, receiver, &[]),
-                                        ReturnTo::Register(dst),
-                                        base + code.register_count as usize,
-                                    ) {
-                                        reload!();
-                                        continue;
+                                    let top = base + code.register_count as usize;
+                                    match self.read_getter_quick(getter, receiver, dst, top)? {
+                                        NativeStep::Done => {
+                                            refresh!();
+                                            continue;
+                                        }
+                                        NativeStep::Entered => {
+                                            reload!();
+                                            continue;
+                                        }
+                                        NativeStep::General => {}
                                     }
                                     if self.call_getter(&code, base, (getter, receiver), dst)? {
                                         reload!();
@@ -700,19 +705,35 @@ impl Runtime {
                     frame.pc = pc;
                     let base = frame.base as usize;
                     if !matches!(insn, Insn::New { .. }) {
-                        let window = base + usize::from(callee) + 2;
-                        if self.enter_quick(QuickCall {
-                            window,
+                        let call = QuickCall {
+                            window: base + usize::from(callee) + 2,
                             argc: usize::from(argc),
                             ret: ReturnTo::Register(dst),
                             restore_top: base + code.register_count as usize,
-                        }) {
-                            reload!();
-                            continue;
-                        }
-                        if self.call_leaf(window, usize::from(argc), base + usize::from(dst)) {
-                            refresh!();
-                            continue;
+                        };
+                        match self.enter_call(call) {
+                            QuickEntry::Entered => {
+                                reload!();
+                                continue;
+                            }
+                            QuickEntry::Native(native) => {
+                                match self.call_native_quick(
+                                    native,
+                                    call,
+                                    base + usize::from(dst),
+                                )? {
+                                    NativeStep::Done => {
+                                        refresh!();
+                                        continue;
+                                    }
+                                    NativeStep::Entered => {
+                                        reload!();
+                                        continue;
+                                    }
+                                    NativeStep::General => {}
+                                }
+                            }
+                            QuickEntry::Other => {}
                         }
                     }
                     let site = CallSite {

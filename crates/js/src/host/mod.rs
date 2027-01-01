@@ -62,7 +62,7 @@ pub use lazy::{GlobalHook, InterfaceHook, LazyHooks};
 pub use ops::ScriptIterator;
 
 use crate::error::Termination;
-use crate::heap::{Gc, Tracer};
+use crate::heap::{Gc, GenericData, Tracer};
 use crate::object::{HostData, HostSlot, Object};
 use crate::runtime::Runtime;
 use crate::string::PropertyKey;
@@ -376,7 +376,7 @@ impl Runtime {
     /// Allocates generic data for a host object (traced and dropped with
     /// the objects that hold it). Recorded like
     /// [`Runtime::new_host_object`].
-    pub fn alloc_host_data<T: crate::heap::GenericData>(&mut self, data: T) -> VmResult<HostData> {
+    pub fn alloc_host_data<T: GenericData>(&mut self, data: T) -> VmResult<HostData> {
         let generic = self.heap.alloc_generic(data)?;
         Ok(HostData::Generic(self.keep(generic)))
     }
@@ -425,6 +425,48 @@ impl Runtime {
         Some((ClassId(slot.class()), slot.data()))
     }
 
+    /// The generic data of a host object as a `T`; `None` for another
+    /// object and for data of another type.
+    #[inline]
+    pub fn host_generic<T: GenericData>(&self, object: Gc<Object>) -> Option<&T> {
+        let handle = self.heap.host_slot(object).ok()??.generic()?;
+        self.heap.generic::<T>(handle).ok()
+    }
+
+    /// [`Runtime::host_generic`] for changes.
+    #[inline]
+    pub fn host_generic_mut<T: GenericData>(&mut self, object: Gc<Object>) -> Option<&mut T> {
+        let handle = self.heap.host_slot(object).ok()??.generic()?;
+        self.heap.generic_mut::<T>(handle).ok()
+    }
+
+    /// The host data of `object` if it is a host object of `class` or of a
+    /// subclass ([`Runtime::host_data_of`] without the error).
+    #[allow(
+        clippy::inline_always,
+        reason = "a brand check of each native: measured, ADR 0031 section 5"
+    )]
+    #[inline(always)]
+    pub fn host_data_if(&self, object: Gc<Object>, class: ClassId) -> Option<HostData> {
+        let slot = self.heap.host_slot(object).ok()??;
+        let host = &self.vm.host;
+        (slot.class() == class.0 || host.implements(slot.class(), class)).then(|| slot.data())
+    }
+
+    /// The word of `this` of a native function if it is a host object of
+    /// `class` or of a subclass whose data is a word: the brand check of a
+    /// member of a node, which passes its result in registers.
+    #[inline(never)]
+    pub fn this_host_word(&self, call: &NativeCall, class: ClassId) -> Option<u64> {
+        let Value::Object(object) = call.this() else {
+            return None;
+        };
+        match self.host_data_if(object, class)? {
+            HostData::Word(word) => Some(word),
+            HostData::Generic(_) => None,
+        }
+    }
+
     /// Whether a value is a host object of `class` or of a subclass (the
     /// brand check without the error).
     pub fn implements(&self, value: Value, class: ClassId) -> bool {
@@ -457,6 +499,7 @@ impl Runtime {
 
     /// `this` of a native call, with the global this value of the function's
     /// realm for `undefined` and `null`.
+    #[inline]
     pub fn this_or_global(&self, call: &NativeCall) -> VmResult<Value> {
         Ok(match call.this() {
             Value::Undefined | Value::Null => self.global_this(call.realm())?.into(),

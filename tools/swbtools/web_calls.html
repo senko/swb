@@ -1,0 +1,72 @@
+<!doctype html>
+<title>Cost of single calls</title>
+<div id="d" class="a b" title="t" style="color: red"><p>x</p></div>
+<!-- The page of `swbtools web-calls`: the time of one call of a member, in ns.
+Each line is one member; the loop itself is measured too ("empty loop"). -->
+<script>
+const N = 200000, ROUNDS = 5;
+const d = document.getElementById('d'), p = d.firstChild, text = p.firstChild;
+const classes = d.classList, style = d.style, o = {a: 1}, map = new Map([[1, 2]]);
+const list = d.childNodes, event = new Event('x'), words = 'one two', bytes = new Uint8Array(8);
+class El extends HTMLElement {}
+customElements.define('web-calls', El);
+const canvas = document.createElement('canvas').getContext('2d');
+let stream;
+new ReadableStream({start(c) { stream = c; }}, {highWaterMark: 1});
+const quiet = new EventTarget();
+const sum = (a, b) => a;
+const members = {
+  'empty loop': n => { for (let i = 0; i < n; i++) 0; },
+  'node.nodeType': n => { for (let i = 0; i < n; i++) d.nodeType; },
+  'node.firstChild': n => { for (let i = 0; i < n; i++) d.firstChild; },
+  'node.parentNode': n => { for (let i = 0; i < n; i++) p.parentNode; },
+  'node.contains(n)': n => { for (let i = 0; i < n; i++) d.contains(p); },
+  'text.data': n => { for (let i = 0; i < n; i++) text.data; },
+  'childNodes.length': n => { for (let i = 0; i < n; i++) list.length; },
+  'childNodes[0]': n => { for (let i = 0; i < n; i++) list[0]; },
+  'element.id': n => { for (let i = 0; i < n; i++) d.id; },
+  'element.className': n => { for (let i = 0; i < n; i++) d.className; },
+  'element.classList': n => { for (let i = 0; i < n; i++) d.classList; },
+  'element.getAttribute(s)': n => { for (let i = 0; i < n; i++) d.getAttribute('title'); },
+  'element.hasAttribute(s)': n => { for (let i = 0; i < n; i++) d.hasAttribute('title'); },
+  'element.setAttribute(s, s)': n => { for (let i = 0; i < n; i++) d.setAttribute('title', 't'); },
+  'element.matches(s)': n => { for (let i = 0; i < n; i++) d.matches('.a'); },
+  'classList.contains(s)': n => { for (let i = 0; i < n; i++) classes.contains('a'); },
+  'style.color': n => { for (let i = 0; i < n; i++) style.color; },
+  'document': n => { for (let i = 0; i < n; i++) document; },
+  'document.body': n => { for (let i = 0; i < n; i++) document.body; },
+  'document.getElementById(s)': n => { for (let i = 0; i < n; i++) document.getElementById('d'); },
+  'customElements.get(s)': n => { for (let i = 0; i < n; i++) customElements.get('web-calls'); },
+  'performance.now()': n => { for (let i = 0; i < n; i++) performance.now(); },
+  'event.type': n => { for (let i = 0; i < n; i++) event.type; },
+  'target.dispatchEvent(e)': n => { for (let i = 0; i < n; i++) quiet.dispatchEvent(event); },
+  'controller.desiredSize': n => { for (let i = 0; i < n; i++) stream.desiredSize; },
+  'controller.enqueue(v)': n => { for (let i = 0; i < n; i++) stream.enqueue(1); },
+  'canvas.fillStyle = s': n => { for (let i = 0; i < n; i++) canvas.fillStyle = '#f00'; },
+  'Math.floor(x)': n => { for (let i = 0; i < n; i++) Math.floor(1.5); },
+  'Math.hypot(x, y)': n => { for (let i = 0; i < n; i++) Math.hypot(3, 4); },
+  'Object.keys(o)': n => { for (let i = 0; i < n; i++) Object.keys(o); },
+  'o.hasOwnProperty(s)': n => { for (let i = 0; i < n; i++) o.hasOwnProperty('a'); },
+  'hasOwnProperty.call(o, s)': n => {
+    const has = Object.prototype.hasOwnProperty;
+    for (let i = 0; i < n; i++) has.call(o, 'a');
+  },
+  'f.call(o, x)': n => { for (let i = 0; i < n; i++) sum.call(o, 1); },
+  'map.get(k)': n => { for (let i = 0; i < n; i++) map.get(1); },
+  'map.size': n => { for (let i = 0; i < n; i++) map.size; },
+  'bytes.length': n => { for (let i = 0; i < n; i++) bytes.length; },
+  's.startsWith(s)': n => { for (let i = 0; i < n; i++) words.startsWith('one'); },
+  's.slice(a, b)': n => { for (let i = 0; i < n; i++) words.slice(4, 6); },
+  'String(x)': n => { for (let i = 0; i < n; i++) String(words); },
+  'Date.now()': n => { for (let i = 0; i < n; i++) Date.now(); },
+};
+const best = {};
+for (let round = 0; round < ROUNDS; round++) {
+  for (const [name, loop] of Object.entries(members)) {
+    const start = performance.now();
+    loop(N);
+    best[name] = Math.min(best[name] ?? Infinity, (performance.now() - start) * 1e6 / N);
+  }
+}
+console.warn('WEB-CALLS ' + JSON.stringify(best));
+</script>

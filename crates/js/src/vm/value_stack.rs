@@ -53,6 +53,45 @@ impl ValueStack {
         self.values.get_mut(base..).unwrap_or_default()
     }
 
+    /// `this` and the arguments of a call with its first argument at
+    /// `window` and `argc` arguments.
+    #[inline(always)]
+    pub(crate) fn call_window(&self, window: usize, argc: usize) -> &[Value] {
+        let range = window.wrapping_sub(1)..window + argc;
+        self.values.get(range).unwrap_or_default()
+    }
+
+    /// Writes `value` to the slot `index`. True if there is one.
+    #[inline(always)]
+    pub(crate) fn put(&mut self, index: usize, value: Value) -> bool {
+        match self.values.get_mut(index) {
+            Some(slot) => {
+                *slot = value;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// [`ValueStack::put`] of a value that a function just wrote to memory.
+    /// The kind and the content go one by one: the function wrote them so,
+    /// and a read of both at once has to wait for the two writes.
+    #[inline(always)]
+    pub(crate) fn put_in_parts(&mut self, index: usize, value: &Value) -> bool {
+        let Some(slot) = self.values.get_mut(index) else {
+            return false;
+        };
+        *slot = match *value {
+            Value::Object(object) => Value::Object(object),
+            Value::String(string) => Value::String(string),
+            Value::Bool(bool) => Value::Bool(bool),
+            Value::Int(int) => Value::Int(int),
+            Value::Double(double) => Value::Double(double),
+            other => other,
+        };
+        true
+    }
+
     /// Cuts the stack to `len` values, if it is longer.
     #[inline(always)]
     pub(crate) fn truncate(&mut self, len: usize) {
@@ -113,6 +152,30 @@ impl ValueStack {
             self.top = top;
         }
     }
+
+    /// Adds the window of a call: the callee, `this` and the arguments.
+    /// Returns the index of the first argument.
+    #[inline(always)]
+    pub(crate) fn push_call(&mut self, callee: Value, this: Value, args: &[Value]) -> usize {
+        let window = self.top + 2;
+        let top = window + args.len();
+        if top > self.values.len() {
+            self.grow(top);
+        }
+        if let Some([callee_slot, this_slot, slots @ ..]) = self.values.get_mut(self.top..top) {
+            *callee_slot = callee;
+            *this_slot = this;
+            // (Most windows are those of accessors: no call of `memcpy`.)
+            match (slots, args) {
+                ([], []) => {}
+                ([slot], [value]) => *slot = *value,
+                (slots, args) => slots.copy_from_slice(args),
+            }
+            self.top = top;
+        }
+        window
+    }
+
     /// Adds copies of the values in `range`.
     #[inline]
     pub(crate) fn extend_from_within(&mut self, range: std::ops::Range<usize>) {

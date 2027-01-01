@@ -66,8 +66,14 @@ pub struct HostSlot {
     /// [`GENERIC_BIT`] for generic data.
     tag: u32,
     /// The word, or the index and the generation of the generic data.
-    data: [u32; 2],
+    data: SlotWord,
 }
+
+/// The data of a [`HostSlot`]: one word, which is read and written at once
+/// like the handles ([`Gc`]), with the alignment of its tag.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(Rust, packed(4))]
+struct SlotWord(u64);
 
 impl HostSlot {
     /// The slot of an object of class `class` (below 2^19) in `realm`
@@ -83,11 +89,11 @@ impl HostSlot {
         Ok(match data {
             HostData::Word(word) => HostSlot {
                 tag,
-                data: [word as u32, (word >> 32) as u32],
+                data: SlotWord(word),
             },
             HostData::Generic(generic) => HostSlot {
                 tag: tag | GENERIC_BIT,
-                data: [generic.index(), generic.generation()],
+                data: SlotWord(generic.bits()),
             },
         })
     }
@@ -96,7 +102,7 @@ impl HostSlot {
     pub(crate) fn with_word(self, word: u64) -> Option<HostSlot> {
         (self.tag & GENERIC_BIT == 0).then_some(HostSlot {
             tag: self.tag,
-            data: [word as u32, (word >> 32) as u32],
+            data: SlotWord(word),
         })
     }
 
@@ -127,21 +133,21 @@ impl HostSlot {
     }
 
     /// The host data.
+    #[inline]
     pub(crate) fn data(self) -> HostData {
-        let [low, high] = self.data;
-        if self.tag & GENERIC_BIT == 0 {
-            HostData::Word(u64::from(low) | (u64::from(high) << 32))
-        } else {
-            HostData::Generic(Gc::new(low, high))
+        match self.generic() {
+            Some(generic) => HostData::Generic(generic),
+            None => HostData::Word(self.data.0),
         }
     }
 
-    /// The generic data, if the data is generic (for the collector).
+    /// The generic data, if the data is generic.
+    #[inline]
     pub(crate) fn generic(self) -> Option<Gc<Generic>> {
-        match self.data() {
-            HostData::Generic(generic) => Some(generic),
-            HostData::Word(_) => None,
+        if self.tag & GENERIC_BIT == 0 {
+            return None;
         }
+        Gc::from_bits(self.data.0)
     }
 }
 

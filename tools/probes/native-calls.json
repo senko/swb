@@ -1,0 +1,183 @@
+{
+ "viewport": [
+  400,
+  200
+ ],
+ "javascript": true,
+ "cases": [
+  {
+   "name": "native-calls",
+   "html": "<!DOCTYPE html><html><head><title>t</title></head><body class=\"x y\"><div id=a><b id=b></b>t</div><iframe id=fr srcdoc='<!DOCTYPE html><p id=q>f</p>'></iframe><iframe id=go srcdoc='<!DOCTYPE html><p id=q>g</p>'></iframe><script>\n// Runs f four times from the same place (a call site has its caches then) and gives the last result.\nfunction R(f) {\n  let out;\n  for (let i = 0; i < 4; i++) { try { const v = f(i); out = v === undefined ? 'undefined' : v === null ? 'null' : v instanceof Node ? 'node ' + (v.id || v.nodeName) : String(v); } catch (e) { out = (e instanceof TypeError ? 'own ' : e.constructor !== Function && e instanceof Error ? 'own ' : 'other ') + e.name + ': ' + e.message; } }\n  return out;\n}\nconst a = document.getElementById('a'), b = document.getElementById('b');\nconst getter = (o, n) => { while (o && !Object.getOwnPropertyDescriptor(o, n)) o = Object.getPrototypeOf(o); return Object.getOwnPropertyDescriptor(o, n).get; };\nconst setter = (o, n) => { while (o && !Object.getOwnPropertyDescriptor(o, n)) o = Object.getPrototypeOf(o); return Object.getOwnPropertyDescriptor(o, n).set; };\nclass Element2 extends HTMLElement { attributeChangedCallback(n, o, v) { log.push('attr ' + v); } connectedCallback() { log.push('in'); } disconnectedCallback() { log.push('out'); } static observedAttributes = ['title']; }\ncustomElements.define('x-e', Element2);\nconst log = [];\n</script></body></html>",
+   "measure": [
+    {
+     "js": "R(() => Object.create(a).firstChild)"
+    },
+    {
+     "js": "R(() => Object.create(a).contains(b))"
+    },
+    {
+     "js": "R(() => Node.prototype.firstChild)"
+    },
+    {
+     "js": "R(() => getter(a, 'nodeType').call({}))"
+    },
+    {
+     "js": "R(() => getter(a, 'nodeType').call(1))"
+    },
+    {
+     "js": "R(() => getter(a, 'nodeType').call(undefined))"
+    },
+    {
+     "js": "R(() => getter(a, 'id').call(document))"
+    },
+    {
+     "js": "R(() => a.contains.call(null, b))"
+    },
+    {
+     "js": "R(() => a.contains.call(window, b))"
+    },
+    {
+     "js": "R(() => { a.contains.call(a.attributes, b); })"
+    },
+    {
+     "js": "R(() => { const o = { set id(v) {}, __proto__: a }; setter(a, 'id').call(o, 'n'); })"
+    },
+    {
+     "js": "R(() => { setter(a, 'title').call(document.createTextNode('t'), 'n'); })"
+    },
+    {
+     "js": "R(() => { a.firstChild = b; return a.firstChild; })"
+    },
+    {
+     "js": "R(() => { 'use strict'; a.firstChild = b; })"
+    },
+    {
+     "js": "R(() => { const { matchMedia } = window; return matchMedia('all').matches; })"
+    },
+    {
+     "js": "R(() => getter(window, 'document').call(undefined) === document)"
+    },
+    {
+     "js": "R(() => getter(window, 'document').call(null) === document)"
+    },
+    {
+     "js": "R(() => (0, window.getComputedStyle)(a).display)"
+    },
+    {
+     "js": "R(() => Reflect.get(Node.prototype, 'firstChild', a))"
+    },
+    {
+     "js": "R(() => Reflect.get(Node.prototype, 'firstChild', {}))"
+    },
+    {
+     "js": "R(() => Reflect.get(a, 'firstChild', b))"
+    },
+    {
+     "js": "R(() => Reflect.set(a, 'id', 'z', {}))"
+    },
+    {
+     "js": "R(() => new Proxy(a, {}).firstChild)"
+    },
+    {
+     "js": "R(() => new Proxy(a, {}).contains(b))"
+    },
+    {
+     "js": "R(() => a.contains(new Proxy(b, {})))"
+    },
+    {
+     "js": "R(() => new Proxy(a, { get: (t, k) => { const v = Reflect.get(t, k); return typeof v === 'function' ? v.bind(t) : v; } }).contains(b))"
+    },
+    {
+     "js": "R(() => a.attributes[0].firstChild)"
+    },
+    {
+     "js": "R(() => a.attributes[0].nodeType)"
+    },
+    {
+     "js": "R(() => a.contains(a.attributes[0]))"
+    },
+    {
+     "js": "R(() => a.contains())"
+    },
+    {
+     "js": "R(() => a.contains(1))"
+    },
+    {
+     "js": "R(() => a.contains({}))"
+    },
+    {
+     "js": "R(() => { const l = []; try { a.setAttribute({ toString() { l.push('1'); return 'n'; } }, { toString() { l.push('2'); throw new RangeError('no'); } }); } catch (e) { l.push(e.name + e.message); } return l.join() + a.hasAttribute('n'); })"
+    },
+    {
+     "js": "R(() => { const l = []; try { a.setAttribute.call({}, { toString() { l.push('1'); return 'n'; } }, 'v'); } catch (e) { l.push(e.name); } return l.join(); })"
+    },
+    {
+     "js": "R(() => a.setAttribute('only'))"
+    },
+    {
+     "js": "R(() => a.setAttribute('a b', 'v'))"
+    },
+    {
+     "js": "R(() => a.setAttribute(Symbol(), 'v'))"
+    },
+    {
+     "js": "R(() => { a.insertBefore(b, { nodeType: 1 }); })"
+    },
+    {
+     "js": "R(() => Object.getPrototypeOf(fr.contentDocument.body.firstChild) === fr.contentWindow.HTMLParagraphElement.prototype)"
+    },
+    {
+     "js": "R(() => Object.getPrototypeOf(getter(a, 'firstChild').call(fr.contentDocument.body)) === fr.contentWindow.HTMLParagraphElement.prototype)"
+    },
+    {
+     "js": "R(() => Object.getPrototypeOf(getter(fr.contentDocument.body, 'firstChild').call(a)) === HTMLElement.prototype)"
+    },
+    {
+     "js": "R(() => fr.contentWindow.Node.prototype.contains.call(a, b))"
+    },
+    {
+     "js": "R(() => fr.contentWindow.Node.prototype.contains.call(a, fr.contentDocument.body))"
+    },
+    {
+     "js": "R(() => fr.contentWindow.Node.prototype.contains.call({}, b))"
+    },
+    {
+     "js": "R(() => getter(fr.contentDocument.body, 'firstChild').call({}))"
+    },
+    {
+     "js": "R(() => getter(fr.contentWindow, 'document').call(undefined) === fr.contentDocument)"
+    },
+    {
+     "js": "R(() => fr.contentWindow.Object.prototype.hasOwnProperty.call(a, 'id'))"
+    },
+    {
+     "js": "R(() => fr.contentWindow.Object.getPrototypeOf(fr.contentWindow.Object(1)) === fr.contentWindow.Number.prototype)"
+    },
+    {
+     "js": "R(() => fr.contentWindow.String.prototype.toString.call({}))"
+    },
+    {
+     "js": "R(() => Object.getPrototypeOf(new fr.contentWindow.Map([[1, 2]])) === fr.contentWindow.Map.prototype && new fr.contentWindow.Map([[1, 2]]).size)"
+    },
+    {
+     "js": "R(() => getter(new fr.contentWindow.Map(), 'size').call(new Set))"
+    },
+    {
+     "js": "R(() => { const d = fr.contentWindow.document; const t = fr.contentWindow.Object.getOwnPropertyDescriptor(fr.contentWindow.Document.prototype, 'title'); return t.get.call(document) + document.title; })"
+    },
+    {
+     "js": "(() => { const e = document.createElement('x-e'); for (let i = 0; i < 3; i++) { e.title = i; log.push('after ' + i); } a.append(e); log.push('appended'); e.remove(); log.push('removed'); return log.splice(0).join(); })()"
+    },
+    {
+     "js": "(async () => { const l = []; const o = new MutationObserver(r => l.push('records ' + r.length)); o.observe(a, { attributes: true }); Promise.resolve().then(() => l.push('job 1')); a.setAttribute('k', 1); Promise.resolve().then(() => l.push('job 2')); a.lang = 'en'; await null; await null; o.disconnect(); return l.join(); })()"
+    },
+    {
+     "js": "(async () => { const l = []; const o = new MutationObserver(r => l.push('records ' + r.length)); o.observe(a, { attributes: true }); try { a.setAttribute('k', 2); a.setAttribute('a b', 2); } catch (e) { l.push(e.name); } Promise.resolve().then(() => l.push('job')); await null; await null; o.disconnect(); return l.join(); })()"
+    },
+    {
+     "js": "(() => { const w = go.contentWindow, d = w.document, p = d.body.firstChild, l = []; const g = getter(p, 'firstChild'), C = d.body.contains; w.F = w.Function('a', 'o', 'return a.replaceWith(o)'); const o = { toString() { go.remove(); return 's'; } }; w.F(p, o); l.push(p.isConnected, d.body.firstChild.nodeName, d.body.childNodes.length, w.document === d, w.closed, d.defaultView === null, String(g.call(p)), d.createElement('i').nodeName, C.call(d.body, d.body)); return l.join(); })()"
+    }
+   ]
+  }
+ ]
+}

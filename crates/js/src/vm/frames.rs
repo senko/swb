@@ -24,10 +24,10 @@ use std::rc::Rc;
 
 use crate::bytecode::{FunctionCode, ThisMode};
 use crate::heap::{Gc, Generic};
-use crate::object::ObjectKind;
+use crate::object::{Object, ObjectKind};
 use crate::runtime::Runtime;
 use crate::value::Value;
-use crate::vm::{Frame, ReturnTo};
+use crate::vm::{Frame, NativeFn, ReturnTo};
 
 /// The frame records, innermost last: a slice of the records in use
 /// (`Deref`). The records above them are free: a call writes them again.
@@ -202,37 +202,73 @@ pub(crate) struct QuickCall {
     pub(crate) restore_top: usize,
 }
 
+/// What [`Runtime::enter_call`] did.
+pub(crate) enum QuickEntry {
+    /// The frame of the script function is on top.
+    Entered,
+    /// Nothing: the callee is this native function.
+    Native(NativeCallee),
+    /// Nothing: another callee, or not the common case.
+    Other,
+}
+
+/// A native function object, as its callers need it.
+#[derive(Clone, Copy)]
+pub(crate) struct NativeCallee {
+    pub(crate) object: Gc<Object>,
+    /// The fields of [`crate::vm::function::NativeFunction`].
+    pub(crate) func: NativeFn,
+    pub(crate) realm: u32,
+    pub(crate) leaf: u8,
+}
+
 impl Runtime {
     /// Pushes the frame of a call of a script function (§10.2.1
     /// `[[Call]]`), if it is the common case; false without an effect if
     /// not. A function entry is a step of the time countdown.
     #[inline(always)]
     pub(crate) fn enter_quick(&mut self, call: QuickCall) -> bool {
+        matches!(self.enter_call(call), QuickEntry::Entered)
+    }
+
+    /// [`Runtime::enter_quick`], which also gives the native function if the
+    /// callee is one: the caller does not look for it a second time.
+    #[inline(always)]
+    pub(crate) fn enter_call(&mut self, call: QuickCall) -> QuickEntry {
         let Runtime { heap, vm, .. } = self;
         let window = call.window;
         let Some([Value::Object(function), this]) = vm.stack.get(window.wrapping_sub(2)..window)
         else {
-            return false;
+            return QuickEntry::Other;
         };
         let function = *function;
         let Ok(object) = heap.object(function) else {
-            return false;
+            return QuickEntry::Other;
         };
-        let ObjectKind::Function(closure) = &object.kind else {
-            return false;
+        let closure = match &object.kind {
+            ObjectKind::Function(closure) => closure,
+            ObjectKind::Native(native) => {
+                return QuickEntry::Native(NativeCallee {
+                    object: function,
+                    func: native.func,
+                    realm: native.realm,
+                    leaf: native.leaf,
+                });
+            }
+            _ => return QuickEntry::Other,
         };
         let compiled = &*closure.compiled;
         let params = compiled.param_count as usize;
         if !compiled.entry.is_quick(call.argc <= params) {
-            return false;
+            return QuickEntry::Other;
         }
         let top = window + compiled.register_count as usize;
         let countdown = vm.countdown.get();
         if countdown <= 1 || vm.frames.len() >= vm.frame_limit || top > vm.stack_limit {
-            return false;
+            return QuickEntry::Other;
         }
         let Some(frame) = vm.frames.free_record(&closure.compiled, closure.code) else {
-            return false;
+            return QuickEntry::Other;
         };
         // The record is free, so a return of false after this is no effect.
         frame.this = match (closure.this_mode, this) {
@@ -243,10 +279,10 @@ impl Runtime {
             (ThisMode::Global, Value::Undefined | Value::Null) => {
                 match vm.realms.get(closure.realm as usize) {
                     Some(realm) => Value::Object(realm.global_this),
-                    None => return false,
+                    None => return QuickEntry::Other,
                 }
             }
-            (ThisMode::Global, _) => return false,
+            (ThisMode::Global, _) => return QuickEntry::Other,
         };
         frame.function = Some(function);
         frame.code = closure.code;
@@ -265,31 +301,46 @@ impl Runtime {
         vm.frames.depth += 1;
         vm.countdown.set(countdown.wrapping_sub(1));
         vm.stack.clear_from(window + call.argc.min(params), top);
-        true
+        QuickEntry::Entered
     }
 
-    /// [`Runtime::enter_quick`] of a function that is not on the value
+    /// [`Runtime::enter_call`] of a function that is not on the value
     /// stack (an accessor, the target of a bound function), from the top
-    /// frame: puts the window on top of the stack. False without an
-    /// effect if it is not the common case.
+    /// frame: puts the window on top of the stack. Without an effect if it
+    /// is not the common case.
     #[inline(always)]
-    pub(crate) fn enter_quick_with(
+    pub(crate) fn enter_call_with(
         &mut self,
         call: (Value, Value, &[Value]),
         ret: ReturnTo,
         restore_top: usize,
-    ) -> bool {
-        // (The length of a typed array and the like are native getters.)
-        if let Value::Object(function) = call.0
-            && let Ok(object) = self.heap.object(function)
-            && let ObjectKind::Function(_) = object.kind
-        {
-            return self.enter_with(call, ret, restore_top);
+    ) -> QuickEntry {
+        let Value::Object(function) = call.0 else {
+            return QuickEntry::Other;
+        };
+        let Ok(object) = self.heap.object(function) else {
+            return QuickEntry::Other;
+        };
+        match &object.kind {
+            ObjectKind::Function(_) => {}
+            ObjectKind::Native(native) => {
+                return QuickEntry::Native(NativeCallee {
+                    object: function,
+                    func: native.func,
+                    realm: native.realm,
+                    leaf: native.leaf,
+                });
+            }
+            _ => return QuickEntry::Other,
         }
-        false
+        if self.enter_with(call, ret, restore_top) {
+            QuickEntry::Entered
+        } else {
+            QuickEntry::Other
+        }
     }
 
-    /// [`Runtime::enter_quick_with`] of a closure.
+    /// [`Runtime::enter_call_with`] of a closure.
     #[inline(never)]
     fn enter_with(
         &mut self,
@@ -301,11 +352,9 @@ impl Runtime {
         if top + 2 + args.len() > self.vm.stack_limit {
             return false;
         }
-        self.vm.stack.push(callee);
-        self.vm.stack.push(this);
-        self.vm.stack.extend_from_slice(args);
+        let window = self.vm.stack.push_call(callee, this, args);
         let entered = self.enter_quick(QuickCall {
-            window: top + 2,
+            window,
             argc: args.len(),
             ret,
             restore_top,

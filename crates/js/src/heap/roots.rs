@@ -139,6 +139,9 @@ struct OpenScope {
     id: u64,
 }
 
+/// The id of the scopes of native calls, which have no token.
+const NATIVE_SCOPE: u64 = u64::MAX;
+
 struct PersistentSlot {
     generation: u32,
     value: Option<Root>,
@@ -223,6 +226,38 @@ impl Heap {
             roots.scope_values.truncate(open.start);
             roots.scopes.truncate(depth);
         }
+    }
+
+    /// Opens the handle scope of a call of a native function. Returns the
+    /// number of scopes below it, for [`Heap::close_native_scope`]: the
+    /// caller holds it only until the function returns, so it needs no
+    /// token with a number of its own.
+    #[allow(clippy::inline_always, reason = "a part of each native call")]
+    #[inline(always)]
+    pub(crate) fn open_native_scope(&mut self) -> usize {
+        let roots = &mut self.roots;
+        let depth = roots.scopes.len();
+        roots.scopes.push(OpenScope {
+            start: roots.scope_values.len(),
+            id: NATIVE_SCOPE,
+        });
+        depth
+    }
+
+    /// Closes the scope of a native function with `depth` scopes below it,
+    /// and the scopes above it that an error left open. Returns whether it
+    /// was the innermost one, which it is after a call without an error.
+    #[allow(clippy::inline_always, reason = "a part of each native call")]
+    #[inline(always)]
+    pub(crate) fn close_native_scope(&mut self, depth: usize) -> bool {
+        let roots = &mut self.roots;
+        let in_order = roots.scopes.len() == depth + 1;
+        if let Some(open) = roots.scopes.get(depth) {
+            let start = open.start;
+            roots.scope_values.truncate(start);
+            roots.scopes.truncate(depth);
+        }
+        in_order
     }
 
     /// Closes the innermost handle scope and records `value` in the outer
