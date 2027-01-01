@@ -1061,6 +1061,9 @@ findings to the area where they belong.
 - Block layout: percentage heights resolve against the unclamped specified
   height (`height: 300px; max-height: 100px`: a `50%` child is 150 px,
   Chromium 50 px). (M3)
+- Percentage heights: the block child of a `button` with a definite height
+  does not resolve its percentage height (the portrait canvas of rts-astra is
+  94 x 0, Chromium 94 x 94). (M30 step 1)
 - Percentage heights in content sizes, grid: grid containers do not give
   their definite height to their items as the base of percentage heights in
   content sizes (flex containers do). (M13 feature 2a)
@@ -5475,12 +5478,13 @@ findings to the area where they belong.
   `web-input-real.json`. A `focus()` scroll that waits is applied by the
   next geometry query or `scrollX`/`scrollY` read, but `getComputedStyle` of
   a sticky inset does not apply it. `elementFromPoint` hit-tests the whole
-  display list per call (240,000 calls on 20,000 elements reach the 5 s
-  limit); a spatial index would help if a page needs it. (M8 feature 7b1)
+  display list per call (240,000 calls on 20,000 elements take more than
+  5 s); a spatial index would help if a page needs it. (M8 feature 7b1)
 - Engine: only `Page::set_color_scheme` and the probe step `colorScheme`
   change `prefers-color-scheme`; the GUI does not follow the desktop's color
   scheme, and the automation protocol has no method for it. (M8 feature 7b2)
-- Engine: one task can block the pump for up to 5 s (the 16 ms budget is
+- Engine: one task can block the pump for up to 30 s, and one frame of animation
+  callbacks for up to about 36 s (the 16 ms budget is
   checked between tasks), and the GUI does not respond for that time (ADR
   0028 section 2). (M8)
 - Selection: keyboard focus on a text field does not clear the page
@@ -5629,10 +5633,6 @@ findings to the area where they belong.
   screenshot); a radial gradient is shaded again at each draw (no cache of
   the rendered tile; `repeating-radial-gradient-tiny-periods` 6.2 s).
   (M19 step 3)
-- The first frame after a map change in the RTS game passes the 5 s task
-  limit from 1600 x 900 and stops the game (the owner kept 5 s). A terrain
-  chunk is 0.65 s of interpreter (Chromium without JIT 0.33 s); a faster
-  interpreter is the only cure within the rules of M19. (M19 step 4b)
 - Shadow cache: a cache of whole shadow groups by their display items would
   skip the fill of the shape (3 ms of the game's 21 ms render), the layer
   allocation and the hash. It must charge the path work and the layer
@@ -5804,7 +5804,7 @@ findings to the area where they belong.
   with children costs O(depth) (`is_connected`), and the parser's depth
   check is O(depth) when a script moved the open element deep. A script that
   gives ids to the nodes of a 100,000-deep chain while it builds it is
-  quadratic until the 5 s task limit stops it. Cache connectedness, or cap
+  quadratic until the task limit stops it. Cache connectedness, or cap
   the depth of script-built trees, if a page needs it. (M8 features 3a and
   6a)
 - `web`, 4c2: the cost of legacy platform objects. Every property read on an
@@ -6034,13 +6034,6 @@ findings to the area where they belong.
   change); the cases were reduced to 3,000 and 20,000. The hover cases run 5
   to 25 % slower than the base (`hover-deep-tree-3000` 5.1 against 4.1 s);
   not examined. (M11 feature 5)
-- Engine: the Craigslist page's load task needs 3.4 to 3.9 s of CPU time,
-  and the task limit (`TASK_TIME_LIMIT`, `crates/web/src/runtime.rs`) is 5 s
-  of wall-clock time. On a busy machine the limit stops the page's main
-  script, and `compare --js craigslist-posting` drops from 0.9804 to 0.6275.
-  Measure the limit in the thread's CPU time, find out why the task needs
-  3.4 s, or make `compare` fail when the log has "time limit". (M8 feature
-  12c)
 - `web`: sequences are capped at 2^24 items; a 10^9-length array-like runs 9
   s (debug build) before the `RangeError`, and each item is recorded in the
   handle scope. A lower cap or a time charge per item would end such scripts
@@ -6051,7 +6044,7 @@ findings to the area where they belong.
 - `web`: `classList.add` parses the attribute at each call, so 100,000
   single-token calls on one list are quadratic (Chromium too, through the
   serialization). (M8 feature 6a)
-- `web`, `dom`: quadratic paths that the 5 s task limit bounds:
+- `web`, `dom`: quadratic paths that the task limit (30 s) bounds:
   `setAttribute` with many distinct names (a linear search per call; 200,000
   names reach the limit), `isEqualNode` compares attributes in pairs,
   `substringData` finds its offset from the start of the text,
@@ -6586,7 +6579,7 @@ findings to the area where they belong.
     test profile);
     near-duplicate cases (`demo-t1`, `demo-t2`, `demo-t5`, the three
     `loading-*` cases, some `drive-*` variants) could go; `demo-t75-finish`
-    and `demo-track-4` run only in the ignored release test. (M18 step 5)
+    and `demo-track-4` also run in the ignored release test. (M18 step 5)
   - The hostile case `pointer-lock-motion` (`moves` 1000 of the 2,500:
     the page exits and asks for the lock again at the 1,000th motion, and
     the steps send the later motions while the new lock is pending, so they

@@ -648,3 +648,22 @@ def test_the_results_come_in_the_order_of_the_cases(runs, capsys):
 
 def test_the_number_of_jobs_must_be_positive(runs):
     assert runs(0)[0] == 2
+
+
+# --- The time limits of scripts (M30 step 1) ----------------------------------
+
+
+def test_a_case_gets_the_short_script_limits_unless_it_asks_for_the_browsers(
+    tmp_path, monkeypatch, commands
+):
+    short = next(c for c in CASES if c.name == "timer-endless-loops-js-on")
+    own = next(c for c in CASES if c.browser_limits)
+    run_hostile(tmp_path, monkeypatch, [short.name, own.name], 1.0)
+    # The fake run logs nothing, so a case with `expect_log` runs again.
+    for command in commands:
+        if short.name in command[-1]:
+            assert command[command.index("--script-limits") + 1] == hostile.SCRIPT_LIMITS
+        else:
+            assert "--script-limits" not in command
+    assert any(short.name in c[-1] for c in commands)
+    assert any(own.name in c[-1] for c in commands)

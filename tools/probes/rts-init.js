@@ -8,7 +8,7 @@
 // - requestAnimationFrame callbacks run only inside window.__go(), at times
 //   that are exact multiples of 1/60 s (the real frame loop never runs), and
 //   each frame is a task of its own (a native setTimeout 0 between frames:
-//   swb stops a task after 5 s);
+//   swb stops a task at its time limit);
 // - performance.now() is virtual: the time of the frame plus PERF_STEP ms for
 //   each call within the frame (the counter restarts at each frame). The
 //   game renders terrain chunks while performance.now() is less than 6 ms

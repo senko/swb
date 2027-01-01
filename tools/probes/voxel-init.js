@@ -9,7 +9,7 @@
 //   that are 1/60 s apart (the clock adds the step to a double, the same in
 //   both browsers; __step(ms) changes it; the real frame loop never runs), each
 //   frame a task of its own (a native setTimeout 0 between frames: swb stops a
-//   task after 5 s);
+//   task at its time limit);
 // - performance.now() is virtual: the time of the last frame (1000 ms at the
 //   start), the same for every call within a frame. The game reads it once, at
 //   the start of its script (`previous`), and takes `now` from the callback

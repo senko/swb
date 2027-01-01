@@ -257,8 +257,8 @@ pub(crate) fn load_in(html: &str, stress: bool, mode: ClockMode) -> ScriptRuntim
     load_with(TestDocument::parsing(html), stress, mode)
 }
 
-/// How long a script may run in these tests, in real time (the browser's limits are 5 s for a task
-/// and 30 s for all long tasks). The limits count real time: a script that takes seconds in the
+/// How long a script may run in these tests, in real time (the browser's limits are 30 s for a task
+/// and a budget of long tasks, ADR 0028 section 16). The limits count real time: a script that takes seconds in the
 /// test profile, or in the GC stress mode (a collection at every allocation), passes the browser's
 /// limit on a busy machine. A test of the limits sets its own after the load.
 const SCRIPT_TIME: std::time::Duration = std::time::Duration::from_secs(600);

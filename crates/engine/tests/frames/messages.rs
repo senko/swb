@@ -427,6 +427,7 @@ fn a_runtime_that_stops_gives_back_what_waits_for_it() {
         page.set_agent_limits(AgentLimits {
             long_tasks: Duration::from_millis(100),
             page_long_tasks: Duration::from_secs(120),
+            task_allowance: Duration::from_millis(50),
             ..AgentLimits::default()
         });
         evaluate(
@@ -613,15 +614,25 @@ fn the_deserialization_of_a_message_is_no_long_task_of_its_target() {
         let (mut page, _f) = page_with_frame(
             "<!DOCTYPE html><script>addEventListener('message', () => { const v = Array.from({length: 200000}, (_, i) => ({a: i, b: i, c: i})); for (let i = 0; i < 4; i++) parent.postMessage(v, '*'); });</script>",
         );
+        // Every task fills the budget in full, so that the total counts all their time.
+        page.set_agent_limits(AgentLimits {
+            task_allowance: Duration::ZERO,
+            ..AgentLimits::for_tests()
+        });
+        let before = page.script_runtime_mut().unwrap().long_task_total();
         let started = std::time::Instant::now();
         let got = evaluate(
             &mut page,
             "new Promise(r => { let n = 0; addEventListener('message', () => { if (++n === 4) r(n); }); addEventListener('messageerror', () => { r('messageerror after ' + n); }); f.contentWindow.postMessage(0, '*'); })",
         );
         assert_eq!(got, json!(4));
-        let spent = page.script_runtime_mut().unwrap().long_task_time();
-        // The deserializations are 44 % of the whole. A preempted listener is a long task too, so the
-        // bound is a part of the whole time and not a number of milliseconds.
+        let spent = page
+            .script_runtime_mut()
+            .unwrap()
+            .long_task_total()
+            .saturating_sub(before);
+        // The deserializations are 44 % of the whole. A preempted listener fills the budget too,
+        // so the bound is a part of the whole time and not a number of milliseconds.
         let whole = started.elapsed();
         assert!(spent < whole / 4, "{spent:?} of {whole:?}");
     });

@@ -4,6 +4,28 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-01: M30 step 1: time limits that do not stop pages that work
+
+- A script task may take 30 s (5 s before). The budget of long tasks was 30 s for the life of a
+  document, so each page with slow tasks stopped sooner or later. It drains now: a task fills it with
+  its time above 500 ms, and it empties at half of real time. A page whose tasks take 1 s each goes on
+  without end; a page that hangs stops after about 30 s, at most 36 s with animation frames, 72 s with
+  frames of other origins (ADR 0028 section 16, ADR 0031 section 11).
+- `--script-limits` (hidden) for the tools: the hostile set runs with 5 s and 10 s, its cases about the
+  limits with those of the browser.
+- Target 17, a second strategy game: fixtures with and without JavaScript. Without it, geometry 0.9841
+  and pixels 0.9993 against Chromium; with it 1.0 and 0.9832. The game runs; a selected worker walks to
+  the same place as in Chromium. Before, its first script (8 s) was stopped.
+- `swbtools load-times`: load time, longest task, parse, script, GC and memory of fixtures on chosen
+  cores; the base of M30 is in performance.md. On the slow cores no target page reaches a limit; the
+  longest task is the start of target 17, 21 s.
+- The review found a hang of 60 s (the 5 s that a frame of callbacks has free did not count the budget)
+  and two tests that failed beside other programs for reasons of their own: the order of frames in
+  `the_budget_of_runtimes`, and a failed send of the probe socket that won against the reader. Repaired.
+- The two cases of `race_game` that were too slow for 5 s run in the normal test now.
+- The full check had one false failure: `network_frames`, case `fetch-parse`, gives one frame when the
+  thread of the fake server answers late. The base does the same with a server that waits 60 ms.
+
 ## 2026-12-31: M29 accepted; the M29 records
 
 - The owner accepted M29 and the four decisions of its review as recommended: all four stay in the

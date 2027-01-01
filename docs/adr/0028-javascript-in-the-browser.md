@@ -71,7 +71,7 @@ The owner decided on 2026-10-22:
   (section 5; ADR 0003 update).
 - The defaults of this ADR: the CORS check for requests from scripts
   (section 12); cookies and `localStorage` in memory for the life of
-  the process (section 12); 5 s per task and the stop of a document's
+  the process (section 12); 5 s per task (30 s since M30 step 1) and the stop of a document's
   scripts after three time-outs (section 7); the page on the GUI's main
   thread in M8 (section 2).
 
@@ -557,7 +557,7 @@ Feature 4c2 notes:
   the URL, the base URL, URL parsing, the encoding, the content type),
   and the page lends the box as `Box<dyn EngineHost>` and gets it back
   with a downcast (`into_any`); `web` stays independent of `engine`. A
-  task sets the 5 s deadline, runs the script or the evaluation, then a
+  task sets its deadline, runs the script or the evaluation, then a
   microtask checkpoint; uncaught errors and unhandled rejections go to
   the console as Chromium words them (`Uncaught TypeError: ...`,
   `Uncaught (in promise) ...`). The runtime is created when a document
@@ -2087,7 +2087,8 @@ next one starts when the last ended; see "Feature 8a2 notes", section 13.)
 
 **Time budget per task.** Before each task (and each checkpoint, and
 each rendering update callback) the engine sets the runtime's deadline
-to now + 5 s. A task that runs past it ends with a termination (ADR
+to now + 30 s (5 s until M30 step 1; less when the budget of long tasks is
+almost full, section 16). A task that runs past it ends with a termination (ADR
 0026 section 5): no `finally` runs, and the task is logged with the
 script URL. The document keeps running scripts after one or two
 terminations by time; after the third, it stops (timers, listeners and
@@ -2098,7 +2099,7 @@ setting; tests use smaller ones.
 
 - A termination inside the resume of an `async` function drops that
   job; the function stays suspended forever. Accepted: it happens only
-  after a task ran for 5 s, and the document's other work continues.
+  after a task reached its time limit, and the document's other work continues.
 - A heap-limit termination: the runtime cannot recover. The engine
   marks the document as "scripts stopped" and drops the runtime at once
   (this frees the heap and the document's globals). The DOM stays as it
@@ -2157,7 +2158,7 @@ strategy game is about 2 million steps, 10 ms of page time at 5 ns, above the
 the 5 s limit ended). A loop that waits for a time budget does a bounded
 amount of work per slice (6 ms are 1.2 million steps), so it gives up its
 slice as it would in a real browser. A loop that waits for a time that never
-comes (`while (performance.now() < 1e12) {}`) ends at the 5 s limit of the
+comes (`while (performance.now() < 1e12) {}`) ends at the time limit of the
 task. Real time and the GUI are unchanged: the meter is only read in
 virtual time. A script cannot tell the work of another script from its own,
 so a page's time depends on what its other scripts did first (a page with
@@ -4801,7 +4802,7 @@ Per document, all settings with these defaults:
 
 | Resource | Limit | Result |
 |---|---|---|
-| Time per task, checkpoint or callback | 5 s | termination; after three, scripts stop (section 7) |
+| Time per task, checkpoint or callback | 30 s (5 s until M30 step 1; amendment of 2027-01-01) | termination; after three, scripts stop (section 7) |
 | JavaScript heap | 512 MiB (256 MiB until M20 step 3a; see the amendment of 2026-12-10 below) | termination; scripts stop, the runtime is dropped |
 | Nodes created in a document's arena | 1,048,576 | the task ends (termination) |
 | Nodes of one `innerHTML` write (feature 6b) | the nodes of its markup (one fragment is reused) | `<p>x` costs 2 immortal nodes, so about 500,000 writes fill the arena; the arena limit ends the task |
@@ -4814,7 +4815,7 @@ Per document, all settings with these defaults:
 | Event listeners on the nodes and the window of a document (feature 5a) | 262,144 | the task ends (termination) |
 | Active timers and their extra arguments per document (feature 5b) | 1,048,576 | the task ends (termination) |
 | String handlers of the active timers of a document (feature 5b) | 32 MiB | the task ends (termination) |
-| Long tasks (50 ms or more) of a document, their total real time, without the animation frame callbacks (feature 5b; M19 step 4b) | 30 s | the document runs no more scripts |
+| Budget of long tasks of a document: a level that fills with the part of each task above 500 ms and drains at half the speed of real time; the animation frame callbacks of a frame count once they pass 5 s together (M30 step 1, amendment of 2027-01-01) | capacity 30 s | the document runs no more scripts |
 | Nested event dispatch, recursion through DOM callbacks | the shared recursion budget (ADR 0026 section 9), charged per re-entry | `RangeError` |
 | Script nesting level of `document.write` (M9 feature 2) | 21: the write of a script at level 22 or more is ignored (Chromium's measured limit; a script that writes itself runs 22 times). The recursion budget is not reached | the call returns without effect, one warning per document |
 | Written text that waits for the parser (a pending parsing-blocking script holds it), also one write (M9 feature 2) | 64 MiB per document (`document_write::MAX_WAITING_BYTES`; the writes that wait add to one string, so a flood of small writes costs no chunks) | the call drops its text, one warning per document. 21 levels of nesting could each hold 64 MiB only through 21 pending scripts, each with a 64 MiB write: the bound counts the text of all levels |
@@ -5045,6 +5046,49 @@ passes 5 s from 1600 x 900, where the game stops.
 Each runtime has its own budget and its own exemption. A page with N frame
 documents (iframes, up to `MAX_FRAMES`) multiplies these bounds by N, as it
 multiplied the 30 s before. A bound for the whole page is in the backlog.
+
+*Amendment (2027-01-01, M30 step 1).* The two time limits stopped pages that
+work: on a slow core the load of the second strategy game (target 17) needed
+one task of 21 s, and the long tasks of the YouTube watch page added up to 10
+of the 30 s that a document had for its whole life. The owner decided
+(ground rules, 2027-01-01): a task may take 30 s, and the budget for a
+document counts recent work only. This replaces the rule of the two
+paragraphs above and of the amendment of 2026-12-09.
+
+- The time limit of a task (`TASK_TIME_LIMIT`) is 30 s. Three terminations
+  still stop the document's scripts (`MAX_TIMEOUTS`).
+- The budget of long tasks is a level of real time, a leaky bucket
+  (`LongTaskBudget`, `crates/web/src/runtime/budget.rs`). Its capacity is 30 s.
+  A task fills it with the part of its time above 500 ms
+  (`TASK_ALLOWANCE`); shorter tasks add nothing. It drains at half the speed
+  of real time, always (also while tasks run), down to 0. At the capacity the
+  document's scripts stop, with a warning that says the level.
+- A task gets the deadline min(30 s, what is left of the budget + 500 ms). A
+  task that reaches a deadline that the budget set fills the budget: it used
+  all that was left. Without this rule the drain during the task would keep
+  the level just below the capacity.
+- Animation frame callbacks do not fill the budget while the callbacks of one
+  frame have taken less than 5 s together (`FRAME_EXEMPTION`). When they pass
+  5 s, their time in that frame counts as one long task (less one allowance),
+  and also when a single callback did it; further callbacks of the frame count
+  in full. The deadline of a callback that starts before that is min(30 s,
+  what is left of the budget + 500 ms + what is left of the 5 s), for the
+  runtime's own budget and the shared one. A callback that a budget cuts fills
+  it, as other tasks do.
+
+The effect: a page whose tasks take at most 1 s each goes on without end once
+the level has room, that is while it is below the capacity less 500 ms (the
+drain is half of a task of 1 s, which fills 0.5 s), and the window handles
+input between the tasks; tasks of 4.9 s without a pause stop the document
+after about 75 s. A page that hangs stops after about 30 s, at most about 36 s
+when a frame of callbacks hangs (also an endless `requestAnimationFrame`
+loop). A page that holds the window for 29 s in each animation frame stops in
+the second frame. With frames of other origins the bound of the top level and
+that of the shared budget add up: about 72 s. What is accepted (owner): a page that hangs can hold the window
+for up to 30 s, until pages run on a thread of their own. Workers have no
+time limit, as before. The runtimes of other origins share one more budget
+(ADR 0031 section 11). The tools set both values with `--script-limits`
+(docs/testing.md); the hostile-page set runs with 5 s and 10 s.
 
 *Amendment (2026-12-10, M20 step 3a).* The heap limit is 512 MiB per runtime
 (the top level's and each other runtime's), and the runtimes of a page share
@@ -5974,8 +6018,8 @@ Annex B.3.6: `typeof` gives `"undefined"`, `ToBoolean` gives `false`, `== null` 
   gives the design).
 - Full style and layout flushes may be too slow for pages that query
   layout often; the plan measures first and names the next two steps.
-- A script that runs for 5 s freezes the GUI until the page has its own
-  thread.
+- A script that runs long freezes the GUI (up to the 30 s of a task) until the
+  page has its own thread.
 - Without frames, pages whose features live in cross-origin frames
   (some consent dialogs, embedded players) do not work.
 - `docs/architecture.md` gets the new crates, the threads section, the

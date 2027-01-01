@@ -14,10 +14,11 @@
 //! ([`TASK_TIME_LIMIT`]) and ends with a microtask checkpoint. The
 //! document runs no more scripts after three tasks that reach the time
 //! limit, one that reaches the heap limit (then the engine drops the
-//! runtime), or when its long tasks used the budget of the document
-//! ([`SCRIPT_BUDGET`]; ADR 0028 sections 7 and 16).
+//! runtime), or when its long tasks filled its budget ([`LongTaskBudget`];
+//! ADR 0028 sections 7 and 16).
 
 use std::any::Any;
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -42,12 +43,15 @@ use crate::message_port::{WorkerPort, worker_ends};
 use crate::page_budget::PageBudgets;
 use crate::state::{DocState, WebState, state_mut};
 
+mod budget;
 mod console;
 mod documents;
 mod evaluate;
 mod rendering;
 mod shared;
 
+pub(crate) use budget::FRAME_EXEMPTION;
+pub use budget::{LongTaskBudget, SCRIPT_BUDGET, TASK_ALLOWANCE};
 pub use console::ConsoleMessage;
 pub(crate) use console::{ConsoleBuffer, short_url};
 pub use evaluate::EVALUATION_TIMEOUT;
@@ -55,16 +59,11 @@ use evaluate::SERIALIZER;
 pub use shared::{AgentShared, PageShared, WorkerShared};
 
 /// The time limit of a task (ADR 0028 section 16).
-pub const TASK_TIME_LIMIT: Duration = Duration::from_secs(5);
+pub const TASK_TIME_LIMIT: Duration = Duration::from_secs(30);
 
 /// The heap limit of a document's runtime (ADR 0028 section 16; 512 MiB
 /// since M20 step 3a, from 256 MiB).
 pub const HEAP_LIMIT: usize = 512 << 20;
-
-/// The real time that the long tasks (of 50 ms or more) of a document may
-/// take in total; then the document runs no more scripts (ADR 0028
-/// section 16).
-pub const SCRIPT_BUDGET: Duration = Duration::from_secs(30);
 
 /// The number of tasks that may reach the time limit before the document
 /// runs no more scripts (ADR 0028 section 7).
@@ -228,14 +227,29 @@ pub struct ScriptRuntime {
     /// True after a task reached the heap limit: the runtime cannot
     /// recover, and the engine drops it.
     failed: bool,
-    /// The real time of the document's long tasks so far.
-    long_task_time: Duration,
-    /// The most real time that long tasks may take per document.
-    script_budget: Duration,
-    /// True while an animation frame callback runs as a task: a rendering update follows it, so
-    /// the page yields to the event loop and to the frame, and the task does not count as a long
-    /// task (ADR 0028 section 16, "The budget of long tasks", the amendment of 2026-12-09).
-    in_animation_frame: bool,
+    /// The budget of the document's long tasks.
+    budget: LongTaskBudget,
+    /// The budget that the runtime shares with the page's other runtimes, besides its own
+    /// (ADR 0031 section 11); `None` for the top level's runtime.
+    shared_budget: Option<Rc<Cell<LongTaskBudget>>>,
+    /// The part of a task that does not fill the budgets ([`TASK_ALLOWANCE`]).
+    task_allowance: Duration,
+    /// The time of the callbacks of a frame that does not fill the budgets
+    /// ([`FRAME_EXEMPTION`]).
+    frame_exemption: Duration,
+    /// Set while the animation frame callbacks of one frame run.
+    frame: Option<FrameTime>,
+}
+
+/// The time of the animation frame callbacks of one frame (ADR 0028 section 16): they run
+/// without input or rendering between them, and a rendering update follows them, so that they
+/// do not fill the budget while they stay short together.
+#[derive(Clone, Copy, Default)]
+struct FrameTime {
+    /// What the callbacks of the frame took so far.
+    spent: Duration,
+    /// What of `spent` the budgets have.
+    charged: Duration,
 }
 
 impl Drop for ScriptRuntime {
@@ -519,9 +533,11 @@ impl ScriptRuntime {
             timeouts: 0,
             stopped: false,
             failed: false,
-            long_task_time: Duration::ZERO,
-            script_budget: SCRIPT_BUDGET,
-            in_animation_frame: false,
+            budget: LongTaskBudget::default(),
+            shared_budget: None,
+            task_allowance: TASK_ALLOWANCE,
+            frame_exemption: FRAME_EXEMPTION,
+            frame: None,
         })
     }
 
@@ -577,10 +593,26 @@ impl ScriptRuntime {
         self.rt.set_heap_limit(limit);
     }
 
-    /// Sets the budget of the document's long tasks (tests use a short
-    /// one).
-    pub fn set_script_budget(&mut self, budget: Duration) {
-        self.script_budget = budget;
+    /// Sets the capacity of the budget of the document's long tasks (tests and tools use a
+    /// short one).
+    pub fn set_script_budget(&mut self, capacity: Duration) {
+        self.budget.set_capacity(capacity);
+    }
+
+    /// Sets the part of a task that does not fill the budget (tests use a short one).
+    pub fn set_task_allowance(&mut self, allowance: Duration) {
+        self.task_allowance = allowance;
+    }
+
+    /// Sets the time of the callbacks of a frame that does not fill the budget (tests use a
+    /// short one).
+    pub fn set_frame_exemption(&mut self, exemption: Duration) {
+        self.frame_exemption = exemption;
+    }
+
+    /// Makes the runtime charge a budget that it shares with others, besides its own.
+    pub fn set_shared_budget(&mut self, shared: Rc<Cell<LongTaskBudget>>) {
+        self.shared_budget = Some(shared);
     }
 
     /// What this runtime shares with the other runtimes of its page.
@@ -604,13 +636,19 @@ impl ScriptRuntime {
         });
     }
 
-    /// The real time of the long tasks of the runtime so far.
-    pub fn long_task_time(&self) -> Duration {
-        self.long_task_time
+    /// All that the tasks filled into the runtime's own budget, without the drain (for
+    /// tests).
+    pub fn long_task_total(&self) -> Duration {
+        self.budget.total()
     }
 
-    /// Stops the scripts of the runtime: the long tasks of the page used its
-    /// budget (ADR 0031 section 11).
+    /// The level of the budget of the runtime's long tasks, now.
+    pub fn long_task_level(&self) -> Duration {
+        self.budget.level_at(Instant::now())
+    }
+
+    /// Stops the scripts of the runtime: the long tasks of the page's runtimes filled
+    /// their shared budget (ADR 0031 section 11).
     pub fn stop_scripts(&mut self) {
         if !self.stopped {
             self.stop();
@@ -618,8 +656,8 @@ impl ScriptRuntime {
     }
 
     /// True if the document runs no more scripts: three tasks reached the
-    /// time limit, one reached the heap limit, or the long tasks used the
-    /// document's budget.
+    /// time limit, one reached the heap limit, or the long tasks filled a
+    /// budget.
     pub fn stopped(&self) -> bool {
         self.stopped
     }
@@ -1221,7 +1259,7 @@ impl ScriptRuntime {
     }
 
     /// Runs `body` as a task (HTML "run a task"): the deadline (the time
-    /// limit, or less when the document's budget is almost used), a handle
+    /// limit, or less when a budget of long tasks is almost full), a handle
     /// scope, the body, the microtask checkpoint, the cleanup tasks of
     /// finalization registries, and the stop rules. `name` names the task
     /// in the log. The body reports its own errors; a termination counts.
@@ -1245,17 +1283,9 @@ impl ScriptRuntime {
         let fixup_due = self.clock.now();
         let started = Instant::now();
         let collections = self.rt.heap().stats().collections;
-        // An animation frame callback is not bound by the budget: only by the time limit.
-        let deadline = self.time_limit.and_then(|limit| {
-            let limit = if self.in_animation_frame {
-                limit
-            } else {
-                let remaining = self.script_budget.saturating_sub(self.long_task_time) + LONG_TASK;
-                limit.min(remaining)
-            };
-            started.checked_add(limit)
-        });
-        self.rt.set_deadline(deadline);
+        let allowed = self.allowed_time(started);
+        self.rt
+            .set_deadline(allowed.and_then(|a| started.checked_add(a.time)));
         let scope = self.rt.heap_mut().open_scope();
         let result = body(&mut self.rt);
         let body_done = started.elapsed();
@@ -1316,7 +1346,7 @@ impl ScriptRuntime {
                 stats.live_bytes >> 10
             );
         }
-        self.count_time(elapsed);
+        self.charge(started + elapsed, elapsed, allowed);
         self.fix_up_focus(fixup_due, fixup_seq);
         result
     }
@@ -1396,21 +1426,99 @@ impl ScriptRuntime {
         }
     }
 
-    /// Adds the time of a long task to the document's total; stops the
-    /// document's scripts when the total reaches the budget.
-    fn count_time(&mut self, elapsed: Duration) {
-        if elapsed < LONG_TASK || self.in_animation_frame || self.time_limit.is_none() {
+    /// The time that the task that starts at `now` may take: the time limit, or less when a
+    /// budget is almost full. A callback of a frame that has not passed the exemption has
+    /// the rest of the exemption on top. `None` without a time limit (a worker).
+    fn allowed_time(&self, now: Instant) -> Option<Allowed> {
+        let limit = self.time_limit?;
+        let mut allowed = Allowed {
+            time: limit,
+            budget: None,
+        };
+        let own = self.budget.remaining_at(now);
+        let shared = self
+            .shared_budget
+            .as_ref()
+            .map(|s| s.get().remaining_at(now));
+        let (remaining, which) = match shared {
+            Some(shared) if shared < own => (shared, Bound::Shared),
+            _ => (own, Bound::Own),
+        };
+        let free = self.frame.map_or(Duration::ZERO, |f| {
+            self.frame_exemption.saturating_sub(f.spent)
+        });
+        let rest = remaining
+            .saturating_add(self.task_allowance)
+            .saturating_add(free);
+        if rest < limit {
+            allowed = Allowed {
+                time: rest,
+                budget: Some(which),
+            };
+        }
+        Some(allowed)
+    }
+
+    /// Fills the budgets with the long part of a task that took `elapsed` and ended at
+    /// `now`; stops the scripts when a budget is full.
+    fn charge(&mut self, now: Instant, elapsed: Duration, allowed: Option<Allowed>) {
+        let Some(allowed) = allowed else {
+            return;
+        };
+        let amount = self.fill_amount(elapsed);
+        // The task used all that was left of a budget: it is full, also when the drain
+        // during the task would leave the level just below.
+        let cut = allowed.budget.filter(|_| elapsed >= allowed.time);
+        if amount.is_zero() && cut.is_none() {
             return;
         }
-        self.long_task_time += elapsed;
-        if self.long_task_time >= self.script_budget && !self.stopped {
+        self.budget.add(now, amount);
+        if cut == Some(Bound::Own) {
+            self.budget.fill_up(now);
+        }
+        let mut full = self.budget.is_full_at(now).then_some(self.budget);
+        if let Some(shared) = &self.shared_budget {
+            let mut value = shared.get();
+            value.add(now, amount);
+            if cut == Some(Bound::Shared) {
+                value.fill_up(now);
+            }
+            shared.set(value);
+            full = full.or_else(|| value.is_full_at(now).then_some(value));
+        }
+        log::debug!(
+            target: "task-time",
+            "  the long-task budget: level {:.3} s of {} s",
+            self.budget.level_at(now).as_secs_f64(),
+            self.budget.capacity().as_secs_f64()
+        );
+        if let Some(budget) = full
+            && !self.stopped
+        {
             log::warn!(
-                "the scripts of the document stop: its long tasks ran for {:.1} s (the budget is {} s)",
-                self.long_task_time.as_secs_f64(),
-                self.script_budget.as_secs_f64()
+                "the scripts of the document stop: the level of its long-task budget is {:.1} s of {} s",
+                budget.level_at(now).as_secs_f64(),
+                budget.capacity().as_secs_f64()
             );
             self.stop();
         }
+    }
+
+    /// What a task that took `elapsed` adds to the budgets: the part above the allowance.
+    /// The callbacks of a frame add nothing while they stay below the exemption together;
+    /// then they count as one long task.
+    fn fill_amount(&mut self, elapsed: Duration) -> Duration {
+        let Some(frame) = &mut self.frame else {
+            return elapsed.saturating_sub(self.task_allowance);
+        };
+        frame.spent = frame.spent.saturating_add(elapsed);
+        if frame.spent < self.frame_exemption {
+            return Duration::ZERO;
+        }
+        let due = frame.spent.saturating_sub(self.task_allowance);
+        let amount = due.saturating_sub(frame.charged);
+        frame.charged = due;
+        amount
     }
 
     /// Counts a task that reached a limit; stops the document's scripts
@@ -1467,9 +1575,19 @@ pub(crate) fn is_ended(rt: &Runtime) -> bool {
     rt.ends_always()
 }
 
-/// The time of a task from which it counts against the document's budget
-/// (the threshold of a long task in the Long Tasks API).
-const LONG_TASK: Duration = Duration::from_millis(50);
+/// The time limit of the task that runs, and the budget that lowered it.
+#[derive(Clone, Copy)]
+struct Allowed {
+    time: Duration,
+    budget: Option<Bound>,
+}
+
+/// One of the budgets of long tasks of a runtime.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Bound {
+    Own,
+    Shared,
+}
 
 /// The time from which a task is logged at level `debug` (below it: `trace`)
 /// with the target `task-time`.

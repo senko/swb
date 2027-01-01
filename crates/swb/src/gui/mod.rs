@@ -30,6 +30,7 @@ use winit::keyboard::{Key, KeyLocation, ModifiersState, NamedKey};
 use winit::platform::wayland::ActiveEventLoopExtWayland;
 use winit::window::{CursorGrabMode, CursorIcon, Window, WindowId};
 
+use crate::PageSettings;
 use crate::url_input::parse_address;
 use compose::{Composer, ToolbarKey, compose_window, device_size};
 use framelog::FrameLog;
@@ -118,7 +119,7 @@ pub(crate) fn run(
     fonts: FontContext,
     start_url: Option<Url>,
     remote_port: Option<u16>,
-    (javascript, animations): (bool, bool),
+    settings: PageSettings,
     now: Option<f64>,
     audio_output: bool,
 ) -> Result<()> {
@@ -141,9 +142,12 @@ pub(crate) fn run(
         }
         None => None,
     };
-    let mut app = App::new(fetcher, fonts, start_url, proxy, javascript);
+    let mut app = App::new(fetcher, fonts, start_url, proxy, settings.javascript);
     app.page.set_clock(PageClock::new(ClockMode::Real, now));
-    app.page.set_animations(animations);
+    app.page.set_animations(settings.animations);
+    if let Some(limits) = settings.script_limits {
+        app.page.set_agent_limits(limits);
+    }
     app.audio_output(audio_output);
     app.automation = automation;
     event_loop.run_app(&mut app).context("event loop failed")?;

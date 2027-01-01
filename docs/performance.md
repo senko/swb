@@ -3648,3 +3648,78 @@ machine with 20 cores and a load average of 2 to 3 (nothing else ran;
   threads do not start; the shorter raster comes from another part of step
   5 (the image paths of `image_fast.rs` are the likely one; not traced).
   `just snapshot` before and after: byte equal.
+
+## M30: the base
+
+The load of each fixture of `fixtures/js/` before the speed work of M30
+(the binary of 5f0413a8, release build, Intel Core i5-13500, 2027-01-01).
+Method:
+
+```
+swbtools load-times --cores N --runs 3 --swb swb-base
+```
+
+Each run loads the page in headless mode with JavaScript on, the test fonts,
+virtual time and 1.5 s of page time after the load, pinned to one CPU with
+`taskset`. The numbers are those of the run with the lowest wall time of
+three. Tasks, layouts, styles and collections come from the debug log of the
+run (the time of the collections is an estimate: the log has only the last
+pause of the collections in a task, which counts for each), peak memory from the resource usage of the process. The limits of the
+base binary are the old ones (5 s for a task, 30 s of long tasks), so a task
+of 5000 ms is a task that the limit ended, and the numbers of that page are
+not those of the whole load.
+
+Other programs ran on the machine (load average 5 to 20). Wall time is above
+CPU time where they shared the CPU. The fast core of these numbers is CPU 8:
+another measurement used CPU 2, where wall time was 2 to 3 times the CPU
+time.
+
+Slow core (CPU 14):
+
+| Fixture | Wall s | CPU s | Longest task ms | Tasks >= 50 ms s | Layouts, ms | Styles, ms | GCs, ms | Peak MiB | Limit reached |
+|---|---|---|---|---|---|---|---|---|---|
+| ars-technica | 1.91 | 1.90 | 401 | 1.00 | 22, 259 | 97, 76 | 4, 47 | 170 | no |
+| bbc | 6.48 | 6.43 | 1900 | 5.47 | 22, 282 | 19, 81 | 5, 152 | 511 | no |
+| craigslist-posting | 5.16 | 5.09 | 5000 | 5.00 | 3, 3 | 2, 1 | 9, 373 | 331 | yes |
+| craigslist-search | 0.06 | 0.06 | 4 | 0.00 | 3, 1 | 2, 1 | 0, 0 | 63 | no |
+| git-kernel-org | 0.15 | 0.15 | 16 | 0.00 | 1, 54 | 1, 20 | 0, 0 | 82 | no |
+| git-kernel-org-challenge | 1.05 | 1.05 | 990 | 1.98 | 3, 2 | 3, 1 | 25, 76 | 103 | no |
+| github-swb | 2.08 | 2.07 | 328 | 1.14 | 7, 81 | 18, 376 | 2, 23 | 275 | no |
+| hacker-news | 0.03 | 0.03 | 1 | 0.00 | 2, 7 | 1, 4 | 0, 0 | 63 | no |
+| onefm-chilloutlounge | 0.85 | 0.84 | 115 | 0.12 | 94, 268 | 99, 70 | 1, 6 | 104 | no |
+| osm-zagreb | 0.40 | 0.40 | 133 | 0.20 | 12, 13 | 26, 24 | 2, 5 | 124 | no |
+| rts-astra | 5.02 | 5.00 | 5001 | 5.00 | 1, 1 | 1, 1 | 0, 0 | 64 | yes |
+| senko-clock | 0.03 | 0.03 | 7 | 0.00 | 1, 1 | 4, 2 | 0, 0 | 64 | no |
+| senko-net | 0.02 | 0.02 | 0 | 0.00 | 1, 1 | 1, 0 | 0, 0 | 64 | no |
+| senko-rts | 5.72 | 5.71 | 5001 | 5.70 | 5, 4 | 7, 2 | 1, 2 | 78 | yes |
+| sunvale | 0.02 | 0.02 | 5 | 0.00 | 2, 1 | 1, 0 | 0, 0 | 64 | no |
+| super-on-and-off-road | 11.99 | 11.98 | 5001 | 11.93 | 1, 0 | 1, 0 | 8, 113 | 270 | yes |
+| videojs | 0.65 | 0.64 | 133 | 0.19 | 11, 31 | 31, 26 | 1, 5 | 141 | no |
+| videojs-player | 0.68 | 0.67 | 135 | 0.20 | 11, 31 | 31, 26 | 1, 5 | 323 | no |
+| wikipedia-web-browser | 0.53 | 0.53 | 50 | 0.05 | 6, 109 | 6, 96 | 1, 4 | 103 | no |
+| youtube-watch | 12.43 | 12.41 | 2631 | 10.62 | 194, 1017 | 252, 1034 | 11, 776 | 714 | no |
+
+Fast core (CPU 8):
+
+| Fixture | Wall s | CPU s | Longest task ms | Tasks >= 50 ms s | Layouts, ms | Styles, ms | GCs, ms | Peak MiB | Limit reached |
+|---|---|---|---|---|---|---|---|---|---|
+| ars-technica | 1.22 | 1.09 | 264 | 0.49 | 22, 169 | 97, 40 | 4, 28 | 181 | no |
+| bbc | 3.80 | 3.40 | 1204 | 2.96 | 22, 180 | 19, 44 | 5, 146 | 408 | no |
+| craigslist-posting | 2.95 | 2.69 | 2834 | 2.83 | 7, 4 | 21, 5 | 9, 262 | 340 | no |
+| craigslist-search | 0.04 | 0.04 | 2 | 0.00 | 3, 0 | 2, 2 | 0, 0 | 63 | no |
+| git-kernel-org | 0.15 | 0.13 | 15 | 0.00 | 1, 48 | 1, 22 | 0, 0 | 83 | no |
+| git-kernel-org-challenge | 0.54 | 0.49 | 481 | 0.96 | 3, 2 | 3, 1 | 25, 40 | 106 | no |
+| github-swb | 1.19 | 1.08 | 184 | 0.46 | 7, 45 | 18, 204 | 2, 10 | 282 | no |
+| hacker-news | 0.02 | 0.02 | 0 | 0.00 | 2, 4 | 1, 2 | 0, 0 | 63 | no |
+| onefm-chilloutlounge | 0.47 | 0.42 | 64 | 0.06 | 94, 145 | 99, 35 | 1, 3 | 106 | no |
+| osm-zagreb | 0.25 | 0.23 | 83 | 0.08 | 12, 7 | 26, 13 | 2, 3 | 126 | no |
+| rts-astra | 5.01 | 4.58 | 5000 | 5.00 | 1, 0 | 1, 0 | 0, 0 | 63 | yes |
+| senko-clock | 0.01 | 0.01 | 4 | 0.00 | 1, 0 | 4, 1 | 0, 0 | 63 | no |
+| senko-net | 0.01 | 0.01 | 0 | 0.00 | 1, 1 | 1, 0 | 0, 0 | 63 | no |
+| senko-rts | 26.59 | 24.05 | 4260 | 25.98 | 26, 16 | 29, 4 | 3, 3 | 119 | no |
+| sunvale | 0.01 | 0.01 | 3 | 0.00 | 2, 0 | 1, 0 | 0, 0 | 63 | no |
+| super-on-and-off-road | 11.13 | 9.92 | 2799 | 11.04 | 1, 0 | 1, 0 | 11, 206 | 419 | no |
+| videojs | 0.54 | 0.48 | 100 | 0.10 | 11, 24 | 31, 20 | 1, 6 | 141 | no |
+| videojs-player | 0.72 | 0.62 | 158 | 0.23 | 11, 31 | 31, 30 | 1, 9 | 322 | no |
+| wikipedia-web-browser | 0.48 | 0.42 | 51 | 0.05 | 6, 83 | 6, 69 | 1, 5 | 104 | no |
+| youtube-watch | 13.84 | 11.75 | 2956 | 11.90 | 195, 1103 | 253, 1162 | 11, 1218 | 703 | no |

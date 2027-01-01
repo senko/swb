@@ -41,6 +41,8 @@ WAIT_TIMEOUT_MS = 10_000
 """How long a `wait` action waits for the messages by default."""
 CLOSE_TIMEOUT_MS = 5_000
 """How long the server waits for the client's close frame after its own."""
+READER_WAIT_S = 1.0
+"""How long the reader has to give the end after a send failed."""
 
 OPCODES = {0: "continuation", 1: "text", 2: "binary", 8: "close", 9: "ping", 10: "pong"}
 _LOG_TEXT = 200
@@ -274,6 +276,8 @@ class Session:
         self.messages = 0
         """The data messages that the client has completed."""
         self.dead = False
+        self.send_failed = False
+        """A send failed. The end is the reader's, if it still gives one."""
         self.close_sent = False
         self.echo = False
         self.reset = False
@@ -305,6 +309,9 @@ class Session:
         """Records how the connection ended (the first reason stays)."""
         with self._state:
             if not self.end:
+                # An end that the server chose says less than the send that failed.
+                if self.send_failed and end in ("server-close", "timeout", "stop"):
+                    end = "send-failed"
                 self.end = end
                 self._note(end=end)
             self.dead = True
@@ -320,9 +327,23 @@ class Session:
             with self._send_lock:
                 self.conn.sendall(data)
         except OSError:
-            self._finish("send-failed")
+            # The reader can still read what the client sent: its end wins.
+            with self._state:
+                self.send_failed = True
+                self._state.notify_all()
             return False
         return True
+
+    def _await_reader(self) -> None:
+        """Gives the reader a short time to end the connection after a failed send."""
+        end = time.monotonic() + READER_WAIT_S
+        with self._state:
+            while not self.dead and not self._stop.is_set():
+                left = end - time.monotonic()
+                if left <= 0:
+                    break
+                self._state.wait(left)
+        self._finish("send-failed")
 
     def _sleep(self, ms: int) -> None:
         """Waits `ms` ms; ends early if the case ends."""
@@ -553,6 +574,8 @@ class Session:
 
     def _actions(self) -> None:
         for action in self.spec.actions[self._lead :]:
+            if self.send_failed:
+                break
             if self.dead or self._stop.is_set():
                 return
             self._sleep(action.get("delay_ms", 0))
@@ -560,7 +583,10 @@ class Session:
                 return
             if not self._action(action):
                 return
-        self._hold()
+        if self.send_failed:
+            self._await_reader()
+        else:
+            self._hold()
 
     def _hold(self) -> None:
         """Keeps the connection open until it ends, the case ends or the

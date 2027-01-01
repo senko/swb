@@ -852,11 +852,11 @@ def many_timers_js_on() -> Page:
 
 
 @case(
-    "Inline scripts that each run for 4.9 s, just under the time limit, with JavaScript on: "
-    "the long tasks of a document may run for 30 s in total, then the document runs no more "
-    "scripts (ADR 0028 section 16)",
-    time_limit_s=40,
-    expect_log="its long tasks ran for",
+    "Inline scripts that each run for 4.9 s, just under the time limit of the set, with "
+    "JavaScript on: they fill the budget of long tasks, then the document runs no more scripts "
+    "(ADR 0028 section 16)",
+    time_limit_s=35,
+    expect_log="long-task budget",
     swb_args=JS,
 )
 def scripts_under_the_time_limit_js_on() -> Page:

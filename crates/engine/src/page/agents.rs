@@ -25,16 +25,20 @@
 //!
 //! *Budgets.* At most [`MAX_AGENTS`] runtimes; a further origin's document runs
 //! without scripts. The top level's runtime keeps a whole runtime's share of the
-//! page's heap and long tasks. Before each task another runtime's heap limit is the
-//! smaller of its own limit and what the other frames leave of the rest, and so is
-//! its budget of long tasks. A page with one runtime pays one comparison.
+//! page's heap. Before each task another runtime's heap limit is the smaller of its
+//! own limit and what the other frames leave of the rest. Each runtime has its own
+//! budget of long tasks; the runtimes other than the top level's also share one,
+//! and stop together when it is full. A page with one runtime pays one comparison.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use swb_net::Origin;
-use swb_web::{AgentShared, DocumentKey, HEAP_LIMIT, MailTarget, SCRIPT_BUDGET, ScriptRuntime};
+use swb_web::{
+    AgentShared, DocumentKey, HEAP_LIMIT, LongTaskBudget, MailTarget, SCRIPT_BUDGET, ScriptRuntime,
+    TASK_ALLOWANCE,
+};
 
 use super::Page;
 use crate::frames::{AgentId, FrameId, FrameScript};
@@ -53,10 +57,13 @@ pub struct AgentLimits {
     pub heap: usize,
     /// The heaps of all runtimes of the page, in bytes.
     pub page_heap: usize,
-    /// The long tasks of one runtime.
+    /// The capacity of the budget of long tasks of one runtime.
     pub long_tasks: Duration,
-    /// The long tasks of all runtimes of the page.
+    /// The capacity of the budget of all runtimes of the page: the runtimes other than the
+    /// top level's share what is above `long_tasks`.
     pub page_long_tasks: Duration,
+    /// The part of a task that does not fill the budgets (tests use a short one).
+    pub task_allowance: Duration,
     /// The time limit of a task, for the runtimes other than the top level's;
     /// `None` keeps the default.
     pub task_time: Option<Duration>,
@@ -72,6 +79,7 @@ impl Default for AgentLimits {
             page_heap: 2 * HEAP_LIMIT,
             long_tasks: SCRIPT_BUDGET,
             page_long_tasks: 2 * SCRIPT_BUDGET,
+            task_allowance: TASK_ALLOWANCE,
             task_time: None,
             top_task_time: None,
         }
@@ -79,9 +87,9 @@ impl Default for AgentLimits {
 }
 
 impl AgentLimits {
-    /// The limits for a test that compares values: 60 s for a task and 300 s for the long tasks
-    /// of a runtime, in real time. The scripts of some sites need 3 to 4 s for a task in the test
-    /// profile: with the browser's limit of 5 s, the result depends on the load of the machine.
+    /// The limits for a test that compares values: 60 s for a task and 300 s for the budget of
+    /// long tasks of a runtime, in real time. The scripts of some sites need 3 to 4 s for a task
+    /// in the test profile, and more when the machine is busy.
     pub fn for_tests() -> AgentLimits {
         let task = Some(Duration::from_secs(60));
         let long_tasks = Duration::from_secs(300);
@@ -100,6 +108,12 @@ pub(super) struct Agent {
     id: AgentId,
     origin: Origin,
     runtime: ScriptRuntime,
+}
+
+/// Gives a runtime the capacity and the allowance of its own budget of long tasks.
+fn limit_budget(limits: &AgentLimits, runtime: &mut ScriptRuntime) {
+    runtime.set_script_budget(limits.long_tasks);
+    runtime.set_task_allowance(limits.task_allowance);
 }
 
 /// The agents of the page. See the module documentation.
@@ -121,8 +135,9 @@ pub(super) struct Agents {
     warned: bool,
     /// What the runtimes share.
     pub(super) shared: Option<AgentShared>,
-    /// The long tasks of the runtimes that have gone.
-    spent: Duration,
+    /// The budget of long tasks that the runtimes other than the top level's share. A
+    /// runtime that goes away leaves its time here.
+    frames_budget: Rc<Cell<LongTaskBudget>>,
     /// True after the warning about the page's long tasks.
     stopped_warned: bool,
     limits: AgentLimits,
@@ -148,7 +163,7 @@ impl Agents {
         self.gone.clear();
         self.warned = false;
         self.shared = None;
-        self.spent = Duration::ZERO;
+        self.frames_budget = Rc::default();
         self.stopped_warned = false;
         self.lowered = false;
         self.dirty = false;
@@ -159,7 +174,35 @@ impl Agents {
         if let Some(limit) = self.limits.top_task_time {
             runtime.set_time_limit(limit);
         }
-        runtime.set_script_budget(self.limits.long_tasks);
+        limit_budget(&self.limits, runtime);
+    }
+
+    /// Gives a new runtime of another origin its limits of time.
+    fn limit_frame_runtime(&self, runtime: &mut ScriptRuntime) {
+        if let Some(limit) = self.limits.task_time {
+            runtime.set_time_limit(limit);
+        }
+        limit_budget(&self.limits, runtime);
+        self.limit_shared_budget();
+        // A runtime that filled the shared budget and went in the same task left a mark
+        // with no runtime to stop: it must not stop this one after the drain.
+        if self.others.is_empty() {
+            let mut shared = self.frames_budget.get();
+            shared.take_filled();
+            self.frames_budget.set(shared);
+        }
+        runtime.set_shared_budget(Rc::clone(&self.frames_budget));
+    }
+
+    /// The capacity of the budget that the runtimes of other origins share.
+    fn limit_shared_budget(&self) {
+        let mut shared = self.frames_budget.get();
+        shared.set_capacity(
+            self.limits
+                .page_long_tasks
+                .saturating_sub(self.limits.long_tasks),
+        );
+        self.frames_budget.set(shared);
     }
 }
 
@@ -167,6 +210,14 @@ impl Page {
     /// Sets the limits of the page's runtimes (tests and tools).
     pub fn set_agent_limits(&mut self, limits: AgentLimits) {
         self.agents.limits = limits;
+        // The budgets of the runtimes that exist; their levels stay.
+        self.agents.limit_shared_budget();
+        if let Some(runtime) = self.script.as_mut() {
+            limit_budget(&self.agents.limits, runtime);
+        }
+        for agent in &mut self.agents.others {
+            limit_budget(&self.agents.limits, &mut agent.runtime);
+        }
     }
 
     /// Sets the limits of the page's workers (tests).
@@ -350,9 +401,7 @@ impl Page {
             };
         let registry: Rc<RefCell<dyn swb_web::FrameHost>> = self.registry.clone();
         runtime.set_frame_host(registry, Rc::clone(&self.frames.count_cell));
-        if let Some(limit) = self.agents.limits.task_time {
-            runtime.set_time_limit(limit);
-        }
+        self.agents.limit_frame_runtime(&mut runtime);
         #[cfg(feature = "webgl")]
         self.webgl.give(&mut runtime);
         log::debug!("{frame}: a script runtime for its origin");
@@ -529,9 +578,9 @@ impl Page {
         }
     }
 
-    /// Sets the limits of the runtime of `agent` for its next task (ADR 0031
+    /// Sets the heap limit of the runtime of `agent` for its next task (ADR 0031
     /// section 11). The top level's runtime keeps a whole runtime's share of the
-    /// page, so that frames cannot take its heap or its time: they share the rest.
+    /// page, so that frames cannot take its heap: they share the rest.
     /// With one runtime this is one comparison.
     #[inline]
     pub(super) fn set_limits_for_task(&mut self, agent: AgentId) {
@@ -544,33 +593,24 @@ impl Page {
     fn set_limits_with_others(&mut self, agent: AgentId) {
         let limits = self.agents.limits;
         let top = self.agents.top;
-        let (heap, budget) = if agent == top {
-            (limits.heap, limits.long_tasks)
+        let heap = if agent == top {
+            limits.heap
         } else {
             let mut heap = 0usize;
-            let mut time = self.agents.spent;
             for (id, runtime) in self.agent_runtimes() {
                 if id != agent && id != top {
                     heap = heap.saturating_add(runtime.heap_size());
-                    time = time.saturating_add(runtime.long_task_time());
                 }
             }
             // What the top level keeps, while it has a runtime.
             if self.script.is_some() {
                 heap = heap.saturating_add(limits.heap);
-                time = time.saturating_add(limits.long_tasks);
             }
-            (
-                limits.heap.min(limits.page_heap.saturating_sub(heap)),
-                limits
-                    .long_tasks
-                    .min(limits.page_long_tasks.saturating_sub(time)),
-            )
+            limits.heap.min(limits.page_heap.saturating_sub(heap))
         };
         self.agents.lowered = !self.agents.others.is_empty();
         if let Some(runtime) = self.runtime_of_mut(agent) {
             runtime.set_heap_limit(heap);
-            runtime.set_script_budget(budget);
         }
     }
 
@@ -582,32 +622,33 @@ impl Page {
             .chain(self.agents.others.iter().map(|a| (a.id, &a.runtime)))
     }
 
-    /// Past the page's cap on long tasks, all runtimes stop (ADR 0031 section 11).
+    /// When the shared budget of long tasks is full, the runtimes other than the top
+    /// level's stop together (ADR 0031 section 11); the top level stops at its own.
     #[inline]
     pub(super) fn check_page_long_tasks(&mut self) {
         if !self.agents.others.is_empty() {
-            self.check_long_tasks_of_all();
+            self.check_shared_budget();
         }
     }
 
     #[cold]
-    fn check_long_tasks_of_all(&mut self) {
-        let spent = self.agents.spent;
-        let total = self.all_runtimes().fold(spent, |sum, runtime| {
-            sum.saturating_add(runtime.long_task_time())
-        });
-        if total < self.agents.limits.page_long_tasks {
+    fn check_shared_budget(&mut self) {
+        let mut shared = self.agents.frames_budget.get();
+        if !shared.take_filled() {
             return;
         }
+        self.agents.frames_budget.set(shared);
         if !std::mem::replace(&mut self.agents.stopped_warned, true) {
             log::warn!(
-                "the scripts of the page stop: its long tasks ran for {:.1} s",
-                total.as_secs_f64()
+                "the scripts of the page's frames stop: the level of their shared long-task budget is {:.1} s of {} s",
+                shared.level_at(Instant::now()).as_secs_f64(),
+                shared.capacity().as_secs_f64()
             );
         }
+        let top = self.agents.top;
         for agent in self.agent_ids() {
-            if let Some(runtime) = self.runtime_of_mut(agent)
-                && !runtime.stopped()
+            if agent != top
+                && let Some(runtime) = self.runtime_of_mut(agent)
             {
                 runtime.stop_scripts();
                 self.finish_stopped_scripts(agent);
@@ -627,17 +668,11 @@ impl Page {
             if let Some(origin) = self.frames.top().origin.clone() {
                 self.remember_gone(origin);
             }
-            if let Some(runtime) = self.script.take() {
-                self.agents.spent = self.agents.spent.saturating_add(runtime.long_task_time());
-            }
+            self.script = None;
             self.scripts_dropped = true;
             self.finish_parse_without_scripts();
         } else if let Some(at) = self.agents.others.iter().position(|a| a.id == agent) {
             let gone = self.agents.others.swap_remove(at);
-            self.agents.spent = self
-                .agents
-                .spent
-                .saturating_add(gone.runtime.long_task_time());
             self.remember_gone(gone.origin);
         }
         self.agents.lowered = true;
@@ -696,16 +731,13 @@ impl Page {
             .filter_map(|id| Some(self.frames.get(id)?.script?.agent()))
             .collect();
         let mut gone = Vec::new();
-        let mut spent = self.agents.spent;
         self.agents.others.retain(|agent| {
             let keep = live.contains(&agent.id);
             if !keep {
                 gone.push(agent.id);
-                spent = spent.saturating_add(agent.runtime.long_task_time());
             }
             keep
         });
-        self.agents.spent = spent;
         if !gone.is_empty() {
             self.agents.lowered = true;
         }

@@ -49,12 +49,17 @@ MIN_ZOOM, MAX_ZOOM = 0.25, 5.0
 JOBS = 4
 """Cases at a time. The times of a run with more than 1 are not measurements."""
 
+SCRIPT_LIMITS = "5,10"
+"""The time limit of a task and the capacity of the budget of long tasks, in seconds
+(`--script-limits`), of a case without `browser_limits`: the browser's 30 s and 30 s would
+make the cases that wait for a limit take minutes."""
+
 KILL_FACTOR = 2.0
 """The watchdog kills swb after this many times the time limit."""
 
 MAX_TIME_LIMIT_S = 40.0
-"""The highest time limit of a case: the budget of a document's long tasks is 30 s (ADR 0028
-section 16)."""
+"""The highest time limit of a case: a task and the budget of long tasks of a document are
+limited to 30 s (ADR 0028 section 16)."""
 
 MAX_RSS_LIMIT_MIB = 2048
 """The highest memory limit of a case without media and WebGL."""
@@ -529,6 +534,8 @@ def _run_case(
     # `{dir}` in an option is the directory of the case (a fixture to
     # replay); a case with a `url` opens that URL, not `index.html`.
     extra = [arg.replace("{dir}", str(directory.resolve())) for arg in case.swb_args]
+    if not case.browser_limits:
+        extra = ["--script-limits", SCRIPT_LIMITS, *extra]
     command = swb.hostile_command(
         binary,
         case.url or index.resolve().as_uri(),

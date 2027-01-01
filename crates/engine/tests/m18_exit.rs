@@ -198,9 +198,11 @@ mod item3_race {
     //! at the boot), `demo-track-2` and `demo-track-3` (the other tracks), `demo-nocache-frames`
     //! (`?nocache`: the sprites built at load) and `fps-overlay` (`?fps`). The two cases whose
     //! tasks pass 3.9 s (`demo-t75-finish`: 75 s of race at the boot, the finish and the results;
-    //! `demo-track-4`: the sprites of a vehicle class in one task) fail in the test profile
-    //! against the 5 s limit of a task and run in the ignored test
+    //! `demo-track-4`: the sprites of a vehicle class in one task) failed in the test profile
+    //! against the 5 s limit of a task of that time and ran only in the ignored test
     //! `the_slow_cases_of_the_race_game_match_chromium_but_the_departures` in the release build.
+    //! Since M30 step 1 the test runs them too; the ignored test runs them with the browser's
+    //! limits.
     //! Run, step 7a: `cargo test --release -p swb-automation --test race_game -- --ignored`:
     //! passed, 24.5 s. The game's state (the time, every car's position, heading, speed and
     //! lap, the effects' counters) is exact in all cases. The canvas differs from Chromium's in
@@ -213,8 +215,8 @@ mod item3_race {
     //! pixel font (item 6). `canvas_2d.rs` runs the draws one by one (item 8) and `damage_oracle.rs`
     //! `a_canvas_that_changes` the frames of a changing canvas.
     //!
-    //! Departures: the edges of curves (above); the ignored test is not in `just check` (the
-    //! exit test names its run above).
+    //! Departures: the edges of curves (above); the run with the browser's limits is not in
+    //! `just check` (the exit test names its run above).
     //!
     //! What no test checks: a whole race to the end in real time, the tracks 5 and later, the
     //! ghost laps and the records sent to the server (the fixture serves recorded answers),
@@ -243,7 +245,7 @@ mod item3_race {
         "the_slow_cases_of_the_race_game_match_chromium_but_the_departures",
     )];
 
-    /// The cases of `race_game.rs` `EXCLUDED`, run by the ignored test.
+    /// The cases of `race_game.rs` `SLOW_CASES`, run again by the ignored test.
     pub(super) const SLOW: &[&str] = &["demo-t75-finish", "demo-track-4"];
 
     pub(super) const FILES: &[&str] = &[
@@ -1024,7 +1026,7 @@ mod guards {
     }
 
     /// The ignored release test of item 3 is a `#[test]` with `#[ignore]` (`just check` does not
-    /// run it; the map of item 3 has its run), and the cases that it runs are the `EXCLUDED` cases
+    /// run it; the map of item 3 has its run), and the cases that it runs are the `SLOW_CASES`
     /// of `race_game.rs`, no more and no fewer, all in item 3's list.
     #[test]
     fn the_ignored_release_test_is_ignored_and_covers_the_slow_cases() {
@@ -1036,34 +1038,34 @@ mod guards {
             );
         }
         let source = read("crates/automation/tests/race_game.rs");
-        let excluded = source
-            .split("const EXCLUDED")
+        let slow_cases = source
+            .split("const SLOW_CASES")
             .nth(1)
             .and_then(|s| s.split("];").next())
-            .expect("race_game.rs has EXCLUDED");
+            .expect("race_game.rs has SLOW_CASES");
         for slow in i3::SLOW {
             assert!(
-                excluded.contains(&format!("\"{slow}\"")),
-                "{slow} is not in EXCLUDED"
+                slow_cases.contains(&format!("\"{slow}\"")),
+                "{slow} is not in SLOW_CASES"
             );
             assert!(i3::CASES.contains(slow), "{slow} is not in item 3's list");
         }
         // An entry is a tuple whose first field is the case's name: a `(` followed by a string,
         // whether rustfmt wrote the entry on one line or on several.
-        let entries = excluded
+        let entries = slow_cases
             .match_indices('(')
-            .filter(|(at, _)| excluded[at + 1..].trim_start().starts_with('"'))
+            .filter(|(at, _)| slow_cases[at + 1..].trim_start().starts_with('"'))
             .count();
         assert_eq!(
             entries,
             i3::SLOW.len(),
-            "EXCLUDED changed: update item 3's SLOW"
+            "SLOW_CASES changed: update item 3's SLOW"
         );
     }
 
     /// Every case of `race-game.json` has Chromium's answer with rows and belongs to one of the
     /// items 1 to 4 and 6 (a case in two items is allowed); the test of `race_game.rs` runs each
-    /// of them (the slow two in the ignored test).
+    /// of them.
     #[test]
     fn every_game_case_has_an_answer_and_an_item() {
         let problems = check_probe_cases(

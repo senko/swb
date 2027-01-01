@@ -13,6 +13,8 @@ use swb_layout::FragmentRef;
 use swb_net::Fetcher;
 use swb_text::FontContext;
 
+use crate::PageSettings;
+
 /// An expression for `--eval`, and the frame to evaluate it in.
 pub(crate) struct EvalRequest {
     /// The frame path of the last `--eval-frame` before it; `None`: the
@@ -36,10 +38,8 @@ pub(crate) struct HeadlessOptions<'a> {
     pub(crate) dump_layout: bool,
     pub(crate) dump_boxes: Option<&'a Path>,
     pub(crate) bench: Option<usize>,
-    /// The JavaScript setting.
-    pub(crate) javascript: bool,
-    /// The animation setting (`--animations`).
-    pub(crate) animations: bool,
+    /// The JavaScript and animation settings and the script limits.
+    pub(crate) settings: PageSettings,
     /// Expressions to evaluate after the load (`--eval`).
     pub(crate) eval: &'a [EvalRequest],
     /// Input steps to send after the load (`--steps`, a JSON list).
@@ -64,15 +64,14 @@ pub(crate) fn serve(
     scale: f32,
     port: u16,
     url: Option<Url>,
-    (javascript, animations): (bool, bool),
+    settings: PageSettings,
     (mode, now): (ClockMode, Option<f64>),
 ) -> Result<()> {
     // `main` runs this on a page thread (`stack::on_page_thread`).
     let mut browser = HeadlessBrowser::new(fetcher, fonts, viewport, scale, port, true)
         .with_context(|| format!("cannot start the automation server on port {port}"))?;
     crate::webgl::give_host(browser.page());
-    browser.page().set_javascript(javascript);
-    browser.page().set_animations(animations);
+    settings.apply(browser.page());
     browser.page().set_clock(PageClock::new(mode, now));
     crate::print_server_address(browser.port())?;
     if let Some(url) = url {
@@ -93,8 +92,7 @@ pub(crate) fn run(fonts: FontContext, options: &HeadlessOptions<'_>) -> Result<(
     };
     let mut page = Page::new(config, fonts, options.viewport, options.scale);
     crate::webgl::give_host(&mut page);
-    page.set_javascript(options.javascript);
-    page.set_animations(options.animations);
+    options.settings.apply(&mut page);
     page.set_clock(PageClock::new(options.clock.0, options.clock.1));
     page.navigate(options.url.clone());
     if !page.wait_until_loaded(options.timeout) {

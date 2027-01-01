@@ -24,7 +24,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser};
-use swb_engine::{ClockMode, Size, check_scale, check_viewport_size};
+use swb_engine::{AgentLimits, ClockMode, Page, Size, check_scale, check_viewport_size};
 use swb_net::{
     ExtendingFetcher, Fetcher, NetworkFetcher, RecordingFetcher, ReplayFetcher, RouteFetcher,
     SlowFetcher, SlowRules,
@@ -248,6 +248,12 @@ struct Args {
     #[arg(long)]
     no_audio_output: bool,
 
+    /// The time limit of a task and the capacity of the budget of long tasks, in seconds,
+    /// as `TASK,BUDGET`, instead of the browser's own (ADR 0028 section 16; for tools,
+    /// docs/testing.md).
+    #[arg(long, value_name = "TASK,BUDGET", value_parser = parse_script_limits, hide = true)]
+    script_limits: Option<AgentLimits>,
+
     /// Print swb's license, the third-party notices and the license texts
     /// of the components that this build contains, then exit.
     #[arg(long)]
@@ -292,6 +298,57 @@ fn parse_size(s: &str) -> Result<Size, String> {
     let size = Size::new(w, h);
     check_viewport_size(size).map_err(|e| e.to_string())?;
     Ok(size)
+}
+
+/// What the command line says about the page's scripts and animations.
+#[derive(Clone, Copy)]
+pub(crate) struct PageSettings {
+    /// The JavaScript setting.
+    pub(crate) javascript: bool,
+    /// The animation setting (`--animations`).
+    pub(crate) animations: bool,
+    /// Limits of the scripts in place of the browser's (`--script-limits`).
+    pub(crate) script_limits: Option<AgentLimits>,
+}
+
+impl PageSettings {
+    fn of(args: &Args) -> PageSettings {
+        PageSettings {
+            javascript: args.javascript(),
+            animations: args.animations.unwrap_or(true),
+            script_limits: args.script_limits,
+        }
+    }
+
+    /// Gives the page the settings, before its first navigation.
+    pub(crate) fn apply(self, page: &mut Page) {
+        if let Some(limits) = self.script_limits {
+            page.set_agent_limits(limits);
+        }
+        page.set_javascript(self.javascript);
+        page.set_animations(self.animations);
+    }
+}
+
+/// The limits of `--script-limits`: the page's top and other runtimes get the same.
+fn parse_script_limits(s: &str) -> Result<AgentLimits, String> {
+    let (task, budget) = s.split_once(',').ok_or("expected TASK,BUDGET in seconds")?;
+    let seconds = |text: &str| {
+        text.trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|s| *s > 0.0)
+            .and_then(|s| Duration::try_from_secs_f64(s).ok())
+            .ok_or_else(|| format!("{text:?} is not a number of seconds above 0"))
+    };
+    let (task, budget) = (seconds(task)?, seconds(budget)?);
+    Ok(AgentLimits {
+        long_tasks: budget,
+        page_long_tasks: budget.saturating_mul(2),
+        task_time: Some(task),
+        top_task_time: Some(task),
+        ..AgentLimits::default()
+    })
 }
 
 fn parse_on_off(s: &str) -> Result<bool, String> {
@@ -457,9 +514,8 @@ fn main() -> Result<()> {
     let fetcher = init_script::wrap(fetcher, args.init_script.as_deref(), url.as_ref())?;
     let fetcher = slow_replay(fetcher, &args.replay_slow)?;
 
-    let javascript = args.javascript();
+    let settings = PageSettings::of(&args);
     args.warn_about_unused_options();
-    let animations = args.animations.unwrap_or(true);
     let mode = if args.virtual_time {
         ClockMode::Virtual
     } else {
@@ -472,14 +528,7 @@ fn main() -> Result<()> {
     {
         return stack::on_page_thread(|| {
             headless::serve(
-                fetcher,
-                fonts,
-                args.size,
-                args.scale,
-                port,
-                url,
-                (javascript, animations),
-                clock,
+                fetcher, fonts, args.size, args.scale, port, url, settings, clock,
             )
         })?;
     }
@@ -500,8 +549,7 @@ fn main() -> Result<()> {
             dump_layout: args.dump_layout,
             dump_boxes: args.dump_boxes.as_deref(),
             bench: args.bench,
-            javascript,
-            animations,
+            settings,
             eval: &evals,
             steps: args.steps.as_deref(),
             clock,
@@ -515,7 +563,7 @@ fn main() -> Result<()> {
         fonts,
         url,
         args.remote_port,
-        (javascript, animations),
+        settings,
         args.now,
         args.audio_output(),
     )
@@ -532,6 +580,21 @@ mod tests {
             .into_iter()
             .map(|r| (r.frame, r.expression))
             .collect()
+    }
+
+    #[test]
+    fn script_limits_set_the_task_limit_and_the_budget() {
+        let args = parse(&["swb", "--script-limits", "5,10", "about:blank"]);
+        let limits = args.script_limits.unwrap();
+        assert_eq!(limits.task_time, Some(Duration::from_secs(5)));
+        assert_eq!(limits.top_task_time, Some(Duration::from_secs(5)));
+        assert_eq!(limits.long_tasks, Duration::from_secs(10));
+        assert_eq!(limits.page_long_tasks, Duration::from_secs(20));
+        for bad in ["5", "0,10", "5,-1", "a,b"] {
+            assert!(parse_script_limits(bad).is_err(), "{bad}");
+        }
+        let help = Args::command().render_long_help().to_string();
+        assert!(!help.contains("--script-limits"), "{help}");
     }
 
     #[test]

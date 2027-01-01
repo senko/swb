@@ -418,7 +418,7 @@ pub(crate) fn new_page_at_scale(
     // The tests of a binary run in parallel: each page has its own places
     // for open media pipelines, not the process's.
     page.isolate_media(Duration::ZERO);
-    // The browser's limit of 5 s for a task counts real time: whether a slow script reaches it
+    // The browser's limits of time count real time: whether a slow script reaches it
     // depends on the load of the machine. A test of the limits sets its own.
     page.set_agent_limits(AgentLimits::for_tests());
     page

@@ -6,6 +6,10 @@ documents (or a generic hostile pattern). `swbtools hostile` runs them
 decorate it with `@case(...)`. The name of the function is the name of the
 case (with `_` as `-`).
 
+The cases run with `--script-limits` 5,10 (`hostile.SCRIPT_LIMITS`), so a time limit of a
+task of 5 s in a description is that of the set; a case with `browser_limits` has the
+browser's 30 s.
+
 The description names the limit and the ADR. `expect_log` is a part of the
 warning that swb logs when the limit acts, or several; the case fails with
 `inactive` if one is missing, so that a changed limit does not go unnoticed. The
@@ -103,6 +107,7 @@ MODULES = (
     "smooth_scrolling",
     "scroll_snap",
     "multi_column",
+    "script_limits",
 )
 for _module in MODULES:
     importlib.import_module(f"{__name__}.{_module}")

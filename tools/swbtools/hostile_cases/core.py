@@ -84,6 +84,9 @@ class Case:
     hostile-webgl` runs it, with the GPU process on llvmpipe."""
     env: tuple[tuple[str, str], ...] = ()
     """Environment variables of swb for this case (and its GPU process)."""
+    browser_limits: bool = False
+    """The case runs with the browser's own time limits of scripts; else the runner passes
+    `hostile.SCRIPT_LIMITS`, so that a case that waits for a limit ends soon."""
 
 
 CASES: list[Case] = []
@@ -104,6 +107,7 @@ def case(
     media_only: bool = False,
     webgl: bool = False,
     env: tuple[tuple[str, str], ...] = (),
+    browser_limits: bool = False,
 ) -> Callable[[Callable[[], Page]], Callable[[], Page]]:
     """Registers the decorated generator as a case."""
 
@@ -126,6 +130,7 @@ def case(
                 media_only,
                 webgl,
                 env,
+                browser_limits,
             )
         )
         return build

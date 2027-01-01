@@ -7,14 +7,14 @@
 //! commit. The page calls these through `ScriptRuntime` for the documents
 //! of the runtime (ADR 0028 section 7).
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use swb_js::VmError;
 
 use crate::{DispatchTarget, TrustedEvent};
 
 use super::{
-    DocState, DocumentKey, MAX_STORAGE_FLUSH, ScriptError, ScriptRuntime, task_error,
+    DocState, DocumentKey, FrameTime, MAX_STORAGE_FLUSH, ScriptError, ScriptRuntime, task_error,
     with_listener_checkpoints,
 };
 
@@ -232,24 +232,18 @@ impl ScriptRuntime {
             return;
         }
         let now = crate::state::state(&self.rt).map_or(0.0, |s| s.doc.clock.at(frame_time));
-        // The callbacks of one frame run without input or rendering between them, so they are
-        // exempt from the budget of long tasks only while their summed real time in this frame
-        // is below the time limit of a task; the callbacks after that count as every task
-        // (ADR 0028 section 16, amendment of 2026-12-09).
-        let mut exempt_time = Duration::ZERO;
+        // While this is set, the tasks are the callbacks of one frame (ADR 0028 section 16).
+        self.frame = Some(FrameTime::default());
         for handle in crate::animation_frames::handles(&self.rt) {
             if self.stopped {
-                return;
+                break;
             }
-            self.in_animation_frame = self.time_limit.is_none_or(|limit| exempt_time < limit);
-            let started = Instant::now();
             // Errors are reported.
             let _ = self.task("an animation frame callback", |rt| {
                 crate::animation_frames::run(rt, handle, now)
             });
-            exempt_time += started.elapsed();
-            self.in_animation_frame = false;
         }
+        self.frame = None;
     }
 
     /// Fires the `storage` events that wait for the current document now, before a

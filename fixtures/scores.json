@@ -35,6 +35,12 @@
     "relative": 1.0,
     "size": 1.0
   },
+  "rts-astra": {
+    "geometry": 0.9841,
+    "pixels": 0.9992,
+    "relative": 0.9841,
+    "size": 0.9841
+  },
   "senko-clock": {
     "geometry": 1.0,
     "pixels": 0.9998,

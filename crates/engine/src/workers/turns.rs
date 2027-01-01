@@ -1,6 +1,6 @@
 //! Workers in virtual time (ADR 0057 section 10): the page and its workers run one at a
 //! time, in the order of their page time, so that the order does not depend on the threads.
-//! The limits of time (5 s for a task, the deadlines of the waits) stay in real time: a
+//! The limits of time (the time limit of a task, the deadlines of the waits) stay in real time: a
 //! machine that is so slow that a script reaches one can still change the result.
 //!
 //! Each worker has a clock of its own, which starts at the page time of its constructor and

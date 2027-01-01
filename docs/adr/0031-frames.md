@@ -1446,7 +1446,8 @@ and `crates/automation/tests/frame_input.rs`, and a departure has a row there.
   waits in `AfterTask`, and the page runs it after the task: unloads, focus events, the
   container's `load`, navigations.
 - *Budgets across runtimes* (section 11). The top level's runtime keeps a whole runtime's
-  share of the page's heap and long tasks, and the other runtimes share the rest, so that
+  share of the page's heap and a budget of long tasks of its own, and the other runtimes
+  share the rest of the heap and one more budget, so that
   frames cannot end the top level's scripts. The byte budgets that the heap limit does not
   count (Blob URLs, blobs held by waiting operations, waiting messages, waiting mutation
   records) have the same form (`crates/web/src/page_budget.rs`): one count for the top level's
@@ -1545,12 +1546,23 @@ them).
   intersection observers per document. One timestamp for all documents of
   the update (Chromium gives the parent's callbacks one timestamp and the
   child's one less than 17 ms earlier; departure).
-- **Time budgets**: the 5 s limit per task and the stop after three
-  time-outs are per runtime. The 30 s budget of long tasks is per runtime,
-  and all runtimes of a page share a cap of 60 s; past it, every runtime
-  of the page stops. The top level's runtime keeps its 30 s. Before each task
-  another runtime's budget is the smaller of 30 s and what the other frames
-  leave of the other 30 s (`Page::set_limits_for_task`).
+- **Time budgets**: the time limit of a task (30 s) and the stop after three
+  time-outs are per runtime. Each runtime has its own budget of long tasks
+  (ADR 0028 section 16). The runtimes other than the top level's also share
+  one budget of the same capacity: each task fills both, a deadline is the
+  smaller of what is left, and when the shared one is full all of these
+  runtimes stop together. The top level's runtime does not use it and stops at
+  its own. So the page's bound stays at twice the capacity, and frames cannot
+  stop the top level. A page that hangs stops in
+  the top level after about 30 s, at most about 36 s with a frame of animation
+  callbacks (ADR 0028 section 16); the bound of the shared budget comes on top
+  of it (about 72 s in all). A frame runtime made after the shared stop may run
+  short tasks, which add nothing; a long one fills the budget again and stops
+  it. The time of a runtime that went away stays in the shared
+  budget (it drains like the rest). Until M30 step 1 the runtimes shared a
+  total of 60 s, past which every runtime stopped, the top level too; with
+  budgets that drain, a total has no meaning, and the shared budget keeps the
+  top level out of it. On a page with one runtime this costs one comparison.
 - **Load event**: the runtime of a parent document asks the page whether
   its child frames have loaded before it fires `load` (section 2).
 - The page clock is shared: one time origin per document, as now.
@@ -2184,7 +2196,7 @@ has no further option (clicks by coordinates reach frames without it).
 | Runtimes (origins with scripts) per page | 32, counting those with a live document (`MAX_AGENTS`) | a document of a further origin runs without scripts (scripting flag on, no runtime, as after a heap-limit stop), a warning |
 | Realms created per runtime over its life | 256 | the document runs without scripts, a warning (until realm collection exists) |
 | JavaScript heap | 512 MiB per runtime, 1 GiB for all runtimes of a page (256 MiB and 512 MiB until M20 step 3a, ADR 0028 section 16) | the top level's runtime keeps its 512 MiB, and frames cannot take it. Before each task another runtime's limit is the smaller of 512 MiB and what the other frames leave of the rest. Past it the task ends (termination) and the runtime is dropped alone: its frames go on without scripts, and its origin gets no new runtime until the next top-level document. Consequence: a frame whose limit fell below what it holds, because other frames grew, goes at its next allocation. After the top level's runtime the top-level document stays as it is, with the input of a page without JavaScript, and the other runtimes go on and have its share |
-| Long tasks | 30 s per runtime, 60 s per page | the top level's runtime keeps its 30 s, and the other runtimes share the rest. A runtime stops at its limit; past the page cap all runtimes stop |
+| Long tasks (the budget of ADR 0028 section 16) | capacity 30 s per runtime, and one more of 30 s that the runtimes other than the top level's share | a runtime stops at its own; at the shared one the others stop together |
 | Messages and `storage` events that wait (window and port) | 65,536 for each sender; 256 MiB (serialized bytes and 512 bytes per message) for the top level's runtime as a sender, and 256 MiB for the frames' runtimes together. A message counts for its sender until it is delivered or dropped, also while it waits in another runtime. A `storage` event counts for the runtime that wrote, once for each receiver, with the bytes of its strings (key, old and new value, URL) and 512 bytes | `postMessage` drops the message with one warning until nothing waits (Chromium has no limit); a write fires nothing at the receivers that have no room, with the warning "further storage events are dropped" |
 | Blob URLs | 16,384 per runtime; 256 MiB of bytes for the top level's runtime, and 256 MiB for the frames' runtimes together | `createObjectURL` throws `QuotaExceededError`, a warning |
 | Blobs that waiting requests and reads hold | 256 MiB for the top level's runtime, and 256 MiB for the frames' runtimes together | the request or the read fails, a warning |

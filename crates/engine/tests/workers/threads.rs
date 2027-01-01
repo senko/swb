@@ -212,7 +212,8 @@ fn no_script_survives_terminate() {
     });
 }
 
-/// A task of a worker has no time limit: it runs for longer than the 5 s of a page.
+/// A task of a worker has no time limit: it runs for longer than the 5 s that
+/// was the limit of a page until M30 step 1 (now 30 s).
 #[test]
 fn a_task_of_a_worker_has_no_time_limit() {
     with_empty_page(|page| {

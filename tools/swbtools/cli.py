@@ -35,6 +35,7 @@ from swbtools.lazy_cases import write_lazy_cases
 from swbtools.linebreak_tables import write_tables
 from swbtools.linebreaks import linebreaks
 from swbtools.live_gui import LiveSetup, live_runner
+from swbtools.load_times import load_times
 from swbtools.manifest import FILES_DIR, read_manifest
 from swbtools.measure import MEASUREMENTS, SLOW_MEASUREMENTS, measure
 from swbtools.media_cpu import media_cpu
@@ -586,6 +587,7 @@ def _add_commands(commands: Commands) -> None:
     _add_webgl_design_data(commands)
     _add_layout_refs(commands)
     _add_perf(commands)
+    _add_load_times(commands)
     _add_gui_latency(commands)
     _add_gui_pointer_lock(commands)
     _add_gui_zoom(commands)
@@ -897,6 +899,28 @@ def _add_layout_refs(commands: Commands) -> None:
     p.add_argument("names", nargs="*", metavar="NAME")
     p.add_argument("--system-fonts", action="store_true", help=fonts_help)
     p.set_defaults(func=cmd_layout_refs)
+
+
+def cmd_load_times(args: argparse.Namespace) -> int:
+    return load_times(args.names, args.cores, args.runs, args.swb, args.settle_ms, args.json)
+
+
+def _add_load_times(commands: Commands) -> None:
+    p = commands.add_parser(
+        "load-times",
+        help="time, tasks, layouts, collections and memory of the load of JavaScript fixtures",
+        description="GC ms is an estimate: the log has only the last pause of the collections "
+        "in a task, which counts for each of them.",
+    )
+    p.add_argument("names", nargs="*", metavar="NAME", help="default: all of fixtures/js")
+    p.add_argument("--cores", metavar="LIST", help="pin swb with taskset -c LIST")
+    p.add_argument("--runs", type=int, default=3, help="runs of each; the best counts (default 3)")
+    p.add_argument("--swb", type=Path, help="path of the swb binary")
+    p.add_argument(
+        "--settle-ms", type=int, help="page time after the load (default: the fixture's 1500)"
+    )
+    p.add_argument("--json", action="store_true", help="print JSON instead of a table")
+    p.set_defaults(func=cmd_load_times)
 
 
 def _add_perf(commands: Commands) -> None:

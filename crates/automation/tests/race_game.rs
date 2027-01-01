@@ -116,11 +116,11 @@ const DEPARTURES: &[PixelRule] = &[
     pixels("demo-track-4", true, 2, 1),
 ];
 
-/// The cases that the test does not run, with the reason: each has a task of the game that takes
-/// 3.9 s or more in the release build (1.25 times that in the test profile), close to the 5 s that
-/// the browser gives a task. The ignored test runs them in the release build with the browser's
-/// limits, where they pass; `SWB_RACE_CASES=name` runs a case anyway. ADR 0051 section 14.
-const EXCLUDED: &[(&str, &str)] = &[
+/// The cases with the longest tasks of the game, 3.9 s or more in the release build (1.25 times
+/// that in the test profile). The test runs them like all others; the ignored test runs them again
+/// in the release build with the browser's limits. Until M30 step 1, when a task had 5 s, the test
+/// left them out. ADR 0051 section 14.
+const SLOW_CASES: &[(&str, &str)] = &[
     (
         "demo-t75-finish",
         "the boot with `t=75` is one task of 3.9 s (4.8 s in the test profile)",
@@ -318,7 +318,7 @@ fn the_race_game_matches_chromium_but_the_departures() {
     check_cases(false);
 }
 
-/// The cases of [`EXCLUDED`], which need the release build to stay within the 5 s of a task:
+/// The cases of [`SLOW_CASES`] with the browser's limits, in the release build:
 /// `cargo test --release -p swb-automation --test race_game -- --ignored`.
 #[test]
 #[ignore = "needs the release build: tasks of 3.6 s and more"]
@@ -326,9 +326,10 @@ fn the_slow_cases_of_the_race_game_match_chromium_but_the_departures() {
     check_cases(true);
 }
 
-/// Runs the cases of the file that are not in [`EXCLUDED`] (or only those) and checks them.
+/// Runs the cases of the file (or only [`SLOW_CASES`], with the browser's limits) and checks
+/// them.
 #[allow(clippy::too_many_lines)]
-fn check_cases(excluded: bool) {
+fn check_cases(slow_only: bool) {
     let probe: Value = serde_json::from_str(
         &std::fs::read_to_string(repo_root().join("tools/probes/race-game.json")).unwrap(),
     )
@@ -345,7 +346,7 @@ fn check_cases(excluded: bool) {
         .iter()
         .filter(|a| match &only {
             Some(only) => only.iter().any(|n| a["name"] == *n),
-            None => EXCLUDED.iter().any(|(name, _)| a["name"] == *name) == excluded,
+            None => !slow_only || SLOW_CASES.iter().any(|(name, _)| a["name"] == *name),
         })
         .map(|answer| {
             let case = probe["cases"]
@@ -363,8 +364,8 @@ fn check_cases(excluded: bool) {
         .ok()
         .and_then(|n| n.parse().ok())
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(2, |n| n.get().min(6)));
-    // The excluded cases run to see that the game stays within the browser's limits.
-    let limits = if excluded {
+    // The slow cases run to see that the game stays within the browser's limits.
+    let limits = if slow_only {
         ScriptLimits::Browser
     } else {
         ScriptLimits::Long

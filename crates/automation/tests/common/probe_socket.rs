@@ -29,6 +29,8 @@ const SESSION: Duration = Duration::from_secs(60);
 const WAIT_MS: u64 = 10_000;
 /// How long the server waits for the client's close frame after its own.
 const CLOSE_MS: u64 = 5_000;
+/// How long the reader has to give the end after a send failed.
+const READER_WAIT: Duration = Duration::from_secs(1);
 /// The longest client frame.
 const MAX_FRAME: u64 = 16 << 20;
 /// The characters of a text frame that the log keeps.
@@ -455,6 +457,8 @@ struct State {
     frames: Vec<Value>,
     frames_dropped: u64,
     end: String,
+    /// A send failed. The end is the reader's, if it still gives one.
+    send_failed: bool,
 }
 
 struct Session {
@@ -495,6 +499,11 @@ impl Session {
     fn finish(&self, end: &str) {
         let mut state = lock(&self.state);
         if state.end.is_empty() {
+            // An end that the server chose says less than the send that failed.
+            let end = match end {
+                "server-close" | "timeout" | "stop" if state.send_failed => "send-failed",
+                end => end,
+            };
             end.clone_into(&mut state.end);
             self.note(&json!({ "end": end }));
         }
@@ -513,10 +522,34 @@ impl Session {
         let guard = lock(&self.send_lock);
         if (&self.connection).write_all(data).is_err() {
             drop(guard);
-            self.finish("send-failed");
+            // The reader can still read what the client sent: its end wins.
+            lock(&self.state).send_failed = true;
+            self.changed.notify_all();
             return false;
         }
         true
+    }
+
+    fn send_failed(&self) -> bool {
+        lock(&self.state).send_failed
+    }
+
+    /// Gives the reader a short time to end the connection after a failed send.
+    fn await_reader(&self) {
+        let end = Instant::now() + READER_WAIT;
+        let mut state = lock(&self.state);
+        while !state.dead && !self.stopped() {
+            let Some(left) = end.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            state = self
+                .changed
+                .wait_timeout(state, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        drop(state);
+        self.finish("send-failed");
     }
 
     fn sleep(&self, ms: u64) {
@@ -849,6 +882,9 @@ impl Session {
 
     fn actions(&self, lead: usize) {
         for action in &self.spec.actions[lead..] {
+            if self.send_failed() {
+                break;
+            }
             if self.dead() || self.stopped() {
                 return;
             }
@@ -857,7 +893,11 @@ impl Session {
                 return;
             }
         }
-        self.hold();
+        if self.send_failed() {
+            self.await_reader();
+        } else {
+            self.hold();
+        }
     }
 
     fn hold(&self) {

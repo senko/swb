@@ -22,8 +22,8 @@ use common::{TestDocument, answer};
 
 const PAGE: &str = include_str!("../../../fixtures/js/sunvale/files/907eec3b62daf9b0.html");
 
-/// How long the scripts of the page and its tasks may run, in real time (the browser's limit of
-/// 5 s for a task depends on the load of the machine).
+/// How long the scripts of the page and its tasks may run, in real time (the browser's time limit
+/// for a task depends on the load of the machine).
 const LOAD_TIME: std::time::Duration = std::time::Duration::from_secs(600);
 
 /// The fixture's page loaded with its scripts, its contexts recording into

@@ -41,7 +41,7 @@ strategy and its reasons are in [ADR 0005](adr/0005-testing-strategy.md).
 | `WindowProxy` and document tests | `crates/engine/tests/frames/window_proxy.rs` (M9 feature 12a, ADR 0031 section 5: every query of the case `windowproxy-top` of `tools/probes/web-frames.json` against the Chromium output in `tests/data/web-frames.json` (three equal runs; `DEPARTURES` lists one row): identities, the prototype chain, descriptors, keys, `delete`, extensibility, `defineProperty`, index keys, global bindings, accessors with the proxy as their `this`, brand checks with `undefined`, `{}`, a proxy and a child of the window as `this`, events at the window, tasks and callbacks, collections, `JSON`, structured clone); `crates/js/tests/window_proxy.rs` (the realm API and its limit, the global this value, forwarding, a retarget with its caches, cached sites after each change of a property and of the chain, a proxy as a prototype and as a proxy target, the hooks of a proxy without a target, natives in their own realm, the GC stress mode); `crates/js/src/object/cache.rs` (the cache entry); `crates/web/tests/documents.rs` (two documents in two realms of one runtime through the public API, normal and in the GC stress mode: wrappers, `[SameObject]` objects, listeners, timers, `document`, functions of the other realm, natives that follow `this`, re-entry and the current document after a throw, hooks of platform objects, a node of another document as an argument, observers, also after a hook of another document and after a termination, engine events, a new document of a known frame); `crates/web/src/window_proxy.rs` (a proxy without a target: `SecurityError`); hostile cases `window-proxy-*` (5) | no |
 | Scripts in frames      | `crates/engine/tests/frames/scripted.rs` (M9 feature 12b1, ADR 0031 section 5): every query of the cases `scripted-*` of `tools/probes/web-frames.json` (`uv run --project tools swbtools probe --json tools/probes/web-frames.json --case scripted-... > run.json`, three runs, equal apart from ports; appended to `crates/engine/tests/data/web-frames.json`), and of `geometry`, `load-order`, `self-embed`, `windowproxy`, `sandbox`, parts of `about-blank` and `limits`, against Chromium 148's values with the page's real frames; `DEPARTURES` lists each difference with its reason. The test also checks what no probe can see: the first need of a realm, other origins, the budget of realms, console messages by frame. `crates/web/tests/documents.rs` tests two documents of one runtime without a page, with and without the GC stress mode (`ScriptRuntime::expose_window_for_tests`), also retirement and the takeover of a window; `crates/js/tests/window_proxy.rs` the index keys; `crates/automation/tests/headless.rs` (`evaluate_and_console_take_a_frame_id`) `frameId` with scripts. Hostile cases `scripted-*-js-on`. Feature 12b2: `crates/engine/tests/frames/nodes.rs`, the cases `nodes-*` (every native with a node argument, what goes with a moved node, realms, scripts, styles, form controls, `Attr` arguments), `errors-*` (the window of an exception and of a rejection), `caller-*` (`postMessage`, URLs through another window, `javascript:` with a `target`) and `focus-by-script*`, against Chromium 148, with a `DEPARTURES` list. `crates/dom/src/transplant.rs` has unit tests of the move (also 200,000 levels deep); `crates/web/tests/documents.rs` moves nodes with and without the GC stress mode. Hostile cases `nodes-*-js-on` | no |
 | Cross-origin objects   | `crates/engine/tests/frames/cross_origin.rs` (M9 feature 13a, ADR 0031 "Done (feature 13a)"): every query of the cases `cross-origin`, `nested-origins` and the 18 cases `xo-*` of `tools/probes/web-frames.json` against Chromium 148's values (three runs, equal apart from ports): descriptors and internal methods, the functions by realm and `this`, `postMessage`, the `Location`, navigations and who may ask, `javascript:` URLs, children through a cross-origin window, A > B > A', focus, a frame that is gone, one site across a change of target; `DEPARTURES` lists each difference with its reason; the realm past the budget, a loop of writes to a `Location`; unit tests in `crates/web/src/window_proxy.rs` and `crates/js/tests/window_proxy.rs` | no |
-| Runtime per origin tests | `crates/engine/tests/frames/agents.rs` (M9 feature 13b, ADR 0031 sections 5, 6 and 11: the cases `agents-*` and `xo-top-*` of `tools/probes/web-frames.json` with Chromium's values, a log between origins in a cookie; a `frame` in a query runs there through `evaluate_in`; documents with equal keys and equal node indexes in two runtimes; which runtime holds a document; the order of tasks across runtimes; a runtime at the heap limit alone, also the top level's; the budget of runtimes; the cap on long tasks). `crates/automation/tests/frame_input.rs` runs `agents-input-click` and `xo-top-click-*`, with a cookie jar in its fetcher | no |
+| Runtime per origin tests | `crates/engine/tests/frames/agents.rs` (M9 feature 13b, ADR 0031 sections 5, 6 and 11: the cases `agents-*` and `xo-top-*` of `tools/probes/web-frames.json` with Chromium's values, a log between origins in a cookie; a `frame` in a query runs there through `evaluate_in`; documents with equal keys and equal node indexes in two runtimes; which runtime holds a document; the order of tasks across runtimes; a runtime at the heap limit alone, also the top level's; the budget of runtimes; the shared budget of long tasks and the top level's own). `crates/automation/tests/frame_input.rs` runs `agents-input-click` and `xo-top-click-*`, with a cookie jar in its fetcher | no |
 | Messages across runtimes | `crates/engine/tests/frames/messages.rs` (M9 feature 14a, ADR 0031 "Done (feature 14a)": the cases `msg-*` and `port-*` of `tools/probes/web-frames.json` with Chromium's values, each order case in the forms same origin, same site and cross site, and `post-message`, `message-channel`, `document-domain`, `document-domain-setter`, what the frames of `cookies-frames` report; a log between origins in a cookie, and a log in the frame read with a query's `frame`; what no probe can show: a message goes with its document, a message in hand counts as work, whose budget a message and a port count in, what a runtime that goes or stops gives back, what frees a pair across runtimes, `messageerror` for a message that does not fit); unit tests in `crates/web/src/message_port/hub.rs` (the hub, the budget, chains of a million ports in queues). Hostile cases `post-message-flood-of-the-parent-js-on`, `post-message-ping-pong-of-two-origins-js-on`, `transfer-of-10000-ports-to-another-runtime-js-on`, `port-ping-pong-across-runtimes-js-on`, `channels-with-one-end-in-another-runtime-js-on`, `ports-in-queues-in-a-long-chain-across-runtimes-js-on`, `large-message-to-a-frame-in-a-loop-js-on`, `flood-of-a-frame-that-navigates-in-a-loop-js-on`, `flood-of-a-frame-that-is-removed-js-on`, `runtime-at-the-heap-limit-with-waiting-messages-js-on` | no |
 | Storage, cookie and referrer tests of frames | `crates/engine/tests/frames/storage.rs` (M9 feature 14b, ADR 0031 section 3 and "Done (feature 14b)": the cases `storage-key-*` (chains of top-level navigations: a frame of origin L under two sites and as a top level, same-site frames, A > B > A'), `storage-event-*` (the events of `setItem`, the same value, `removeItem`, `clear`, `onstorage`, the order against timers and messages, retiring and navigating documents, nested and sandboxed frames, `document.domain`, frames of other origins), `storage-retired-write`, `cookies-frames-script`, `referrer-*` (initial documents, `srcdoc`, `data:`, nested frames, the source of links, forms, `location` writes of siblings, `iframe.src`, reload, fragment, sandbox, `file:`; `referrer-policy*` only for the default policy) and `domain-about-frames` of `tools/probes/web-frames.json` with Chromium's values (three equal runs; the probe tool turns third-party storage partitioning on, which Playwright turns off; hosts `a.localhost` and `b.localhost` are other sites); what no probe can show: the budget of waiting events and its bytes and that it gives back, a removed frame's events, a frame under a `data:` page (no key), documents of one key in one runtime. `crates/net/src/cookies/tests.rs` and `crates/web/src/storage.rs` (areas per key and quota per key), `crates/engine/src/referrer.rs` (the value for each target) have unit tests. Craigslist: `craigslist_posting.rs` (the groups "favorite", "unfavorite", "favorite again" and "reload" with Chromium's records, and the states). Hostile cases `storage-events-flood-with-100-listening-frames-js-on`, `storage-value-at-the-quota-in-a-loop-with-listeners-js-on`, `storage-clear-in-a-loop-with-listeners-js-on`, `storage-total-over-30-origins-js-on`, `storage-events-for-a-frame-that-navigates-in-a-loop-js-on`, `storage-object-of-a-retired-document-js-on`, `storage-events-in-a-chain-of-nested-frames-js-on` | no |
 | Pointer lock and modifier key tests | `crates/automation/tests/pointer_lock.rs` (M23 step 7a, ADR 0062: the 31 cases of `tools/probes/pointer-lock.json` and the 37 of `tools/probes/modifier-keys.json` against Chromium 148's values in `tests/data/pointer-lock.json` and `tests/data/modifier-keys.json` (`uv run --project tools swbtools probe --json --compact FILE`, three runs; `exit-then-request-same-task` is not compared: Chromium's answer changes from run to run): the promise before `pointerlockchange`, a request that needs no activation and consumes none, `WrongDocumentError`, `InUseAttributeError`, `NotSupportedError` for `unadjustedMovement`, the same element again, a request while locked on another element, an exit and the removal of the locked element, requests from the handlers, `pointerLockElement` through shadow roots, the mouse events while locked (the locked element is the target, the coordinates of the lock, `movementX` and `movementY`, no boundary events, hover unchanged), Escape as a key of the page (headless), and the events of Shift, Control, Alt and Meta alone (`key`, `code`, `location`, `keyCode`, `repeat`, flags, no `keypress`, no default action, `:focus-visible` modality, user activation); `DEPARTURES` lists five cases where swb differs, each with its reason (frames, `pointerrawupdate`, the time of the exit event). Engine tests of the host interface (`PointerLockHost::Ask` and `Refuse`, `end_pointer_lock`, the window losing the focus, a navigation, held modifiers); unit tests in `crates/engine/src/document/pointer_lock.rs` (the checks of a request, the queue bound) and `crates/engine/src/input.rs` (the keys). Hostile cases `pointer-lock-loop`, `pointer-lock-many`, `pointer-lock-remove` and `pointer-lock-motion` (`tools/swbtools/hostile_cases/pointer_lock.py`) | no |
@@ -219,6 +219,7 @@ all options. `-v` (before the command) prints progress, `-vv` debug output.
 | `just probe FILE...`         | `probe FILE... [--case NAME]... [--with-swb] [--tolerance PX] [--json] [--chromium-arg=FLAG]... [--shots-dir DIR] [--webgl NAME]` | Asks Chromium (and with `--with-swb`, swb) about the cases of JSON files: boxes, line fragments, computed styles, JS values, ink and the colors at points (`pixels`); cases with `"javascript": true` run their scripts (see "Probe Chromium behaviour"). |
 | `just tools media-cpu FILE...` | `media-cpu FILE... [--window WxH] [--seconds N] [--out FILE]` | Chromium's CPU and memory while a media file plays, is paused and has ended (see "Media: test files, real files and probes"). |
 | `just tools media-fixture FIXTURE URL FILE` | `media-fixture FIXTURE URL FILE [--content-type TYPE]` | Records a media file as one whole response (status 200) to `GET URL` in a fixture directory; `capture` cannot record media. swb's replay answers `Range` requests from it (see "Media: test files, real files and probes"). |
+| `just tools load-times [NAME...]` | `load-times [NAME...] [--cores LIST] [--runs N] [--swb PATH] [--settle-ms N] [--json]` | Loads the JavaScript fixtures (default: all) in headless mode and reports, from the best of N runs, wall and CPU time, the longest task and its name, the sum of the tasks of 50 ms or more, layouts, styles, collections, the highest level of the budget of long tasks, peak memory and a warning when a script limit was reached; a Markdown table or JSON ([performance.md](performance.md)). `--cores` pins swb with `taskset`. |
 | `just hostile [NAME...]`     | `hostile [NAME...] [--swb PATH] [--list] [--keep] [--media] [--webgl-build] [--zoom Z] [--jobs N]` | Runs swb on the hostile-page set and checks time and memory limits (see "Hostile-page set"). `just` builds swb first. |
 | `just wpt [SET...]` | `wpt [SET...] [--scope window\|worker] [--chromium] [--diff] [--update] [--dir DIR] [--swb PATH]` | Runs a subset of the web platform tests in swb and compares the pass counts with `tools/wpt/scores.json` (see "The APIs of M22 and the web platform tests"). `just` builds swb and fetches the tests once. |
 | `just webgl-cts-record` | `webgl-cts record [--dir DIR] [--out FILE]` | Records the shader compiles and links of the 60 pages of `conformance2/glsl3` of the Khronos WebGL conformance suite in Chromium (SwiftShader and llvmpipe) into `crates/glsl/tests/data/khronos-glsl3.json` (see "Khronos GLSL ES 3.00 verdicts (M23 step 4a)"). `just` clones the suite once. |
@@ -2440,12 +2441,12 @@ levels; the cause is the anti-aliased edges of curves), and the test fails if a 
 are no longer reached (`SWB_RACE_REPORT=1` prints every row and does not fail;
 `SWB_RACE_CASES=a,b` runs some cases; `SWB_RACE_WORKERS=n` the number of cases at
 once, 3 by default). The limits of a script are real time, and the game's boot is
-one task of 3 to 4 s, near the 5 s that the browser gives a task. The test compares
+one task of 3 to 4 s (near the 5 s that the browser gave a task until M30 step 1). The test compares
 values, so it gives a task 60 s and a case 300 s (`ScriptLimits::Long`, M22 step
 3.5): with the browser's limits its result depended on the load of the machine. Two
-cases have a task of 3.9 s or more (`demo-t75-finish`, `demo-track-4`): `EXCLUDED`,
-run by the ignored test in the release build with the browser's own limits, where
-they pass (`cargo test --release -p swb-automation --test race_game -- --ignored`).
+cases have a task of 3.9 s or more (`demo-t75-finish`, `demo-track-4`, `SLOW_CASES`):
+the ignored test runs them again in the release build with the browser's own limits
+(`cargo test --release -p swb-automation --test race_game -- --ignored`).
 `menu-track-row-switch` has two of its switches of track (a switch is one task of
 1 to 5 s; the third and fourth of the first version passed the limit).
 
@@ -2610,6 +2611,14 @@ arrives and the face's after it. `uv run --project tools swbtools probe
 `font-ch-ex-many-faces` (`tools/swbtools/hostile_cases/fonts.py`) run `ch` and
 `ex` in a font without a "0" glyph and x-height, at sizes up to 1e30 px, and
 with 1,500 web font families that load one after the other.
+
+**Target 17, the second strategy game** (M30 step 1), "Bluevale • Frontier"
+(senko.net/vibecode-bench/2026/rts-gpt-6.3-astra.html), is one HTML file
+without other requests. Both fixtures are committed (`.gitignore` names
+`fixtures/js/rts-astra`): `just capture URL rts-astra` with `just reference
+rts-astra` (a row in `fixtures/scores.json`) and `just capture URL rts-astra
+--js --no-writes` (`reference --js` writes `out/js-reference/rts-astra/`).
+The game runs from the load; the map is seeded, so it is the same in each run.
 
 ### Probe the strategy game (M19 step 1b)
 
@@ -6146,8 +6155,8 @@ Items 5 (the GUI: frames per second, CPU, damage; step 6's runs) and 9 (the othe
 runs) have tool runs: `swbtools gui-latency super-on-and-off-road --js --trace race-drive --settle 10`, `animation-cpu
 super-on-and-off-road --js --query ?demo` for Chromium, `just compare`, `swbtools compare --js --all`, `just hostile`.
 Item 3 also has the ignored release test (`cargo test --release -p swb-automation --test race_game -- --ignored`: the two
-cases whose tasks pass 3.9 s; `just check` does not run it, the exit test checks that it is ignored and that its cases
-are the `EXCLUDED` ones). Guards: `every_test_of_the_maps_exists`, `every_game_case_has_an_answer_and_an_item` (the 54
+cases whose tasks pass 3.9 s, with the browser's limits; `just check` does not run it, the exit test checks that it is
+ignored and that its cases are the `SLOW_CASES` ones). Guards: `every_test_of_the_maps_exists`, `every_game_case_has_an_answer_and_an_item` (the 54
 cases of `race-game.json`, by item: loading and title 1, menus 2, race 3, driving 4, text 6),
 `every_canvas_case_has_an_answer_and_an_item` (the 108 cases of `canvas-2d.json`: item 8, and item 6 for the font and
 text cases), `the_hostile_canvas_cases_are_in_the_set` (the 28 canvas cases of `hostile_cases/canvas.py` that M18
@@ -6754,6 +6763,15 @@ measurements: use `--jobs 1` to compare times. When other programs kept the
 machine busy during a run alone that failed, the line says so: repeat that
 case when the machine is quiet.
 
+The set runs swb with the script limits of 5 s for a task and 10 s for the budget
+of long tasks (`--script-limits 5,10`, M30 step 1), so that a case of an endless
+loop ends soon. `--script-limits TASK,BUDGET` (seconds) is a hidden option of
+`swb` for headless and GUI; without it the limits are 30 s and 30 s (ADR 0028
+section 16). A case with `browser_limits=True` runs with the limits of the
+browser; those cases are in `hostile_cases/script_limits.py` (an endless loop in
+an inline script with a timer behind it, a chain of timers with endless loops,
+and an endless `requestAnimationFrame` loop).
+
 The limits depend on the machine, so the set is not part of `just check`.
 After a change to layout, style, paint or the DOM, implementers add cases and
 run them by name (`just hostile NAME...`); they do not run the full set.
@@ -6765,7 +6783,7 @@ To add a case, write a function in the module of its topic in `hostile_cases/` t
 description names the limit and the ADR. Size the page just past the limit
 (at most 20 MB; `tools/tests/test_hostile.py` checks this and that names are
 unique). Options: `time_limit_s` and `rss_limit_mib` where an ADR documents
-a higher cost, `expect_log` (a part of the warning that swb logs when the
+a higher cost, `browser_limits` (see above), `expect_log` (a part of the warning that swb logs when the
 limit acts, or a tuple of several; a page that must show that its script
 reached its end calls `console.warn`, because the page's `console.log` output is
 not in the log), `forbid_log` (a part of a warning that swb must not log; a case
@@ -8550,7 +8568,8 @@ code for them (a unit test of the generator checks the glue).
   not an error has no position). Also: console lines of canceled and not
   canceled reports, an error in an `error` listener, compile errors,
   `setInterval(f, 0)`, endless timers and microtask chains at the time
-  limit, the budget of long tasks, the heap limit, the timer limit,
+  limit, the budget of long tasks (ADR 0028 section 16; its drain and allowance
+  also in the unit tests of `crates/web/src/runtime/budget.rs`), the heap limit, the timer limit,
   finalization cleanups, evaluations of promises in virtual time and a
   fixed start time. The probe needs the real time of Chromium; with
   `--with-swb` swb runs it in real time too (`swb` without
@@ -9134,7 +9153,7 @@ Repairs that worked, by the cause:
 | Cause | Repair |
 |---|---|
 | Real delays in the test's server; the order of two answers | A virtual page clock, and the delays as rules of the slow replay (`swb_net::SlowRules`): answers of one delay then come in the order of their requests (`crates/engine/tests/probe_net.rs`). |
-| The browser's limit of 5 s for a task | The limits for tests (`AgentLimits::for_tests`), when the test compares values. The shared helpers of `engine` and `web` still fail a script that uses more than 10 s of CPU time (`SCRIPT_CPU_TIME`): the guard against work that grew. |
+| The browser's time limits | The limits for tests (`AgentLimits::for_tests`), when the test compares values. The shared helpers of `engine` and `web` still fail a script that uses more than 10 s of CPU time (`SCRIPT_CPU_TIME`): the guard against work that grew. |
 | A fixed wait | A wait for the event, with a limit of 30 s or more. |
 | The step runner ends a `wait` or `eval` step after 5 or 30 s of real time | `common::take_steps` in place of `run_steps` for a page with much script: it gives each step 300 s. |
 | A bound of the work in real time | The CPU time of the thread (`common::cpu_time`), or a part of the time of the whole. |

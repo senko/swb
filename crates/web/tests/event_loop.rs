@@ -189,14 +189,88 @@ fn long_tasks_use_the_budget_of_the_document() {
         // and `load_in` would run them before the test sets the budget.
         let page = "<!DOCTYPE html><script>window.ran = 0; for (let i = 0; i < 20; i++) setTimeout(() => { ran++; const t = Date.now(); const end = performance.now() + 1e9; let k = 0; while (k < 2e7) k++; }, 1000 * i);</script>";
         let mut rt = load_in(page, false, ClockMode::Virtual);
-        // Each task takes well over 50 ms; the budget stops the document
+        // Each task takes well over 10 ms; the budget stops the document
         // after a few, before the time limit acts.
         rt.set_script_budget(Duration::from_millis(150));
+        rt.set_task_allowance(Duration::from_millis(10));
         rt.set_time_limit(Duration::from_secs(10));
         settle(&mut rt, 30);
         assert!(rt.stopped());
         assert!(!rt.failed());
         assert_eq!(rt.next_task_time(), None);
+    });
+}
+
+/// A task that runs to the end of the budget stops the document at once, also with the
+/// allowance of the browser: the deadline is what is left of the budget and the allowance.
+#[test]
+fn a_task_that_uses_the_rest_of_the_budget_stops_the_document() {
+    on_big_stack(|| {
+        let page = "<!DOCTYPE html><script>setTimeout(() => { for (;;) {} }, 1000);</script>";
+        let mut rt = load_in(page, false, ClockMode::Virtual);
+        rt.set_script_budget(Duration::from_millis(300));
+        rt.set_time_limit(Duration::from_secs(10));
+        settle(&mut rt, 5);
+        assert!(rt.stopped());
+        assert!(!rt.failed());
+    });
+}
+
+/// An endless animation frame callback has the exemption on top of what is left of the
+/// budget, not the task limit: its first callback cannot run past that.
+#[test]
+fn an_endless_animation_frame_callback_ends_with_the_budget() {
+    on_big_stack(|| {
+        let page = "<!DOCTYPE html><script>requestAnimationFrame(function f() { requestAnimationFrame(f); for (;;) {} });</script>";
+        let mut rt = load_in(page, false, ClockMode::Real);
+        rt.set_script_budget(Duration::from_millis(300));
+        rt.set_task_allowance(Duration::from_millis(100));
+        rt.set_frame_exemption(Duration::from_millis(200));
+        rt.set_time_limit(Duration::from_secs(60));
+        let started = Instant::now();
+        rt.run_animation_frame_callbacks(0.0);
+        assert!(rt.stopped());
+        assert!(!rt.failed());
+        // 600 ms: far below the task limit, also on a busy machine.
+        assert!(started.elapsed() < Duration::from_secs(30));
+    });
+}
+
+/// Tasks shorter than the allowance add nothing, however small the budget is.
+#[test]
+fn short_tasks_do_not_fill_the_budget() {
+    on_big_stack(|| {
+        let page = format!(
+            "<!DOCTYPE html><script>{BUSY} window.ran = 0; function f() {{ busy(); if (++ran < 4) setTimeout(f, 0); }} setTimeout(f, 50);</script>"
+        );
+        let mut rt = load_in(&page, false, ClockMode::Real);
+        rt.set_script_budget(Duration::from_millis(100));
+        rt.set_time_limit(Duration::from_secs(10));
+        let started = Instant::now();
+        while answer(&mut rt, "window.ran") != expected("4") {
+            assert!(started.elapsed() < Duration::from_secs(20));
+            assert!(!rt.stopped());
+            rt.run_due_tasks(Duration::from_secs(5));
+        }
+        assert!(!rt.stopped());
+        assert_eq!(rt.long_task_level(), Duration::ZERO);
+    });
+}
+
+/// One callback that holds its frame past the exemption counts like any other task.
+#[test]
+fn one_callback_past_the_exemption_fills_the_budget() {
+    on_big_stack(|| {
+        let page = format!(
+            "<!DOCTYPE html><script>{BUSY} requestAnimationFrame(() => {{ busy(); busy(); }});</script>"
+        );
+        let mut rt = load_in(&page, false, ClockMode::Real);
+        rt.set_script_budget(Duration::from_millis(100));
+        rt.set_task_allowance(Duration::ZERO);
+        rt.set_frame_exemption(Duration::from_millis(100));
+        rt.set_time_limit(Duration::from_secs(10));
+        rt.run_animation_frame_callbacks(0.0);
+        assert!(rt.stopped());
     });
 }
 
@@ -214,19 +288,21 @@ fn slow_animation_frames_do_not_use_the_budget() {
         );
         let mut rt = load_in(&page, false, ClockMode::Real);
         rt.set_script_budget(Duration::from_millis(150));
+        rt.set_task_allowance(Duration::ZERO);
+        rt.set_frame_exemption(Duration::from_secs(5));
         rt.set_time_limit(Duration::from_secs(10));
         for i in 0..8 {
             rt.run_animation_frame_callbacks(f64::from(i) * 16.7);
         }
         assert!(!rt.stopped());
-        assert_eq!(rt.long_task_time(), Duration::ZERO);
+        assert_eq!(rt.long_task_level(), Duration::ZERO);
         assert_eq!(answer(&mut rt, "window.frames"), expected("8"));
     });
 }
 
 /// Many slow callbacks that wait for one frame run without input or rendering between them:
-/// they are exempt only while their summed time in the frame is below the time limit of a
-/// task, and the budget stops the document after that.
+/// they are exempt only while their summed time in the frame is below the exemption, and the
+/// budget stops the document after that.
 #[test]
 fn many_slow_callbacks_in_one_frame_use_the_budget() {
     on_big_stack(|| {
@@ -235,6 +311,8 @@ fn many_slow_callbacks_in_one_frame_use_the_budget() {
         );
         let mut rt = load_in(&page, false, ClockMode::Real);
         rt.set_script_budget(Duration::from_millis(150));
+        rt.set_task_allowance(Duration::ZERO);
+        rt.set_frame_exemption(Duration::from_millis(100));
         rt.set_time_limit(Duration::from_millis(100));
         rt.run_animation_frame_callbacks(0.0);
         assert!(rt.stopped());
@@ -252,6 +330,7 @@ fn slow_timer_tasks_between_animation_frames_still_use_the_budget() {
         );
         let mut rt = load_in(&page, false, ClockMode::Real);
         rt.set_script_budget(Duration::from_millis(150));
+        rt.set_task_allowance(Duration::ZERO);
         rt.set_time_limit(Duration::from_secs(10));
         // The timers wait in real time (the chain's delay grows to 4 ms), so loop on the clock.
         let started = Instant::now();

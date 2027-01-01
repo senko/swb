@@ -10,6 +10,7 @@ import socket
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
@@ -830,3 +831,37 @@ def test_the_committed_probe_files_parse():
         cases = read_cases(PROBES / f"{name}.json")
         assert len(cases) >= 10
         assert len({case.name for case in cases}) == len(cases)
+
+
+class _GoneConnection:
+    """A connection whose client has closed: every send fails."""
+
+    def sendall(self, data: bytes) -> None:
+        raise OSError("gone")
+
+    def shutdown(self, how: int) -> None:
+        pass
+
+
+def test_a_failed_send_does_not_decide_the_end_while_the_reader_can():
+    entry: dict = {}
+    spec = SimpleNamespace(reply_close=True, actions=[])
+    session = probe_socket.Session(
+        _GoneConnection(), spec, entry, threading.Lock(), threading.Event()
+    )
+    assert not session.send(b"after")
+    assert entry == {}
+    # The close frame that the client sent before it left gives the end.
+    session._on_close(b"\x03\xea")
+    assert entry["socket"]["end"] == "close-frame"
+
+
+def test_a_failed_send_is_the_end_when_the_reader_gives_none(monkeypatch):
+    monkeypatch.setattr(probe_socket, "READER_WAIT_S", 0.01)
+    entry: dict = {}
+    session = probe_socket.Session(
+        _GoneConnection(), SimpleNamespace(), entry, threading.Lock(), threading.Event()
+    )
+    assert not session.send(b"after")
+    session._await_reader()
+    assert entry["socket"]["end"] == "send-failed"

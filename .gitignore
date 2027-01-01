@@ -13,6 +13,7 @@ __pycache__/
 # 2026-12-04).
 /fixtures/js/*
 !/fixtures/js/senko-clock/
+!/fixtures/js/rts-astra/
 !/fixtures/js/senko-rts/
 !/fixtures/js/sunvale/
 !/fixtures/js/super-on-and-off-road/

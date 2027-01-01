@@ -232,8 +232,8 @@ pub use messaging::{Mail, MailTarget};
 pub use performance::resource::ResourceLoad;
 pub use runtime::{
     AgentShared, ConsoleMessage, DocumentKey, EVALUATION_TIMEOUT, Evaluation, EvaluationId,
-    EvaluationStart, HEAP_LIMIT, JsonForm, PageShared, SCRIPT_BUDGET, ScriptRuntime,
-    TASK_TIME_LIMIT, WorkerShared,
+    EvaluationStart, HEAP_LIMIT, JsonForm, LongTaskBudget, PageShared, SCRIPT_BUDGET,
+    ScriptRuntime, TASK_ALLOWANCE, TASK_TIME_LIMIT, WorkerShared,
 };
 pub use scripts::{
     FetchedScript, ModuleFetch, ScriptFetchMode, is_javascript_mime_type, is_modulepreload,

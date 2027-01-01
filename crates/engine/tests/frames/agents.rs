@@ -396,13 +396,19 @@ fn the_budget_of_runtimes() {
             true,
         );
         assert_eq!(page.runtime_count(), MAX_AGENTS);
-        let last = frame(&page, &format!("f{}", count - 1));
-        assert!(!page.frame_has_realm(last));
+        // Which frames get a runtime depends on the order in which the responses arrive.
+        let (with, without): (Vec<String>, Vec<String>) = (0..count)
+            .map(|i| format!("f{i}"))
+            .partition(|id| page.frame_has_realm(frame(&page, id)));
+        assert_eq!(with.len(), MAX_AGENTS - 1);
         assert_eq!(
-            top(&mut page, "typeof f0.contentWindow.focus"),
+            top(
+                &mut page,
+                &format!("typeof {}.contentWindow.focus", without[0])
+            ),
             json!("function")
         );
-        assert_eq!(evaluate_in(&mut page, "f0", "window.m"), json!(1));
+        assert_eq!(evaluate_in(&mut page, &with[0], "window.m"), json!(1));
     });
 }
 
@@ -496,34 +502,72 @@ fn the_page_cap_on_the_heap_drops_the_frame_that_passes_it() {
     });
 }
 
-/// Long tasks in the frame and in the top level use up the budgets of both; past the
-/// page's cap an idle frame stops too.
+/// The runtimes of the frames share one budget besides their own: when one busy frame fills
+/// it, all frames stop, also an idle one, and the top level goes on.
 #[test]
-fn the_cap_on_long_tasks_stops_all_runtimes() {
+fn the_shared_budget_stops_the_frames_together() {
     on_page_thread(|| {
-        let busy = "window.n = 0; setInterval(() => { const end = performance.now() + 80; while (performance.now() < end); n++; }, 1);";
-        let (mut page, f) = page_with_frame(&format!("<!DOCTYPE html><script>{busy}</script>"));
-        page.set_agent_limits(AgentLimits {
-            long_tasks: Duration::from_millis(200),
-            page_long_tasks: Duration::from_millis(400),
-            ..AgentLimits::default()
-        });
-        page.evaluate(busy, swb_engine::JsonForm::Strict);
-        page.run_event_loop(Duration::from_secs(3), Duration::from_secs(5));
-        assert!(page.script_runtime_mut().unwrap().stopped());
-        let frame = evaluate_in(&mut page, "f", "n");
-        assert!(
-            frame.as_str().is_some_and(|e| e.contains("stopped")),
-            "{frame}"
+        let busy = "<!DOCTYPE html><script>window.n = 0; setInterval(() => { const end = performance.now() + 80; while (performance.now() < end); n++; }, 1);</script>";
+        let idle = "<!DOCTYPE html><script>window.n = 0;</script>";
+        let html = "<!DOCTYPE html><title>top</title><iframe id=f src='http://a.localhost:8001/case/busy.html'></iframe><iframe id=g src='http://b.localhost:8001/case/idle.html'></iframe>";
+        let (mut page, _sim) = open(
+            html,
+            &[
+                ("/case/busy.html", Res::html(busy)),
+                ("/case/idle.html", Res::html(idle)),
+            ],
+            true,
         );
-        assert!(page.frame_has_realm(f));
+        page.set_agent_limits(AgentLimits {
+            page_long_tasks: Duration::from_millis(10_400),
+            long_tasks: Duration::from_secs(10),
+            task_allowance: Duration::ZERO,
+            ..AgentLimits::for_tests()
+        });
+        top(&mut page, "window.t = 0; setInterval(() => t++, 5); 1");
+        page.run_event_loop(Duration::from_secs(3), Duration::from_secs(10));
+        for id in ["f", "g"] {
+            let frame = evaluate_in(&mut page, id, "n");
+            assert!(
+                frame.as_str().is_some_and(|e| e.contains("stopped")),
+                "{id}: {frame}"
+            );
+        }
+        assert!(!page.script_runtime_mut().unwrap().stopped());
+        let before = top(&mut page, "t").as_i64().unwrap();
+        page.run_event_loop(Duration::from_millis(100), Duration::from_secs(5));
+        assert!(top(&mut page, "t").as_i64().unwrap() > before);
     });
 }
 
-/// Frames share what the top level's runtime leaves of the page's long tasks: two busy
-/// frames stop, and the top level goes on. Each alone stays inside a runtime's limit,
-/// and together they would reach the page's cap, which stops all runtimes. The limits count
-/// real time: a task that runs over its 0.4 s by less than 0.4 s (a busy machine) changes nothing.
+/// The top level stops at its own budget; the frames go on.
+#[test]
+fn the_top_level_stops_at_its_own_budget() {
+    on_page_thread(|| {
+        let (mut page, f) = page_with_frame(
+            "<!DOCTYPE html><script>window.n = 0; setInterval(() => n++, 5);</script>",
+        );
+        page.set_agent_limits(AgentLimits {
+            long_tasks: Duration::from_millis(200),
+            page_long_tasks: Duration::from_secs(10),
+            task_allowance: Duration::ZERO,
+            ..AgentLimits::for_tests()
+        });
+        page.evaluate(
+            "setInterval(() => { const end = performance.now() + 80; while (performance.now() < end); }, 1); 1",
+            swb_engine::JsonForm::Strict,
+        );
+        page.run_event_loop(Duration::from_secs(2), Duration::from_secs(10));
+        assert!(page.script_runtime_mut().unwrap().stopped());
+        assert!(page.frame_has_realm(f));
+        let before = evaluate_in(&mut page, "f", "n").as_i64().unwrap();
+        page.run_event_loop(Duration::from_millis(100), Duration::from_secs(5));
+        assert!(evaluate_in(&mut page, "f", "n").as_i64().unwrap() > before);
+    });
+}
+
+/// Two busy frames fill the budget that the frames share and stop; the top level keeps its
+/// own. The limits count real time.
 #[test]
 fn the_long_tasks_of_frames_leave_the_top_level_running() {
     on_page_thread(|| {
@@ -533,6 +577,7 @@ fn the_long_tasks_of_frames_leave_the_top_level_running() {
         page.set_agent_limits(AgentLimits {
             long_tasks: Duration::from_secs(1),
             page_long_tasks: Duration::from_secs(2),
+            task_allowance: Duration::ZERO,
             ..AgentLimits::for_tests()
         });
         top(&mut page, "window.t = 0; setInterval(() => t++, 5); 1");
