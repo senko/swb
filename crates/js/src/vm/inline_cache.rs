@@ -8,14 +8,58 @@
 //! as an access without caches.
 
 use crate::bytecode::FunctionCode;
-use crate::heap::Gc;
-use crate::object::{GetResult, Object, ObjectKind, SetPlan, Shape, SiteCache};
+use crate::heap::{Gc, Heap};
+use crate::object::{GetResult, Object, ObjectKind, SetPlan, Shape, SharedUse, SiteCache};
 use crate::runtime::Runtime;
 use crate::string::PropertyKey;
 use crate::value::Value;
 use crate::vm::Intrinsic;
 use crate::vm::property::{Lookup, SetOutcome};
 use crate::vm::{VmError, VmResult};
+
+/// The value of the named property of `site` of `object` through the shared
+/// entries, after a miss of the entry of the site; the site gets the
+/// entry. `None`, without an effect, when there is none and for a getter or
+/// a proxy.
+#[inline(never)]
+pub(super) fn shared_value(
+    heap: &Heap,
+    code: &FunctionCode,
+    site: u32,
+    object: Gc<Object>,
+) -> Option<Value> {
+    let key = *code.sites.get(site as usize)?;
+    let entry = heap.shared_entry(SharedUse::Read, object, key);
+    let value = match heap.cached_own_value(object, entry).ok()? {
+        Some(value) => value,
+        None => match heap.cached_get(object, entry).ok()?? {
+            GetResult::Value(value) => value,
+            _ => return None,
+        },
+    };
+    code.replace_cache(site, entry);
+    Some(value)
+}
+
+/// The function that `object.name(...)` calls, through the cache entry of
+/// the site or a shared entry, if no getter gives it.
+#[inline(never)]
+pub(super) fn method_value(
+    heap: &Heap,
+    code: &FunctionCode,
+    site: u32,
+    object: Gc<Object>,
+) -> Option<Value> {
+    let entry = code.cache(site);
+    match heap.cached_own_value(object, entry).ok()? {
+        Some(value) => Some(value),
+        None => match heap.cached_get(object, entry).ok()? {
+            Some(GetResult::Value(value)) => Some(value),
+            Some(_) => None,
+            None => shared_value(heap, code, site, object),
+        },
+    }
+}
 
 impl Runtime {
     /// Stores `entry` as the cache entry of `site` of `code` (nothing for
@@ -29,6 +73,38 @@ impl Runtime {
         self.heap.charge(bytes);
     }
 
+    /// The write of a data property at `site` of `object` through the shared
+    /// entries, after a miss of the entry of the site; the site gets the
+    /// entry. False, with nothing written, when there is none and for a
+    /// setter or a proxy. Can collect.
+    #[inline(never)]
+    pub(super) fn shared_write(
+        &mut self,
+        code: &FunctionCode,
+        site: u32,
+        object: Gc<Object>,
+        value: Value,
+    ) -> VmResult<bool> {
+        let Some(&key) = code.sites.get(site as usize) else {
+            return Ok(false);
+        };
+        let entry = self.heap.shared_entry(SharedUse::Write, object, key);
+        let written = match entry {
+            SiteCache::Own { .. } => self.heap.cached_own_write(object, entry, value)?,
+            SiteCache::Add { to, .. } => {
+                self.heap.cached_set(object, entry)? == Some(SetPlan::Add)
+                    && self
+                        .heap
+                        .add_by_transition(object, to, value, Value::Undefined, &self.vm)?
+            }
+            _ => false,
+        };
+        if written {
+            code.replace_cache(site, entry);
+        }
+        Ok(written)
+    }
+
     /// `object.key` (a string or symbol key) after a miss of the entry of
     /// `site`: the heap's `[[Get]]` and the new entry.
     #[inline(never)]
@@ -39,9 +115,29 @@ impl Runtime {
         object: Gc<Object>,
         key: PropertyKey,
     ) -> VmResult<GetResult> {
-        let (found, entry) = self.heap.get_for_cache(object, key)?;
+        let (found, entry) = self.get_shared(object, key)?;
         self.fill_cache(code, site, entry);
         Ok(found)
+    }
+
+    /// The heap's `[[Get]]` of a string or symbol key and its cache entry,
+    /// from the shared entries or by a walk.
+    #[inline]
+    pub(crate) fn get_shared(
+        &mut self,
+        object: Gc<Object>,
+        key: PropertyKey,
+    ) -> VmResult<(GetResult, SiteCache)> {
+        let entry = self.heap.shared_entry(SharedUse::Read, object, key);
+        if let Some(value) = self.heap.cached_own_value(object, entry)? {
+            return Ok((GetResult::Value(value), entry));
+        }
+        if let Some(found) = self.heap.cached_get(object, entry)? {
+            return Ok((found, entry));
+        }
+        let (found, entry) = self.heap.get_for_cache(object, key)?;
+        self.heap.share_entry(SharedUse::Read, key, entry);
+        Ok((found, entry))
     }
 
     /// The prototype object that a primitive base reads through: the
@@ -99,41 +195,154 @@ impl Runtime {
         (object, key, value): (Gc<Object>, PropertyKey, Value),
         strict: bool,
     ) -> VmResult<SetOutcome> {
+        // The entry is complete before any script runs (a setter; the
+        // general write runs after the fill): a change that such a script
+        // makes leaves the entry with an old shape or epoch, so the entry
+        // cannot go stale.
+        let (outcome, entry) = self.set_shared(object, key, value)?;
+        self.fill_cache(code, site, entry);
+        match outcome {
+            Some(outcome) => Ok(outcome),
+            None => self.put_value_general(object.into(), key, value, strict),
+        }
+    }
+
+    /// `object.key = value` of a string or symbol key and its cache entry,
+    /// from the shared entries or by a walk. `None`, with nothing written,
+    /// when the write needs the general `PutValue` (the entry is for a
+    /// proxy receiver then, or `Empty`).
+    pub(crate) fn set_shared(
+        &mut self,
+        object: Gc<Object>,
+        key: PropertyKey,
+        value: Value,
+    ) -> VmResult<(Option<SetOutcome>, SiteCache)> {
+        let setter_call = |setter| SetOutcome::Setter {
+            setter,
+            receiver: object.into(),
+        };
+        let entry = self.heap.shared_entry(SharedUse::Write, object, key);
+        if self.heap.cached_own_write(object, entry, value)? {
+            return Ok((Some(SetOutcome::Done), entry));
+        }
+        match self.heap.cached_set(object, entry)? {
+            Some(SetPlan::Setter(setter)) => return Ok((Some(setter_call(setter)), entry)),
+            Some(SetPlan::Add) => {
+                let keep = crate::object::key_value(key);
+                if let SiteCache::Add { to, .. } = entry
+                    && self
+                        .heap
+                        .add_by_transition(object, to, value, keep, &self.vm)?
+                {
+                    return Ok((Some(SetOutcome::Done), entry));
+                }
+            }
+            _ => {}
+        }
         let epoch = self.heap.watch_epoch();
-        let (plan, entry) = self.heap.set_plan(object, key)?;
-        // Each arm fills the entry before any script runs (a setter, a
-        // proxy trap): a change that such a script makes leaves the entry
-        // with an old shape or epoch, so the entry cannot go stale.
-        match plan {
+        let (plan, mut entry) = self.heap.set_plan(object, key)?;
+        let outcome = match plan {
             SetPlan::Own(slot) => {
                 match self.heap.object_mut(object)?.slots.get_mut(slot as usize) {
                     Some(stored) => *stored = value,
                     None => return Err(VmError::invariant("a shape entry outside the slots")),
                 }
-                self.fill_cache(code, site, entry);
-                Ok(SetOutcome::Done)
+                Some(SetOutcome::Done)
             }
-            SetPlan::Setter(setter) => {
-                self.fill_cache(code, site, entry);
-                Ok(SetOutcome::Setter {
-                    setter,
-                    receiver: object.into(),
-                })
-            }
+            SetPlan::Setter(setter) => Some(setter_call(setter)),
             SetPlan::Add => {
-                let entry = self.heap.add_entry(object, key, value, epoch, &self.vm)?;
-                self.fill_cache(code, site, entry);
-                Ok(SetOutcome::Done)
+                entry = self.heap.add_entry(object, key, value, epoch, &self.vm)?;
+                Some(SetOutcome::Done)
             }
             SetPlan::TargetSlot { .. } => {
-                Err(VmError::invariant("a target slot in the plan of a miss"))
+                return Err(VmError::invariant("a target slot in the plan of a miss"));
             }
-            SetPlan::General => {
-                // A proxy receiver: the next write skips the plan.
-                self.fill_cache(code, site, entry);
-                self.put_value(object.into(), key, value, strict)
+            SetPlan::General => None,
+        };
+        self.heap.share_entry(SharedUse::Write, key, entry);
+        Ok((outcome, entry))
+    }
+
+    /// `CreateDataProperty(target, key, value)` of a string or symbol key
+    /// for a fresh ordinary object (an object literal, the object of a
+    /// rest), through the shared entries of the writes: an entry for an add
+    /// says that the object does not have the key.
+    pub(crate) fn create_keyed(
+        &mut self,
+        target: Gc<Object>,
+        key: PropertyKey,
+        value: Value,
+    ) -> VmResult<()> {
+        let entry = self.heap.shared_entry(SharedUse::Write, target, key);
+        if let SiteCache::Add { to, .. } = entry
+            && let Some(SetPlan::Add) = self.heap.cached_set(target, entry)?
+        {
+            let keep = crate::object::key_value(key);
+            if self
+                .heap
+                .add_by_transition(target, to, value, keep, &self.vm)?
+            {
+                return Ok(());
             }
         }
+        let epoch = self.heap.watch_epoch();
+        if let (SetPlan::Add, _) = self.heap.set_plan(target, key)? {
+            let entry = self.heap.add_entry(target, key, value, epoch, &self.vm)?;
+            self.heap.share_entry(SharedUse::Write, key, entry);
+            return Ok(());
+        }
+        Ok(self
+            .heap
+            .create_fresh_data_property(target, key, value, &self.vm)?)
+    }
+
+    /// `[[Get]]` of a string or symbol key that no site has an entry for (a
+    /// computed key, the reads of the built-in functions), through the
+    /// shared entries. An object in dictionary mode finds the key in its own
+    /// table as fast, and such objects have so many keys that they would
+    /// push the other entries out.
+    #[inline]
+    pub(crate) fn get_keyed(
+        &mut self,
+        object: Gc<Object>,
+        key: PropertyKey,
+    ) -> VmResult<GetResult> {
+        let entry = self.heap.shared_entry(SharedUse::Read, object, key);
+        if let Some(value) = self.heap.cached_own_value(object, entry)? {
+            return Ok(GetResult::Value(value));
+        }
+        if let Some(found) = self.heap.cached_get(object, entry)? {
+            return Ok(found);
+        }
+        self.get_keyed_miss(object, key)
+    }
+
+    /// [`Runtime::get_keyed`] without a shared entry.
+    #[inline(never)]
+    fn get_keyed_miss(&mut self, object: Gc<Object>, key: PropertyKey) -> VmResult<GetResult> {
+        if self.heap.in_dictionary_mode(object)? {
+            return Ok(self.heap.get(object, key, object.into())?);
+        }
+        let (found, entry) = self.heap.get_for_cache(object, key)?;
+        self.heap.share_entry(SharedUse::Read, key, entry);
+        Ok(found)
+    }
+
+    /// `HasProperty(object, key)` of a string or symbol key through the
+    /// shared entries of the reads.
+    pub(crate) fn has_keyed(&mut self, object: Gc<Object>, key: PropertyKey) -> VmResult<bool> {
+        let entry = self.heap.shared_entry(SharedUse::Read, object, key);
+        if let Some(found) = self.heap.cached_has(object, entry)? {
+            return Ok(found);
+        }
+        if !self.heap.in_dictionary_mode(object)? {
+            let (_, entry) = self.heap.get_for_cache(object, key)?;
+            self.heap.share_entry(SharedUse::Read, key, entry);
+            if let Some(found) = self.heap.cached_has(object, entry)? {
+                return Ok(found);
+            }
+        }
+        self.has_property(object, key)
     }
 
     /// The shape of the object literal of `NewLiteral` at `site` after a

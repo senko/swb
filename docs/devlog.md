@@ -4,6 +4,27 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-01: M30 step 4: cheaper objects
+
+- The places in scripts that read or write properties share a second level of cache entries. A place that
+  sees many kinds of objects, a computed key, `in` and `instanceof` no longer walk the prototype chain
+  each time, and objects with many keys are cached too (ADR 0026 section 20).
+- A function makes its `prototype` object at the first use, an instance gets the room that earlier ones
+  needed, and spread, rest and `Object.assign` copy plain objects without a list of keys. Names use a
+  faster keyed hash than SipHash.
+- The collector had counted free places twice for its next start, so a burst of garbage kept the heap large
+  for the rest of a page's life. Peak memory of Craigslist 338 to 129 MB, of BBC 413 to 322 MB, lower or
+  equal on all six pages.
+- Page loads take 0.94 (fast core) and 0.95 (slow core) of the CPU time of step 3, YouTube 0.83 and 0.93.
+  `vm_bench` stays nearly the same: it has few programs with new functions or several kinds of objects.
+- The review found no wrong result, but two costs, both repaired: after a burst with a late survivor each
+  collection visited every free place (2 to 3 times slower), and a constructor whose first objects were
+  large gave that room to all later ones, up to the heap limit. Now free places are used before the next
+  collection, and the arenas have one bit per slot, so a sweep passes 64 free slots with one test.
+- Slower: places where nearly every object has its own set of keys (30 to 50 ns per operation), and two
+  short programs of `vm_bench` that now have one collection.
+- A memory test in `web` counted the new shared tables as its own; its warm-up allocates them now.
+
 ## 2027-01-01: M30 step 8b: cheaper restyles
 
 - A query container that changes restyles its readers, not the document. A changed style restyles only

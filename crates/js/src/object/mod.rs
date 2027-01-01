@@ -23,6 +23,7 @@ mod array;
 mod buffer;
 mod cache;
 mod collection;
+mod copy;
 mod dense;
 mod element_access;
 mod elements;
@@ -34,6 +35,7 @@ mod property;
 mod proxy;
 mod regexp;
 mod shape;
+mod shared_cache;
 mod table;
 mod typed_array;
 mod typed_window;
@@ -67,6 +69,7 @@ pub(crate) use regexp::{LastMatch, RegExpRealm, RegExpShapes, program_share};
 pub(crate) use regexp::{RegExpData, RegExpStringIterator};
 pub(crate) use shape::KeyList;
 pub(crate) use shape::Shape;
+pub(crate) use shared_cache::{SharedCache, SharedUse};
 pub(crate) use table::Table;
 pub(crate) use typed_array::TypedArrayData;
 pub(crate) use typed_array::decode_element;
@@ -256,6 +259,9 @@ pub struct ForInIterator {
     pub(crate) keys: Box<[PropertyKey]>,
     /// The index of the next key.
     pub(crate) next: usize,
+    /// The shape of an ordinary object whose own properties are all the
+    /// keys: while it has this shape, it has each key that is a name.
+    pub(crate) shape: Option<Gc<Shape>>,
 }
 
 /// What an Array Iterator returns for each index (§23.1.5.1
@@ -563,6 +569,21 @@ impl Heap {
         self.new_object_of_kind(proto, ObjectKind::Ordinary)
     }
 
+    /// [`Heap::new_object`] with the prototype `proto` and room for `slots`
+    /// named slots.
+    pub(crate) fn new_object_with_room(
+        &mut self,
+        proto: Gc<Object>,
+        slots: usize,
+    ) -> Result<Gc<Object>> {
+        let object = self.new_object(Some(proto))?;
+        if slots > 0 {
+            self.charge(slots * size_of::<Value>());
+            self.object_mut(object)?.slots = Vec::with_capacity(slots);
+        }
+        Ok(object)
+    }
+
     /// A new array with the given prototype and `length` (`ArrayCreate`,
     /// §10.4.2.2). No elements are allocated.
     pub fn new_array(&mut self, proto: Option<Gc<Object>>, length: u32) -> Result<Gc<Object>> {
@@ -762,6 +783,7 @@ impl Heap {
         }
         self.layout_changed(object)?;
         self.make_dictionary(object)?;
+        self.renew_dictionary(object, shape::CACHED_OWN | shape::CACHED_CHAIN)?;
         let (dictionary, slots) = self.dictionary_mut(object)?;
         let position = *dictionary
             .index
@@ -806,6 +828,7 @@ impl Heap {
         let before = self.object_bytes(object)?;
         self.layout_changed(object)?;
         self.make_dictionary(object)?;
+        self.renew_dictionary(object, shape::CACHED_OWN | shape::CACHED_CHAIN)?;
         let (dictionary, slots) = self.dictionary_mut(object)?;
         let Some(position) = dictionary.index.remove(&key) else {
             return Ok(());
@@ -857,7 +880,7 @@ mod tests {
     fn record_sizes() {
         assert_eq!(size_of::<Object>(), 88);
         assert_eq!(Arena::<Object>::slot_size(), 96);
-        assert_eq!(Arena::<Shape>::slot_size(), 88);
+        assert_eq!(Arena::<Shape>::slot_size(), 48);
         assert_eq!(Arena::<KeyList>::slot_size(), 48);
         assert_eq!(Arena::<JsString>::slot_size(), 48);
         assert_eq!(size_of::<shape::ShapeEntry>(), 20);

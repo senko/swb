@@ -9,15 +9,30 @@ use std::rc::Rc;
 
 use crate::builtins::builtin_iterator_next_value;
 use crate::bytecode::{
-    ARRAY_PATTERN, COMPLETION_THROW, Constant, FunctionCode, HINT_PATTERN, Insn,
+    ARRAY_PATTERN, COMPLETION_THROW, Constant, FunctionCode, HINT_PATTERN, Insn, OperandKind,
 };
-use crate::object::SiteCache;
+use crate::object::{GetResult, SiteCache};
 use crate::runtime::Runtime;
 use crate::string::PropertyKey;
 use crate::value::Value;
+use crate::vm::property::SetOutcome;
 use crate::vm::{Intrinsic, VmError, VmResult};
 
 impl Runtime {
+    /// The property key of a computed key that is a symbol or a string
+    /// without the form of an array index.
+    #[inline]
+    fn named_key(&mut self, key: Value) -> VmResult<Option<PropertyKey>> {
+        Ok(match key {
+            Value::String(string) => match self.string_key(string)? {
+                PropertyKey::Index(_) => None,
+                key => Some(key),
+            },
+            Value::Symbol(symbol) => Some(PropertyKey::Symbol(symbol)),
+            _ => None,
+        })
+    }
+
     /// Runs one instruction of the top frame, whose pc is saved and whose
     /// registers start at `base`. False if it is none of these
     /// instructions or not one of their cases here; then it has had no
@@ -46,6 +61,17 @@ impl Runtime {
                     None => return Err(VmError::invariant("a register outside the stack")),
                 }
             }};
+        }
+        macro_rules! operand {
+            ($operand:expr) => {
+                match $operand.kind() {
+                    OperandKind::Register(register) => get!(register),
+                    OperandKind::Constant(index) => match code.constants.get(index as usize) {
+                        Some(Constant::Value(value)) => *value,
+                        _ => return Err(VmError::invariant("a constant that is not a value")),
+                    },
+                }
+            };
         }
         match *insn {
             Insn::NewCell { dst, empty } => {
@@ -89,10 +115,12 @@ impl Runtime {
                 let object = self.new_literal_object(shape, count)?;
                 put!(dst, Value::Object(object));
             }
-            Insn::NewArray { dst } => {
+            Insn::NewArray { dst, capacity } => {
                 let realm = self.current_realm();
                 let proto = self.intrinsic(realm, Intrinsic::ArrayPrototype)?;
-                let array = self.heap.new_array(Some(proto), 0)?;
+                let array = self
+                    .heap
+                    .new_literal_array(proto, usize::from(capacity), &self.vm)?;
                 put!(dst, Value::Object(array));
             }
             Insn::Push { array, src } => {
@@ -100,6 +128,9 @@ impl Runtime {
                     return Err(VmError::invariant("an array literal that is not an object"));
                 };
                 let value = get!(src);
+                if self.heap.push_within(object, value).is_some() {
+                    return Ok(true);
+                }
                 // The dense builder appends to an array without holes.
                 if !value.is_internal() && self.heap.push_element(object, value)? {
                     return Ok(true);
@@ -170,6 +201,42 @@ impl Runtime {
                     }
                     _ => {}
                 }
+            }
+            Insn::GetIndex { dst, obj, key } => {
+                let Value::Object(object) = get!(obj) else {
+                    return Ok(false);
+                };
+                let Some(key) = self.named_key(operand!(key))? else {
+                    return Ok(false);
+                };
+                // A getter and a proxy take the general form (which starts
+                // again: nothing has happened yet).
+                let GetResult::Value(value) = self.get_keyed(object, key)? else {
+                    return Ok(false);
+                };
+                put!(dst, value);
+            }
+            Insn::SetIndex { obj, src, key } => {
+                let Value::Object(object) = get!(obj) else {
+                    return Ok(false);
+                };
+                let Some(key) = self.named_key(operand!(key))? else {
+                    return Ok(false);
+                };
+                // (A setter and the general write likewise.)
+                let (Some(SetOutcome::Done), _) = self.set_shared(object, key, get!(src))? else {
+                    return Ok(false);
+                };
+            }
+            Insn::In { dst, key, obj } => {
+                let (key, target) = (get!(key), get!(obj));
+                let result = self.with_scope(|rt| rt.has_property_op(key, target))?;
+                put!(dst, Value::Bool(result));
+            }
+            Insn::InstanceOf { dst, a, b } => {
+                let (value, target) = (get!(a), get!(b));
+                let result = self.with_scope(|rt| rt.instance_of(value, target))?;
+                put!(dst, Value::Bool(result));
             }
             _ => return Ok(false),
         }

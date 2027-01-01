@@ -45,8 +45,7 @@
 //! ([`crate::vm::Runtime::collection_key`]: `-0` is `+0`, strings are
 //! flat). The hash of a number is the keyed hash of the bits of its `f64`
 //! value (the integer and double forms agree), of a string the keyed
-//! `SipHash` of the atom table over its code units, of an object, symbol
-//! or `BigInt` the keyed hash of its handle or limbs. The keys of the
+//! hash of the atom table over its code units, of an object, symbol or `BigInt` the keyed hash of its handle or limbs. The keys of the
 //! hashers are random per process, so content from the network cannot
 //! choose collisions. `WeakMap` and `WeakSet` (M7 feature 9) reuse
 //! [`Heap::key_hash`].

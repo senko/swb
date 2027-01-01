@@ -1427,7 +1427,12 @@ impl FunctionCompiler<'_> {
         let mark = self.mark();
         let array = if self.is_scratch(t) { t } else { self.temp()? };
         let items = self.ast.exprs(elements).to_vec();
-        self.emit(Insn::NewArray { dst: array });
+        // (A spread element needs more room than this.)
+        let capacity = u16::try_from(items.len()).unwrap_or(u16::MAX);
+        self.emit(Insn::NewArray {
+            dst: array,
+            capacity,
+        });
         for item in items {
             self.array_element(array, item, ITER_ARRAY_SPREAD, None)?;
         }

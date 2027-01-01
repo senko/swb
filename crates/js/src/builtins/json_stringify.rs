@@ -422,8 +422,8 @@ fn fast_get(rt: &Runtime, holder: Gc<Object>, key: PropertyKey) -> Option<Value>
             let value = *values.get(index as usize)?;
             (!value.is_internal()).then_some(value)
         }
-        // A lazy value (only a global object has one, and it is not an
-        // ordinary object) takes the general path, which resolves it.
+        // A lazy value (of a global object, or the `prototype` of a
+        // function) takes the general path, which resolves it.
         PropertyKey::String(_) => match rt.heap.get_own_property(holder, key).ok()?? {
             Property::Data { value, .. } => (!value.is_internal()).then_some(value),
             Property::Accessor { .. } => None,

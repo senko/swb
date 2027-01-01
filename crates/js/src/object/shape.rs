@@ -175,7 +175,8 @@ pub(crate) enum ShapeKind {
     Shared(SharedShape),
     /// A shape of one object, for an object with many keys or with
     /// deletions and attribute changes.
-    Dictionary(Dictionary),
+    /// (Boxed: most shapes are shared ones.)
+    Dictionary(Box<Dictionary>),
 }
 
 /// A shape that many objects can share.
@@ -200,7 +201,19 @@ pub(crate) struct Dictionary {
     pub(crate) deleted: u32,
     /// The number of object slots that no entry uses.
     pub(crate) dead_slots: u32,
+    /// The kinds of cache entries that were made for the current handle of
+    /// the shape ([`CACHED_OWN`], [`CACHED_CHAIN`]; `cache.rs`).
+    pub(crate) cached: Cell<u8>,
 }
+
+/// A cache entry says where an own property of the object in dictionary
+/// mode is. It holds until a property goes away, changes its attributes or
+/// gets another slot.
+pub(crate) const CACHED_OWN: u8 = 1;
+
+/// A cache entry says that the object in dictionary mode does not have a
+/// key. It holds until the object gets a property or another prototype.
+pub(crate) const CACHED_CHAIN: u8 = 2;
 
 /// The key of the transition index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -267,7 +280,8 @@ impl Shape {
         match &self.kind {
             ShapeKind::Shared(_) => 0,
             ShapeKind::Dictionary(dictionary) => {
-                dictionary.entries.capacity() * size_of::<ShapeEntry>()
+                size_of::<Dictionary>()
+                    + dictionary.entries.capacity() * size_of::<ShapeEntry>()
                     + dictionary.index.capacity() * HASH_ENTRY_BYTES
             }
         }
@@ -284,6 +298,15 @@ impl SharedShape {
 }
 
 impl Dictionary {
+    /// Notes that a cache entry was made for the current handle of the
+    /// shape: for an own property (`own`) or for a key that the object does
+    /// not have.
+    #[inline]
+    pub(crate) fn note_cached(&self, own: bool) {
+        let kind = if own { CACHED_OWN } else { CACHED_CHAIN };
+        self.cached.set(self.cached.get() | kind);
+    }
+
     /// Whether enough tombstones or dead slots have collected for a
     /// compaction.
     fn needs_compaction(&self, slot_count: usize) -> bool {
@@ -453,12 +476,13 @@ impl Heap {
         }
         let dictionary = Shape {
             proto,
-            kind: ShapeKind::Dictionary(Dictionary {
+            kind: ShapeKind::Dictionary(Box::new(Dictionary {
                 entries,
                 index,
                 deleted: 0,
                 dead_slots: 0,
-            }),
+                cached: Cell::new(0),
+            })),
         };
         self.charge(Arena::<Shape>::slot_size() + dictionary.heap_size());
         let new_shape = self.arenas.shapes.insert(dictionary)?;
@@ -480,6 +504,50 @@ impl Heap {
         }
     }
 
+    /// Makes the cache entries of the kinds `kinds` for an object in
+    /// dictionary mode invalid, before its shape changes in place: if there
+    /// are any, the shape gets a new handle (`cache.rs`, "Validation"). No
+    /// change for an object with a shared shape.
+    pub(crate) fn renew_dictionary(&mut self, object: Gc<Object>, kinds: u8) -> Result<()> {
+        let old = self.object(object)?.shape;
+        let shape = self.arenas.shapes.get_mut(old)?;
+        let ShapeKind::Dictionary(dictionary) = &mut shape.kind else {
+            return Ok(());
+        };
+        if dictionary.cached.get() & kinds == 0 {
+            return Ok(());
+        }
+        dictionary.cached.set(0);
+        let renewed = match self.arenas.shapes.renew(old)? {
+            Some(renewed) => renewed,
+            // The slot has no generation left (after four billion
+            // changes): the dictionary moves to another slot.
+            None => self.move_dictionary(old)?,
+        };
+        self.object_mut(object)?.shape = renewed;
+        Ok(())
+    }
+
+    /// Moves the dictionary of `old` to a new shape and leaves an empty one
+    /// that no object uses.
+    #[cold]
+    #[inline(never)]
+    fn move_dictionary(&mut self, old: Gc<Shape>) -> Result<Gc<Shape>> {
+        let empty = Shape {
+            proto: None,
+            kind: ShapeKind::Dictionary(Box::new(Dictionary {
+                entries: Vec::new(),
+                index: HandleMap::default(),
+                deleted: 0,
+                dead_slots: 0,
+                cached: Cell::new(0),
+            })),
+        };
+        self.charge(Arena::<Shape>::slot_size());
+        let shape = std::mem::replace(self.arenas.shapes.get_mut(old)?, empty);
+        self.arenas.shapes.insert(shape)
+    }
+
     /// Adds an entry to an object in dictionary mode. The caller pushes the
     /// values.
     pub(crate) fn dictionary_insert(
@@ -488,6 +556,7 @@ impl Heap {
         key: PropertyKey,
         flags: Flags,
     ) -> Result<()> {
+        self.renew_dictionary(object, CACHED_CHAIN)?;
         let (dictionary, slots) = self.dictionary_mut(object)?;
         let entry = ShapeEntry {
             key,

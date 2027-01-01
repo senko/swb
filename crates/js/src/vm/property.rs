@@ -126,7 +126,14 @@ impl Runtime {
                 }
             }
         }
-        let found = self.heap.get(object, key, receiver)?;
+        let found = match key {
+            PropertyKey::String(_) | PropertyKey::Symbol(_)
+                if receiver == Value::Object(object) =>
+            {
+                self.get_keyed(object, key)?
+            }
+            _ => self.heap.get(object, key, receiver)?,
+        };
         if found == GetResult::Generic {
             return self.get_generic_scoped(object, key, receiver);
         }
@@ -313,6 +320,24 @@ impl Runtime {
         value: Value,
         strict: bool,
     ) -> VmResult<SetOutcome> {
+        if let (Value::Object(target), PropertyKey::String(_) | PropertyKey::Symbol(_)) =
+            (base, key)
+            && !self.heap.in_dictionary_mode(target)?
+            && let (Some(outcome), _) = self.set_shared(target, key, value)?
+        {
+            return Ok(outcome);
+        }
+        self.put_value_general(base, key, value, strict)
+    }
+
+    /// [`Runtime::put_value`] without the shared cache entries.
+    pub(crate) fn put_value_general(
+        &mut self,
+        base: Value,
+        key: PropertyKey,
+        value: Value,
+        strict: bool,
+    ) -> VmResult<SetOutcome> {
         let value = self.array_length_operand(base, key, value)?;
         let target = match base {
             Value::Object(object) => object,
@@ -485,8 +510,10 @@ impl Runtime {
                 "Cannot use 'in' operator to search for '{key_text}' in {target_text}"
             )));
         };
-        let key = self.to_property_key(key)?;
-        self.has_property(object, key)
+        match self.to_property_key(key)? {
+            key @ PropertyKey::Index(_) => self.has_property(object, key),
+            key => self.has_keyed(object, key),
+        }
     }
 
     /// Appends a hole to an array literal: `length` + 1.

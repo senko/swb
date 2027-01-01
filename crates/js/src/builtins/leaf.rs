@@ -326,12 +326,22 @@ fn writable_array(heap: &Heap, this: Value) -> Option<(Gc<Object>, u32)> {
 /// (When the elements do not fit the heap, `extend_elements` changes
 /// nothing, and the native function makes the error.)
 fn push(heap: &mut Heap, this: Value, args: &[Value]) -> Option<Value> {
+    if let (Value::Object(array), &[value]) = (this, args)
+        && let Some(length) = heap.append_within(array, value)
+    {
+        return Some(Value::number(f64::from(length)));
+    }
     let (array, length) = writable_array(heap, this)?;
     let pushed = heap.extend_elements(array, args).ok()?;
     pushed.then(|| Value::number(f64::from(length) + args.len() as f64))
 }
 
 fn pop(heap: &mut Heap, this: Value, _: &[Value]) -> Option<Value> {
+    if let Value::Object(array) = this
+        && let Some(last) = heap.pop_within(array)
+    {
+        return Some(last);
+    }
     let (array, length) = writable_array(heap, this)?;
     if length == 0 {
         return None;

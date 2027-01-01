@@ -36,12 +36,13 @@
 use std::rc::Rc;
 
 use crate::bytecode::{ARRAY_PATTERN, Constant, FunctionCode, Insn};
-use crate::heap::{Gc, Heap};
-use crate::object::{GetResult, Object, SiteCache};
+use crate::heap::Heap;
+use crate::object::{GetResult, SiteCache};
 use crate::runtime::Runtime;
 use crate::value::Value;
 use crate::vm::call::{CallSite, Step};
 use crate::vm::frames::QuickCall;
+use crate::vm::inline_cache::{method_value, shared_value};
 use crate::vm::{ReturnTo, VmError, VmResult};
 
 /// Where the loop continues after [`Runtime::run_instruction`].
@@ -247,6 +248,23 @@ impl Runtime {
             };
         }
 
+        // An instruction of `run_simple`.
+        macro_rules! simple {
+            ($insn:expr) => {{
+                let pc = pc!() as u32;
+                let Some(frame) = self.vm.frames.last_mut() else {
+                    return Err(VmError::invariant("no frame"));
+                };
+                frame.pc = pc;
+                let base = frame.base as usize;
+                let done = self.run_simple($insn, &code, base)?;
+                refresh!();
+                if done {
+                    continue;
+                }
+            }};
+        }
+
         loop {
             let Some(insn) = rest.next() else {
                 return Err(VmError::invariant("the pc is outside the code"));
@@ -350,6 +368,13 @@ impl Runtime {
                                     }
                                     continue;
                                 }
+                                Ok(None) => {
+                                    if let Some(value) =
+                                        shared_value(&self.heap, &code, site, object)
+                                    {
+                                        set!(dst, value);
+                                    }
+                                }
                                 _ => {}
                             }
                         }
@@ -379,7 +404,7 @@ impl Runtime {
                         // of it.)
                         match self.heap.cached_proto_value(object, code.cache(site)) {
                             Some(value) => Some(value),
-                            None => method_value(&self.heap, object, code.cache(site)),
+                            None => method_value(&self.heap, &code, site, object),
                         }
                     } else {
                         let value = self.cached_primitive_value(target, code.cache(site));
@@ -422,6 +447,15 @@ impl Runtime {
                                 QuickWrite::No => {}
                             }
                         }
+                        let pc = pc!() as u32;
+                        if let Some(frame) = self.vm.frames.last_mut() {
+                            frame.pc = pc;
+                        }
+                        let written = self.shared_write(&code, site, object, value)?;
+                        refresh!();
+                        if written {
+                            continue;
+                        }
                     }
                 }
                 Insn::GetIndex { dst, obj, key } => {
@@ -433,15 +467,20 @@ impl Runtime {
                         } else if let Some(value) = self.heap.typed_index_get_fast(object, index) {
                             set!(dst, value);
                         }
+                    } else if matches!(operand!(key), Some(Value::String(_) | Value::Symbol(_))) {
+                        simple!(insn);
                     }
                 }
                 Insn::SetIndex { obj, src, key } => {
                     if let (Some(&Value::Object(object)), Some(key), Some(&value)) =
                         (reg!(obj), operand!(key), reg!(src))
                         && let Some(index) = element_index(key)
-                        && let Ok(true) = self.heap.index_set_fast(object, index, value)
                     {
-                        continue;
+                        if let Ok(true) = self.heap.index_set_fast(object, index, value) {
+                            continue;
+                        }
+                    } else if matches!(operand!(key), Some(Value::String(_) | Value::Symbol(_))) {
+                        simple!(insn);
                     }
                 }
                 Insn::InitSlot { obj, src, slot } => {
@@ -707,19 +746,9 @@ impl Runtime {
                 | Insn::Push { .. }
                 | Insn::GetIterator { .. }
                 | Insn::IteratorCall { .. }
-                | Insn::IteratorClose { .. } => {
-                    let pc = pc!() as u32;
-                    let Some(frame) = self.vm.frames.last_mut() else {
-                        return Err(VmError::invariant("no frame"));
-                    };
-                    frame.pc = pc;
-                    let base = frame.base as usize;
-                    let done = self.run_simple(insn, &code, base)?;
-                    refresh!();
-                    if done {
-                        continue;
-                    }
-                }
+                | Insn::IteratorClose { .. }
+                | Insn::In { .. }
+                | Insn::InstanceOf { .. } => simple!(insn),
                 Insn::IteratorValue { dst, rec, offset } => {
                     match reg!(rec.saturating_add(2)) {
                         // The built-in step put the value into `dst`.
@@ -782,17 +811,6 @@ impl Runtime {
                 Flow::Done(value) => return Ok(value),
             }
         }
-    }
-}
-
-/// The function that `object.name(...)` calls, through the cache entry of
-/// the site, if no getter gives it.
-#[inline(never)]
-fn method_value(heap: &Heap, object: Gc<Object>, entry: SiteCache) -> Option<Value> {
-    match heap.cached_get(object, entry) {
-        Ok(Some(GetResult::Value(value))) => Some(value),
-        Ok(None) => heap.cached_own_value(object, entry).ok().flatten(),
-        _ => None,
     }
 }
 

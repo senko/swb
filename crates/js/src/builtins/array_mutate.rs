@@ -56,6 +56,9 @@ pub(super) fn push(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn
     for i in 0..count {
         rt.tick()?;
         let value = rt.arg(call, i);
+        if appended && rt.heap.append_within(object, value).is_some() {
+            continue;
+        }
         // `Set` is `CreateDataProperty` when no prototype has elements
         // (no setter on the way): then the dense builder appends.
         if appended

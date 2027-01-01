@@ -269,18 +269,30 @@ pub struct Resume {
     pub(crate) mode: ResumeMode,
 }
 
-/// The shapes of the last ordinary function and of its `prototype` object
-/// that the general definitions made (`length`, `name`, `prototype`; and
-/// `constructor`): a new function with the same prototype gets them
-/// directly ([`crate::heap::Heap::adopt_shape`]), with its values in the
-/// slots. The handles carry generations, so a collected shape never fits.
-#[derive(Clone, Copy, Debug)]
+/// The shapes of the last functions and of the last `prototype` object that
+/// the general definitions made, each with the prototype of its object: a
+/// new object with the same prototype starts in the shape, with its values
+/// in the slots. The handles carry generations, so a collected shape never
+/// fits.
+#[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct ClosureShapes {
-    function_proto: Gc<crate::object::Object>,
-    object_proto: Gc<crate::object::Object>,
-    function_shape: Gc<crate::object::Shape>,
-    prototype_shape: Gc<crate::object::Shape>,
+    /// An ordinary function: `length`, `name`, `prototype`.
+    normal: ShapeMemo,
+    /// Another function: `length`, `name` (a generator function gets its
+    /// `prototype` after them).
+    plain: ShapeMemo,
+    /// The `prototype` object of an ordinary function: `constructor`.
+    prototype: ShapeMemo,
 }
+
+/// A prototype and the last shape of an object with it.
+type ShapeMemo = Option<(Gc<crate::object::Object>, Gc<crate::object::Shape>)>;
+
+/// The number of the lazy value of the `prototype` property of an ordinary
+/// function: most functions are never constructors and nothing reads the
+/// property, so its object is made at the first read
+/// ([`Runtime::resolve_lazy`]).
+pub(crate) const LAZY_PROTOTYPE: u32 = u32::MAX;
 
 impl Runtime {
     /// Creates a closure of `code` with the captured cells: a function
@@ -339,27 +351,67 @@ impl Runtime {
             realm,
             class,
         }));
+        // The values of `length`, `name` and, for an ordinary function,
+        // `prototype`, in the shape that the last function with the same
+        // properties and prototype got.
+        let length = Value::Int(compiled.length as i32);
+        let normal = compiled.kind == CodeKind::Normal;
+        let shapes = &self.vm.closure_shapes;
+        let memo = if normal { shapes.normal } else { shapes.plain };
+        if let Some((cached, shape)) = memo
+            && cached == proto
+            && self.heap.shape_alive(shape)
+        {
+            let mut slots = Vec::with_capacity(if normal { 3 } else { 2 });
+            slots.extend([length, compiled.name.into()]);
+            if normal {
+                slots.push(Value::Lazy(LAZY_PROTOTYPE));
+            }
+            let function = self
+                .heap
+                .new_object_with_shape(shape, slots, Vec::new(), kind)?;
+            self.heap.record(function);
+            return if compiled.kind.is_generator() {
+                self.generator_function_prototype(function, compiled.kind, realm)
+            } else {
+                Ok(function)
+            };
+        }
         let function = self.heap.new_object_with_kind(Some(proto), kind)?;
         self.heap.record(function);
-        let length = Value::Int(compiled.length as i32);
-        if compiled.kind == CodeKind::Normal {
-            return self.normal_function_properties(function, proto, realm, length, compiled.name);
-        }
         self.define_function_properties(function, length, compiled.name.into())?;
-        let generator_proto = match compiled.kind {
-            CodeKind::Generator => Intrinsic::GeneratorPrototype,
-            CodeKind::AsyncGenerator => Intrinsic::AsyncGeneratorPrototype,
-            // `Normal` returned above; the others have no `prototype`.
-            CodeKind::Normal
-            | CodeKind::Script
-            | CodeKind::Eval
-            | CodeKind::Arrow
-            | CodeKind::Method
-            | CodeKind::Async
-            | CodeKind::ClassConstructor
-            | CodeKind::DerivedConstructor
-            | CodeKind::Initializer
-            | CodeKind::Module => return Ok(function),
+        if !normal {
+            self.vm.closure_shapes.plain = Some((proto, self.heap.object(function)?.shape));
+            return if compiled.kind.is_generator() {
+                self.generator_function_prototype(function, compiled.kind, realm)
+            } else {
+                Ok(function)
+            };
+        }
+        let key = PropertyKey::String(self.vm.atoms.prototype);
+        let prototype = PropertyDescriptor::data(Value::Lazy(LAZY_PROTOTYPE), true, false, false);
+        if !self
+            .heap
+            .ordinary_define_own_property(function, key, prototype, &self.vm)?
+        {
+            return Err(VmError::invariant("the engine could not define a property"));
+        }
+        self.vm.closure_shapes.normal = Some((proto, self.heap.object(function)?.shape));
+        Ok(function)
+    }
+
+    /// The `prototype` of a new generator function (§27.3.3, §27.4.3);
+    /// returns the function.
+    fn generator_function_prototype(
+        &mut self,
+        function: Gc<crate::object::Object>,
+        kind: CodeKind,
+        realm: u32,
+    ) -> VmResult<Gc<crate::object::Object>> {
+        let generator_proto = if kind == CodeKind::AsyncGenerator {
+            Intrinsic::AsyncGeneratorPrototype
+        } else {
+            Intrinsic::GeneratorPrototype
         };
         let generator_proto = self.intrinsic(realm, generator_proto)?;
         let prototype = self.heap.new_object(Some(generator_proto))?;
@@ -470,53 +522,31 @@ impl Runtime {
         Ok(function)
     }
 
-    /// `length`, `name` and `prototype` of a new ordinary function (and
-    /// `constructor` of its new `prototype` object) through the shapes
-    /// that the last function with the same prototype got
-    /// ([`ClosureShapes`]); the general definitions when they do not fit,
-    /// which also fill the cache.
-    fn normal_function_properties(
+    /// The `prototype` object of the ordinary function `function` (§10.2.5
+    /// `MakeConstructor`): an object of the function's realm with the
+    /// property `constructor`. Recorded in the current handle scope.
+    pub(crate) fn new_function_prototype(
         &mut self,
         function: Gc<crate::object::Object>,
-        proto: Gc<crate::object::Object>,
-        realm: u32,
-        length: Value,
-        name: Gc<JsString>,
     ) -> VmResult<Gc<crate::object::Object>> {
-        let object_proto = self.intrinsic(realm, Intrinsic::ObjectPrototype)?;
+        let ObjectKind::Function(closure) = &self.heap.object(function)?.kind else {
+            return Err(VmError::invariant("a lazy prototype of another object"));
+        };
+        let object_proto = self.intrinsic(closure.realm, Intrinsic::ObjectPrototype)?;
         let prototype = self.heap.new_object(Some(object_proto))?;
         self.heap.record(prototype);
-        if let Some(cache) = self.vm.closure_shapes
-            && cache.function_proto == proto
-            && cache.object_proto == object_proto
+        if let Some((cached, shape)) = self.vm.closure_shapes.prototype
+            && cached == object_proto
             && self
                 .heap
-                .adopt_shape(prototype, cache.prototype_shape, &[function.into()])?
+                .adopt_shape(prototype, shape, &[function.into()])?
         {
-            let values = [length, name.into(), prototype.into()];
-            if self
-                .heap
-                .adopt_shape(function, cache.function_shape, &values)?
-            {
-                return Ok(function);
-            }
-            self.define_function_properties(function, length, name.into())?;
-            let key = PropertyKey::String(self.vm.atoms.prototype);
-            self.define(function, key, prototype.into(), true, false, false)?;
-            return Ok(function);
+            return Ok(prototype);
         }
-        self.define_function_properties(function, length, name.into())?;
         let constructor = PropertyKey::String(self.vm.atoms.constructor);
         self.define(prototype, constructor, function.into(), true, false, true)?;
-        let key = PropertyKey::String(self.vm.atoms.prototype);
-        self.define(function, key, prototype.into(), true, false, false)?;
-        self.vm.closure_shapes = Some(ClosureShapes {
-            function_proto: proto,
-            object_proto,
-            function_shape: self.heap.object(function)?.shape,
-            prototype_shape: self.heap.object(prototype)?.shape,
-        });
-        Ok(function)
+        self.vm.closure_shapes.prototype = Some((object_proto, self.heap.object(prototype)?.shape));
+        Ok(prototype)
     }
 
     /// Defines `length` and `name` (non-writable, non-enumerable,

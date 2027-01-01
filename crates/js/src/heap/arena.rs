@@ -15,7 +15,9 @@
 //! the slot vectors, free slots included, not only the live slots. After a
 //! sweep, [`Arena::sweep`] truncates the trailing free slots and shrinks
 //! the vector when more than half of its capacity is unused. Free slots
-//! inside the vector stay (they are reused). A truncated slot leaves its
+//! inside the vector stay (they are reused, the lowest index first). One bit
+//! per slot says whether it is in use, so a collection passes 64 free slots
+//! with one test. A truncated slot leaves its
 //! generation behind in `floor`, so a new slot at the same index never
 //! accepts an old handle.
 
@@ -97,7 +99,7 @@ impl<T> fmt::Debug for Gc<T> {
     }
 }
 
-/// The end marker of the free list.
+/// The index that no slot has, so that the number of slots fits in `u32`.
 const NO_SLOT: u32 = u32::MAX;
 
 struct Slot<T> {
@@ -107,8 +109,7 @@ struct Slot<T> {
 
 enum State<T> {
     Live(T),
-    /// A free slot; the index of the next free slot or [`NO_SLOT`].
-    Free(u32),
+    Free,
     /// The generation is exhausted; the slot is never used again.
     Retired,
 }
@@ -118,7 +119,15 @@ pub(crate) struct Arena<T> {
     /// The kind name, for error messages.
     name: &'static str,
     slots: Vec<Slot<T>>,
-    free_head: u32,
+    /// One bit per slot: set when the slot is not free (live or retired)
+    /// or in `free_bits`. The bits above the number of slots are clear.
+    used: Vec<u64>,
+    /// The free slots of the word of `used` before `next_word`, to be
+    /// given out.
+    free_bits: u64,
+    /// The first word of `used` whose free slots were not given out since
+    /// the last sweep.
+    next_word: usize,
     live: usize,
     /// The generation of slots created by growing the vector: at least
     /// the generation of every slot that a sweep truncated.
@@ -131,7 +140,9 @@ impl<T> Arena<T> {
         Arena {
             name,
             slots: Vec::new(),
-            free_head: NO_SLOT,
+            used: Vec::new(),
+            free_bits: 0,
+            next_word: 0,
             live: 0,
             floor: 1,
         }
@@ -162,31 +173,71 @@ impl<T> Arena<T> {
         self.slots.len() * Self::slot_size()
     }
 
+    /// The part of [`Arena::slot_bytes`] that holds no live thing.
+    pub(crate) fn free_bytes(&self) -> usize {
+        self.slots.len().saturating_sub(self.live) * Self::slot_size()
+    }
+
     fn stale(&self) -> Error {
         Error::Internal(InternalError::StaleHandle(self.name))
     }
 
     /// Stores `value` in a free slot and returns its handle.
     pub(crate) fn insert(&mut self, value: T) -> Result<Gc<T>> {
-        if self.free_head != NO_SLOT {
-            let index = self.free_head;
-            let slot = self
-                .slots
-                .get_mut(index as usize)
-                .ok_or(Error::invariant("free list points outside the arena"))?;
-            let State::Free(next) = slot.state else {
-                return Err(Error::invariant("free list points to a used slot"));
-            };
-            self.free_head = next;
-            slot.state = State::Live(value);
-            self.live += 1;
-            return Ok(Gc::new(index, slot.generation));
+        if self.free_bits == 0 && !self.take_free_word() {
+            return self.grow(value);
         }
+        let index = (self.next_word * 64 - 64) as u32 + self.free_bits.trailing_zeros();
+        let slot = self
+            .slots
+            .get_mut(index as usize)
+            .ok_or(Error::invariant("a free bit outside the arena"))?;
+        let State::Free = slot.state else {
+            return Err(Error::invariant("a free bit of a used slot"));
+        };
+        self.free_bits &= self.free_bits - 1;
+        slot.state = State::Live(value);
+        self.live += 1;
+        Ok(Gc::new(index, slot.generation))
+    }
+
+    /// Takes the free slots of the next word that has some into
+    /// `free_bits`; `false` when there is no free slot.
+    #[inline(never)]
+    fn take_free_word(&mut self) -> bool {
+        while let Some(word) = self.used.get_mut(self.next_word) {
+            let slots = self.slots.len() - self.next_word * 64;
+            self.next_word += 1;
+            let valid = if slots < 64 {
+                (1 << slots) - 1
+            } else {
+                u64::MAX
+            };
+            self.free_bits = !*word & valid;
+            if self.free_bits != 0 {
+                *word |= valid;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Stores `value` in a new slot at the end.
+    #[inline(never)]
+    fn grow(&mut self, value: T) -> Result<Gc<T>> {
         let index = u32::try_from(self.slots.len())
             .ok()
             .filter(|&index| index != NO_SLOT)
             .ok_or(Termination::OutOfMemory)?;
         self.slots.try_reserve(1)?;
+        let (word, bit) = (self.slots.len() / 64, self.slots.len() % 64);
+        if word == self.used.len() {
+            self.used.try_reserve(1)?;
+            self.used.push(0);
+        }
+        if let Some(word) = self.used.get_mut(word) {
+            *word |= 1 << bit;
+        }
         let generation = self.floor;
         self.slots.push(Slot {
             generation,
@@ -219,6 +270,21 @@ impl<T> Arena<T> {
             }) if *generation == handle.generation() => Ok(value),
             _ => Err(Error::Internal(InternalError::StaleHandle(name))),
         }
+    }
+
+    /// Gives the live slot of `handle` its next generation: every handle to
+    /// it is stale from now on, except the one that this returns. `None`,
+    /// with nothing changed, when the slot has no generation left.
+    pub(crate) fn renew(&mut self, handle: Gc<T>) -> Result<Option<Gc<T>>> {
+        self.get(handle)?;
+        let Some(slot) = self.slots.get_mut(handle.index() as usize) else {
+            return Err(Error::Internal(InternalError::StaleHandle(self.name)));
+        };
+        if slot.generation >= u32::MAX - 1 {
+            return Ok(None);
+        }
+        slot.generation += 1;
+        Ok(Some(Gc::new(handle.index(), slot.generation)))
     }
 
     /// Whether the handle refers to a live slot.
@@ -275,49 +341,65 @@ impl<T> Arena<T> {
             })
     }
 
-    /// Frees every live slot whose mark bit is clear: drops its data,
-    /// increments its generation and puts it on the free list. Returns the
-    /// number of freed slots and the bytes of the data that surviving
-    /// slots own (`size` of the data; the slots themselves are counted by
-    /// [`Arena::slot_bytes`]). Then gives back the trailing free slots.
+    /// Frees every live slot whose mark bit is clear: drops its data and
+    /// increments its generation. Returns the number of freed slots and the
+    /// bytes of the data that surviving slots own (`size` of the data; the
+    /// slots themselves are counted by [`Arena::slot_bytes`]). Then gives
+    /// back the trailing free slots.
+    ///
+    /// The walk is over the words of `used`, so 64 slots that are free cost
+    /// one test: a burst of garbage that left a large arena does not make the
+    /// later sweeps slow.
     pub(crate) fn sweep(&mut self, marks: &MarkBits, size: impl Fn(&T) -> usize) -> (usize, usize) {
         let mut freed = 0;
         let mut live_bytes = 0;
-        // Walk from the end, so that the free list hands out low indices
-        // first.
-        for index in (0..self.slots.len()).rev() {
-            let Some(slot) = self.slots.get_mut(index) else {
-                continue;
-            };
-            let State::Live(value) = &slot.state else {
-                continue;
-            };
-            if marks.get(index) {
-                live_bytes += size(value);
-                continue;
+        // The slots that were not given out are free.
+        if self.free_bits != 0
+            && let Some(word) = self.used.get_mut(self.next_word - 1)
+        {
+            *word &= !self.free_bits;
+        }
+        self.free_bits = 0;
+        self.next_word = 0;
+        for (at, word) in self.used.iter_mut().enumerate() {
+            let marked = marks.words.get(at).copied().unwrap_or(0);
+            let mut left = *word;
+            while left != 0 {
+                let bit = left.trailing_zeros();
+                left &= left - 1;
+                let Some(slot) = self.slots.get_mut(at * 64 + bit as usize) else {
+                    break;
+                };
+                let State::Live(value) = &slot.state else {
+                    continue;
+                };
+                if marked & (1 << bit) != 0 {
+                    live_bytes += size(value);
+                    continue;
+                }
+                slot.generation = slot.generation.wrapping_add(1);
+                if slot.generation == u32::MAX {
+                    slot.state = State::Retired;
+                } else {
+                    slot.state = State::Free;
+                    *word &= !(1 << bit);
+                }
+                freed += 1;
             }
-            slot.generation = slot.generation.wrapping_add(1);
-            if slot.generation == u32::MAX {
-                slot.state = State::Retired;
-            } else {
-                slot.state = State::Free(self.free_head);
-                self.free_head = index as u32;
-            }
-            freed += 1;
         }
         self.live -= freed;
         self.trim_tail();
         (freed, live_bytes)
     }
 
-    /// Truncates the trailing free slots and shrinks the vector when more
-    /// than half of the capacity is unused. Rebuilds the free list.
+    /// Truncates the trailing free slots and shrinks the vectors when more
+    /// than half of the capacity is unused.
     fn trim_tail(&mut self) {
         let mut len = self.slots.len();
         let mut floor = self.floor;
         while let Some(Slot {
             generation,
-            state: State::Free(_),
+            state: State::Free,
         }) = len.checked_sub(1).and_then(|last| self.slots.get(last))
             && *generation < u32::MAX - 1
         {
@@ -326,25 +408,14 @@ impl<T> Arena<T> {
         }
         if len < self.slots.len() {
             self.slots.truncate(len);
+            self.used.truncate(len.div_ceil(64));
             self.floor = floor;
-            self.rebuild_free_list();
         }
         if self.slots.capacity() > 64 && self.slots.capacity() / 2 > self.slots.len() {
             self.slots
                 .shrink_to(self.slots.len() + self.slots.len() / 4);
+            self.used.shrink_to(self.used.len() + self.used.len() / 4);
         }
-    }
-
-    /// Links the free slots again, lowest index first.
-    fn rebuild_free_list(&mut self) {
-        let mut head = NO_SLOT;
-        for (index, slot) in self.slots.iter_mut().enumerate().rev() {
-            if let State::Free(next) = &mut slot.state {
-                *next = head;
-                head = index as u32;
-            }
-        }
-        self.free_head = head;
     }
 }
 
@@ -413,6 +484,49 @@ mod tests {
         assert_eq!(arena.len(), 2);
     }
 
+    /// Free slots across the words of the bits: the sweep frees the right
+    /// ones, they are used again from the lowest index on, and the free
+    /// ones at the end are given back.
+    #[test]
+    fn free_slots_are_reused_from_the_lowest_index() {
+        let mut arena = Arena::new("test");
+        let handles: Vec<_> = (0..200u32).map(|n| arena.insert(n).unwrap()).collect();
+        let kept = [3, 63, 64, 130];
+        let mut marks = MarkBits::default();
+        marks.reset(arena.capacity());
+        for index in kept {
+            marks.set(index);
+        }
+        assert_eq!(arena.sweep(&marks, |_| 1), (196, 4));
+        assert_eq!((arena.len(), arena.capacity()), (4, 131));
+        for (index, handle) in handles.iter().enumerate() {
+            assert_eq!(arena.contains(*handle), kept.contains(&index), "{index}");
+        }
+        // The same again: the walk passes the free slots.
+        assert_eq!(arena.sweep(&marks, |_| 1), (0, 4));
+        let mut expected = (0..200).filter(|index| !kept.contains(index));
+        for n in 0..150 {
+            let handle = arena.insert(n).unwrap();
+            assert_eq!(Some(handle.index() as usize), expected.next());
+            assert_eq!(arena.get(handle), Ok(&n));
+            let old = handles[handle.index() as usize];
+            assert!(arena.get(old).is_err());
+        }
+        assert_eq!((arena.len(), arena.capacity()), (154, 154));
+        // A sweep after only some of the free slots of a word were used.
+        let mut marks = MarkBits::default();
+        marks.reset(arena.capacity());
+        marks.set(100);
+        assert_eq!(arena.sweep(&marks, |_| 1), (153, 1));
+        arena.insert(7).unwrap();
+        arena.insert(8).unwrap();
+        assert_eq!(arena.sweep(&marks, |_| 1), (2, 1));
+        assert_eq!(arena.insert(9).unwrap().index(), 0);
+        let marks = MarkBits::default();
+        assert_eq!(arena.sweep(&marks, |_| 1), (2, 0));
+        assert_eq!((arena.len(), arena.capacity()), (0, 0));
+    }
+
     #[test]
     fn exhausted_generations_retire_the_slot() {
         let mut arena = Arena::new("test");
@@ -426,6 +540,20 @@ mod tests {
         assert_ne!(b.index(), a.index());
         assert!(arena.get(a).is_err());
         assert!(arena.at(0).is_none());
+    }
+
+    #[test]
+    fn a_renewed_slot_has_one_valid_handle() {
+        let mut arena = Arena::new("test");
+        let a = arena.insert(1u8).unwrap();
+        let b = arena.renew(a).unwrap().unwrap();
+        assert!(arena.get(a).is_err());
+        assert_eq!(arena.get(b), Ok(&1));
+        assert!(arena.renew(a).is_err());
+        arena.slots[0].generation = u32::MAX - 1;
+        let last = Gc::new(0, u32::MAX - 1);
+        assert_eq!(arena.renew(last), Ok(None));
+        assert_eq!(arena.get(last), Ok(&1));
     }
 
     #[test]

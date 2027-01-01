@@ -11,9 +11,11 @@
 //! buffers it owns, approximately). `allocated` counts the bytes charged
 //! since the last collection; a collection measures the live bytes
 //! exactly. A collection is due when `allocated` passes the threshold
-//! (live bytes times the growth factor, at least the minimum), or when the
-//! heap size passes the limit. If the heap stays above the limit after a
-//! collection, the script ends ([`Termination::HeapLimit`]).
+//! (the live bytes without the free slots, times the growth factor; at least
+//! the minimum, and at least the bytes of the free slots, which the new
+//! things fill first), or when the heap size passes the limit. If the heap
+//! stays above the limit after a collection, the script ends
+//! ([`Termination::HeapLimit`]).
 //!
 //! What the heap size counts: the capacity of every slot vector, free
 //! slots included, plus the capacity of the buffers that live things own
@@ -21,10 +23,10 @@
 //! roots. After a sweep an arena gives back its trailing free slots, so the
 //! heap size follows the memory that the process holds, within the slack of
 //! free slots in the middle of a vector and of buffers grown since the last
-//! collection. Not counted (transient or outside the heap): the mark bits
-//! and the work list of a collection, and Rust vectors that the caller owns
-//! (for example the result of `own_property_keys`; reserve their size
-//! first).
+//! collection. Not counted (small, transient or outside the heap): the bits
+//! of the used and of the marked slots, the work list of a collection, and
+//! Rust vectors that the caller owns (for example the result of
+//! `own_property_keys`; reserve their size first).
 //!
 //! Near the limit: if a collection leaves the live size above 90 % of the
 //! limit, [`Heap::safepoint`] ends the script with
@@ -49,7 +51,7 @@ pub(crate) type HandleMap<K, V> = swb_js_text::hash::KeyedMap<K, V>;
 pub use roots::{HandleScope, NoRoots, Persistent, Root, RootSource};
 
 use crate::error::{Error, Result, Termination};
-use crate::object::{KeyList, Object, Shape, Transition};
+use crate::object::{KeyList, Object, Shape, SharedCache, Transition};
 use crate::string::{AtomTable, JsString, PropertyKey, array_index, decimal};
 use crate::value::{BigInt, Symbol, Value, ValueCell};
 
@@ -168,13 +170,19 @@ pub struct Heap {
     /// a watched object (the validation of the inline caches,
     /// `object/cache.rs`).
     pub(crate) watch_epoch: u32,
+    /// The cache entries that the property sites share
+    /// (`object/shared_cache.rs`).
+    pub(crate) shared_cache: SharedCache,
     /// Whether the heap has made an object with `[[IsHTMLDDA]]` (it stays
     /// set): until then, the interpreter's `ToBoolean`, `typeof` and `==`
     /// need no look at an object's kind.
     pub(crate) html_dda: bool,
     config: HeapConfig,
-    /// Live bytes measured by the last collection.
+    /// Live bytes measured by the last collection, with the free slots.
     live_bytes: usize,
+    /// The bytes of the free slots in `live_bytes` (they do not raise the
+    /// threshold).
+    free_bytes: usize,
     /// Bytes charged since the last collection.
     allocated: usize,
     /// [`Heap::gc_due`] holds when `allocated` is above this bound, or
@@ -240,9 +248,11 @@ impl Heap {
                 units: Box::new([None; 256]),
             },
             watch_epoch: 0,
+            shared_cache: SharedCache::default(),
             html_dda: false,
             config,
             live_bytes: 0,
+            free_bytes: 0,
             allocated: 0,
             gc_after: 0,
             gc_always: false,
@@ -286,12 +296,19 @@ impl Heap {
         self.allocated
     }
 
-    /// The collection threshold for [`Heap::allocated_since_gc`].
+    /// The collection threshold for [`Heap::allocated_since_gc`]: the bytes
+    /// of the live things, without the free slots of the arenas, times the
+    /// growth factor. Times the growth factor the free slots would keep an
+    /// arena large for ever; but at least their own bytes can be allocated
+    /// before a collection, which gives them a use first, and bounds the
+    /// work of a collection for each allocated byte.
     #[inline]
     pub fn threshold(&self) -> usize {
         self.live_bytes
+            .saturating_sub(self.free_bytes)
             .saturating_mul(self.config.growth_factor)
             .max(self.config.min_threshold)
+            .max(self.free_bytes)
     }
 
     /// Adds `bytes` to the accounting. Never collects, never fails.
@@ -603,6 +620,7 @@ impl Heap {
         }
         let mut string = JsString::new(text.to_string16());
         string.set_atom();
+        string.remember_key_hash(hash);
         self.charge(Arena::<JsString>::slot_size() + string.heap_size() + 16);
         let atom = self.arenas.strings.insert(string)?;
         self.atoms.insert(hash, atom);
@@ -622,8 +640,11 @@ impl Heap {
             return Ok(string);
         }
         self.flatten(string)?;
+        let hash = self
+            .atoms
+            .hash_of(self.string(string)?)
+            .ok_or(Error::invariant("a rope after its flatten"))?;
         let text = self.text(string)?;
-        let hash = self.atoms.hash(text);
         if let Some(atom) = self.atoms.find(hash, text, &self.arenas.strings) {
             return Ok(atom);
         }
@@ -678,6 +699,9 @@ impl Heap {
     /// The property key of a string value. A rope is flattened first
     /// ([`Heap::flatten`]: no collection).
     pub fn key_from_string(&mut self, string: Gc<JsString>) -> Result<PropertyKey> {
+        if self.string(string)?.is_key() {
+            return Ok(PropertyKey::String(string));
+        }
         self.flatten(string)?;
         if let Some(index) = array_index(self.text(string)?) {
             return Ok(PropertyKey::Index(index));
@@ -756,6 +780,41 @@ mod tests {
             return Ok(PropertyKey::Index(value));
         }
         Ok(PropertyKey::String(heap.intern(decimal(value).as_str16())?))
+    }
+
+    /// A burst of garbage whose last object survives leaves free slots
+    /// before that object. They count for the heap size. The next
+    /// collections come after the bytes of the free slots, not after the
+    /// bytes times the growth factor (the arena would stay full of garbage)
+    /// and not after the minimum (each collection would visit a large heap
+    /// for few allocated bytes).
+    #[test]
+    fn free_slots_bound_the_collections_after_a_burst() {
+        const BURST: usize = 50_000;
+        let mut heap = Heap::new(HeapConfig {
+            min_threshold: 1 << 10,
+            ..HeapConfig::default()
+        });
+        for _ in 0..BURST {
+            heap.new_object(None).unwrap();
+        }
+        let last = heap.new_object(None).unwrap();
+        let _keep = heap.persist(last.into());
+        heap.collect(&NoRoots);
+        let slots = BURST * Arena::<Object>::slot_size();
+        let size = heap.heap_size();
+        assert!(size > slots);
+
+        let before = heap.stats().collections;
+        for _ in 0..BURST * 10 {
+            heap.new_object(None).unwrap();
+            heap.safepoint(&NoRoots).unwrap();
+        }
+        let collections = heap.stats().collections - before;
+        assert!((8..=11).contains(&collections), "{collections}");
+        // The new objects took the free slots.
+        heap.collect(&NoRoots);
+        assert!(heap.heap_size() <= size, "{} > {size}", heap.heap_size());
     }
 
     /// The folded bound of `gc_due` gives the answer of the three rules

@@ -18,6 +18,67 @@ use crate::object::{Object, SiteCache};
 use crate::string::{JsString, PropertyKey};
 use crate::value::Value;
 
+/// The number of named slots that a constructor gives its objects, learned
+/// at the end of its calls.
+///
+/// It rises at once to the size of a larger object, and falls when
+/// [`InstanceSize::SMALLER`] objects in a row stay smaller. So the objects of
+/// a constructor that fills only its first ones do not keep room that they
+/// never use, and of a mix of sizes at least one object in each such run
+/// uses the room.
+#[derive(Debug, Default)]
+pub(crate) struct InstanceSize {
+    /// The room of the next object, at most [`InstanceSize::MAX`].
+    slots: Cell<u8>,
+    /// The objects in a row that stayed smaller.
+    smaller: Cell<u8>,
+    /// The largest of these objects.
+    largest: Cell<u8>,
+}
+
+impl InstanceSize {
+    /// The objects in a row after which the number falls.
+    const SMALLER: u8 = 4;
+    /// The most slots that an object starts with room for.
+    const MAX: usize = 32;
+
+    /// Room for the slots of a new object.
+    #[inline]
+    pub(crate) fn slots(&self) -> usize {
+        usize::from(self.slots.get())
+    }
+
+    /// Notes an object with `slots` slots at the end of a call.
+    #[inline]
+    pub(crate) fn note(&self, slots: usize) {
+        let slots = slots.min(Self::MAX) as u8;
+        if slots == self.slots.get() && self.smaller.get() == 0 {
+            return;
+        }
+        self.change(slots);
+    }
+
+    /// [`InstanceSize::note`] for an object of another size, or after one.
+    fn change(&self, slots: u8) {
+        if slots >= self.slots.get() {
+            self.slots.set(slots);
+            self.smaller.set(0);
+            self.largest.set(0);
+            return;
+        }
+        let smaller = self.smaller.get() + 1;
+        let largest = self.largest.get().max(slots);
+        if smaller < Self::SMALLER {
+            self.smaller.set(smaller);
+            self.largest.set(largest);
+        } else {
+            self.slots.set(largest);
+            self.smaller.set(0);
+            self.largest.set(0);
+        }
+    }
+}
+
 /// The compiled code of one function (or of a script), shared by all its
 /// closures and by all realms of a runtime. Immutable after the compile.
 #[derive(Debug)]
@@ -30,6 +91,9 @@ pub(crate) struct FunctionCode {
     /// The inline cache entries of the sites, one per site; allocated at
     /// the first fill (most functions of a page never run).
     pub(crate) caches: OnceCell<Box<[Cell<SiteCache>]>>,
+    /// How many named slots the objects of this constructor have at its
+    /// end, from its last calls: a new object starts with that room.
+    pub(crate) instances: InstanceSize,
     /// Where a closure of this code gets each captured cell.
     pub(crate) captures: Box<[CaptureSource]>,
     /// The global declarations (scripts only).
@@ -334,6 +398,18 @@ impl FunctionCode {
         allocated
     }
 
+    /// Stores the cache entry of a site, if the table exists.
+    #[inline]
+    pub(crate) fn replace_cache(&self, site: u32, entry: SiteCache) {
+        if let Some(cell) = self
+            .caches
+            .get()
+            .and_then(|caches| caches.get(site as usize))
+        {
+            cell.set(entry);
+        }
+    }
+
     /// The string constant at `index`.
     pub(crate) fn string(&self, index: u32) -> Option<Gc<JsString>> {
         match self.constants.get(index as usize)? {
@@ -447,3 +523,29 @@ impl GenericData for CodeObject {
 /// The bytes of one entry of [`CodeObject::templates`] (key, value and
 /// the hash table's control byte, rounded up).
 pub(crate) const TEMPLATE_ENTRY_BYTES: usize = 24;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The room that the next object gets after objects of these sizes.
+    fn room_after(sizes: &[usize]) -> usize {
+        let size = InstanceSize::default();
+        for &slots in sizes {
+            size.note(slots);
+        }
+        size.slots()
+    }
+
+    #[test]
+    fn instance_sizes_rise_at_once_and_fall_after_a_run() {
+        assert_eq!(room_after(&[]), 0);
+        assert_eq!(room_after(&[3]), 3);
+        assert_eq!(room_after(&[3, 9, 3, 3, 3]), 9);
+        assert_eq!(room_after(&[3, 9, 3, 2, 1, 1]), 3);
+        // The run starts again at an object that needs the room.
+        assert_eq!(room_after(&[9, 3, 3, 3, 9, 3, 3, 3]), 9);
+        assert_eq!(room_after(&[1000]), InstanceSize::MAX);
+        assert_eq!(room_after(&[32, 32, 32, 32, 0, 0, 0, 0]), 0);
+    }
+}

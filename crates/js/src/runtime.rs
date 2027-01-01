@@ -302,7 +302,7 @@ impl Runtime {
             regexp_matcher: None,
             array_pattern: None,
             plain_array: None,
-            closure_shapes: None,
+            closure_shapes: crate::vm::ClosureShapes::default(),
             jobs: crate::vm::jobs::JobQueue::default(),
             modules: Box::default(),
             host: crate::host::Host::default(),
@@ -1291,6 +1291,11 @@ fn make_atoms(heap: &mut Heap) -> Result<Atoms, Error> {
         flags: atom("flags")?,
         source: atom("source")?,
         exec: atom("exec")?,
+        enumerable: atom("enumerable")?,
+        configurable: atom("configurable")?,
+        writable: atom("writable")?,
+        get: atom("get")?,
+        set: atom("set")?,
         traps: {
             let mut traps = Vec::with_capacity(crate::vm::proxy::TRAP_COUNT);
             for trap in crate::vm::proxy::Trap::ALL {

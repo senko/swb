@@ -211,7 +211,10 @@ impl FunctionCompiler<'_> {
         let excluded = match rest {
             Some(_) => {
                 let t = self.temp()?;
-                self.emit(Insn::NewArray { dst: t });
+                self.emit(Insn::NewArray {
+                    dst: t,
+                    capacity: 0,
+                });
                 Some(t)
             }
             None => None,
@@ -375,7 +378,10 @@ impl FunctionCompiler<'_> {
     /// An array rest element: the rest of the iterator in a new array.
     fn rest_element(&mut self, target: PatternId, rec: Reg, mode: BindMode) -> CResult<()> {
         self.bind_element(target, mode, |c, array| {
-            c.emit(Insn::NewArray { dst: array });
+            c.emit(Insn::NewArray {
+                dst: array,
+                capacity: 0,
+            });
             c.emit(Insn::SpreadArray { array, rec });
             let mark = c.mark();
             let v = c.temp()?;

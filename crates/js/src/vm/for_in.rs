@@ -83,10 +83,17 @@ impl Runtime {
             .saturating_add(counts.hiding.saturating_mul(HIDDEN_ENTRY_BYTES));
         self.heap.reserve(bytes, &self.vm)?;
         let keys = self.collect_chain_keys(object, &counts)?;
+        let own =
+            counts.last == 0 && matches!(self.heap.object(object)?.kind, ObjectKind::Ordinary);
         let state = ForInIterator {
             object,
             keys: keys.into_boxed_slice(),
             next: 0,
+            shape: if own {
+                self.heap.shared_shape(object)?
+            } else {
+                None
+            },
         };
         let iterator = self
             .heap
@@ -110,7 +117,13 @@ impl Runtime {
                 return Ok(None);
             };
             state.next += 1;
-            let object = state.object;
+            let (object, shape) = (state.object, state.shape);
+            if shape.is_some()
+                && let PropertyKey::String(name) = key
+                && shape == Some(self.heap.object(object)?.shape)
+            {
+                return Ok(Some(Value::String(name)));
+            }
             if self.still_has(object, key)? {
                 return Ok(Some(self.heap.key_to_value(key)?));
             }
@@ -225,6 +238,7 @@ impl Runtime {
             object,
             keys: keys.into_boxed_slice(),
             next: 0,
+            shape: None,
         };
         let iterator = self
             .heap

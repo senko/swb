@@ -8,12 +8,12 @@
 //! re-entry) record their intermediate results in the current handle
 //! scope, which the caller opened.
 
-use swb_js_text::Str16;
+use swb_js_text::{Str16, String16};
 
 use crate::heap::Gc;
-use crate::object::{INVALID_ARRAY_LENGTH, Object, ObjectKind};
+use crate::object::{GetResult, INVALID_ARRAY_LENGTH, Object, ObjectKind};
 use crate::runtime::Runtime;
-use crate::string::rope::MAX_DEPTH;
+use crate::string::rope::{FLAT_LIMIT, MAX_DEPTH};
 use crate::string::{JsString, PropertyKey};
 use crate::value::{Equality, Value};
 use crate::vm::bigint::{MIXED_TYPES, NOT_A_NUMBER, Numeric};
@@ -310,7 +310,8 @@ impl Runtime {
             Value::Null => atoms.null,
             Value::Bool(true) => atoms.true_,
             Value::Bool(false) => atoms.false_,
-            Value::Int(i) => self.heap.alloc_str(&i.to_string())?,
+            Value::Int(i @ 0..=9) => self.heap.unit_string(u16::from(b'0') + i as u16)?,
+            Value::Int(i) => self.heap.alloc_string(String16::from_int(i))?,
             Value::Double(d) => self.heap.alloc_str(&number_to_string(d))?,
             Value::Symbol(_) => {
                 return Err(VmError::type_error(
@@ -640,6 +641,24 @@ impl Runtime {
     /// Never collects: every allocation is a node, a short leaf or a chunk
     /// of a rebalance, which checks the heap limit.
     pub(crate) fn concat(&mut self, a: Gc<JsString>, b: Gc<JsString>) -> VmResult<Gc<JsString>> {
+        // Two flat parts with a short result: the copy at once.
+        if let (Some(x), Some(y)) = (
+            self.heap.string(a)?.as_flat(),
+            self.heap.string(b)?.as_flat(),
+        ) && x.len() + y.len() <= FLAT_LIMIT
+        {
+            if x.is_empty() {
+                return Ok(b);
+            }
+            if y.is_empty() {
+                return Ok(a);
+            }
+            let units = x.len() + y.len();
+            let text = String16::concat(x, y);
+            let string = self.heap.alloc_string(text)?;
+            self.charge_units(units)?;
+            return Ok(string);
+        }
         let (len_a, depth_a) = self.len_and_depth(a)?;
         let (len_b, depth_b) = self.len_and_depth(b)?;
         if len_a == 0 {
@@ -752,14 +771,27 @@ impl Runtime {
                     ));
                 }
                 let key = self.symbol_key(WellKnown::HasInstance);
-                match self.get_method(target, key)? {
+                // The usual case first: the inherited default.
+                let inherited = match target {
+                    Value::Object(object) => match self.get_keyed(object, key)? {
+                        GetResult::Value(handler) => self.is_default_has_instance(handler),
+                        _ => false,
+                    },
+                    _ => false,
+                };
+                let handler = if inherited {
+                    None
+                } else {
+                    self.get_method(target, key)?
+                };
+                match handler {
                     // Function.prototype[@@hasInstance] is
                     // OrdinaryHasInstance: no call needed.
                     Some(handler) if !self.is_default_has_instance(handler) => {
                         let result = self.call(handler, target, &[value])?;
                         return self.to_boolean(result);
                     }
-                    None if !self.is_callable(target)? => {
+                    None if !inherited && !self.is_callable(target)? => {
                         return Err(VmError::type_error(
                             "Right-hand side of 'instanceof' is not callable",
                         ));
@@ -794,7 +826,10 @@ impl Runtime {
             return Ok(false);
         };
         let key = PropertyKey::String(self.vm.atoms.prototype);
-        let proto = self.get_value(constructor.into(), key)?;
+        let proto = match self.get_keyed(constructor, key)? {
+            GetResult::Value(proto) => proto,
+            _ => self.get_value(constructor.into(), key)?,
+        };
         let Value::Object(proto) = proto else {
             return Err(VmError::type_error(format!(
                 "Function has non-object prototype '{}' in instanceof check",

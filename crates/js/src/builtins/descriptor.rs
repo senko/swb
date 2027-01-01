@@ -6,6 +6,7 @@
 use crate::heap::Gc;
 use crate::object::{Object, Property, PropertyDescriptor};
 use crate::runtime::Runtime;
+use crate::string::{JsString, PropertyKey};
 use crate::value::Value;
 use crate::vm::{Intrinsic, NativeCall, NativeReturn, VmError, VmResult};
 
@@ -13,10 +14,13 @@ impl Runtime {
     /// Reads the field `name` of a descriptor object: `None` if the object
     /// does not have it (`HasProperty`, then `Get`). The value is recorded
     /// in the current handle scope.
-    fn descriptor_field(&mut self, object: Gc<Object>, name: &str) -> VmResult<Option<Value>> {
-        let key = self.heap.key_from_str(name)?;
-        self.heap.record(key);
-        if !self.has_property(object, key)? {
+    fn descriptor_field(
+        &mut self,
+        object: Gc<Object>,
+        name: Gc<JsString>,
+    ) -> VmResult<Option<Value>> {
+        let key = PropertyKey::String(name);
+        if !self.has_keyed(object, key)? {
             return Ok(None);
         }
         Ok(Some(self.get_value(object.into(), key)?))
@@ -36,23 +40,21 @@ impl Runtime {
             )));
         };
         let mut desc = PropertyDescriptor::default();
-        for name in ["enumerable", "configurable"] {
-            let flag = match self.descriptor_field(object, name)? {
-                Some(v) => Some(self.to_boolean(v)?),
-                None => None,
-            };
-            if name == "enumerable" {
-                desc.enumerable = flag;
-            } else {
-                desc.configurable = flag;
-            }
-        }
-        desc.value = self.descriptor_field(object, "value")?;
-        desc.writable = match self.descriptor_field(object, "writable")? {
-            Some(v) => Some(self.to_boolean(v)?),
+        let atoms = &self.vm.atoms;
+        let (enumerable, configurable) = (atoms.enumerable, atoms.configurable);
+        let (writable, get, set) = (atoms.writable, atoms.get, atoms.set);
+        let mut flag = |name| match self.descriptor_field(object, name)? {
+            Some(value) => self.to_boolean(value).map(Some),
+            None => Ok(None),
+        };
+        desc.enumerable = flag(enumerable)?;
+        desc.configurable = flag(configurable)?;
+        desc.value = self.descriptor_field(object, self.vm.atoms.value)?;
+        desc.writable = match self.descriptor_field(object, writable)? {
+            Some(value) => Some(self.to_boolean(value)?),
             None => None,
         };
-        for (name, what) in [("get", "Getter"), ("set", "Setter")] {
+        for (name, what) in [(get, "Getter"), (set, "Setter")] {
             let Some(function) = self.descriptor_field(object, name)? else {
                 continue;
             };
@@ -62,7 +64,7 @@ impl Runtime {
                     self.value_text(function)
                 )));
             }
-            if name == "get" {
+            if name == get {
                 desc.get = Some(function);
             } else {
                 desc.set = Some(function);
@@ -87,36 +89,35 @@ impl Runtime {
         let proto = self.intrinsic(self.current_realm(), Intrinsic::ObjectPrototype)?;
         let object = self.heap.new_object(Some(proto))?;
         self.heap.record(object);
-        let mut fields: Vec<(&str, Value)> = Vec::with_capacity(6);
-        match property {
+        let atoms = &self.vm.atoms;
+        let (fields, enumerable, configurable) = match property {
             Property::Data {
                 value,
                 writable,
                 enumerable,
                 configurable,
-            } => fields.extend([
-                ("value", value),
-                ("writable", Value::Bool(writable)),
-                ("enumerable", Value::Bool(enumerable)),
-                ("configurable", Value::Bool(configurable)),
-            ]),
+            } => (
+                [(atoms.value, value), (atoms.writable, writable.into())],
+                enumerable,
+                configurable,
+            ),
             Property::Accessor {
                 get,
                 set,
                 enumerable,
                 configurable,
-            } => fields.extend([
-                ("get", get),
-                ("set", set),
-                ("enumerable", Value::Bool(enumerable)),
-                ("configurable", Value::Bool(configurable)),
-            ]),
-        }
-        for (name, value) in fields {
-            let key = self.heap.key_from_str(name)?;
-            self.heap.record(key);
-            self.heap
-                .create_data_property(object, key, value, &self.vm)?;
+            } => (
+                [(atoms.get, get), (atoms.set, set)],
+                enumerable,
+                configurable,
+            ),
+        };
+        let flags = [
+            (atoms.enumerable, enumerable.into()),
+            (atoms.configurable, configurable.into()),
+        ];
+        for (name, value) in fields.into_iter().chain(flags) {
+            self.create_keyed(object, PropertyKey::String(name), value)?;
         }
         Ok(object.into())
     }

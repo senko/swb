@@ -812,6 +812,7 @@ fn finish_code(
         constants: constants.into(),
         sites,
         caches: std::cell::OnceCell::new(),
+        instances: crate::bytecode::InstanceSize::default(),
         captures: builder.captures.into(),
         globals: builder.globals.into(),
         register_count: builder.register_count,

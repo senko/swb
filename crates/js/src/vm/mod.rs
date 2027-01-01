@@ -89,7 +89,10 @@ pub(crate) use create_function::DynamicKind;
 pub(crate) use env::EnvRecord;
 pub(crate) use eval::{PARSE_BYTES_PER_UNIT, eval_function};
 pub(crate) use frames::FrameStack;
-pub(crate) use function::{BoundFunction, Closure, LoopState, NativeFunction, ResumeMode};
+pub(crate) use function::LAZY_PROTOTYPE;
+pub(crate) use function::{
+    BoundFunction, Closure, ClosureShapes, LoopState, NativeFunction, ResumeMode,
+};
 pub use function::{NativeCall, NativeFn, NativeReturn, Resume};
 pub(crate) use generator::GeneratorState;
 pub(crate) use generator::{
@@ -325,6 +328,11 @@ pub(crate) struct Atoms {
     pub(crate) flags: Gc<JsString>,
     pub(crate) source: Gc<JsString>,
     pub(crate) exec: Gc<JsString>,
+    pub(crate) enumerable: Gc<JsString>,
+    pub(crate) configurable: Gc<JsString>,
+    pub(crate) writable: Gc<JsString>,
+    pub(crate) get: Gc<JsString>,
+    pub(crate) set: Gc<JsString>,
     /// The names of the traps of a proxy handler, by [`proxy::Trap`].
     pub(crate) traps: [Gc<JsString>; proxy::TRAP_COUNT],
 }
@@ -368,6 +376,11 @@ impl Atoms {
             self.flags,
             self.source,
             self.exec,
+            self.enumerable,
+            self.configurable,
+            self.writable,
+            self.get,
+            self.set,
         ] {
             tracer.string(atom);
         }
@@ -456,7 +469,7 @@ pub(crate) struct Vm {
     /// `ArraySpeciesCreate` and `concat` (`plain_array.rs`).
     pub(crate) plain_array: Option<plain_array::PlainArrayCache>,
     /// The shapes of the last ordinary function (`function.rs`).
-    pub(crate) closure_shapes: Option<function::ClosureShapes>,
+    pub(crate) closure_shapes: ClosureShapes,
     /// The host classes and the host state (`host/mod.rs`); the host
     /// state is a root.
     pub(crate) host: crate::host::Host,
@@ -567,7 +580,7 @@ mod tests {
     #[test]
     fn record_sizes() {
         assert_eq!(size_of::<Frame>(), 120);
-        assert_eq!(size_of::<FunctionCode>(), 224);
+        assert_eq!(size_of::<FunctionCode>(), 232);
         assert_eq!(size_of::<crate::bytecode::Constant>(), 24);
         assert_eq!(size_of::<GeneratorState>(), 168);
         assert_eq!(size_of::<Closure>(), 48);

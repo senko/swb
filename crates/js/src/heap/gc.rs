@@ -41,7 +41,7 @@ use std::time::Instant;
 
 use std::collections::VecDeque;
 
-use crate::heap::arena::MarkBits;
+use crate::heap::arena::{Arena, MarkBits};
 use crate::heap::{Arenas, Gc, GcStats, Generic, GenericData, HandleMap, Heap, RootSource};
 use crate::object::{
     Elements, KeyList, Object, ObjectKind, Property, Registry, Shape, ShapeKind, WeakKey,
@@ -79,6 +79,27 @@ impl Marks {
         self.shapes.reset(arenas.shapes.capacity());
         self.key_lists.reset(arenas.key_lists.capacity());
         self.generic.reset(arenas.generic.capacity());
+    }
+}
+
+impl Arenas {
+    /// The bytes of all slots, and of the free ones among them.
+    fn slot_bytes(&self) -> (usize, usize) {
+        fn bytes<T>(arena: &Arena<T>) -> (usize, usize) {
+            (arena.slot_bytes(), arena.free_bytes())
+        }
+        [
+            bytes(&self.objects),
+            bytes(&self.strings),
+            bytes(&self.symbols),
+            bytes(&self.bigints),
+            bytes(&self.cells),
+            bytes(&self.shapes),
+            bytes(&self.key_lists),
+            bytes(&self.generic),
+        ]
+        .into_iter()
+        .fold((0, 0), |sum, arena| (sum.0 + arena.0, sum.1 + arena.1))
     }
 }
 
@@ -747,15 +768,10 @@ impl Heap {
             .sweep(&marks.generic, |g| size_of_val(&*g.0) + g.0.heap_size()));
         // The slot vectors count with their whole capacity, free slots
         // included (the sweep gave back the trailing free slots).
-        live += arenas.objects.slot_bytes()
-            + arenas.strings.slot_bytes()
-            + arenas.symbols.slot_bytes()
-            + arenas.bigints.slot_bytes()
-            + arenas.cells.slot_bytes()
-            + arenas.shapes.slot_bytes()
-            + arenas.key_lists.slot_bytes()
-            + arenas.generic.slot_bytes();
+        let (slots, free) = arenas.slot_bytes();
+        live += slots;
         live += self.atoms.bytes()
+            + self.shared_cache.bytes()
             + self.transitions.capacity() * size_of::<(crate::object::Transition, Gc<Shape>)>()
             + self.root_shapes.capacity() * size_of::<(Option<Gc<Object>>, Gc<Shape>)>()
             + self.roots.bytes()
@@ -763,6 +779,7 @@ impl Heap {
             + roots.extra_bytes();
 
         self.live_bytes = live;
+        self.free_bytes = free;
         self.allocated = 0;
         self.update_trigger();
         let pause = start.elapsed();

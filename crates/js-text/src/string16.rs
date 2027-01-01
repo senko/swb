@@ -338,6 +338,41 @@ impl String16 {
         String16(Repr::Latin1(bytes))
     }
 
+    /// The text of `a` and then `b`, in one allocation of its size. A part
+    /// of the wide width must have a unit of 256 or above.
+    pub fn concat(a: Str16<'_>, b: Str16<'_>) -> Self {
+        if let (Str16::Latin1(a), Str16::Latin1(b)) = (a, b) {
+            let mut units = Vec::with_capacity(a.len() + b.len());
+            units.extend_from_slice(a);
+            units.extend_from_slice(b);
+            return String16(Repr::Latin1(units));
+        }
+        let mut text = String16(Repr::Wide(Vec::with_capacity(a.len() + b.len())));
+        text.push_str16(a);
+        text.push_str16(b);
+        text
+    }
+
+    /// The decimal digits of an integer.
+    pub fn from_int(value: i32) -> Self {
+        let mut buffer = [0u8; 11];
+        let mut start = buffer.len();
+        let mut rest = value.unsigned_abs();
+        loop {
+            start -= 1;
+            buffer[start] = b'0' + (rest % 10) as u8;
+            rest /= 10;
+            if rest == 0 {
+                break;
+            }
+        }
+        if value < 0 {
+            start -= 1;
+            buffer[start] = b'-';
+        }
+        String16(Repr::Latin1(buffer[start..].to_vec()))
+    }
+
     /// A copy of the code units, in the narrow width if possible.
     pub fn from_units(units: &[u16]) -> Self {
         Str16::Wide(units).to_string16()
@@ -473,6 +508,24 @@ impl fmt::Display for String16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concat_and_from_int_give_the_plain_text() {
+        let parts = ["", "ab", "caf\u{e9}", "\u{100}x", "\u{1F600}"].map(String16::from);
+        for a in &parts {
+            for b in &parts {
+                let joined = String16::concat(a.as_str16(), b.as_str16());
+                let text = a.to_string_lossy() + &b.to_string_lossy();
+                assert_eq!(joined, String16::from(text.as_str()));
+            }
+        }
+        for value in [0, 7, -1, 10, -4096, i32::MAX, i32::MIN] {
+            assert_eq!(
+                String16::from_int(value),
+                String16::from(value.to_string().as_str())
+            );
+        }
+    }
 
     #[test]
     fn from_str_picks_the_width() {

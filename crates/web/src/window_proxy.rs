@@ -691,9 +691,14 @@ mod tests {
         runtime.rt.define_property(global, key, desc).unwrap();
         // A first evaluation compiles the functions of the runtime's own
         // scripts that an evaluation calls (they compile at their first
-        // call, ADR 0054), so that only the table counts below.
+        // call, ADR 0054), and its read and its write allocate the caches
+        // that all property sites share (ADR 0026 section 20), so that only
+        // the table counts below.
         assert_eq!(
-            runtime.evaluate("[1].map(x => x)[0]", JsonForm::Probe),
+            runtime.evaluate(
+                "const o = {}; o.a = 1; [o.a].map(x => x)[0]",
+                JsonForm::Probe
+            ),
             Evaluation::Value("1".to_owned())
         );
         let before = runtime.heap_size();

@@ -59,7 +59,8 @@ impl FunctionCompiler<'_> {
             next += 1;
         }
         if spread {
-            self.emit(Insn::NewArray { dst: next });
+            let (dst, capacity) = (next, 0);
+            self.emit(Insn::NewArray { dst, capacity });
             for &argument in &exprs {
                 self.array_element(next, argument, ITER_SPREAD, Some(call_position))?;
             }
@@ -69,10 +70,9 @@ impl FunctionCompiler<'_> {
                 next += 1;
             }
         }
-        let text = self
-            .render(callee, RENDER_DEPTH)
-            .unwrap_or_else(|| "(intermediate value)".to_owned());
-        let text = self.string_const(String16::from(text.as_str()));
+        let text = self.render(callee, RENDER_DEPTH);
+        let text = text.as_deref().unwrap_or("(intermediate value)");
+        let text = self.string_const(String16::from(text));
         self.position = call_position;
         // `eval(...)` (also `(eval)(...)`) is a direct eval if the callee is
         // `%eval%` at run time (§13.3.6.1; the parser counted it too).

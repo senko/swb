@@ -711,8 +711,18 @@ impl Runtime {
     /// have a getter; it runs through re-entry.
     fn construct_this(&mut self, new_target: Gc<Object>, realm: u32) -> VmResult<Gc<Object>> {
         let key = PropertyKey::String(self.vm.atoms.prototype);
-        if let Some(Value::Object(proto)) = self.heap.function_prototype(new_target, key)? {
-            return Ok(self.heap.new_object(Some(proto))?);
+        let proto = match self.heap.function_prototype(new_target, key)? {
+            Some(Value::Lazy(id)) => {
+                Some(self.with_scope(|rt| rt.resolve_lazy(new_target, key, id))?)
+            }
+            proto => proto,
+        };
+        if let Some(Value::Object(proto)) = proto {
+            let slots = match &self.heap.object(new_target)?.kind {
+                ObjectKind::Function(closure) => closure.compiled.instances.slots(),
+                _ => 0,
+            };
+            return Ok(self.heap.new_object_with_room(proto, slots)?);
         }
         let proto = match self.heap.get(new_target, key, new_target.into())? {
             GetResult::Value(Value::Object(proto)) => Some(proto),
@@ -975,6 +985,12 @@ impl Runtime {
             .last()
             .ok_or(VmError::invariant("return without a frame"))?;
         let mut value = value;
+        if frame.construct
+            && let Value::Object(this) = frame.this
+        {
+            let slots = self.heap.object(this)?.slots.len();
+            frame.compiled.instances.note(slots);
+        }
         if frame.construct && !matches!(value, Value::Object(_)) {
             // A derived constructor's code checks its result itself
             // (`DerivedReturn`), so its uninitialized `this` never gets here.

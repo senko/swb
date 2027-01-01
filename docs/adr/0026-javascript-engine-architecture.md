@@ -456,8 +456,8 @@ shape handle; shape handles carry the generation (section 8), so a
 reused shape slot cannot match an old entry (memo 3.3). An entry that
 depends on the prototype chain also checks the heap's watch epoch,
 which every change of the keys, attributes or prototype of a prototype
-or a global object increments. Dictionary shapes are never stored in an
-entry; proxies and host objects of classes with hooks never match
+or a global object increments. Dictionary shapes are in no entry (until
+M30 step 4, section 20); proxies and host objects of classes with hooks never match
 (host objects of classes without hooks are ordinary objects with a
 class, M8 feature 4a). A miss runs the direct
 lookup in the shape's key list and along the prototype chain, which
@@ -583,7 +583,8 @@ generational, not incremental.
 - Marking uses an explicit work list, never recursion. Large arrays are
   marked in parts.
 - The sweep drops the data of unmarked slots (Rust `Drop`), increments
-  their generations and puts them on the free list.
+  their generations and frees them (a free list until M30 step 4, then
+  one bit per slot, section 20).
 - Weak tables (atoms, shape transitions, host wrapper maps, caches) drop
   unmarked entries after marking.
 - `WeakMap` and `WeakSet` are ephemerons: a value is marked only when its
@@ -1628,8 +1629,8 @@ where the first plan did not work:
   `BigInt`s by handle (objects do not move) or limbs. The hash of a
   number is the keyed hash of the bits of its `f64` value, of a symbol or
   object the keyed hash of its handle (`swb_js_text::hash`, a key per
-  process), of a string the keyed `SipHash` of its code units
-  (`AtomTable::hash`, a key per heap; both widths agree), so content from
+  process), of a string the keyed hash of its code units (`SipHash`
+  until M30 step 4, section 20; `AtomTable::hash`, a key per heap; both widths agree), so content from
   the network cannot choose collisions. `Heap::key_hash` is the function
   that `WeakMap` and `WeakSet` (feature 9) reuse. Measured, a lookup costs
   about 30 ns for an integer key and about 100 ns for a string key. Since
@@ -2993,7 +2994,8 @@ where the first plan did not work:
     property of the global object or of its chain (realm, number of
     lexical bindings, holder, slot, epoch); the final shape of an object
     literal (prototype, shape).
-  - Receivers: an entry stores only shared shapes. A shape handle carries
+  - Receivers: an entry stores only shared shapes (until M30 step 4,
+    section 20). A shape handle carries
     the generation of its slot, so a shape in a reused slot never matches;
     the new shape of an add entry and the shape of a literal are checked
     alive before use. Values are read from the slots at each hit, so a
@@ -3318,7 +3320,7 @@ where the first plan did not work:
     the padding of the record (`size_of::<JsString>()` stays 40, the slot
     48; a test checks it), set at the first `Heap::key_hash` of the
     string. It is a 32-bit part of the keyed hash of `AtomTable::hash`
-    (the per-process key and the SipHash stay, so a page cannot choose
+    (the per-process key and the SipHash stay (until section 20), so a page cannot choose
     collisions); the table needs only the low bits and compares the key
     after the hash. A flatten keeps the content, so the hash stays valid.
     Alternative measured on paper and not built: a side table keyed by
@@ -3812,6 +3814,113 @@ Not taken:
   1,450 instructions of a step of `for`-`of` over a generator).
 - Leaves that create strings or objects (`slice`, `Object.keys`): their cost is
   the creation, which is the subject of step 4.
+
+### 20. Objects, arrays, closures and strings (M30 step 4, amendment, 2027-01-01)
+
+The numbers are in docs/performance.md, "Cheaper objects (M30 step 4)".
+
+**Property caches.**
+
+- **Shared entries** (`object/shared_cache.rs`) are a second level behind
+  the one entry of each site. The walk of a miss depends on the shape of
+  the receiver and on the key, not on the site, so its entry serves every
+  site. Two tables of 1,024 places (reads, writes; direct mapped by shape
+  and key) hold the entries of the last walks. A miss of a site looks there
+  before it walks. So a site that sees many shapes needs no list of its own,
+  its memory stays at one entry, and the first run of a site finds the work
+  of other sites. An entry has the same checks as in a site, and the key is
+  compared by its handle with the generation. Tables of 4,096 places gave no
+  faster page.
+- **Computed keys, `in`, `instanceof`** and the reads and writes of built-in
+  functions have no site. They use the shared entries directly. An atom
+  knows that it is not an array index, so a string that is a key already
+  needs no conversion.
+- **Objects in dictionary mode** are cached too. Their shape changes in place,
+  so its handle proved nothing before. Now a change that can make an entry
+  wrong gives the slot of the shape a new generation
+  (`Heap::renew_dictionary`): the removal of a property, other attributes,
+  and, when an entry said that the object does not have a key, a new
+  property or another prototype. The shape notes which of the two kinds of
+  entries exist, so that an object that no site reads pays one test. If
+  the generations of a slot are used up, the shape moves to a new slot.
+
+**New objects.**
+
+- **Functions** start in the final shape of their kind with all values in
+  one allocation. The `prototype` object of an ordinary function is made at
+  its first use: the slot holds the internal value `Lazy`, as the lazy
+  properties of the global object do (`host/lazy.rs`), and every path that
+  reads a value of a property (the caches, descriptors, `new`, `freeze`) makes the
+  object then. The descriptor is the one of a present object: a script sees
+  no difference. Most functions of a page are never constructors.
+- **Instances.** A function code learns from the constructor calls that
+  return how many properties an instance has (at most 32), and the next
+  instance gets its slots in one allocation. The number rises at once to a
+  larger instance and falls after four smaller instances in a row. So room
+  that no instance uses does not stay: a constructor that fills only its
+  first objects took 512 bytes too much for each later one while the number
+  came from the first calls alone.
+- **Array literals** get room for their items at once.
+- **Copies** (`object/copy.rs`). Spread, rest and `Object.assign` from a
+  *plain source* (an ordinary object with a shared shape, data properties with
+  string keys and no elements) need no list of keys and no lookups. The
+  first spread into an empty literal takes the shape and a copy of the slots.
+  `Object.assign` takes the short way up to the first property that a setter
+  takes; then the general steps do the rest, because the setter can change
+  the source.
+- `concat` makes its result in one step also when items are not arrays, if
+  no item has `@@isConcatSpreadable`.
+- A `for`-`in` loop over an object that keeps its shape does not look each
+  key up again.
+
+**Arrays.** `push`, the items of a literal and `a[a.length] = v` append within
+the capacity of the vector without a reservation (`Heap::push_within`), and `pop`
+has the same short form. The conditions are those of the specification's
+steps that could have an effect: an extensible array, a writable `length`,
+no holes, and for the assignment no element on a prototype.
+
+**Strings.**
+
+- The hash of the atom table and of the string keys of `Map` and `Set` is a
+  folded multiplication by a secret factor, eight bytes at a time
+  (`TextHash` in `swb_js_text::hash`), in place of `SipHash`. The key is random
+  per heap. The result is never visible to a script, and a page does not know
+  the factor, so it cannot compute strings that collide. This hash has no
+  proof like that of `SipHash`; the tables compare the content after the hash, so
+  a collision costs time only, and the time limit of a script bounds it. A
+  string keeps its hash: it becomes a key without a second computation.
+- A concatenation of two short flat strings copies both at once. The text
+  of a small integer is made without the general number formatter.
+
+**The collector.** Free slots count for the heap limit, as before. Before, they
+also counted for the threshold of the next collection, times the growth factor of 2: a
+burst of garbage made the arenas large, the free slots raised the threshold,
+and the larger threshold kept the arenas large. The Craigslist page had about
+10,000 live objects in 0.6 to 1.8 million slots; now it has 0.24 million slots.
+Two rules keep the larger number of collections cheap:
+
+- The threshold is the live bytes times the growth factor, or the minimum (16 MiB), or
+  the bytes of the free slots, whichever is largest. With the last part a
+  collection comes after the free slots had a use, so an arena with many of them
+  (a burst whose last object survives) is not visited for each 16 MiB. With
+  a factor up to 1 before the free bytes, an arena does not grow, because new things take the
+  free slots first. With a factor of 2 the Craigslist page takes the memory of
+  before (330 MB in place of 128 MB).
+- An arena has one bit per slot that says whether it is in use, in place of
+  the free list. The sweep passes 64 free slots with one test and no read of the
+  slots. An allocation takes the free slot with the lowest index, so things
+  stay together and the end of an arena becomes free more often.
+
+Unchanged: the order of properties, all results, errors and messages, the heap
+limit, the steps of the countdown, finalization.
+
+Not taken:
+
+- Two to four entries for each site. The shared entries have most of the
+  effect (a read at a site with five shapes takes 0.6 of the time before), and
+  the lists would make each code object larger.
+- A smaller object record. It has 88 bytes, and its parts are in use.
+- An incremental or generational collector (out of the scope of M30).
 
 ## Consequences
 

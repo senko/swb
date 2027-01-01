@@ -31,7 +31,13 @@
 //!   as an internal error;
 //! - the caches never make an entry for a slot that holds the marker, and
 //!   no slot gets it back after its first value (only the host defines
-//!   markers, before any script runs).
+//!   markers, before any script runs, and the engine, in new functions).
+//!   An entry that objects share by their shape can meet the marker in
+//!   another function: a read checks the value (`object/cache.rs`).
+//!
+//! The engine uses the same marker, with a number of its own, for the
+//! `prototype` of an ordinary function ([`LAZY_PROTOTYPE`]): the object is
+//! made at the first read, without a hook.
 //!
 //! A creation allocates many objects in the middle of an engine operation
 //! (a property read, a wrapper). It runs in a no-GC region, so nothing that
@@ -48,6 +54,7 @@ use crate::object::{Object, Property, PropertyDescriptor};
 use crate::runtime::Runtime;
 use crate::string::PropertyKey;
 use crate::value::Value;
+use crate::vm::LAZY_PROTOTYPE;
 use crate::vm::{VmError, VmResult};
 
 /// Creates the interface of a class in a realm, with the interfaces of its
@@ -117,10 +124,10 @@ impl Runtime {
         self.interface(realm, class).ok_or(missing)
     }
 
-    /// The value of the lazy property `key` of the global object `holder`
-    /// that holds the marker `id`: the global hook's value, stored in the
-    /// property. Recorded in the current handle scope.
-    #[cold]
+    /// The value of the lazy property `key` of `holder` that holds the marker
+    /// `id`, stored in the property: for a global object the global hook's
+    /// value, for an ordinary function its new `prototype` object
+    /// ([`LAZY_PROTOTYPE`]). Recorded in the current handle scope.
     #[inline(never)]
     pub(crate) fn resolve_lazy(
         &mut self,
@@ -128,6 +135,32 @@ impl Runtime {
         key: PropertyKey,
         id: u32,
     ) -> VmResult<Value> {
+        let value = if id == LAZY_PROTOTYPE {
+            self.new_function_prototype(holder)?.into()
+        } else {
+            self.lazy_global(holder, id)?
+        };
+        let slot = self
+            .heap
+            .own_data_slot(holder, key)?
+            .ok_or(VmError::invariant("a lazy property disappeared"))?;
+        // The creation runs no script code, so the property still holds the
+        // marker.
+        match self.heap.object_mut(holder)?.slots.get_mut(slot as usize) {
+            Some(stored) if *stored == Value::Lazy(id) => *stored = value,
+            _ => {
+                return Err(VmError::invariant(
+                    "a lazy property changed during its creation",
+                ));
+            }
+        }
+        Ok(self.keep(value))
+    }
+
+    /// The global hook's value of the lazy property with the number `id` of
+    /// the global object `holder`.
+    #[cold]
+    fn lazy_global(&mut self, holder: Gc<Object>, id: u32) -> VmResult<Value> {
         let realm = self
             .vm
             .realms
@@ -146,21 +179,7 @@ impl Runtime {
         if value.is_internal() {
             return Err(VmError::invariant("a lazy property got an internal value"));
         }
-        let slot = self
-            .heap
-            .own_data_slot(holder, key)?
-            .ok_or(VmError::invariant("a lazy property disappeared"))?;
-        // The hook runs no script code, so the property still holds the
-        // marker.
-        match self.heap.object_mut(holder)?.slots.get_mut(slot as usize) {
-            Some(stored) if *stored == Value::Lazy(id) => *stored = value,
-            _ => {
-                return Err(VmError::invariant(
-                    "a lazy property changed during its creation",
-                ));
-            }
-        }
-        Ok(self.keep(value))
+        Ok(value)
     }
 
     /// The own property `key` of `object` from the heap, with a lazy value

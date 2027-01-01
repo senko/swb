@@ -290,7 +290,8 @@ impl Runtime {
             }
             Ok(Some(SetPlan::Add)) => match entry {
                 SiteCache::Add { to, .. } => {
-                    self.heap.add_by_transition(object, to, value, &self.vm)?
+                    self.heap
+                        .add_by_transition(object, to, value, Value::Undefined, &self.vm)?
                 }
                 _ => false,
             },
@@ -829,7 +830,13 @@ impl Runtime {
                             save!();
                             let added = match entry {
                                 SiteCache::Add { to, .. } => {
-                                    tri!(self.heap.add_by_transition(object, to, value, &self.vm))
+                                    tri!(self.heap.add_by_transition(
+                                        object,
+                                        to,
+                                        value,
+                                        Value::Undefined,
+                                        &self.vm
+                                    ))
                                 }
                                 _ => false,
                             };
@@ -2130,23 +2137,25 @@ impl Runtime {
         base: usize,
         code: &FunctionCode,
     ) -> VmResult<Box<[Gc<crate::value::ValueCell>]>> {
-        code.captures
-            .iter()
-            .map(|source| match *source {
+        // One allocation of the exact size.
+        let mut cells = Vec::with_capacity(code.captures.len());
+        for source in &code.captures {
+            cells.push(match *source {
                 swb_js_syntax::CaptureSource::ParentRegister(register) => {
                     match self.vm.stack.get(base + usize::from(register)) {
-                        Some(Value::Cell(cell)) => Ok(*cell),
-                        _ => Err(VmError::invariant("a captured register without a cell")),
+                        Some(Value::Cell(cell)) => *cell,
+                        _ => return Err(VmError::invariant("a captured register without a cell")),
                     }
                 }
-                swb_js_syntax::CaptureSource::ParentCapture(index) => self.capture(index),
+                swb_js_syntax::CaptureSource::ParentCapture(index) => self.capture(index)?,
                 // Only the linker makes the closure of a module function, with
                 // the cells of its imports (`module/link.rs`).
                 swb_js_syntax::CaptureSource::Import(_) => {
-                    Err(VmError::invariant("an import capture outside a module"))
+                    return Err(VmError::invariant("an import capture outside a module"));
                 }
-            })
-            .collect()
+            });
+        }
+        Ok(cells.into_boxed_slice())
     }
 
     /// The text of the callee of the call at `pc` for an error message.

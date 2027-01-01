@@ -12,8 +12,13 @@
 //!
 //! - The receiver: its shape handle. Handles carry the generation of
 //!   their slot, so a shape that the collector freed (and whose slot holds
-//!   another shape now) never matches. Only shared shapes are stored: a
-//!   dictionary changes in place, its handle proves nothing.
+//!   another shape now) never matches. An object in dictionary mode has a
+//!   shape of its own, whose slot gets a new generation when the object
+//!   loses or redefines a property that an entry can name, or gets a
+//!   property or a prototype after an entry said that it does not have a
+//!   key ([`Heap::renew_dictionary`]; the shape notes which kinds of
+//!   entries exist, so most changes cost only a test). So its handle
+//!   proves the same as that of a shared shape.
 //! - The prototype chain: a counter, the watch epoch of the heap. Every
 //!   object that is or was the prototype of a shape is *watched* (the
 //!   flag is set when its root shape is made, and when
@@ -46,8 +51,9 @@
 //! typed array with a numeric key, an array's `length`) give no entry; the
 //! access then takes the general path as before.
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::heap::{Gc, Heap, PROTOTYPE_MEMO_SIZE, RootSource};
+use crate::object::shape::ShapeEntry;
 use crate::object::{GetResult, Object, ObjectKind, Property, Shape, ShapeKind, WindowProxySlot};
 use crate::string::PropertyKey;
 use crate::value::Value;
@@ -297,7 +303,12 @@ impl Heap {
         if record.shape != shape || !own_cacheable(&record.kind) {
             return Ok(None);
         }
-        Ok(record.slots.get(slot as usize).copied())
+        // (The `prototype` of a function that nothing read yet is a miss.)
+        Ok(record
+            .slots
+            .get(slot as usize)
+            .copied()
+            .filter(|value| !value.is_lazy()))
     }
 
     /// The value of a data property of a prototype through a `Proto` entry
@@ -358,7 +369,8 @@ impl Heap {
     /// The value of the own data property `key`, which is always
     /// `prototype`, of the function `function` with a shared shape. A memo
     /// keeps the slot for the last shapes: a shared shape never changes,
-    /// and its handle is never used again. `None` for other objects.
+    /// and its handle is never used again. `None` for other objects. The
+    /// value can be lazy (the caller creates it).
     pub(crate) fn function_prototype(
         &mut self,
         function: Gc<Object>,
@@ -500,6 +512,43 @@ impl Heap {
         })
     }
 
+    /// `HasProperty` of `object` through an entry of a read: `None` on a
+    /// miss.
+    pub(crate) fn cached_has(&self, object: Gc<Object>, entry: SiteCache) -> Result<Option<bool>> {
+        let record = self.object(object)?;
+        Ok(match entry {
+            SiteCache::Own { shape, .. } | SiteCache::OwnAccessor { shape, .. }
+                if record.shape == shape && own_cacheable(&record.kind) =>
+            {
+                Some(true)
+            }
+            SiteCache::Proto {
+                shape,
+                typed,
+                epoch,
+                ..
+            }
+            | SiteCache::Absent {
+                shape,
+                typed,
+                epoch,
+            } if record.shape == shape
+                && epoch == self.watch_epoch
+                && chain_cacheable(&record.kind, typed) =>
+            {
+                Some(matches!(entry, SiteCache::Proto { .. }))
+            }
+            _ => None,
+        })
+    }
+
+    /// Whether `object` is in dictionary mode.
+    #[inline]
+    pub(crate) fn in_dictionary_mode(&self, object: Gc<Object>) -> Result<bool> {
+        let record = self.object(object)?;
+        Ok(self.arenas.shapes.get(record.shape)?.is_dictionary())
+    }
+
     /// The cache entry for the property `key` of the target of a `WindowProxy`
     /// receiver, for a read or a write: a walk of the target's chain as far
     /// as the caches can follow it. `Empty` without a target, without a
@@ -564,6 +613,7 @@ impl Heap {
         let is_length = key == PropertyKey::String(self.names.length);
         let mut receiver_shape = None;
         let mut receiver_typed = false;
+        let mut receiver_dictionary = None;
         let mut cacheable = true;
         let mut typed = false;
         let mut current = object;
@@ -601,16 +651,16 @@ impl Heap {
             if depth == 0 {
                 receiver_typed = matches!(record.kind, ObjectKind::TypedArray(_));
                 receiver_shape = Some(record.shape);
-                cacheable &= !shape.is_dictionary();
+                receiver_dictionary = match &shape.kind {
+                    ShapeKind::Dictionary(dictionary) if cacheable => Some(dictionary),
+                    _ => None,
+                };
             }
-            let Some(receiver_shape) = receiver_shape else {
-                return Err(crate::error::Error::invariant("a walk without a receiver"));
-            };
+            let receiver_shape =
+                receiver_shape.ok_or(Error::invariant("a walk without a receiver"))?;
             if let Some(found) = shape.find(key, &self.arenas.key_lists)? {
                 let slot = found.slot;
-                let first = record.slots.get(slot as usize).copied().ok_or(
-                    crate::error::Error::invariant("a shape entry outside the slots"),
-                )?;
+                let first = slot_value(record, slot)?;
                 let accessor = found.flags.accessor();
                 // A lazy value of a global object: no entry, and the
                 // runtime creates the value on its generic path
@@ -623,19 +673,14 @@ impl Heap {
                 } else {
                     GetResult::Value(first)
                 };
+                let shape = receiver_shape;
                 let entry = match (cacheable, depth, accessor) {
                     (false, ..) => SiteCache::Empty,
-                    (true, 0, false) => SiteCache::Own {
-                        shape: receiver_shape,
-                        slot,
-                    },
-                    (true, 0, true) => SiteCache::OwnAccessor {
-                        shape: receiver_shape,
-                        slot,
-                    },
+                    (true, 0, false) => SiteCache::Own { shape, slot },
+                    (true, 0, true) => SiteCache::OwnAccessor { shape, slot },
                     // `length` of a typed array: its accessor on the chain.
                     (true, _, true) if is_length && receiver_typed => SiteCache::TypedLength {
-                        shape: receiver_shape,
+                        shape,
                         holder: current,
                         slot,
                         epoch: self.watch_epoch,
@@ -644,7 +689,7 @@ impl Heap {
                     // `length`, which is not in the shape.
                     _ if is_length => SiteCache::Empty,
                     (true, _, accessor) => SiteCache::Proto {
-                        shape: receiver_shape,
+                        shape,
                         holder: current,
                         slot,
                         accessor,
@@ -652,22 +697,34 @@ impl Heap {
                         epoch: self.watch_epoch,
                     },
                 };
+                if let Some(dictionary) = receiver_dictionary {
+                    dictionary.note_cached(depth == 0);
+                }
                 return Ok((result, entry));
             }
             let Some(proto) = shape.proto else {
-                let entry = if cacheable && !is_length {
-                    SiteCache::Absent {
-                        shape: receiver_shape,
-                        typed,
-                        epoch: self.watch_epoch,
-                    }
-                } else {
-                    SiteCache::Empty
-                };
+                if let Some(dictionary) = receiver_dictionary {
+                    dictionary.note_cached(false);
+                }
+                let entry = self.absent_entry(cacheable && !is_length, receiver_shape, typed);
                 return Ok((GetResult::Value(Value::Undefined), entry));
             };
             current = proto;
             depth += 1;
+        }
+    }
+
+    /// The entry for a key that no object of a chain has, if there can be
+    /// one.
+    fn absent_entry(&self, cacheable: bool, shape: Gc<Shape>, typed: bool) -> SiteCache {
+        if !cacheable {
+            return SiteCache::Empty;
+        }
+        let epoch = self.watch_epoch;
+        SiteCache::Absent {
+            shape,
+            typed,
+            epoch,
         }
     }
 
@@ -795,7 +852,6 @@ impl Heap {
         object: Gc<Object>,
         key: PropertyKey,
     ) -> Result<(SetPlan, SiteCache)> {
-        const GENERAL: (SetPlan, SiteCache) = (SetPlan::General, SiteCache::Empty);
         if let PropertyKey::Index(_) = key {
             return Ok(GENERAL);
         }
@@ -814,34 +870,15 @@ impl Heap {
         }
         let receiver_shape = record.shape;
         let shape = self.arenas.shapes.get(receiver_shape)?;
-        if shape.is_dictionary() {
-            return Ok(GENERAL);
-        }
+        let dictionary = match &shape.kind {
+            ShapeKind::Dictionary(dictionary) => Some(dictionary),
+            ShapeKind::Shared(_) => None,
+        };
         if let Some(found) = shape.find(key, &self.arenas.key_lists)? {
-            let slot = found.slot;
-            if found.flags.accessor() {
-                let setter = record.slots.get(slot as usize + 1).copied();
-                return Ok(match setter_plan(setter) {
-                    Some(plan) => (
-                        plan,
-                        SiteCache::OwnAccessor {
-                            shape: receiver_shape,
-                            slot,
-                        },
-                    ),
-                    None => GENERAL,
-                });
+            if let Some(dictionary) = dictionary {
+                dictionary.note_cached(true);
             }
-            if !found.flags.writable() {
-                return Ok(GENERAL);
-            }
-            return Ok((
-                SetPlan::Own(slot),
-                SiteCache::Own {
-                    shape: receiver_shape,
-                    slot,
-                },
-            ));
+            return Ok(own_plan(record, found));
         }
         let extensible = record.extensible;
         let mut typed = false;
@@ -867,6 +904,9 @@ impl Heap {
             if let Some(found) = shape.find(key, &self.arenas.key_lists)? {
                 if found.flags.accessor() {
                     let setter = record.slots.get(found.slot as usize + 1).copied();
+                    if let Some(dictionary) = dictionary {
+                        dictionary.note_cached(false);
+                    }
                     return Ok(match setter_plan(setter) {
                         Some(plan) => (
                             plan,
@@ -935,40 +975,59 @@ impl Heap {
     /// `to` (the object has the transition's parent shape and is
     /// extensible). Returns false, with nothing changed, when the shape
     /// `to` no longer exists (the caller takes the general path). Can
-    /// collect when the slots must grow.
+    /// collect when the slots must grow; `key` (the string or symbol of a
+    /// key that nothing else holds) stays alive then.
     pub(crate) fn add_by_transition(
         &mut self,
         object: Gc<Object>,
         to: Gc<Shape>,
         value: Value,
+        key: Value,
         roots: &dyn RootSource,
     ) -> Result<bool> {
         let record = self.object(object)?;
         if record.slots.len() == record.slots.capacity() {
-            let estimate = self.object_bytes(object)?.max(64);
-            self.reserve_with(estimate, roots, &[object.into(), value])?;
+            self.grow_slots(object, &[object.into(), value, key], roots)?;
         }
-        let slot_count = match &self.arenas.shapes.get(to) {
+        let slot_count = match self.arenas.shapes.get(to) {
             Ok(Shape {
                 kind: ShapeKind::Shared(shared),
                 ..
             }) => shared.slot_count as usize,
             _ => return Ok(false),
         };
-        let before = self.object_bytes(object)?;
         let record = self.object_mut(object)?;
         if record.slots.len() + 1 != slot_count {
-            return Err(crate::error::Error::invariant(
+            return Err(Error::invariant(
                 "a cached transition that does not fit the slots",
             ));
         }
-        record.slots.try_reserve(1)?;
         record.slots.push(value);
         record.shape = to;
         // A prototype or a global object can be the receiver.
-        self.layout_changed(object)?;
-        self.charge_growth(object, before)?;
+        if record.watched {
+            self.watch_epoch = self.watch_epoch.saturating_add(1);
+        }
         Ok(true)
+    }
+
+    /// Makes room for one more value in the full slots of `object` (more
+    /// than one: the slots double). Can collect; `keep` stays alive.
+    #[inline(never)]
+    fn grow_slots(
+        &mut self,
+        object: Gc<Object>,
+        keep: &[Value],
+        roots: &dyn RootSource,
+    ) -> Result<()> {
+        let estimate = self.object(object)?.slots.capacity() * size_of::<Value>();
+        self.reserve_with(estimate.max(64), roots, keep)?;
+        let slots = &mut self.object_mut(object)?.slots;
+        let before = slots.capacity();
+        slots.try_reserve(1)?;
+        let grown = slots.capacity() - before;
+        self.charge(grown * size_of::<Value>());
+        Ok(())
     }
 
     /// The shape of an object literal with the data properties `keys` (in
@@ -999,6 +1058,33 @@ impl Heap {
     pub(crate) fn shape_alive(&self, shape: Gc<Shape>) -> bool {
         self.arenas.shapes.contains(shape)
     }
+}
+
+/// The value in a slot of `record` that its shape names.
+#[inline]
+fn slot_value(record: &Object, slot: u32) -> Result<Value> {
+    let value = record.slots.get(slot as usize).copied();
+    value.ok_or(Error::invariant("a shape entry outside the slots"))
+}
+
+/// The plan of a write that needs the general `Set`.
+const GENERAL: (SetPlan, SiteCache) = (SetPlan::General, SiteCache::Empty);
+
+/// The plan and the entry for a write of the own property `found` of the
+/// receiver `record`.
+fn own_plan(record: &Object, found: ShapeEntry) -> (SetPlan, SiteCache) {
+    let (shape, slot) = (record.shape, found.slot);
+    if found.flags.accessor() {
+        let setter = record.slots.get(slot as usize + 1).copied();
+        return match setter_plan(setter) {
+            Some(plan) => (plan, SiteCache::OwnAccessor { shape, slot }),
+            None => GENERAL,
+        };
+    }
+    if !found.flags.writable() {
+        return GENERAL;
+    }
+    (SetPlan::Own(slot), SiteCache::Own { shape, slot })
 }
 
 /// The plan for an accessor's setter: `None` without one (a failed
@@ -1096,12 +1182,8 @@ mod tests {
     }
 
     #[test]
-    fn dictionaries_and_array_length_on_the_chain_give_no_entry() {
+    fn an_array_length_on_the_chain_gives_no_entry() {
         let mut heap = heap();
-        let object = heap.new_object(None).unwrap();
-        let key = put(&mut heap, object, "x", Value::Int(1));
-        heap.make_dictionary(object).unwrap();
-        assert_eq!(heap.get_for_cache(object, key).unwrap().1, SiteCache::Empty);
         let array = heap.new_array(None, 3).unwrap();
         let child = heap.new_object(Some(array)).unwrap();
         let length = PropertyKey::String(heap.names.length);

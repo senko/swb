@@ -1,16 +1,19 @@
-//! A fast keyed hasher for tables whose keys are small integers or
-//! handles: the scope analysis (scope and name ids) and the heap
-//! (transitions, root shapes, shape and dictionary indices).
+//! The engine's two keyed hashes.
 //!
-//! The keys are indices that the engine assigns, not text from the
-//! network, so a multiply-rotate hash is enough. Its key is random per
-//! process, so a page cannot compute in advance which keys collide.
-//! Tables keyed by string content use the atom table's `SipHash` instead
-//! (ADR 0026 section 7).
+//! [`KeyedHasher`] is for tables whose keys are small integers or handles:
+//! the scope analysis (scope and name ids) and the heap (transitions, root
+//! shapes, shape and dictionary indices). The keys are indices that the
+//! engine assigns, not text from the network, so a multiply-rotate hash is
+//! enough. Its key is random per process.
+//!
+//! [`TextHash`] is for the content of strings, which a page chooses (the
+//! atom table, `Map` and `Set`; ADR 0026 sections 7 and 20).
 
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::OnceLock;
+
+use crate::Str16;
 
 /// A map with the keyed hasher.
 pub type KeyedMap<K, V> = HashMap<K, V, BuildKeyedHasher>;
@@ -93,9 +96,133 @@ impl Hasher for KeyedHasher {
     }
 }
 
+/// A hash of text with a random key, against pages that choose strings
+/// which collide.
+///
+/// It takes eight bytes at a time: the state and the word, combined,
+/// times a secret number, and the two halves of the 128-bit product
+/// combined. Each bit of the state after a step depends on all bits before
+/// it and on the secret factor, so the difference of two texts cannot be
+/// undone by a later word without the key. (A multiplication by a known
+/// constant that keeps the low half, as in [`KeyedHasher`], has differences
+/// that cancel for every key.)
+#[derive(Clone, Copy, Debug)]
+pub struct TextHash {
+    start: u64,
+    factor: u64,
+}
+
+impl TextHash {
+    /// A hash with a new random key.
+    pub fn random() -> Self {
+        let random = RandomState::new();
+        TextHash {
+            start: random.hash_one(1_u64),
+            factor: random.hash_one(2_u64) | 1,
+        }
+    }
+
+    #[inline]
+    fn step(self, state: u64, word: u64) -> u64 {
+        let product = u128::from(state ^ word) * u128::from(self.factor);
+        (product as u64) ^ ((product >> 64) as u64)
+    }
+
+    /// The hash of `text`, never 0. Equal content gives the same hash in
+    /// both widths.
+    #[inline]
+    pub fn hash(self, text: Str16<'_>) -> u32 {
+        // The length goes first, so that the zeros that fill the last word
+        // are no content.
+        let state = self.step(self.start, text.len() as u64);
+        let state = match text {
+            Str16::Latin1(bytes) => self.bytes(state, bytes),
+            Str16::Wide(units) => self.wide(state, units),
+        };
+        ((self.step(state, self.start) >> 32) as u32).max(1)
+    }
+
+    #[inline]
+    fn bytes(self, mut state: u64, bytes: &[u8]) -> u64 {
+        let (words, rest) = bytes.as_chunks::<8>();
+        for &word in words {
+            state = self.step(state, u64::from_le_bytes(word));
+        }
+        if !rest.is_empty() {
+            let word = rest
+                .iter()
+                .rev()
+                .fold(0, |word, &byte| word << 8 | u64::from(byte));
+            state = self.step(state, word);
+        }
+        state
+    }
+
+    /// Text of the wide width: as bytes if all units fit, else four units
+    /// at a time.
+    #[inline(never)]
+    fn wide(self, mut state: u64, units: &[u16]) -> u64 {
+        let narrow = units.iter().all(|&unit| unit < 256);
+        let (per_word, bits) = if narrow { (8, 8) } else { (4, 16) };
+        for chunk in units.chunks(per_word) {
+            let word = chunk
+                .iter()
+                .rev()
+                .fold(0, |word, &unit| word << bits | u64::from(unit));
+            state = self.step(state, word);
+        }
+        if narrow { state } else { self.step(state, 1) }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_hash_sees_the_content_and_not_the_width() {
+        let hash = TextHash::random();
+        for text in ["", "a", "length", "twelve chars", "sixteen chars ok"] {
+            let wide: Vec<u16> = text.encode_utf16().collect();
+            assert_eq!(
+                hash.hash(Str16::Latin1(text.as_bytes())),
+                hash.hash(Str16::Wide(&wide))
+            );
+        }
+        assert_ne!(
+            hash.hash(Str16::Latin1(b"a")),
+            hash.hash(Str16::Latin1(b"a\0"))
+        );
+        assert_ne!(
+            hash.hash(Str16::Wide(&[0x100, 0x200])),
+            hash.hash(Str16::Latin1(&[0x00, 0x01, 0x00, 0x02]))
+        );
+    }
+
+    #[test]
+    fn text_hashes_do_not_collide_in_numbers() {
+        // Names with a counter, and texts that differ in the bits that a
+        // multiply-rotate hash cancels: bit 63 of one word and bit 4 of the
+        // next.
+        let hash = TextHash::random();
+        let mut seen = std::collections::HashSet::new();
+        for i in 0..20_000 {
+            seen.insert(hash.hash(Str16::Latin1(format!("name{i}").as_bytes())));
+        }
+        for pattern in 0..4096_u32 {
+            let mut words = [0x6161_6161_6161_6161_u64; 24];
+            for (bit, pair) in words.chunks_mut(2).enumerate() {
+                if pattern >> bit & 1 == 1 {
+                    pair[0] ^= 1 << 63;
+                    pair[1] ^= 1 << 4;
+                }
+            }
+            let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+            seen.insert(hash.hash(Str16::Latin1(&bytes)));
+        }
+        // (Of 24,096 random values of 32 bits, 0.07 pairs are equal.)
+        assert!(seen.len() >= 24_096 - 4, "{}", seen.len());
+    }
 
     #[test]
     fn a_keyed_map_stores_integer_and_pair_keys() {

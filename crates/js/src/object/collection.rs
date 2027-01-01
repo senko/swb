@@ -64,14 +64,11 @@ impl Heap {
                 // The hash is kept in the string: a key that is used again
                 // (the same handle) is not hashed again. It has 32 bits
                 // (the table needs the low bits of the hash).
-                let record = self.string(string)?;
-                if let Some(hash) = record.cached_key_hash() {
-                    return Ok(u64::from(hash));
-                }
-                let text = self.text(string)?;
-                let hash = self.atoms.hash(text) as u32;
-                record.remember_key_hash(hash);
-                return Ok(u64::from(hash.max(1)));
+                let hash = self
+                    .atoms
+                    .hash_of(self.string(string)?)
+                    .ok_or(Error::invariant("a collection key that is a rope"))?;
+                return Ok(u64::from(hash));
             }
             Value::Symbol(symbol) => {
                 hasher.write_u8(5);

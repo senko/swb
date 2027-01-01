@@ -1,0 +1,420 @@
+delete
+  get undefined | function () { return 'fn'; } | undefined | function () { return 'fn'; }
+  key undefined | function () { return 'fn'; } | undefined | function () { return 'fn'; }
+  call TypeError: o.x is not a function | 'fn' | TypeError: o.x is not a function | 'fn'
+  has false | true | false | true
+  hasKey false | true | false | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect [undefined,false,true,11] | [function () { return 'fn'; },true,true,11] | [11,true,true,11] | [function () { return 'fn'; },true,true,11]
+  destructure [undefined,undefined] | [function () { return 'fn'; },function () { return 'fn'; }] | [undefined,undefined] | [function () { return 'fn'; },function () { return 'fn'; }]
+delete and add again
+  get 'new' | function () { return 'fn'; } | 'new' | function () { return 'fn'; }
+  key 'new' | function () { return 'fn'; } | 'new' | function () { return 'fn'; }
+  call TypeError: o.x is not a function | 'fn' | TypeError: o.x is not a function | 'fn'
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect ['new',true,true,11] | [function () { return 'fn'; },true,true,11] | [11,true,true,11] | [function () { return 'fn'; },true,true,11]
+  destructure ['new','new'] | [function () { return 'fn'; },function () { return 'fn'; }] | ['new','new'] | [function () { return 'fn'; },function () { return 'fn'; }]
+delete another key
+  get function () { return 'fn'; } | function () { return 'fn'; } | function () { return 'fn'; } | function () { return 'fn'; }
+  key function () { return 'fn'; } | function () { return 'fn'; } | function () { return 'fn'; } | function () { return 'fn'; }
+  call 'fn' | 'fn' | 'fn' | 'fn'
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect [function () { return 'fn'; },true,true,11] | [function () { return 'fn'; },true,true,11] | [11,true,true,11] | [function () { return 'fn'; },true,true,11]
+  destructure [function () { return 'fn'; },function () { return 'fn'; }] | [function () { return 'fn'; },function () { return 'fn'; }] | [function () { return 'fn'; },function () { return 'fn'; }] | [function () { return 'fn'; },function () { return 'fn'; }]
+an accessor in place of the value
+  get 'got true' | function () { return 'fn'; } | 'got true' | function () { return 'fn'; }
+  key 'got true' | function () { return 'fn'; } | 'got true' | function () { return 'fn'; }
+  call TypeError: o.x is not a function | 'fn' | TypeError: o.x is not a function | 'fn'
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 'got true' | 7 | 'got true' | 7
+  setKey 'got true' | 8 | 'got true' | 8
+  strict TypeError: Cannot set property x of #<Object> which has only a getter | 9 | TypeError: Cannot set property x of #<Object> which has only a getter | 9
+  strictKey TypeError: Cannot set property x of #<Object> which has only a getter | 10 | TypeError: Cannot set property x of #<Object> which has only a getter | 10
+  reflect ['got true',true,false,'got true'] | [function () { return 'fn'; },true,true,11] | ['got true',true,false,'got true'] | [function () { return 'fn'; },true,true,11]
+  destructure ['got true','got true'] | [function () { return 'fn'; },function () { return 'fn'; }] | ['got true','got true'] | [function () { return 'fn'; },function () { return 'fn'; }]
+an accessor with a setter
+  get 'kept' | 1 | 'kept' | 1
+  key 'kept' | 1 | 'kept' | 1
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 'set 7' | 7 | 'set 7' | 7
+  setKey 'set 8' | 8 | 'set 8' | 8
+  strict 'set 9' | 9 | 'set 9' | 9
+  strictKey 'set 10' | 10 | 'set 10' | 10
+  reflect ['kept',true,true,'set 11'] | [1,true,true,11] | ['set 11',true,true,'set 11'] | [1,true,true,11]
+  destructure ['kept','kept'] | [1,1] | ['kept','kept'] | [1,1]
+read-only
+  get 1 | 1 | 1 | 1
+  key 1 | 1 | 1 | 1
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 1 | 7 | 1 | 7
+  setKey 1 | 8 | 1 | 8
+  strict TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 9 | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 9
+  strictKey TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 10 | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 10
+  reflect [1,true,false,1] | [1,true,true,11] | [1,true,false,1] | [1,true,true,11]
+  destructure [1,1] | [1,1] | [1,1] | [1,1]
+not enumerable
+  get 1 | 1 | 1 | 1
+  key 1 | 1 | 1 | 1
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect [1,true,true,11] | [1,true,true,11] | [11,true,true,11] | [1,true,true,11]
+  destructure [1,1] | [1,1] | [1,1] | [1,1]
+frozen
+  get 1 | 1 | 1 | 1
+  key 1 | 1 | 1 | 1
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 1 | 7 | 1 | 7
+  setKey 1 | 8 | 1 | 8
+  strict TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 9 | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 9
+  strictKey TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 10 | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 10
+  reflect [1,true,false,1] | [1,true,true,11] | [1,true,false,1] | [1,true,true,11]
+  destructure [1,1] | [1,1] | [1,1] | [1,1]
+frozen without the key
+  get undefined | undefined | undefined | undefined
+  key undefined | undefined | undefined | undefined
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has false | false | false | false
+  hasKey false | false | false | false
+  set false | 7 | false | 7
+  setKey false | 8 | false | 8
+  strict TypeError: Cannot add property x, object is not extensible | 9 | TypeError: Cannot add property x, object is not extensible | 9
+  strictKey TypeError: Cannot add property x, object is not extensible | 10 | TypeError: Cannot add property x, object is not extensible | 10
+  reflect [undefined,false,false,undefined] | [undefined,false,true,11] | [undefined,false,false,undefined] | [undefined,false,true,11]
+  destructure [undefined,undefined] | [undefined,undefined] | [undefined,undefined] | [undefined,undefined]
+sealed
+  get 1 | 1 | 1 | 1
+  key 1 | 1 | 1 | 1
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect [1,true,true,11] | [1,true,true,11] | [11,true,true,11] | [1,true,true,11]
+  destructure [1,1] | [1,1] | [1,1] | [1,1]
+not extensible
+  get undefined | undefined | undefined | undefined
+  key undefined | undefined | undefined | undefined
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has false | false | false | false
+  hasKey false | false | false | false
+  set false | 7 | false | 7
+  setKey false | 8 | false | 8
+  strict TypeError: Cannot add property x, object is not extensible | 9 | TypeError: Cannot add property x, object is not extensible | 9
+  strictKey TypeError: Cannot add property x, object is not extensible | 10 | TypeError: Cannot add property x, object is not extensible | 10
+  reflect [undefined,false,false,undefined] | [undefined,false,true,11] | [undefined,false,false,undefined] | [undefined,false,true,11]
+  destructure [undefined,undefined] | [undefined,undefined] | [undefined,undefined] | [undefined,undefined]
+another prototype
+  get 'from proto' | undefined | 'from proto' | undefined
+  key 'from proto' | undefined | 'from proto' | undefined
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | false | true | false
+  hasKey true | false | true | false
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect ['from proto',true,true,11] | [undefined,false,true,11] | [11,true,true,11] | [undefined,false,true,11]
+  destructure ['from proto','from proto'] | [undefined,undefined] | ['from proto','from proto'] | [undefined,undefined]
+null prototype
+  get undefined | function () { return 'fn'; } | undefined | function () { return 'fn'; }
+  key undefined | function () { return 'fn'; } | undefined | function () { return 'fn'; }
+  call TypeError: o.x is not a function | 'fn' | TypeError: o.x is not a function | 'fn'
+  has false | true | false | true
+  hasKey false | true | false | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect [undefined,false,true,11] | [function () { return 'fn'; },true,true,11] | [11,true,true,11] | [function () { return 'fn'; },true,true,11]
+  destructure [undefined,undefined] | [function () { return 'fn'; },function () { return 'fn'; }] | [undefined,undefined] | [function () { return 'fn'; },function () { return 'fn'; }]
+a proxy as the prototype
+  get 'trap x' | undefined | 'trap x' | undefined
+  key 'trap x' | undefined | 'trap x' | undefined
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | false | true | false
+  hasKey true | false | true | false
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect ['trap x',true,true,11] | [undefined,false,true,11] | [11,true,true,11] | [undefined,false,true,11]
+  destructure ['trap x','trap x'] | [undefined,undefined] | ['trap x','trap x'] | [undefined,undefined]
+the prototype gets the key later
+  get function () { return 'late'; } | function () { return 'late'; } | function () { return 'late'; } | undefined
+  key function () { return 'late'; } | function () { return 'late'; } | function () { return 'late'; } | undefined
+  call 'late' | 'late' | 'late' | TypeError: o.x is not a function
+  has true | true | true | false
+  hasKey true | true | true | false
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect [function () { return 'late'; },true,true,11] | [function () { return 'late'; },true,true,11] | [11,true,true,11] | [undefined,false,true,11]
+  destructure [function () { return 'late'; },function () { return 'late'; }] | [function () { return 'late'; },function () { return 'late'; }] | [function () { return 'late'; },function () { return 'late'; }] | [undefined,undefined]
+the prototype loses the key
+  get undefined | undefined | undefined | function () { return 'P'; }
+  key undefined | undefined | undefined | function () { return 'P'; }
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | 'P'
+  has false | false | false | true
+  hasKey false | false | false | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect [undefined,false,true,11] | [undefined,false,true,11] | [11,true,true,11] | [function () { return 'P'; },true,true,11]
+  destructure [undefined,undefined] | [undefined,undefined] | [undefined,undefined] | [function () { return 'P'; },function () { return 'P'; }]
+the value of the prototype changes
+  get 'changed' | 'changed' | 'changed' | function () { return 'P'; }
+  key 'changed' | 'changed' | 'changed' | function () { return 'P'; }
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | 'P'
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect ['changed',true,true,11] | ['changed',true,true,11] | [11,true,true,11] | [function () { return 'P'; },true,true,11]
+  destructure ['changed','changed'] | ['changed','changed'] | ['changed','changed'] | [function () { return 'P'; },function () { return 'P'; }]
+a nearer prototype shadows
+  get 'near' | 'near' | 'near' | 'far'
+  key 'near' | 'near' | 'near' | 'far'
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect ['near',true,true,11] | ['near',true,true,11] | [11,true,true,11] | ['far',true,true,11]
+  destructure ['near','near'] | ['near','near'] | ['near','near'] | ['far','far']
+a setter on the prototype
+  get 'seen undefined' | 'seen undefined' | 'seen undefined' | undefined
+  key 'seen undefined' | 'seen undefined' | 'seen undefined' | undefined
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | false
+  hasKey true | true | true | false
+  set false | false | false | 7
+  setKey false | false | false | 8
+  strict 'seen 9' | 'seen 9' | 'seen 9' | 9
+  strictKey 'seen 10' | 'seen 10' | 'seen 10' | 10
+  reflect ['seen undefined',true,true,'seen 11'] | ['seen undefined',true,true,'seen 11'] | ['seen 11',true,true,'seen 11'] | [undefined,false,true,11]
+  destructure ['seen undefined','seen undefined'] | ['seen undefined','seen undefined'] | ['seen undefined','seen undefined'] | [undefined,undefined]
+a read-only key on the prototype
+  get 'ro' | 'ro' | 'ro' | undefined
+  key 'ro' | 'ro' | 'ro' | undefined
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | false
+  hasKey true | true | true | false
+  set false | false | false | 7
+  setKey false | false | false | 8
+  strict TypeError: Cannot assign to read only property 'x' of object '#<Object>' | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 9
+  strictKey TypeError: Cannot assign to read only property 'x' of object '#<Object>' | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 10
+  reflect ['ro',true,false,'ro'] | ['ro',true,false,'ro'] | ['ro',true,false,'ro'] | [undefined,false,true,11]
+  destructure ['ro','ro'] | ['ro','ro'] | ['ro','ro'] | [undefined,undefined]
+the prototype is frozen
+  get 1 | 1 | 1 | 1
+  key 1 | 1 | 1 | 1
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set false | false | false | false
+  setKey false | false | false | false
+  strict TypeError: Cannot assign to read only property 'x' of object '#<Object>' | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | TypeError: Cannot assign to read only property 'x' of object '#<Object>'
+  strictKey TypeError: Cannot assign to read only property 'x' of object '#<Object>' | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | TypeError: Cannot assign to read only property 'x' of object '#<Object>'
+  reflect [1,true,false,1] | [1,true,false,1] | [1,true,false,1] | [1,true,false,1]
+  destructure [1,1] | [1,1] | [1,1] | [1,1]
+a prototype in dictionary mode gets a key
+  get 'changed' | 'changed' | 'changed' | 'changed'
+  key 'changed' | 'changed' | 'changed' | 'changed'
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect ['changed',true,true,11] | ['changed',true,true,11] | [11,true,true,11] | ['changed',true,true,11]
+  destructure ['changed','changed'] | ['changed','changed'] | ['changed','changed'] | ['changed','changed']
+a prototype in dictionary mode gets this key
+  get 'there' | 'there' | 'there' | undefined
+  key 'there' | 'there' | 'there' | undefined
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | false
+  hasKey true | true | true | false
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect ['there',true,true,11] | ['there',true,true,11] | [11,true,true,11] | [undefined,false,true,11]
+  destructure ['there','there'] | ['there','there'] | ['there','there'] | [undefined,undefined]
+the prototype of a prototype in dictionary mode
+  get 'new chain' | 'new chain' | 'new chain' | 'old chain'
+  key 'new chain' | 'new chain' | 'new chain' | 'old chain'
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect ['new chain',true,true,11] | ['new chain',true,true,11] | [11,true,true,11] | ['old chain',true,true,11]
+  destructure ['new chain','new chain'] | ['new chain','new chain'] | ['new chain','new chain'] | ['old chain','old chain']
+dictionary: nothing
+  get 'd' | 'd' | 'd' | 'd'
+  key 'd' | 'd' | 'd' | 'd'
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect ['d',true,true,11] | ['d',true,true,11] | [11,true,true,11] | ['d',true,true,11]
+  destructure ['d','d'] | ['d','d'] | ['d','d'] | ['d','d']
+dictionary: delete
+  get undefined | 'd' | undefined | 'd'
+  key undefined | 'd' | undefined | 'd'
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has false | true | false | true
+  hasKey false | true | false | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect [undefined,false,true,11] | ['d',true,true,11] | [11,true,true,11] | ['d',true,true,11]
+  destructure [undefined,undefined] | ['d','d'] | [undefined,undefined] | ['d','d']
+dictionary: delete and add again
+  get 'again' | 'd' | 'again' | 'd'
+  key 'again' | 'd' | 'again' | 'd'
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect ['again',true,true,11] | ['d',true,true,11] | [11,true,true,11] | ['d',true,true,11]
+  destructure ['again','again'] | ['d','d'] | ['again','again'] | ['d','d']
+dictionary: accessor
+  get 'g' | 'd' | 'g' | 'd'
+  key 'g' | 'd' | 'g' | 'd'
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 'g' | 7 | 'g' | 7
+  setKey 'g' | 8 | 'g' | 8
+  strict TypeError: Cannot set property x of #<Object> which has only a getter | 9 | TypeError: Cannot set property x of #<Object> which has only a getter | 9
+  strictKey TypeError: Cannot set property x of #<Object> which has only a getter | 10 | TypeError: Cannot set property x of #<Object> which has only a getter | 10
+  reflect ['g',true,false,'g'] | ['d',true,true,11] | ['g',true,false,'g'] | ['d',true,true,11]
+  destructure ['g','g'] | ['d','d'] | ['g','g'] | ['d','d']
+dictionary: read-only
+  get 'd' | 'd' | 'd' | 'd'
+  key 'd' | 'd' | 'd' | 'd'
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 'd' | 7 | 'd' | 7
+  setKey 'd' | 8 | 'd' | 8
+  strict TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 9 | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 9
+  strictKey TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 10 | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 10
+  reflect ['d',true,false,'d'] | ['d',true,true,11] | ['d',true,false,'d'] | ['d',true,true,11]
+  destructure ['d','d'] | ['d','d'] | ['d','d'] | ['d','d']
+dictionary: frozen
+  get 'd' | 'd' | 'd' | 'd'
+  key 'd' | 'd' | 'd' | 'd'
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 'd' | 7 | 'd' | 7
+  setKey 'd' | 8 | 'd' | 8
+  strict TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 9 | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 9
+  strictKey TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 10 | TypeError: Cannot assign to read only property 'x' of object '#<Object>' | 10
+  reflect ['d',true,false,'d'] | ['d',true,true,11] | ['d',true,false,'d'] | ['d',true,true,11]
+  destructure ['d','d'] | ['d','d'] | ['d','d'] | ['d','d']
+dictionary: compaction
+  get 'd' | 'd' | 'd' | 'd'
+  key 'd' | 'd' | 'd' | 'd'
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | true | true | true
+  hasKey true | true | true | true
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect ['d',true,true,11] | ['d',true,true,11] | [11,true,true,11] | ['d',true,true,11]
+  destructure ['d','d'] | ['d','d'] | ['d','d'] | ['d','d']
+dictionary without the key: add
+  get 'added' | undefined | 'added' | undefined
+  key 'added' | undefined | 'added' | undefined
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | false | true | false
+  hasKey true | false | true | false
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect ['added',true,true,11] | [undefined,false,true,11] | [11,true,true,11] | [undefined,false,true,11]
+  destructure ['added','added'] | [undefined,undefined] | ['added','added'] | [undefined,undefined]
+dictionary without the key: prototype
+  get 'from proto' | undefined | 'from proto' | undefined
+  key 'from proto' | undefined | 'from proto' | undefined
+  call TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function | TypeError: o.x is not a function
+  has true | false | true | false
+  hasKey true | false | true | false
+  set 7 | 7 | 7 | 7
+  setKey 8 | 8 | 8 | 8
+  strict 9 | 9 | 9 | 9
+  strictKey 10 | 10 | 10 | 10
+  reflect ['from proto',true,true,11] | [undefined,false,true,11] | [11,true,true,11] | [undefined,false,true,11]
+  destructure ['from proto','from proto'] | [undefined,undefined] | ['from proto','from proto'] | [undefined,undefined]
+[0,undefined,3,true,undefined,'ca',undefined,-1,3,false,-1,'cb',undefined,-2,3,false,-2,'cb',3,-3,3,true,-3,'cba',undefined,-4,3,false,-4,'cb',undefined,-5,3,false,-5,'cb',6,-6,3,true,-6,'cba',undefined,undefined,3,false,undefined,'c',undefined,-8,3,false,-8,'cb',9,-9,3,true,-9,'cba',undefined,-10,3,false,-10,'cb',undefined,-11,3,false,-11,'cb',12,-12,3,true,-12,'cba',undefined,-13,3,false,-13,'cb',undefined,undefined,3,false,undefined,'c',15,-15,3,true,-15,'cab',undefined,-16,3,false,-16,'cb',undefined,-17,3,false,-17,'cb',18,-18,3,true,-18,'cba',undefined,-19,3,false,-19,'cb',undefined,-20,3,false,-20,'cb',21,undefined,3,true,undefined,'ca',undefined,-22,3,false,-22,'cb',undefined,-23,3,false,-23,'cb',24,-24,3,true,-24,'cba',undefined,-25,3,false,-25,'cb',undefined,-26,3,false,-26,'cb',27,-27,3,true,-27,'cba',undefined,undefined,3,false,undefined,'c',undefined,-29,3,false,-29,'cb']
+s00s000trueundefined s11s111trueundefined s002s0022trueundefined s113s1133trueundefined s0024s00244trueundefined s1135s11355trueundefined 
+s00s000trueundefined s11s111trueundefined s22s222trueundefined s003s0033trueundefined s114s1144trueundefined s225s2255trueundefined s0036s00366trueundefined s1147s11477trueundefined s2258s22588trueundefined 
+s00s000trueundefined s11s111trueundefined s22s222trueundefined s33s333trueundefined s004s0044trueundefined s115s1155trueundefined s226s2266trueundefined s337s3377trueundefined s0048s00488trueundefined s1159s11599trueundefined s22610s2261010trueundefined s33711s3371111trueundefined 
+s00s000trueundefined s11s111trueundefined s22s222trueundefined s33s333trueundefined s44s444trueundefined s005s0055trueundefined s116s1166trueundefined s227s2277trueundefined s338s3388trueundefined s449s4499trueundefined s00510s0051010trueundefined s11611s1161111trueundefined s22712s2271212trueundefined s33813s3381313trueundefined s44914s4491414trueundefined 
+13506300
+[[1,true],['one',true],['one',true],['minus',true],['minus',true],['zero one',true],['n',true],['u',true],['t',true],['f',true],['f',true],['sym',true],[undefined,false],[1,true],[1,true],[undefined,false],[undefined,false],[undefined,false]]
+[[1,true],['one',true],['one',true],['minus',true],['minus',true],['zero one',true],['n',true],['u',true],['t',true],['f',true],['f',true],['sym',true],[undefined,false],[1,true],[1,true],[undefined,false],[undefined,false],[undefined,false]]
+[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17] {0:16,1:2,a:14,-1:4,01:5,null:6,undefined:7,true:8,1.5:10,missing:12,1e+21:15,NaN:17,Symbol(s):11}
+{k0:21,k1:24,k2:27,k3:30,k4:33,k5:36,k6:19}
+['value','v','key'] TypeError: Cannot use 'in' operator to search for 'a' in abc TypeError: Cannot use 'in' operator to search for 'Symbol(s)' in 5 TypeError: Cannot set properties of undefined (setting 'foo')
+[3,2,'own',2,3,2,3,undefined,2] [3,2,'own',2,3,2,3,undefined,2] ['xb','x2','xundefined','xundefined','x0','xy','x2','xundefined','x2']
+[3,2,'own',2,3,2,3,undefined,2] [3,2,'own',2,3,2,3,undefined,2] ['xb','x2','xundefined','xundefined','x0','xy','x2','xundefined','x2']
+[1,1,'l1']
+TypeError: Cannot assign to read only property 'length' of string 'abc' TypeError: Cannot assign to read only property 'length' of function 'function f(a) {}'
+true true false false false true true true false
+false false true true
+true true
+true true TypeError: Right-hand side of 'instanceof' is not callable TypeError: Right-hand side of 'instanceof' is not an object false TypeError: Function has non-object prototype 'undefined' in instanceof check false
+true true
+false false
+[''bx2bmbx2'',''bx1bm'',''bx2bmbx2'',''bx2bmbx2'',''bx2bmbx2'',''bx1bm'',''bx2bmbx2'',''bx2bmbx2'',''bx2bmbx2'',''bx1bm'',''bx2bmbx2'',''bx2bmbx2'','bx2changedbx2','bx1changed','bx2changedbx2','bx2changedbx2','2changedplain','v,x','1changed','v,y,x','2changedplain','v,x','2changedplain','extra,v,x']
+gone1 3 NaN
+[0,'lit',undefined,1,'lit',undefined,2,'lit',undefined,3,'lit',undefined,4,'lit',undefined,5,'lit',undefined]

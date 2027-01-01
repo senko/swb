@@ -17,7 +17,7 @@
 //! `flat` ends deep nesting with "Maximum call stack size exceeded".
 
 use crate::heap::{Gc, HandleScope};
-use crate::object::{GetResult, Object};
+use crate::object::{GetResult, Object, ObjectKind};
 use crate::runtime::Runtime;
 use crate::value::Value;
 use crate::vm::convert::{MAX_SAFE_INTEGER, checked_array_length, to_integer_or_infinity};
@@ -85,11 +85,15 @@ pub(super) fn concat(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeRetu
     Ok(NativeReturn::Value(result.into()))
 }
 
-/// `concat` when the receiver and every argument are plain arrays
-/// (`vm/plain_array.rs`: `ArraySpeciesCreate` is `ArrayCreate` and each
-/// item is spread) with dense elements and no elements on their
-/// prototypes (a hole stays a hole: `HasProperty` is false for it), with
-/// fewer than [`CONCAT_PLAIN_MAX`] elements in all: every step reads
+/// `concat` when the receiver is a plain array (`vm/plain_array.rs`:
+/// `ArraySpeciesCreate` is `ArrayCreate`) and each item is one of:
+///
+/// - a plain array with dense elements and no elements on its prototypes:
+///   it is spread, and a hole stays a hole (`HasProperty` is false for it);
+/// - a primitive, or an object that is not an Array or a proxy and has no
+///   `@@isConcatSpreadable`: it is one element.
+///
+/// With fewer than [`CONCAT_PLAIN_MAX`] elements in all. Every step reads
 /// without effects, so the result is made in one step from the vectors.
 /// `None` for every other case (nothing done).
 fn concat_plain(
@@ -97,42 +101,95 @@ fn concat_plain(
     object: Gc<Object>,
     call: &NativeCall,
 ) -> VmResult<Option<Gc<Object>>> {
-    let mut values = Vec::new();
+    if !rt.plain_array(object) {
+        return Ok(None);
+    }
+    let item_at = |rt: &Runtime, index: usize| match index {
+        0 => object.into(),
+        _ => rt.arg(call, index - 1),
+    };
+    // The elements of the result, and those that are an item themselves.
+    let (mut total, mut single) = (0, 0);
+    // The shape of the last array: another one with it is a plain array
+    // with the same prototypes.
+    let mut known = None;
     for index in 0..=call.argc() {
-        let item = if index == 0 {
-            object
-        } else {
-            match rt.arg(call, index - 1) {
-                Value::Object(item) => item,
-                _ => return Ok(None),
+        total += match item_at(rt, index) {
+            Value::Object(item) if known == Some(rt.heap.object(item)?.shape) => {
+                match dense_length(rt.heap.object(item)?) {
+                    Some(length) => length,
+                    None => return Ok(None),
+                }
+            }
+            Value::Object(item) if rt.plain_array(item) => match rt.heap.dense_array(item)? {
+                Some(state) => {
+                    known = Some(rt.heap.object(item)?.shape);
+                    state.length as usize
+                }
+                None => return Ok(None),
+            },
+            Value::Object(item) if spread_by_symbol(rt, item)? => return Ok(None),
+            _ => {
+                single += 1;
+                1
             }
         };
-        if !rt.plain_array(item) {
+        if total >= CONCAT_PLAIN_MAX {
             return Ok(None);
         }
-        let Some(state) = rt.heap.dense_array(item)? else {
-            return Ok(None);
+    }
+    let mut values = Vec::with_capacity(total);
+    for index in 0..=call.argc() {
+        let item = item_at(rt, index);
+        let array = match item {
+            Value::Object(item) => Some(rt.heap.object(item)?),
+            _ => None,
         };
-        let length = state.length as usize;
-        if values.len() + length >= CONCAT_PLAIN_MAX {
-            return Ok(None);
-        }
-        let stored = rt
-            .heap
-            .object(item)?
-            .elements
+        let Some((&ObjectKind::Array { length, .. }, elements)) =
+            array.map(|record| (&record.kind, &record.elements))
+        else {
+            values.push(item);
+            continue;
+        };
+        let stored = elements
             .dense()
             .ok_or(VmError::invariant("a dense array without a dense vector"))?;
         values.extend_from_slice(stored);
         // The holes after the last stored element.
         values.resize(
-            values.len() + length.saturating_sub(stored.len()),
+            values.len() + (length as usize).saturating_sub(stored.len()),
             Value::Empty,
         );
     }
-    rt.charge(values.len() + call.argc())?;
-    // The values are elements of the items, which the call roots.
-    Ok(Some(rt.array_from_values(&values)?))
+    // One step for each item and for each element that is copied.
+    rt.charge(total - single + call.argc())?;
+    // The values are items or elements of the items, which the call roots.
+    Ok(Some(rt.array_from_vec(values)?))
+}
+
+/// The length of an `Array` with a dense vector.
+fn dense_length(object: &Object) -> Option<usize> {
+    match object.kind {
+        ObjectKind::Array { length, .. } => object.elements.dense().map(|_| length as usize),
+        _ => None,
+    }
+}
+
+/// Whether `concat` cannot take `item`, which is not a plain array, as one
+/// element without more steps: it is an Array, or `@@isConcatSpreadable`
+/// has a value or needs a getter or a trap.
+fn spread_by_symbol(rt: &mut Runtime, item: Gc<Object>) -> VmResult<bool> {
+    if matches!(
+        rt.heap.object(item)?.kind,
+        ObjectKind::Array { .. } | ObjectKind::Proxy(_)
+    ) {
+        return Ok(true);
+    }
+    let key = rt.symbol_key(WellKnown::IsConcatSpreadable);
+    Ok(!matches!(
+        rt.get_keyed(item, key)?,
+        GetResult::Value(Value::Undefined)
+    ))
 }
 
 /// One item of `concat` (steps 5.b to 5.c), appended at index `n`.

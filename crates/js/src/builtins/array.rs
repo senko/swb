@@ -186,6 +186,13 @@ impl Runtime {
         Ok(self.heap.record(array))
     }
 
+    /// [`Runtime::array_from_values`] that takes the vector.
+    pub(super) fn array_from_vec(&mut self, values: Vec<Value>) -> VmResult<Gc<Object>> {
+        let proto = self.intrinsic(self.current_realm(), Intrinsic::ArrayPrototype)?;
+        let array = self.heap.new_array_from_vec(proto, values, &self.vm)?;
+        Ok(self.heap.record(array))
+    }
+
     /// Appends `value` to `array` (`CreateDataPropertyOrThrow(array,
     /// length, value)` for an array that the native made): the dense
     /// builder, or the general definition for another form.

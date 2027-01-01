@@ -65,7 +65,7 @@ mod verify;
 
 pub(crate) use crate::source_text::Source;
 pub(crate) use code::{
-    CodeObject, EntryNeeds, FunctionCode, LazyCode, OuterEntry, ScriptOrModule,
+    CodeObject, EntryNeeds, FunctionCode, InstanceSize, LazyCode, OuterEntry, ScriptOrModule,
     TEMPLATE_ENTRY_BYTES,
 };
 pub(crate) use eval_info::{
@@ -497,9 +497,11 @@ pub(crate) enum Insn {
         src: Reg,
         slot: u32,
     },
-    /// `dst` = a new empty array.
+    /// `dst` = a new empty array with room for `capacity` elements (a hint:
+    /// the elements of a literal).
     NewArray {
         dst: Reg,
+        capacity: u16,
     },
     /// CreateDataPropertyOrThrow(obj, sites[site], src).
     DefineNamed {
@@ -1627,6 +1629,11 @@ impl CodeKind {
         self.is_async() || self == CodeKind::Module
     }
 
+    /// Whether the code is a generator or async generator function.
+    pub(crate) fn is_generator(self) -> bool {
+        matches!(self, CodeKind::Generator | CodeKind::AsyncGenerator)
+    }
+
     /// Whether the code is a class constructor (`[[IsClassConstructor]]`).
     pub(crate) fn is_class_constructor(self) -> bool {
         matches!(
@@ -1796,6 +1803,7 @@ mod tests {
             constants: Box::new([]),
             sites: Box::new([]),
             caches: OnceCell::new(),
+            instances: InstanceSize::default(),
             captures: Box::new([]),
             globals: Box::new([]),
             register_count: registers,

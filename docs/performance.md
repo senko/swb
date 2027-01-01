@@ -3951,6 +3951,103 @@ measured the sort and the `throw` again: no difference above the noise.
   (not traced further). The step on the release build (step 8) decides the
   placement.
 
+## Cheaper objects (M30 step 4)
+
+2027-01-01; the same method as step 3: the two builds alternating, best of 3
+to 6 runs, on a slow and a fast core. "Step 3" is the code before this step.
+ADR 0026 section 20 has the changes. Other jobs ran on the machine, so a row
+can be wrong by 3 %. The rows of `micro.js` with several shapes and of new
+objects come from a build before the last change of the collector.
+
+| Measurement | Slow core, new / step 3 | Fast core, new / step 3 |
+|-------------|------:|------:|
+| `vm_bench`, geometric mean of 119 programs | 0.982 (before the last change) | 0.985 |
+| Single operations (`micro.js`), geometric mean | 0.884 | 0.895 (before the last change) |
+| Property operations with 1 to 64 shapes, geometric mean | 0.530 | - |
+| New objects, copies, arrays, strings (45 rows), geometric mean | - | 0.77 |
+| The game script (`land.js`) | 1.03 | 0.975 |
+| CPU time of a page load: Ars Technica | 0.949 | 0.959 |
+| BBC | 0.916 | 0.943 |
+| GitHub | 1.002 | 0.990 |
+| Craigslist posting | 0.916 | 0.934 |
+| YouTube watch | 0.925 | 0.833 |
+| OpenStreetMap | 0.988 | 0.983 |
+| Geometric mean of the loads | 0.949 | 0.939 |
+
+`vm_bench` has few programs with new functions, several shapes or copies of
+objects, so it shows little of this step. The pages do these things often.
+
+Peak memory of the same loads (MB, step 3 → new, the smallest of 5): Ars
+Technica 177 → 175, BBC 413 → 322, GitHub 283 → 266, Craigslist 338 → 129,
+YouTube 698 → 672, OpenStreetMap 123 → 122. The large differences come from the
+threshold of the collector, which no longer counts the free slots twice.
+
+Single operations (ns, step 3 → new):
+
+| Operation | Slow core | Fast core |
+|-----------|----------:|----------:|
+| read at a site with 2 to 64 shapes | 85 → 50 | - |
+| method call at a site with 5 shapes | 131 → 78 | - |
+| write at a site with 4 shapes | 90 → 38 | - |
+| read, write of an object in dictionary mode | 67 → 21, 99 → 18 | - |
+| `o[k]`, `k in o` | 98 → 57, 77 → 45 | - |
+| `instanceof` | 170 → 83 | 65 → 30 |
+| new closure | 328 → 140 | 210 → 92 |
+| `[a, b]` | 163 → 78 | 91 → 46 |
+| `new C` | 185 → 158 | 115 → 98 |
+| `push` and `pop` | 106 → 70 | 62 → 45 |
+| join of two short strings | 200 → 109 | 133 → 68 |
+| `{...o}`, 8 properties | - | 705 → 75 |
+| `Object.assign({}, o)`, 8 properties | - | 1,105 → 330 |
+| `Object.defineProperty` | - | 490 → 220 |
+
+**The threshold after a burst.** `g3`: a burst of 3M small objects, of which
+each 1,000th and the last survive, then 20M objects that die at once (ms of the
+second part). `c` is the factor of the free slots in the threshold: the largest
+of twice the live bytes, 16 MiB and `c` times the free bytes.
+
+| Arena | `c` | Fast core | Slow core | Peak of `g3` | Peak of Craigslist |
+|-------|----:|----:|----:|----:|----:|
+| Step 3 (free list, free slots count twice) | | 1.00 | 1.00 | 575 to 640 MB | 339 MB |
+| Free list | 0 | 2.02 | 1.90 | 493 | 127 |
+| | 0.5 | 1.04 | 1.07 | 491 | - |
+| | 1 | 0.96 | 0.99 | 489 | - |
+| | 2 | 0.99 | 1.00 | 626 | - |
+| One bit per slot | 0 | 0.91 | 1.03 | 492 | 129 |
+| | 0.5 | 0.84 | 1.01 | 491 | 129 |
+| | 1 (taken) | 0.87 | 1.00 | 490 | 128 |
+| | 2 | - | - | - | 330 |
+
+The final build takes 0.91 to 0.98 of step 3 on the fast core (five forms of
+this burst) and 0.96 to 0.99 on the slow core (three forms).
+
+Slower than step 3:
+
+- A site where nearly every object has a shape of its own (20,000 shapes):
+  a read 130 → 160 ns, a method call 220 → 270 ns, a write 130 → 165 ns
+  (slow core). Each miss looks in the shared entries first. Computed keys
+  and new objects at such sites are faster (500 → 410 ns, 590 → 410 ns).
+- Short rows of `vm_bench` that allocated less than one threshold before:
+  300,000 evaluations of a `RegExp` literal (16.7 → 20.6 ms) and a chain
+  of 100,000 `then` (17.2 → 19.8 ms). They now have 1 or 2 collections, which
+  take 2 to 4 ms; before, the threshold had grown during the runs before the
+  measured one. "1M small objects" has 8 collections in place of 1 and is
+  not slower (47.0 → 45.0 ms).
+- A getter: 56.6 → 60.6 ns (slow), 33.6 → 41.2 ns (fast), with 9 more machine
+  instructions of about 300. A sum of 10M integers was 1.15 on the fast core in
+  one build, and loops over local variables are 1.06 to 1.13 on the slow core in
+  the last one (with `land.js` 1.03). The sum and a loop that reads a constant
+  have the same number of instructions as in step 3, so this is the
+  placement of the code, as in step 2 and step 3 (the release build of step 9
+  decides it).
+
+The loops over typed arrays, which step 3 left slower, took 0.86 to 0.92 on
+the slow core in the build before the last change, without a change for them:
+also placement. BigInt was within 5 % of step 3.
+
+Without effect, not kept: shared tables of 4,096 places (the loads took 0.952
+of step 3, with 1,024 places 0.953).
+
 ## M30 step 7: a layout takes the results of the layout before (2027-01-01)
 
 Base: the tree with step 6. ADR 0080 has the design. Release builds, base and

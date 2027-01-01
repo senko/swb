@@ -11,12 +11,14 @@
 use swb_js_text::String16;
 
 use crate::heap::Gc;
-use crate::object::ObjectKind;
+use crate::object::{Object, ObjectKind};
 use crate::runtime::Runtime;
 use crate::value::Value;
 use crate::vm::internal::ProtoSet;
 use crate::vm::proxy::revoked_error;
-use crate::vm::{Intrinsic, NativeCall, NativeFn, NativeReturn, VmError, VmResult, WellKnown};
+use crate::vm::{
+    Intrinsic, NativeCall, NativeFn, NativeReturn, SetOutcome, VmError, VmResult, WellKnown,
+};
 
 pub(super) fn install(rt: &mut Runtime, realm: u32) -> VmResult<()> {
     let proto = rt.intrinsic(realm, Intrinsic::ObjectPrototype)?;
@@ -152,9 +154,12 @@ fn assign(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
         }
         let from = rt.to_object(source)?;
         rt.heap.record(from);
+        let Some(start) = assign_plain(rt, to, from)? else {
+            continue;
+        };
         let keys = rt.own_keys(from)?;
         rt.heap.record_keys(&keys);
-        for key in keys {
+        for key in keys.into_iter().skip(start) {
             rt.tick()?;
             rt.with_scope(|rt| {
                 let Some(property) = rt.own_property(from, key)? else {
@@ -169,6 +174,29 @@ fn assign(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
         }
     }
     Ok(NativeReturn::Value(to.into()))
+}
+
+/// The steps of `Object.assign` for one plain source (`object/copy.rs`),
+/// as long as the writes run no script. Returns the number of properties
+/// that it did when the general steps have to do the rest (a setter, or a
+/// write that needs the general `Set`), `None` when it did all.
+fn assign_plain(rt: &mut Runtime, to: Gc<Object>, from: Gc<Object>) -> VmResult<Option<usize>> {
+    if rt.heap.in_dictionary_mode(to)? {
+        return Ok(Some(0));
+    }
+    let Some(source) = rt.heap.plain_source(from)? else {
+        return Ok(Some(0));
+    };
+    for index in 0..source.len {
+        if let Some((key, value)) = rt.heap.plain_property(source, index)?
+            && !matches!(rt.set_shared(to, key, value)?.0, Some(SetOutcome::Done))
+        {
+            return Ok(Some(index as usize));
+        }
+        rt.tick()?;
+    }
+    rt.charge(source.len as usize + 1)?;
+    Ok(None)
 }
 
 /// `Object.getOwnPropertyNames(O)` (§20.1.2.10).

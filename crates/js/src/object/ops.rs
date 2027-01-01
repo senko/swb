@@ -129,6 +129,7 @@ impl Heap {
                 self.watch(proto)?;
             }
             self.make_dictionary(object)?;
+            self.renew_dictionary(object, super::shape::CACHED_CHAIN)?;
             let shape = self.object(object)?.shape;
             self.arenas.shapes.get_mut(shape)?.proto = proto;
         }

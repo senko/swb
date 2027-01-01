@@ -134,7 +134,10 @@ impl FunctionCompiler<'_> {
         let elements = self.ast.class_elements(class.elements).to_vec();
         let keys = self.temp()?;
         if elements.iter().any(is_computed_field) {
-            self.emit(Insn::NewArray { dst: keys });
+            self.emit(Insn::NewArray {
+                dst: keys,
+                capacity: 0,
+            });
         }
         for element in &elements {
             let target = if element.is_static {
@@ -722,7 +725,10 @@ impl FunctionCompiler<'_> {
         self.load_ref(call.new_target, Some(base + 1))?;
         let mut next = base + 2;
         if spread {
-            self.emit(Insn::NewArray { dst: next });
+            self.emit(Insn::NewArray {
+                dst: next,
+                capacity: 0,
+            });
             for &argument in &arguments {
                 self.array_element(next, argument, ITER_SPREAD, Some(position))?;
             }

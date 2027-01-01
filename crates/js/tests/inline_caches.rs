@@ -7,7 +7,8 @@
 
 mod common;
 
-use common::{check_cases, on_big_stack, run_in, runtime};
+use common::{check_cases, check_script_cases, on_big_stack, run_in, runtime};
+use swb_js::{PropertyDescriptor, Runtime, RuntimeConfig};
 
 #[test]
 fn own_and_prototype_reads() {
@@ -37,6 +38,93 @@ fn object_literals_with_inline_caches() {
 #[test]
 fn reused_shape_slots() {
     check_cases(REUSED_SHAPES);
+}
+
+/// Every property operation at a site that has seen several shapes, after
+/// each kind of change that the entries of the site, or the entries that
+/// all sites share, depend on (M30 step 4): deletion, accessors,
+/// attributes, freezing, changes along the prototype chain, objects in
+/// dictionary mode; computed keys, `in`, `instanceof`.
+#[test]
+fn warm_sites_with_many_shapes() {
+    check_script_cases(&[(
+        include_str!("data/cache_cases.js"),
+        include_str!("data/cache_cases.expected"),
+    )]);
+}
+
+/// One site that works on objects of two realms in turns, and a change of
+/// one of the realms while the entries are warm.
+#[test]
+fn warm_sites_across_realms() {
+    const SETUP: &str = "function make() { return { a: 1 }; } \
+        function list() { return [1, 2]; } function fun() { return function () {}; }";
+    const CASES: &[(&str, &str)] = &[
+        (
+            "function turns(f) { var w = [this, other, this, other, this, other], r = []; \
+               for (var i = 0; i < 6; i++) r.push(f(w[i])); return r.join(); } \
+             var key = 'toString'; \
+             turns(w => w.make().toString === w.Object.prototype.toString)",
+            "true,true,true,true,true,true",
+        ),
+        (
+            "turns(w => w.make()[key] === w.Object.prototype.toString && !(key in Object.create(null)))",
+            "true,true,true,true,true,true",
+        ),
+        (
+            "turns(w => w.list().map === w.Array.prototype.map && w.list() instanceof Array)",
+            "true,false,true,false,true,false",
+        ),
+        (
+            "other.Object.prototype.late = 'there'; turns(w => w.make().late + ('late' in w.make()))",
+            "NaN,theretrue,NaN,theretrue,NaN,theretrue",
+        ),
+        (
+            "delete other.Object.prototype.late; turns(w => w.make().late)",
+            ",,,,,",
+        ),
+        (
+            "other.Array.prototype.push = () => 'other push'; turns(w => w.list().push(3))",
+            "3,other push,3,other push,3,other push",
+        ),
+        (
+            "turns(w => { var f = w.fun(); return Object.getPrototypeOf(f.prototype) === w.Object.prototype && new f().constructor === f; })",
+            "true,true,true,true,true,true",
+        ),
+        (
+            "turns(w => { var o = { ...w.make() }; return Object.getPrototypeOf(o) === Object.prototype && o.a; })",
+            "1,1,1,1,1,1",
+        ),
+        (
+            "turns(w => { var o = w.Object.assign({}, w.make()); return Object.getPrototypeOf(o) === Object.prototype && o.a; })",
+            "1,1,1,1,1,1",
+        ),
+        (
+            "turns(w => { var a = w.list(); a[a.length] = 1; return a.concat(w.list()) instanceof w.Array && [].concat(a).length; })",
+            "3,3,3,3,3,3",
+        ),
+    ];
+    for stress in [false, true] {
+        let mut config = RuntimeConfig::default();
+        config.heap.stress = stress;
+        let mut rt = Runtime::new(config).expect("a runtime");
+        let other = rt.create_realm().expect("a second realm");
+        for realm in [0, other] {
+            rt.eval_named_at(realm, SETUP, "", (0, 0), None)
+                .expect("the setup");
+        }
+        let global = rt.global(0).expect("a global");
+        let second = rt.global(other).expect("a global");
+        let key = rt.key_from_str("other").expect("a key");
+        let property = PropertyDescriptor::data(second.into(), true, true, true);
+        rt.define_property(global, key, property)
+            .expect("a property");
+        for (source, expected) in CASES {
+            let value = rt.eval(source).expect(source);
+            let text = rt.to_rust_string(value).expect("a text");
+            assert_eq!(text, *expected, "{source} (stress: {stress})");
+        }
+    }
 }
 
 /// A later script declares a global `let` that shadows a property of the

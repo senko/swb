@@ -228,8 +228,9 @@ impl Heap {
     /// has ordinary elements and stores this one in its dense vector, whose
     /// elements are all writable data properties (§10.1.9.2: `OrdinarySet`
     /// finds the own data property and writes it), or it is a typed array and
-    /// `value` needs no conversion by the runtime (`TypedArraySetElement`).
-    /// Returns false for all other cases (a hole, a mapped argument, the end
+    /// `value` needs no conversion by the runtime (`TypedArraySetElement`);
+    /// also when it appends to an array with room
+    /// ([`Heap::append_within`]). Returns false for all other cases (a hole, a mapped argument, the end
     /// of the vector, a sparse object, an exotic object, a value that needs
     /// a conversion); the caller takes the general steps then. The
     /// interpreter's `a[i] = v` and `a[0] = v`.
@@ -250,10 +251,13 @@ impl Heap {
             *slot = value;
             return Ok(true);
         }
-        if matches!(record.kind, ObjectKind::TypedArray(_)) {
-            return self.typed_set_fast(object, index, value);
+        match record.kind {
+            ObjectKind::TypedArray(_) => self.typed_set_fast(object, index, value),
+            ObjectKind::Array { length, .. } if length == index => {
+                Ok(self.append_within(object, value).is_some())
+            }
+            _ => Ok(false),
         }
-        Ok(false)
     }
 
     /// The Number at `index` of a typed array (`[[Get]]` with an index, an
@@ -721,6 +725,100 @@ impl Heap {
         Ok(array)
     }
 
+    /// The new array of an array literal with room for `capacity` elements.
+    /// Collects only for more than [`SMALL_ARRAY`] elements.
+    pub(crate) fn new_literal_array(
+        &mut self,
+        proto: Gc<Object>,
+        capacity: usize,
+        roots: &dyn RootSource,
+    ) -> Result<Gc<Object>> {
+        if capacity > SMALL_ARRAY {
+            return self.new_array_with_capacity(Some(proto), capacity, roots);
+        }
+        let array = self.new_array(Some(proto), 0)?;
+        if capacity > 0 {
+            self.charge(capacity * size_of::<Value>());
+            self.object_mut(array)?.elements =
+                Elements::Dense(DenseVec::from_parts(Vec::with_capacity(capacity), 0));
+        }
+        Ok(array)
+    }
+
+    /// Appends `value` to `array` if it is an extensible `Array` with a
+    /// writable `length`, whose dense vector has no holes, ends at
+    /// `length` and has room: `CreateDataProperty(array, length, value)`.
+    /// Returns the new length; `None`, with nothing changed, otherwise.
+    #[inline]
+    pub(crate) fn push_within(&mut self, array: Gc<Object>, value: Value) -> Option<u32> {
+        let record = self.object_mut(array).ok()?;
+        let ObjectKind::Array {
+            length,
+            length_writable: true,
+        } = &mut record.kind
+        else {
+            return None;
+        };
+        let Elements::Dense(values) = &mut record.elements else {
+            return None;
+        };
+        if !record.extensible
+            || value.is_internal()
+            || values.count != *length
+            || values.len() != *length as usize
+            || !values.push_within(value)
+        {
+            return None;
+        }
+        values.count += 1;
+        *length += 1;
+        Some(*length)
+    }
+
+    /// [`Heap::push_within`] for a `Set` of the element at `length`, which
+    /// is `CreateDataProperty` when no prototype stores an element
+    /// (§10.1.9.2: no setter and no read-only property on the way).
+    #[inline(never)]
+    pub(crate) fn append_within(&mut self, array: Gc<Object>, value: Value) -> Option<u32> {
+        let record = self.object(array).ok()?;
+        if !self.protos_without_elements(record) {
+            return None;
+        }
+        self.push_within(array, value)
+    }
+
+    /// The steps of `pop` (§23.1.3.22) for an `Array` with a writable
+    /// `length` that stores its last element in its dense vector: the
+    /// element is an own data property, so that the prototypes play no
+    /// part, and it can be deleted. `None`, with nothing changed,
+    /// otherwise.
+    pub(crate) fn pop_within(&mut self, array: Gc<Object>) -> Option<Value> {
+        let record = self.object_mut(array).ok()?;
+        let ObjectKind::Array {
+            length,
+            length_writable: true,
+        } = &mut record.kind
+        else {
+            return None;
+        };
+        let Elements::Dense(values) = &mut record.elements else {
+            return None;
+        };
+        if *length == 0
+            || values.len() != *length as usize
+            || values.last().is_none_or(|value| value.is_internal())
+        {
+            return None;
+        }
+        let last = values.pop()?;
+        values.count = values.count.saturating_sub(1);
+        *length -= 1;
+        while values.last().is_some_and(|value| value.is_empty()) {
+            values.pop();
+        }
+        Some(last)
+    }
+
     /// A new array whose elements are `values` (`CreateArrayFromList`,
     /// §7.3.17), made in one step: one reservation (none for at most
     /// [`SMALL_ARRAY`] values), one copy. The values stay alive during the
@@ -752,6 +850,29 @@ impl Heap {
         if !self.extend_elements(array, values)? {
             return Err(Error::invariant("a new array is not dense"));
         }
+        Ok(array)
+    }
+
+    /// [`Heap::new_array_from`] that keeps the vector when it has no holes.
+    pub(crate) fn new_array_from_vec(
+        &mut self,
+        proto: Gc<Object>,
+        values: Vec<Value>,
+        roots: &dyn RootSource,
+    ) -> Result<Gc<Object>> {
+        let length = values.len() as u32;
+        if values.len() >= MAX_ARRAY_LENGTH as usize
+            || values.iter().any(|value| value.is_internal())
+        {
+            return self.new_array_from(Some(proto), &values, roots);
+        }
+        let bytes = values.capacity() * size_of::<Value>();
+        if values.len() > SMALL_ARRAY {
+            self.reserve_with(bytes, roots, &values)?;
+        }
+        let array = self.new_array(Some(proto), length)?;
+        self.charge(bytes);
+        self.object_mut(array)?.elements = Elements::Dense(DenseVec::from_parts(values, length));
         Ok(array)
     }
 

@@ -2734,8 +2734,7 @@ findings to the area where they belong.
   - Remove `Proxy` from the EXCLUDED lists of the older probe generators
     at their next re-probe (1 snippet in `js-arrays.json`).
 - Interpreter details from the M6 spike (not checked whether fixed):
-  each ordinary closure allocates its `prototype` object at once; an
-  error that `finally` rethrows reports the offset of the `finally`
+  an error that `finally` rethrows reports the offset of the `finally`
   block; catch code sits inline after the `try` block (one jump on the
   normal path); writes to index properties of String objects create
   own properties. (M6 step 3.4 and 3.5)
@@ -2884,10 +2883,6 @@ findings to the area where they belong.
   their bodies with facts that the first parse records (spans, captured
   names, flags) (ADR 0054; 1.FM +11 %, GitHub +5 % load time). (M20
   step 3)
-- `js`: the global object is a dictionary after `init_global`. Global reads
-  stay cached, but `window.x` and `globalThis.x` reads are not (dictionary
-  receivers never are). If pages read `window.foo` in hot loops, an entry
-  for the global object keyed by its epoch would cache them. (M8)
 - `js`: a function that uses `arguments` only as `arguments.length` (and has
   no `eval` or `with`) still makes an arguments object (0.8 M objects on the
   Craigslist page); the heap estimate counts the capacity of the object
@@ -3011,7 +3006,7 @@ findings to the area where they belong.
     `#<Object>`. Check the rule on more receivers (class instances)
     before a change of `object_text`.
   - Speed: 7 to 9 times slower than `node --jitless`, mostly the native
-    call from script, closures with a `prototype` and the job. A
+    call from script and the job. A
     `Promise.all` element takes about 450 bytes at the peak, 3 times
     Node.js (feature 13).
   - test262 `built-ins/Promise/try/avoids-wrap*.js` test a 2026 change
@@ -3178,15 +3173,25 @@ findings to the area where they belong.
     Python generator of the snippets file is not in the repository; the
     snippets file is the source now.
 - Property caches (M7 13a):
-  - Not cached: receivers in dictionary mode (`window.foo` on a global
-    object in dictionary mode, objects with more than 128 keys),
-    primitive receivers (`s.length`, `s.charCodeAt`, `n.toFixed`),
-    `TypeofGlobal` and `DeleteGlobal`; no polymorphic entries (add them
-    only if the target scripts show many sites with two to four shapes).
-    `DefineNamed` of literals with computed keys or spread could use the
-    add entry.
+  - Not cached: primitive receivers (`s.length`, `s.charCodeAt`,
+    `n.toFixed`), `TypeofGlobal` and `DeleteGlobal`.
+  - A read at a site where nearly every object has a shape of its own
+    (20,000 shapes) costs 30 ns more than before M30 step 4 (130 to
+    160 ns): it looks in the shared entries before it walks. (M30 step 4)
   - A write through a proxy with a `set` trap runs three lookups (2.8 %
     more instructions than before 13a).
+- Objects and strings (M30 step 4):
+  - An empty literal `{}` that gets its properties later grows its slots
+    step by step. It could learn its size as the instances of a
+    constructor do (`InstanceSize`).
+  - An explicit `it.next()` of an Array Iterator costs about 700 machine
+    instructions (`for`-`of` does not take this way).
+  - Code with `eval` or `with` looks each name up by its text
+    (`find_binding`, 0.6 % of the YouTube load).
+  - The tables of the DOM and of `web` with `NodeId` keys still hash with
+    SipHash: about 5 % of the instructions of the YouTube load. A page
+    does not choose these keys, so the keyed fast hash of
+    `swb_js_text::hash` or a plain multiplication is enough.
 
 #### Host integration and shell
 

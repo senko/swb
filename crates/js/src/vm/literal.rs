@@ -110,6 +110,20 @@ impl Runtime {
         }
         let from = self.to_object(source)?;
         self.heap.record(from);
+        if let Some(plain) = self.heap.plain_source(from)? {
+            self.charge(plain.len as usize + 1)?;
+            if excluded.is_empty() && self.heap.take_plain(target, plain)? {
+                return Ok(());
+            }
+            for index in 0..plain.len {
+                if let Some((key, value)) = self.heap.plain_property(plain, index)?
+                    && !excluded.contains(&key)
+                {
+                    self.create_keyed(target, key, value)?;
+                }
+            }
+            return Ok(());
+        }
         let keys = self.own_keys(from)?;
         self.heap.record_keys(&keys);
         for key in keys {

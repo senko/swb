@@ -103,6 +103,16 @@ impl DenseVec {
         self.buf.push(value);
     }
 
+    /// Appends a value if there is room for it.
+    #[inline]
+    pub(crate) fn push_within(&mut self, value: Value) -> bool {
+        let room = self.buf.len() < self.buf.capacity();
+        if room {
+            self.buf.push(value);
+        }
+        room
+    }
+
     /// Removes and returns the last value.
     pub(crate) fn pop(&mut self) -> Option<Value> {
         if self.buf.len() == self.start() {
