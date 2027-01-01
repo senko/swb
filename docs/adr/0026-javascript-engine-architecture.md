@@ -3729,6 +3729,90 @@ Not taken:
   makes small loops 5 to 15 % faster. It is a flag for the whole build and
   belongs to the release build of step 9.
 
+### 19. Calls (M30 step 3, amendment, 2027-01-01)
+
+The numbers are in docs/performance.md, "Cheaper calls (M30 step 3)". A call
+of a script function, a return and a call of a small built-in function cost
+mostly the work around the body. This section replaces the parts of section
+5 and 15 that it names.
+
+- **Frame records** (`vm/frames.rs`). The records are a vector with a depth:
+  a return only lowers the depth, and the next call writes the record in
+  place, field by field. A record that is built and then moved costs more
+  than its bytes, because a wide load has to wait for the small stores
+  before it. A free record keeps its reference to the code: a loop that
+  calls one function changes no reference count. The time check
+  (each 10,000 steps) releases the code of free records.
+- **One-word handles.** `Gc` is one 64-bit word (index and generation), so
+  that it is copied with one load and one store. Its size and its checks
+  are as before.
+- **The quick call and return** (`enter_quick`, `leave_quick`). The common
+  case of a call has its own path in the interpreter loop: a script
+  function that is compiled, is not a class constructor and needs no list
+  of extra arguments, with room on both stacks and in the countdown. What a
+  function needs at its entry is known per function (`EntryNeeds`, computed
+  once from its code). The path changes nothing until no check can fail;
+  every other case goes to the general path (`vm/call.rs`), which also makes
+  all errors. Getters, setters and bound functions with a script function
+  as their target use it too. A write through a cached entry that adds a
+  property, or that goes to the target of a `WindowProxy`, no longer leaves
+  the loop for the general form.
+- **The value stack** (`vm/value_stack.rs`) grows in steps and keeps its
+  memory; a call fills only the registers between the arguments and the
+  register count of the function.
+- **The position in the loop** is an iterator over the instructions (two
+  pointers, of which one changes) in place of a slice (pointer and length,
+  which both change). This made the small loops of `vm_bench` about 5 %
+  faster, and the calls too.
+- **`f.call(this, ...)`** runs its target in place: the window of the
+  arguments moves up by one register and nothing is copied. So each level
+  of a recursion through `call` takes fewer registers; the limits and
+  their errors are the same.
+- **Callbacks of built-in functions.** A native loop can have a quick step
+  (`NativeLoop::step_quick`): it takes the result of a callback and writes
+  the arguments of the next one, without a handle scope and without an
+  error. If the callback is a script function that the quick call takes,
+  its frame runs again in place (`repeat_callback`): the frame, its `this`
+  and its code stay, and only the arguments, the registers and the program
+  counter are written. Array methods, `sort` and `toSorted` with a comparator and
+  the methods of typed arrays (not `filter`) have a quick step. A loop without one
+  works as before.
+- **Leaves** (`builtins/leaf.rs`). A leaf is a second, short form of a
+  built-in function for its frequent cases. It gets `this` and the
+  arguments and gives the result, or nothing, and then the function itself
+  runs. A leaf runs no script, makes no error and no object, and so needs no
+  handle scope, no realm and no frame. One table holds all 52 (`Math`, the
+  character methods of strings, `push` and `pop`, `Map`, `Set` and `WeakMap`
+  access, tests of numbers). To add one, add a line. A call of another
+  built-in function pays about 80 machine instructions for the tests
+  of the two short ways (3 to 5 ns on a fast core).
+- **The prototype of `new`.** A memo of 8 entries maps a function to the
+  place of its `prototype` property. It is checked against the shape of
+  the function, so a change of the property is seen.
+
+Steps of the countdown, error positions, stack texts, the order of
+evaluation and the limits are unchanged. `vm/call_tests.rs` compares the
+steps of 40 forms of a call and the depth of 12 recursions with the numbers
+of the code before this step.
+
+Visible change: `filter` with a callback that changes the result array
+(possible only with a constructor from `Symbol.species` that gives the
+script the array) now writes each element at its index, as the
+specification says. Before, it appended.
+
+Not taken:
+
+- The callee cached at the call site. The lookup of the function object is
+  a small part of a call after the changes above, and the cache would need
+  a check of the same object.
+- One instruction for "get the method and call it". `GetMethod` and the call
+  share no work; the saving is one dispatch (about 1 ns).
+- Frames of generators in place. A resume still moves the record and the
+  registers between the generator object and the stacks (about 580 of the
+  1,450 instructions of a step of `for`-`of` over a generator).
+- Leaves that create strings or objects (`slice`, `Object.keys`): their cost is
+  the creation, which is the subject of step 4.
+
 ## Consequences
 
 - The design keeps each memory risk behind a check: generations catch

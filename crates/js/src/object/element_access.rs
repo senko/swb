@@ -177,6 +177,23 @@ impl Heap {
         (!value.is_internal()).then_some(value)
     }
 
+    /// The values of the indices below `length`, if `object` has ordinary
+    /// elements and stores all of them in its dense vector, so that `Get`
+    /// of each only reads it.
+    pub(crate) fn dense_values(
+        &self,
+        object: Gc<Object>,
+        length: usize,
+    ) -> Result<Option<&[Value]>> {
+        let record = self.object(object)?;
+        let Elements::Dense(values) = &record.elements else {
+            return Ok(None);
+        };
+        Ok(values.get(..length).filter(|values| {
+            ordinary_elements(&record.kind) && !values.iter().any(|value| value.is_internal())
+        }))
+    }
+
     /// `object[index]` (`[[Get]]` with an array index, §10.1.8.1) when
     /// no step can meet an exotic object, an accessor or script code: the
     /// object has ordinary elements in the dense form, and either stores

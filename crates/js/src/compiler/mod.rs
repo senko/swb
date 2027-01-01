@@ -56,8 +56,8 @@ use swb_js_text::RecursionBudget;
 use swb_js_text::{Str16, String16};
 
 use crate::bytecode::{
-    CodeKind, CodeObject, Constant, FunctionCode, GlobalDecl, Insn, PrivateKind, PrivateNameSpec,
-    PrivateNames, TemplatePart, ThisMode, verify,
+    CodeKind, CodeObject, Constant, EntryNeeds, FunctionCode, GlobalDecl, Insn, PrivateKind,
+    PrivateNameSpec, PrivateNames, TemplatePart, ThisMode, verify,
 };
 use crate::error::{Error, ThrowKind};
 use crate::heap::{Gc, Generic, Heap};
@@ -821,7 +821,11 @@ fn finish_code(
         this_mode: builder.this_mode,
         strict: builder.strict,
         strict_ranges: builder.strict_ranges.into(),
-        keeps_extra_args: builder.keeps_extra_args,
+        entry: EntryNeeds::new(
+            builder.kind,
+            builder.lazy.is_some(),
+            builder.keeps_extra_args,
+        ),
         name,
         debug_name,
         lines: builder.lines.into(),

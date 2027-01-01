@@ -90,7 +90,7 @@ fn write_code(heap: &Heap, code: &FunctionCode, out: &mut String) {
         code.this_mode,
         code.strict,
         code.strict_ranges,
-        code.keeps_extra_args,
+        code.entry.keeps_arguments(),
         code.lazy.is_some(),
     );
     let _ = writeln!(out, "  captures {:?}", code.captures);

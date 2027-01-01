@@ -2,12 +2,15 @@
 //! 13b): the frame setup of script calls, the binding of `this`, the
 //! arguments objects (made from a template after the first one of a
 //! realm), native calls and their errors. Every case runs normally and in
-//! the GC stress mode. The expected outputs come from Node.js 22 (a black
-//! box), with `print` for `console.log`.
+//! the GC stress mode. The expected outputs come from Node.js 22 and 26 (a
+//! black box), with `print` for `console.log`.
 
 mod common;
 
-use common::check_cases;
+use common::{
+    assert_clean, check_cases, check_script_cases, on_big_stack, run_in, runtime_with_tests,
+};
+use swb_js::{PropertyDescriptor, Runtime, RuntimeConfig};
 
 /// The first arguments object of a realm gives the template of the later
 /// ones (sloppy and strict); changes to the first object do not reach
@@ -52,6 +55,151 @@ fn call_paths() {
 fn generators_and_async_functions() {
     check_cases(SUSPENDING);
 }
+
+/// Every way of a call (M30 step 3): a callee that changes at one site,
+/// arguments and `this`, `call`, `apply` and bound functions, accessors,
+/// constructors, the built-in functions with a leaf
+/// (`builtins/leaf.rs`) with each kind of argument, callbacks that change
+/// their array and every kind of result, comparators and stack texts.
+#[test]
+fn every_way_of_a_call() {
+    check_script_cases(&[(
+        include_str!("data/call_paths.js"),
+        include_str!("data/call_paths.expected"),
+    )]);
+}
+
+/// Recursion to the limit through each way of a call gives the same
+/// `RangeError`. The stress mode has a low limit: each of its collections
+/// marks the whole stack.
+#[test]
+fn recursion_to_the_limit() {
+    for (stress, frame_limit) in [(false, RuntimeConfig::default().frame_limit), (true, 100)] {
+        let out = on_big_stack(move || {
+            let mut config = RuntimeConfig {
+                frame_limit,
+                ..RuntimeConfig::default()
+            };
+            config.heap.stress = stress;
+            let mut rt = runtime_with_tests(config);
+            let out = run_in(&mut rt, include_str!("data/call_limits.js"));
+            assert_clean(&rt);
+            out
+        });
+        let expected = include_str!("data/call_limits.expected");
+        assert_eq!(out.trim_end(), expected.trim_end(), "stress: {stress}");
+    }
+}
+
+/// A hot site that calls functions of two realms in turns: the globals,
+/// the `this` of sloppy functions, the prototypes of `new`, the results
+/// and the errors of the built-in functions belong to the realm of the
+/// callee.
+#[test]
+fn calls_across_realms() {
+    for stress in [false, true] {
+        let mut config = RuntimeConfig::default();
+        config.heap.stress = stress;
+        let mut rt = Runtime::new(config).expect("a runtime");
+        let other = rt.create_realm().expect("a second realm");
+        for realm in [0, other] {
+            rt.eval_named_at(realm, REALM_SETUP, "", (0, 0), None)
+                .expect("the setup");
+        }
+        rt.eval_named_at(other, "var name = 'other';", "", (0, 0), None)
+            .expect("the setup");
+        let global = rt.global(0).expect("a global");
+        let second = rt.global(other).expect("a global");
+        let key = rt.key_from_str("other").expect("a key");
+        let property = PropertyDescriptor::data(second.into(), true, true, true);
+        rt.define_property(global, key, property)
+            .expect("a property");
+        for (source, expected) in REALM_CASES {
+            let value = rt.eval(source).expect(source);
+            let text = rt.to_rust_string(value).expect("a text");
+            assert_eq!(text, *expected, "{source} (stress: {stress})");
+        }
+    }
+}
+
+const REALM_SETUP: &str = r"
+var name = 'first';
+function plain() { return name; }
+function sloppy() { return this.name; }
+function args() { return Object.getPrototypeOf(arguments) === Object.prototype && arguments.length; }
+function rest(...r) { return r instanceof Array; }
+function Old() { this.x = 1; }
+var Base = class { constructor() { this.y = 2; } };
+var Derived = class extends Base { constructor() { super(); this.z = 3; } };
+function bare() {}
+bare.prototype = null;
+var bound = sloppy.bind(undefined);
+var o = { get g() { return name; }, set s(v) { this.seen = name + v; }, sloppy };
+function caught(f) { try { f(); return 'none'; } catch (e) { return e instanceof TypeError; } }
+";
+
+/// The expected texts come from the specification; Node.js 26 gives the
+/// same with a context of `node:vm` as the second realm.
+const REALM_CASES: &[(&str, &str)] = &[
+    (
+        "function turns(f) { var w = [this, other, this, other], r = []; for (var i = 0; i < 4; i++) r.push(f(w[i])); return r.join(); }
+         turns(w => w.plain())",
+        "first,other,first,other",
+    ),
+    (
+        "turns(w => { var f = w.sloppy; return f(); })",
+        "first,other,first,other",
+    ),
+    ("turns(w => w.sloppy())", "first,other,first,other"),
+    (
+        "turns(w => w.sloppy.call(null) + w.sloppy.call(o))",
+        "firstundefined,otherundefined,firstundefined,otherundefined",
+    ),
+    ("turns(w => w.bound())", "first,other,first,other"),
+    ("turns(w => w.args(1, 2))", "2,2,2,2"),
+    ("turns(w => w.rest(1))", "true,true,true,true"),
+    (
+        "turns(w => { w.o.s = 1; return w.o.g + w.o.seen; })",
+        "firstfirst1,otherother1,firstfirst1,otherother1",
+    ),
+    (
+        "turns(w => { var f = new w.Old, d = new w.Derived, b = new w.bare;
+           return [f instanceof w.Old, d instanceof w.Base, d.y + d.z,
+                   Object.getPrototypeOf(b) === w.Object.prototype].join('|'); })",
+        "true|true|5|true,true|true|5|true,true|true|5|true,true|true|5|true",
+    ),
+    // The callbacks of the built-in functions of one realm with the
+    // functions of the other.
+    (
+        "turns(w => [1, 2].map(w.sloppy).join('|'))",
+        "first|first,other|other,first|first,other|other",
+    ),
+    (
+        "turns(w => { var r = w.Array.prototype.map.call([1], sloppy); return r[0] + (r instanceof w.Array); })",
+        "firsttrue,firsttrue,firsttrue,firsttrue",
+    ),
+    (
+        "turns(w => w.Float64Array.of(1, 2).map(() => w.plain().length) instanceof w.Float64Array)",
+        "true,true,true,true",
+    ),
+    // The errors of built-in functions, with and without a leaf.
+    (
+        "turns(w => w.caught(() => w.Math.floor(Symbol())) + '|' + caught(() => w.Math.max(1, 1n)))",
+        "true|true,true|false,true|true,true|false",
+    ),
+    (
+        "turns(w => caught(() => w.Map.prototype.get.call({}, 1)))",
+        "true,false,true,false",
+    ),
+    (
+        "turns(w => w.caught(w.Base))",
+        "true,true,true,true",
+    ),
+    (
+        "turns(w => w.String.prototype.charCodeAt.call('abc', 1) + w.Math.imul(2, 3))",
+        "104,104,104,104",
+    ),
+];
 
 const ARGUMENTS_TEMPLATES: &[(&str, &str)] = &[(
     r"function first(a, b) { arguments.length = 7; arguments.extra = 1; delete arguments.callee; arguments[0] = 'x'; return a; }

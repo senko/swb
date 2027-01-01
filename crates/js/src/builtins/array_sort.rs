@@ -34,7 +34,7 @@
 
 use std::cmp::Ordering;
 
-use crate::heap::Gc;
+use crate::heap::{Gc, Heap};
 use crate::object::Object;
 use crate::runtime::Runtime;
 use crate::string::JsString;
@@ -745,7 +745,7 @@ fn finish_or_loop(
         comparator,
         machine,
         target,
-        pending: false,
+        comparison: Comparison::First,
     };
     rt.native_loop(state, &registers)
 }
@@ -799,31 +799,72 @@ struct SortLoop {
     comparator: Value,
     machine: SortMachine,
     target: SortTarget,
-    /// Whether a comparison's call runs.
-    pending: bool,
+    comparison: Comparison,
+}
+
+/// The state of the comparison of a [`SortLoop`].
+enum Comparison {
+    /// The machine gives the first one.
+    First,
+    /// Its call runs: the result of the call is the answer.
+    Running,
+    /// A quick step took the answer before and asked for the next one, but
+    /// did not start its call; `None` is the end of the sort.
+    Asked(Option<(u32, u32)>),
 }
 
 impl NativeLoop for SortLoop {
-    fn step(&mut self, rt: &mut Runtime, _regs: usize, input: Value) -> VmResult<LoopStep> {
-        let answer = if self.pending {
-            self.pending = false;
-            // NaN is +0 (`CompareArrayElements` step 4.b).
-            Some(match input {
-                Value::Int(int) => int < 0,
-                Value::Double(double) => double < 0.0,
-                _ => rt.to_number(input)? < 0.0,
-            })
-        } else {
-            None
+    fn step_quick(
+        &mut self,
+        heap: &mut Heap,
+        _regs: &mut [Value],
+        args: &mut [Value],
+        input: Value,
+    ) -> bool {
+        let before = match input {
+            Value::Int(int) => int < 0,
+            Value::Double(double) => double < 0.0,
+            _ => return false,
         };
-        let Some((later, earlier)) = self.machine.advance(answer) else {
+        if !matches!(self.comparison, Comparison::Running) {
+            return false;
+        }
+        let next = self.machine.advance(Some(before));
+        let items = self.collected.items;
+        if let (Some((later, earlier)), [x, y]) = (next, args)
+            && let Some(first) = heap.dense_element(items, f64::from(later))
+            && let Some(second) = heap.dense_element(items, f64::from(earlier))
+        {
+            *x = first;
+            *y = second;
+            return true;
+        }
+        self.comparison = Comparison::Asked(next);
+        false
+    }
+
+    fn step(&mut self, rt: &mut Runtime, _regs: usize, input: Value) -> VmResult<LoopStep> {
+        let next = match self.comparison {
+            Comparison::First => self.machine.advance(None),
+            Comparison::Asked(next) => next,
+            // NaN is +0 (`CompareArrayElements` step 4.b).
+            Comparison::Running => {
+                let before = match input {
+                    Value::Int(int) => int < 0,
+                    Value::Double(double) => double < 0.0,
+                    _ => rt.to_number(input)? < 0.0,
+                };
+                self.machine.advance(Some(before))
+            }
+        };
+        let Some((later, earlier)) = next else {
             let order = std::mem::take(&mut self.machine.order);
             write_sorted(rt, &self.collected, &order, self.target)?;
             return Ok(LoopStep::Done(self.target.value()));
         };
         let items = self.collected.items;
         let (x, y) = (item(rt, items, later)?, item(rt, items, earlier)?);
-        self.pending = true;
+        self.comparison = Comparison::Running;
         rt.push_call(self.comparator, Value::Undefined, &[x, y])?;
         Ok(LoopStep::Call)
     }

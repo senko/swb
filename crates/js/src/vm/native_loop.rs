@@ -41,9 +41,11 @@
 //! - Stack traces: a native loop has no frame, as a native call has none,
 //!   so the text of `stack` is the same as with a nested entry.
 
+use crate::heap::Heap;
 use crate::runtime::Runtime;
 use crate::value::Value;
 use crate::vm::call::{CallSite, Step};
+use crate::vm::frames::QuickCall;
 use crate::vm::{
     LoopState, NativeReturn, REENTRY_WEIGHT, ReturnTo, STACK_OVERFLOW, VmError, VmResult,
 };
@@ -71,6 +73,24 @@ pub(crate) trait NativeLoop {
     /// the step's handle scope.
     fn step(&mut self, rt: &mut Runtime, regs: usize, input: Value) -> VmResult<LoopStep>;
 
+    /// The frequent case of [`NativeLoop::step`] after a call that returned
+    /// `input`: the next call has the same callee, the same `this` and the
+    /// same number of arguments as the last one, and the step cannot fail,
+    /// collect or run script code. It writes the arguments to `args` and
+    /// returns true. `regs` is the registers of the loop.
+    ///
+    /// False: [`NativeLoop::step`] follows with the same `input`. The
+    /// state says whether this function has used `input` already.
+    fn step_quick(
+        &mut self,
+        _heap: &mut Heap,
+        _regs: &mut [Value],
+        _args: &mut [Value],
+        _input: Value,
+    ) -> bool {
+        false
+    }
+
     /// The next step after the call that the last step requested threw
     /// (`error` is a `Throw` or a `Raise`). The default passes it on.
     fn on_error(&mut self, _rt: &mut Runtime, _regs: usize, error: VmError) -> VmResult<LoopStep> {
@@ -90,7 +110,13 @@ pub(crate) struct LoopRecord {
     ret: ReturnTo,
     restore_top: usize,
     pub(crate) depth: usize,
+    /// The window of the last call, if its frame came from
+    /// [`Runtime::enter_quick`]; [`NO_WINDOW`] otherwise.
+    window: usize,
 }
+
+/// [`LoopRecord::window`] of a loop without a frame that can run again.
+const NO_WINDOW: usize = usize::MAX;
 
 impl LoopRecord {
     /// Whether the loop waits for a frame (neither its step nor the start
@@ -118,6 +144,7 @@ impl Runtime {
             ret: site.ret,
             restore_top: site.restore_top,
             depth: self.vm.frames.len(),
+            window: NO_WINDOW,
         });
         self.drive(Ok(Value::Undefined))
     }
@@ -141,9 +168,10 @@ impl Runtime {
                 }
             };
             let window = call_top + 2;
+            let argc = self.vm.stack.len().saturating_sub(window);
             let site = CallSite {
                 window,
-                argc: self.vm.stack.len().saturating_sub(window),
+                argc,
                 ret: ReturnTo::Native,
                 restore_top: call_top,
                 construct: false,
@@ -152,6 +180,18 @@ impl Runtime {
             if self.budget.enter(LOOP_WEIGHT).is_err() {
                 self.end_loop();
                 return Err(VmError::range_error(STACK_OVERFLOW));
+            }
+            if self.enter_quick(QuickCall {
+                window,
+                argc,
+                ret: ReturnTo::Native,
+                restore_top: call_top,
+            }) {
+                if let Some(record) = self.vm.loops.last_mut() {
+                    record.window = window;
+                }
+                self.budget.leave(LOOP_WEIGHT);
+                return Ok(Step::Entered);
             }
             let index = self.vm.loops.len() - 1;
             self.set_calling(index, true);
@@ -173,6 +213,55 @@ impl Runtime {
             };
             self.vm.stack.truncate(call_top);
         }
+    }
+
+    /// Runs the top frame, a callback that returned `input` to its native
+    /// loop, again for the loop's next call, if the step is the frequent
+    /// case ([`NativeLoop::step_quick`]): the record of the frame, the
+    /// callee and `this` stay. False if not; then
+    /// [`Runtime::return_from_frame`] does the return.
+    ///
+    /// It takes the two steps of the countdown that the general form
+    /// takes, for the loop and for the function entry.
+    #[inline]
+    pub(crate) fn repeat_callback(&mut self, input: Value) -> bool {
+        let Runtime { heap, vm, .. } = self;
+        let depth = vm.frames.len();
+        let countdown = vm.countdown.get();
+        let (Some(frame), Some(record)) = (vm.frames.last_mut(), vm.loops.last_mut()) else {
+            return false;
+        };
+        let window = frame.base as usize;
+        // The record's window says that the frame is the one of the last
+        // call and has no extra arguments; `depth` that it is this loop's.
+        if frame.ret != ReturnTo::Native
+            || record.window != window
+            || record.depth + 1 != depth
+            || frame.generator.is_some()
+            || countdown <= 2
+        {
+            return false;
+        }
+        let Some(state) = &mut record.state else {
+            return false;
+        };
+        let (argc, params) = (frame.argc as usize, frame.compiled.param_count as usize);
+        let top = window + frame.compiled.register_count as usize;
+        // More arguments than registers: the stack ended at `top`.
+        vm.stack.set_top(top.max(window + argc));
+        let Some((below, args)) = vm.stack.split_at_mut_checked(window) else {
+            return false;
+        };
+        let (Some(regs), Some(args)) = (below.get_mut(record.regs..), args.get_mut(..argc)) else {
+            return false;
+        };
+        if !state.step_quick(heap, regs, args, input) {
+            return false;
+        }
+        vm.stack.clear_from(window + argc.min(params), top);
+        vm.countdown.set(countdown - 2);
+        frame.pc = 0;
+        true
     }
 
     /// Marks the loop record `index` while its call starts.
@@ -202,6 +291,7 @@ impl Runtime {
             .last_mut()
             .ok_or(VmError::invariant("a step without a native loop"))?;
         let regs = record.regs;
+        record.window = NO_WINDOW;
         let mut state = record
             .state
             .take()

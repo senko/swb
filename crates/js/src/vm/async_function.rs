@@ -230,9 +230,7 @@ impl Runtime {
             .frames
             .pop()
             .ok_or(VmError::invariant("return without a frame"))?;
-        self.vm
-            .stack
-            .resize(frame.restore_top as usize, Value::Undefined);
+        self.vm.stack.set_top(frame.restore_top as usize);
         self.deliver(frame.ret, promise.into())
     }
 

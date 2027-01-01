@@ -3868,6 +3868,88 @@ changes of the source move such merges, and single small loops change by
 time of an earlier build of this step. It is a flag for the whole build: the step
 on the release build decides it.
 
+## Cheaper calls (M30 step 3)
+
+2027-01-01; the same method as step 2: `vm_bench` (119 programs, each
+alone), the three builds alternating, best of 5 on a fast core and of 3 on a
+slow one. "Base" is the code before M30, "step 2" the code before this step.
+ADR 0026 section 19 has the changes. Other programs used the machine during
+all runs.
+
+| Measurement | Slow core, new / step 2 | new / base | Fast core, new / step 2 | new / base |
+|-------------|------:|------:|------:|------:|
+| `vm_bench`, geometric mean | 0.912 | 0.659 | 0.885 | 0.795 |
+| The game script (`land.js`) | 0.79 | 0.42 | 0.72 | 0.55 |
+| CPU time of a page load: Ars Technica | 0.938 | 0.909 | 0.944 | 0.900 |
+| BBC | 0.914 | 0.733 | 0.920 | 0.839 |
+| GitHub | 1.005 | 0.948 | 0.985 | 0.964 |
+| Craigslist posting | 0.942 | - | 0.927 | 0.838 |
+| YouTube watch | 0.959 | 0.875 | 0.921 | 0.892 |
+| OpenStreetMap | 0.989 | 0.967 | 1.009 | 1.036 |
+| Geometric mean of the loads | 0.957 | 0.882 | 0.950 | 0.909 |
+
+The loads are the best of 4 (slow core) and 5 (fast core). The base has no
+load of the Craigslist page on the slow core that no time limit cut. The
+loads and the table of single operations come from a build without the last
+change of the step (the test for native getters, which only speeds up
+getters such as the `length` of a typed array).
+
+Single operations (ns, `micro.js`; base, step 2, new):
+
+| Operation | Fast core | Slow core |
+|-----------|----------:|----------:|
+| call of a closure | 36, 31, 20 | 88, 47, 37 |
+| call of a method | 48, 49, 28 | 102, 64, 46 |
+| getter | 52, 54, 35 | 97, 74, 56 |
+| `Math.floor` | 34, 25, 18 | 89, 44, 31 |
+| `Math.imul` | 38, 33, 28 | 95, 51, 42 |
+| `Math.min` | 36, 30, 19 | 93, 48, 33 |
+| `new C` | 155, 167, 122 | 256, 257, 188 |
+| `map.get` | 46, 43, 26 | 98, 61, 46 |
+| `push` and `pop` | 97, 96, 66 | 204, 146, 108 |
+
+Programs that gain most (fast core, new / step 2): `map` of a typed array
+0.22, `reduce` 0.27, `filter` 0.32, `forEach` 0.36, `sort` with a comparator
+0.44, fib(27) 0.57 (26.1 → 14.8 ms), closure counter 0.63, `push` and `pop`
+0.73. `throw` and `catch`, loops in `try`-`finally` and destructuring, which
+step 2 made slower than the base, are now faster than the base (0.83,
+0.82 and 0.91).
+
+Steps of the countdown, limits and stack texts are as before. A frame record
+has 120 bytes (before: 128). The code of the BBC scripts has the same size
+(23.4 MB), and a recursion of 4,000 levels needs the same memory.
+
+Slower than step 2 by more than 3 %, where the cause was looked for (the
+instructions are of a smaller input and count the start of the program too):
+
+| Program | Fast core | Slow core | Machine instructions |
+|---------|------:|------:|---------------------:|
+| BigInt multiply, add, modulo | 1.10 | 1.17 | 1.01 |
+| `a[i] = a[i] * 1.5` on a `Float64Array` | 1.06 | 1.13 | 1.04 |
+| Sum of a `Float64Array` | 1.05 | 1.18 | 1.03 |
+| `a[i] = a[i] + 1` on a `Uint8Array` | 1.01 | 1.15 | not counted |
+| Proxy reads without a trap | 1.08 | 1.00 | 1.00 |
+| `Date.now()` | 1.05 | 1.06 | 1.07 |
+| `indexOf` of a string | 1.04 | 1.04 | 1.05 |
+| `s += i`, 10M times | 1.08 | 0.98 | 1.04 |
+| Generator: chain of `yield*` | 1.09 | 1.06 | 1.05 |
+
+More programs were slower by more than 5 % on one of the cores only. Fast
+core: writes of `window.x` 1.16 (1.07 in the review), `for`-`of` over a `Set`
+and the default sort of a `Float64Array` 1.12, `throw` of a `TypeError` 1.09,
+the sum of 10M integers 1.08, `o.x = o.x + o.y`, `setUint32` and a global
+`replace` 1.06. Slow core: `split` with a regular expression 1.08. The review
+measured the sort and the `throw` again: no difference above the noise.
+
+- Built-in functions without a leaf (`Date.now`, `indexOf`) pay for the
+  tests of the two short ways, about 80 instructions per call.
+- The BigInt row changes with the placement of the code: step 2 and eight
+  builds of this step form two groups on the slow core, 351 to 360 ms and
+  405 to 414 ms, and one change between the groups touches nothing that the
+  program runs. This is probably also the reason for the typed array loops
+  (not traced further). The step on the release build (step 8) decides the
+  placement.
+
 ## M30 step 7: a layout takes the results of the layout before (2027-01-01)
 
 Base: the tree with step 6. ADR 0080 has the design. Release builds, base and

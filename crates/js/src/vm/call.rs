@@ -22,12 +22,14 @@
 
 use std::rc::Rc;
 
+use crate::builtins::CALL;
 use crate::bytecode::{CodeKind, FunctionCode, ThisMode};
 use crate::heap::{Gc, Generic};
 use crate::object::{GetResult, HostSlot, Object, ObjectKind};
 use crate::runtime::Runtime;
 use crate::string::PropertyKey;
 use crate::value::Value;
+use crate::vm::frames::QuickCall;
 use crate::vm::function::{is_callable_kind, is_constructor_kind};
 use crate::vm::generator::GeneratorKind;
 use crate::vm::{
@@ -109,15 +111,6 @@ impl Callee {
     }
 }
 
-/// Makes the value stack end at the top of a new register window of
-/// `registers` registers at `window`: the first `kept` slots (the passed
-/// arguments that are parameters) stay, the others become `undefined`.
-#[inline]
-fn clear_window(stack: &mut Vec<Value>, window: usize, kept: usize, registers: usize) {
-    stack.truncate(window + kept);
-    stack.resize(window + registers, Value::Undefined);
-}
-
 /// The result of a native function, checked: internal values (`Empty`,
 /// `Cell`) must not reach a script.
 fn native_value(value: Value) -> VmResult<Value> {
@@ -161,10 +154,18 @@ impl Runtime {
             // without a wildcard.
             ObjectKind::Function(_) => Err(VmError::invariant("a closure after its arm")),
             ObjectKind::Native(native) => {
-                let (func, realm) = (native.func, native.realm);
+                let (func, realm, leaf) = (native.func, native.realm, native.leaf);
+                if leaf == CALL
+                    && let Some(step) = self.invoke_call(site)?
+                {
+                    return Ok(step);
+                }
                 self.call_native(function, func, realm, site)
             }
             ObjectKind::Bound(_) => {
+                if self.enter_bound_quick(function, site) {
+                    return Ok(Step::Entered);
+                }
                 let call = self.invoke_bound(function, site)?;
                 self.invoke_tail_calls(site, call)
             }
@@ -175,6 +176,86 @@ impl Runtime {
             }
             _ => Ok(Step::NotCallable),
         }
+    }
+
+    /// A call `f.call(x, a, b)` in the window of `site` is the call of `f`
+    /// with the window one slot higher: the callee's slot holds `this` of
+    /// the outer call, and the slot of `this` its first argument. So
+    /// `Function.prototype.call` (§20.2.3.3) needs no copy of the arguments.
+    /// `f` can be `call` again, hence the loop. Takes the steps of the
+    /// countdown that the deferred call takes.
+    ///
+    /// `None`: the native function itself has to run, for a call without
+    /// arguments (its window has no slot for `this`) and for an `f` that is
+    /// not callable (the error).
+    #[inline(never)]
+    fn invoke_call(&mut self, mut site: CallSite) -> VmResult<Option<Step>> {
+        let mut found = false;
+        while site.argc > 0
+            && !site.construct
+            && let Some([Value::Object(callee), Value::Object(target)]) =
+                self.vm.stack.get(site.window.wrapping_sub(2)..site.window)
+            && let ObjectKind::Native(native) = &self.heap.object(*callee)?.kind
+            && native.leaf == CALL
+            && is_callable_kind(&self.heap.object(*target)?.kind)
+        {
+            self.tick()?;
+            site.window += 1;
+            site.argc -= 1;
+            self.charge(site.argc)?;
+            found = true;
+        }
+        if !found {
+            return Ok(None);
+        }
+        let entered = self.enter_quick(QuickCall {
+            window: site.window,
+            argc: site.argc,
+            ret: site.ret,
+            restore_top: site.restore_top,
+        });
+        // (After the loop, the callee is not a `call` that the loop takes, so
+        // this goes no deeper than one level.)
+        Ok(Some(if entered {
+            Step::Entered
+        } else {
+            self.invoke(site)?
+        }))
+    }
+
+    /// The call of a bound function whose target is a closure and takes
+    /// the short way ([`Runtime::enter_quick`]), with the steps of the
+    /// countdown that [`Runtime::invoke_bound`] and
+    /// [`Runtime::invoke_tail_calls`] take. False without an effect if not.
+    fn enter_bound_quick(&mut self, function: Gc<Object>, site: CallSite) -> bool {
+        let Runtime { heap, vm, .. } = self;
+        let Ok(ObjectKind::Bound(bound)) = heap.object(function).map(|object| &object.kind) else {
+            return false;
+        };
+        let count = bound.args.len() + site.argc;
+        let countdown = vm.countdown.get();
+        let steps = count as u64 * 2 + 2;
+        let window = vm.stack.len() + 2;
+        if site.construct || u64::from(countdown) <= steps + 1 || window + count > vm.stack_limit {
+            return false;
+        }
+        vm.stack.push(Value::Object(bound.target));
+        vm.stack.push(bound.this);
+        vm.stack.extend_from_slice(&bound.args);
+        vm.stack
+            .extend_from_within(site.window..site.window + site.argc);
+        vm.countdown.set(countdown - steps as u32);
+        let entered = self.enter_quick(QuickCall {
+            window,
+            argc: count,
+            ret: site.ret,
+            restore_top: site.restore_top,
+        });
+        if !entered {
+            self.vm.countdown.set(countdown);
+            self.vm.stack.truncate(window - 2);
+        }
+        entered
     }
 
     /// [`Runtime::invoke`] of an object with `[[IsHTMLDDA]]` (Annex B.3.6),
@@ -518,12 +599,7 @@ impl Runtime {
                 this => self.coerce_this(this, realm)?,
             },
         };
-        let extra_args = if compiled.keeps_extra_args && site.argc > params {
-            self.extra_args(window, params, site.argc)?
-        } else {
-            Vec::new()
-        };
-        clear_window(&mut self.vm.stack, window, site.argc.min(params), registers);
+        let keeps = compiled.entry.keeps_arguments() && site.argc > params;
         self.vm.frames.push(Frame {
             function: Some(function),
             code,
@@ -534,23 +610,31 @@ impl Runtime {
             this,
             new_target: Value::Undefined,
             argc: site.argc as u32,
-            extra_args,
+            extra_args: Vec::new(),
             ret: site.ret,
             construct: false,
             generator: None,
             realm,
         });
+        if keeps {
+            self.keep_extra_args(window + params..window + site.argc)?;
+        }
+        self.vm
+            .stack
+            .clear_from(window + site.argc.min(params), window + registers);
         Ok(Step::Entered)
     }
 
-    /// The arguments beyond the declared parameters, for the frame record.
+    /// Copies the arguments beyond the declared parameters, which are in
+    /// `range` of the value stack, to the record of the new top frame.
     #[inline(never)]
-    fn extra_args(&self, window: usize, params: usize, argc: usize) -> VmResult<Vec<Value>> {
-        self.vm
-            .stack
-            .get(window + params..window + argc)
-            .map(<[Value]>::to_vec)
-            .ok_or(VmError::invariant("arguments outside the stack"))
+    fn keep_extra_args(&mut self, range: std::ops::Range<usize>) -> VmResult<()> {
+        let vm = &mut self.vm;
+        let (Some(frame), Some(values)) = (vm.frames.last_mut(), vm.stack.get(range)) else {
+            return Err(VmError::invariant("arguments outside the stack"));
+        };
+        frame.extra_args.extend_from_slice(values);
+        Ok(())
     }
 
     /// [`Runtime::enter_function`] of a `[[Construct]]`, or of a class
@@ -594,12 +678,7 @@ impl Runtime {
         } else {
             return Err(VmError::invariant("a plain call of a constructor frame"));
         };
-        let extra_args = if compiled.keeps_extra_args && site.argc > params {
-            self.extra_args(window, params, site.argc)?
-        } else {
-            Vec::new()
-        };
-        clear_window(&mut self.vm.stack, window, site.argc.min(params), registers);
+        let keeps = compiled.entry.keeps_arguments() && site.argc > params;
         self.vm.frames.push(Frame {
             function: Some(function),
             code,
@@ -610,12 +689,18 @@ impl Runtime {
             this,
             new_target,
             argc: site.argc as u32,
-            extra_args,
+            extra_args: Vec::new(),
             ret: site.ret,
             construct: site.construct,
             generator: None,
             realm,
         });
+        if keeps {
+            self.keep_extra_args(window + params..window + site.argc)?;
+        }
+        self.vm
+            .stack
+            .clear_from(window + site.argc.min(params), window + registers);
         Ok(Step::Entered)
     }
 
@@ -626,6 +711,9 @@ impl Runtime {
     /// have a getter; it runs through re-entry.
     fn construct_this(&mut self, new_target: Gc<Object>, realm: u32) -> VmResult<Gc<Object>> {
         let key = PropertyKey::String(self.vm.atoms.prototype);
+        if let Some(Value::Object(proto)) = self.heap.function_prototype(new_target, key)? {
+            return Ok(self.heap.new_object(Some(proto))?);
+        }
         let proto = match self.heap.get(new_target, key, new_target.into())? {
             GetResult::Value(Value::Object(proto)) => Some(proto),
             GetResult::Value(_) => None,
@@ -900,11 +988,9 @@ impl Runtime {
         if let Some(generator) = frame.generator {
             return self.return_from_generator(generator, value);
         }
-        // The record is dropped in place (a `pop` would move it out).
         let (ret, restore_top) = (frame.ret, frame.restore_top as usize);
-        let depth = self.vm.frames.len() - 1;
-        self.vm.frames.truncate(depth);
-        self.vm.stack.resize(restore_top, Value::Undefined);
+        self.vm.frames.drop_last();
+        self.vm.stack.set_top(restore_top);
         self.deliver(ret, value)
     }
 
@@ -937,9 +1023,7 @@ impl Runtime {
                 .frames
                 .pop()
                 .ok_or(VmError::invariant("return without a frame"))?;
-            self.vm
-                .stack
-                .resize(frame.restore_top as usize, Value::Undefined);
+            self.vm.stack.set_top(frame.restore_top as usize);
             self.set_register(dst, Value::Undefined);
             return Ok(None);
         }
@@ -953,9 +1037,7 @@ impl Runtime {
             .frames
             .pop()
             .ok_or(VmError::invariant("return without a frame"))?;
-        self.vm
-            .stack
-            .resize(frame.restore_top as usize, Value::Undefined);
+        self.vm.stack.set_top(frame.restore_top as usize);
         self.heap.close_scope(scope)?;
         self.deliver(frame.ret, result.into())
     }
@@ -1027,9 +1109,7 @@ impl Runtime {
                 let _ = self.complete_generator(generator);
                 let _ = self.abandon_async_generator(generator);
             }
-            self.vm
-                .stack
-                .resize(frame.restore_top as usize, Value::Undefined);
+            self.vm.stack.set_top(frame.restore_top as usize);
         }
     }
 

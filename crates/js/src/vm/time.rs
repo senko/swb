@@ -194,6 +194,7 @@ impl Vm {
         let used = TIME_CHECK_INTERVAL.saturating_sub(self.countdown.get());
         self.work.fetch_add(u64::from(used), Ordering::Relaxed);
         self.countdown.set(TIME_CHECK_INTERVAL);
+        self.frames.release_free();
         // Before the request: the host can make one while the gate waits.
         if let Some(gate) = &self.limits.gate {
             gate();

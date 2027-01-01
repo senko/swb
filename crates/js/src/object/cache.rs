@@ -47,7 +47,7 @@
 //! access then takes the general path as before.
 
 use crate::error::Result;
-use crate::heap::{Gc, Heap, RootSource};
+use crate::heap::{Gc, Heap, PROTOTYPE_MEMO_SIZE, RootSource};
 use crate::object::{GetResult, Object, ObjectKind, Property, Shape, ShapeKind, WindowProxySlot};
 use crate::string::PropertyKey;
 use crate::value::Value;
@@ -300,6 +300,34 @@ impl Heap {
         Ok(record.slots.get(slot as usize).copied())
     }
 
+    /// The value of a data property of a prototype through a `Proto` entry
+    /// (the methods, kept apart as `cached_own_value` is): `None` for any
+    /// other entry and on a miss.
+    // A part of the interpreter loop's machine code, like its other helpers.
+    #[allow(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn cached_proto_value(&self, object: Gc<Object>, entry: SiteCache) -> Option<Value> {
+        let SiteCache::Proto {
+            shape,
+            holder,
+            slot,
+            accessor: false,
+            typed,
+            epoch,
+        } = entry
+        else {
+            return None;
+        };
+        let record = self.object(object).ok()?;
+        if record.shape != shape
+            || epoch != self.watch_epoch
+            || !chain_cacheable(&record.kind, typed)
+        {
+            return None;
+        }
+        self.object(holder).ok()?.slots.get(slot as usize).copied()
+    }
+
     /// The value of a data property of the prototype object `proto` of
     /// a primitive base through a `PrimitiveOwn` entry: `None` for any
     /// other entry and on a miss.
@@ -325,6 +353,34 @@ impl Heap {
             return Ok(None);
         }
         Ok(record.slots.get(slot as usize).copied())
+    }
+
+    /// The value of the own data property `key`, which is always
+    /// `prototype`, of the function `function` with a shared shape. A memo
+    /// keeps the slot for the last shapes: a shared shape never changes,
+    /// and its handle is never used again. `None` for other objects.
+    pub(crate) fn function_prototype(
+        &mut self,
+        function: Gc<Object>,
+        key: PropertyKey,
+    ) -> Result<Option<Value>> {
+        let record = self.object(function)?;
+        let shape = record.shape;
+        let memo = shape.index() as usize % PROTOTYPE_MEMO_SIZE;
+        if let Some(&Some((last, slot))) = self.prototype_memo.get(memo)
+            && last == shape
+            && own_cacheable(&record.kind)
+        {
+            return Ok(record.slots.get(slot as usize).copied());
+        }
+        let SiteCache::PrimitiveOwn { slot, .. } = self.primitive_entry(function, key)? else {
+            return Ok(None);
+        };
+        let value = record.slots.get(slot as usize).copied();
+        if let Some(entry) = self.prototype_memo.get_mut(memo) {
+            *entry = Some((shape, slot));
+        }
+        Ok(value)
     }
 
     /// The entry for an own data property `key` of `proto`, if `proto` has

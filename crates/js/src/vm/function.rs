@@ -125,6 +125,8 @@ pub struct NativeFunction {
     pub(crate) realm: u32,
     /// Whether `new` may call it (it then sees `new.target`).
     pub(crate) constructor: bool,
+    /// The number of its leaf (`builtins/leaf.rs`); 0 if it has none.
+    pub(crate) leaf: u8,
     /// The name that the function was created with (an atom; none for
     /// the nameless intrinsics). `Function.prototype.toString` shows it
     /// even after a script redefines the `name` property.
@@ -412,6 +414,7 @@ impl Runtime {
             func,
             realm,
             constructor,
+            leaf: 0,
             name: Some(name),
             slots: Box::default(),
         }));
@@ -438,6 +441,7 @@ impl Runtime {
             func,
             realm,
             constructor: false,
+            leaf: 0,
             name: Some(name),
             slots,
         }));

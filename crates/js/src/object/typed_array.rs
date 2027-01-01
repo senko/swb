@@ -226,7 +226,7 @@ impl Heap {
     /// `a[i]`: one match on the element type. An element of a float array
     /// keeps the double form, also when it is an integer.
     #[inline]
-    pub(super) fn typed_number(&self, data: &TypedArrayData, index: usize) -> Option<Value> {
+    pub(crate) fn typed_number(&self, data: &TypedArrayData, index: usize) -> Option<Value> {
         let ObjectKind::ArrayBuffer(buffer) = &self.object(data.view.buffer).ok()?.kind else {
             return None;
         };
@@ -259,7 +259,7 @@ impl Heap {
     /// integer for an integer type, any Number for a float type. False for
     /// other values and types ([`Heap::typed_set`] has all conversions).
     #[inline]
-    pub(super) fn typed_store(
+    pub(crate) fn typed_store(
         &mut self,
         data: &TypedArrayData,
         index: usize,

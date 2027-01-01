@@ -857,7 +857,7 @@ mod tests {
     fn record_sizes() {
         assert_eq!(size_of::<Object>(), 88);
         assert_eq!(Arena::<Object>::slot_size(), 96);
-        assert_eq!(Arena::<Shape>::slot_size(), 96);
+        assert_eq!(Arena::<Shape>::slot_size(), 88);
         assert_eq!(Arena::<KeyList>::slot_size(), 48);
         assert_eq!(Arena::<JsString>::slot_size(), 48);
         assert_eq!(size_of::<shape::ShapeEntry>(), 20);

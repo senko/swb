@@ -419,7 +419,7 @@ impl Runtime {
         state.frame = Some(frame);
         state.resume_register = resume_register;
         state.status = status;
-        vm.stack.resize(restore_top, Value::Undefined);
+        vm.stack.set_top(restore_top);
         Ok(ret)
     }
 

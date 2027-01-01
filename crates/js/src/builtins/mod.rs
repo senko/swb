@@ -102,6 +102,7 @@ mod json;
 mod json_parse;
 mod json_revive;
 mod json_stringify;
+mod leaf;
 mod map;
 mod math;
 mod number;
@@ -145,6 +146,7 @@ mod weak_ref;
 pub(crate) use array_from_async::FromAsync;
 pub(crate) use error::error_header;
 pub(crate) use iterator::{array_iterator_next_value, new_array_iterator};
+pub(crate) use leaf::CALL;
 
 use crate::heap::Gc;
 use crate::object::{GetResult, Object, PropertyDescriptor};
@@ -215,7 +217,8 @@ fn install_all(rt: &mut Runtime, realm: u32) -> VmResult<()> {
     promise::install(rt, realm)?;
     generator::install(rt, realm, function_constructor)?;
     async_function::install(rt, realm, function_constructor)?;
-    async_generator::install(rt, realm, function_constructor)
+    async_generator::install(rt, realm, function_constructor)?;
+    leaf::install(rt, realm)
 }
 
 // --- Helpers for the definitions ---
@@ -459,6 +462,11 @@ impl Runtime {
         }
         if length > self.vm.stack_limit as f64 {
             return Err(VmError::range_error(STACK_OVERFLOW));
+        }
+        if let Some(values) = self.heap.dense_values(list, length as usize)? {
+            let args = values.to_vec();
+            self.charge(args.len())?;
+            return Ok(args);
         }
         let mut args = Vec::with_capacity(length as usize);
         for index in 0..length as u32 {

@@ -319,7 +319,7 @@ impl Runtime {
             return Err(VmError::range_error(STACK_OVERFLOW));
         }
         let window = self.push_window(closure.into(), Value::Undefined, &[])?;
-        self.vm.stack.resize(window + registers, Value::Undefined);
+        self.vm.stack.set_top(window + registers);
         self.vm.frames.push(Frame {
             function: Some(closure),
             code,

@@ -21,14 +21,14 @@
 //! for `Array.prototype`) except for `map`, which says "5 is not a
 //! function".
 
-use crate::heap::Gc;
+use crate::heap::{Gc, Heap};
 use crate::object::{Object, TypedArrayData};
 use crate::runtime::Runtime;
 use crate::value::Value;
 use crate::vm::native_loop::{LoopStep, NativeLoop};
 use crate::vm::{NativeCall, NativeReturn, VmError, VmResult};
 
-use super::array_iteration::{Found, Method};
+use super::array_iteration::{Found, Method, quick_boolean};
 use super::typed_array_create::{CreateArgs, element_of_raw};
 use super::typed_array_method::{position, validate_this};
 
@@ -184,7 +184,75 @@ impl TypedLoop {
     }
 }
 
+impl TypedLoop {
+    /// [`TypedLoop::take`] when nothing has to be converted or kept and
+    /// the loop goes on; false (and no change) if not.
+    #[inline]
+    fn take_quick(&mut self, heap: &mut Heap, regs: &mut [Value], result: Value) -> bool {
+        let Some((k, _)) = self.current else {
+            return false;
+        };
+        let taken = match self.method {
+            Method::ForEach => true,
+            Method::EverySome { stop } => quick_boolean(result) == Some(!stop),
+            Method::Find(_) => quick_boolean(result) == Some(false),
+            Method::Map => self
+                .result
+                .as_ref()
+                .is_some_and(|(_, target)| heap.typed_store(target, k, result)),
+            // The selected elements need the limits of the runtime.
+            Method::Filter => false,
+            Method::Reduce => {
+                self.accumulator = Some(result);
+                if let Some(slot) = regs.get_mut(ACCUMULATOR) {
+                    *slot = result;
+                }
+                true
+            }
+        };
+        if taken {
+            self.current = None;
+        }
+        taken
+    }
+}
+
 impl NativeLoop for TypedLoop {
+    fn step_quick(
+        &mut self,
+        heap: &mut Heap,
+        regs: &mut [Value],
+        args: &mut [Value],
+        input: Value,
+    ) -> bool {
+        if !self.take_quick(heap, regs, input) || self.n >= self.each.length {
+            return false;
+        }
+        let k = self.each.index(self.n, self.descending);
+        // (A Number: no root is needed.)
+        let Some(element) = heap.typed_number(&self.each.data, k) else {
+            return false;
+        };
+        let array = Value::Object(self.each.array);
+        match args {
+            [first, index, object] => {
+                *first = element;
+                *index = position(k);
+                *object = array;
+            }
+            [accumulator, value, index, object] => {
+                *accumulator = input;
+                *value = element;
+                *index = position(k);
+                *object = array;
+            }
+            _ => return false,
+        }
+        self.current = Some((k, element));
+        self.n += 1;
+        true
+    }
+
     fn step(&mut self, rt: &mut Runtime, regs: usize, input: Value) -> VmResult<LoopStep> {
         if let Some(result) = self.take(rt, input)? {
             return Ok(LoopStep::Done(result));

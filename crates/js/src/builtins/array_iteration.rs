@@ -16,7 +16,7 @@
 //! cost is the length; a run of indices that no object of the chain
 //! stores reads `undefined` without a lookup.
 
-use crate::heap::Gc;
+use crate::heap::{Gc, Heap};
 use crate::object::Object;
 use crate::runtime::Runtime;
 use crate::value::Value;
@@ -243,7 +243,9 @@ impl ElementLoop {
                 if rt.to_boolean(result)?
                     && let Some(array) = self.result
                 {
-                    if !rt.heap.push_element(array, value)? {
+                    // (The callback can change the array.)
+                    let (length, _) = rt.heap.array_length(array).unwrap_or_default();
+                    if f64::from(length) != self.to || !rt.heap.push_element(array, value)? {
                         rt.create_index(array, self.to, value)?;
                     }
                     self.to += 1.0;
@@ -280,7 +282,102 @@ impl ElementLoop {
     }
 }
 
+impl ElementLoop {
+    /// [`ElementLoop::take`] when it only writes a slot that exists or has
+    /// room and the loop goes on; false (and no change) if not.
+    #[inline]
+    fn take_quick(&mut self, heap: &mut Heap, regs: &mut [Value], result: Value) -> bool {
+        let Some((k, value)) = self.current else {
+            return false;
+        };
+        let taken = match self.method {
+            Method::ForEach => true,
+            Method::Map => self.result.is_some_and(|array| {
+                k < f64::from(u32::MAX)
+                    && matches!(heap.store_dense(array, k as u32, result), Ok(true))
+            }),
+            Method::Filter => match quick_boolean(result) {
+                Some(false) => true,
+                Some(true) => {
+                    let added = self.result.is_some_and(|array| {
+                        self.to < f64::from(u32::MAX)
+                            && matches!(heap.store_dense(array, self.to as u32, value), Ok(true))
+                    });
+                    if added {
+                        self.to += 1.0;
+                    }
+                    added
+                }
+                None => false,
+            },
+            Method::EverySome { stop } => quick_boolean(result) == Some(!stop),
+            Method::Reduce => {
+                self.accumulator = Some(result);
+                if let Some(slot) = regs.get_mut(ACCUMULATOR) {
+                    *slot = result;
+                }
+                true
+            }
+            Method::Find(_) => quick_boolean(result) == Some(false),
+        };
+        if taken {
+            self.current = None;
+        }
+        taken
+    }
+}
+
+/// `ToBoolean` of the values that a predicate mostly returns.
+#[inline]
+pub(super) fn quick_boolean(value: Value) -> Option<bool> {
+    match value {
+        Value::Bool(value) => Some(value),
+        Value::Int(int) => Some(int != 0),
+        Value::Undefined | Value::Null => Some(false),
+        _ => None,
+    }
+}
+
 impl NativeLoop for ElementLoop {
+    fn step_quick(
+        &mut self,
+        heap: &mut Heap,
+        regs: &mut [Value],
+        args: &mut [Value],
+        input: Value,
+    ) -> bool {
+        if !self.take_quick(heap, regs, input) || !self.in_range() {
+            return false;
+        }
+        let k = self.k;
+        let Some(value) = heap.dense_element(self.object, k) else {
+            return false;
+        };
+        let receiver = Value::Object(self.object);
+        match args {
+            [element, index, object] => {
+                *element = value;
+                *index = Value::number(k);
+                *object = receiver;
+            }
+            [accumulator, element, index, object] => {
+                *accumulator = input;
+                *element = value;
+                *index = Value::number(k);
+                *object = receiver;
+            }
+            _ => return false,
+        }
+        if matches!(self.method, Method::Filter | Method::Find(_))
+            && let Some(slot) = regs.get_mut(CURRENT)
+        {
+            *slot = value;
+        }
+        self.current = Some((k, value));
+        self.advance(k);
+        true
+    }
+
     fn step(&mut self, rt: &mut Runtime, regs: usize, input: Value) -> VmResult<LoopStep> {
         if let Some(result) = self.take(rt, input)? {
             return Ok(LoopStep::Done(result));

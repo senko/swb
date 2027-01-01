@@ -34,14 +34,15 @@ use crate::bytecode::{
     Handler, INVALID_TARGET_FOR, INVALID_TARGET_POSTFIX, INVALID_TARGET_PREFIX, ITERATOR_PENDING,
     Insn, OperandKind, RESUME_NEXT, RESUME_RETURN, RESUME_THROW,
 };
-use crate::object::{GetResult, SetPlan, SiteCache};
+use crate::heap::Gc;
+use crate::object::{GetResult, Object, SetPlan, SiteCache};
 use crate::runtime::Runtime;
 use crate::string::PropertyKey;
 use crate::value::Value;
 use crate::vm::bigint::UnaryOp;
 use crate::vm::call::{CallSite, Step};
 use crate::vm::class::{DERIVED_RESULT, MemberKind, SUPER_DELETE, SUPER_TWICE, THIS_BEFORE_SUPER};
-use crate::vm::fast_loop::Flow;
+use crate::vm::fast_loop::{Flow, QuickWrite};
 use crate::vm::function::ClosureParts;
 use crate::vm::private::PrivateFunction;
 use crate::vm::property::{Lookup, SetOutcome};
@@ -186,7 +187,7 @@ impl Runtime {
         let top = base + frame.compiled.register_count as usize;
         // A deferred call or a native can have left a window above the
         // top frame.
-        self.vm.stack.resize(top, Value::Undefined);
+        self.vm.stack.set_top(top);
         self.heap.close_scopes_to(scope_depth);
         self.heap.restore_no_gc_depth(no_gc);
         // `run_frames` made the error object of a `Raise` before the
@@ -219,6 +220,9 @@ impl Runtime {
         ret: ReturnTo,
     ) -> VmResult<bool> {
         let restore_top = base + code.register_count as usize;
+        if self.enter_quick_with((callee, this, args), ret, restore_top) {
+            return Ok(true);
+        }
         let window = self.push_window(callee, this, args)?;
         let site = CallSite {
             window,
@@ -260,6 +264,46 @@ impl Runtime {
             return Ok(false);
         }
         self.call_accessor(code, base, (getter, receiver, &[]), ReturnTo::Register(dst))
+    }
+
+    /// The write of a named property through a cache entry that adds the
+    /// property, writes to the target of a `WindowProxy` or has a setter
+    /// with the common kind of call. The frame record has the position after
+    /// the instruction.
+    #[inline(never)]
+    pub(super) fn set_named_quick(
+        &mut self,
+        code: &FunctionCode,
+        object: Gc<Object>,
+        entry: SiteCache,
+        value: Value,
+    ) -> VmResult<QuickWrite> {
+        let done = match self.heap.cached_set(object, entry) {
+            Ok(Some(SetPlan::Setter(setter))) => {
+                let base = self.vm.frames.last().map_or(0, |frame| frame.base as usize);
+                let restore_top = base + code.register_count as usize;
+                let call = (setter, object.into(), &[value][..]);
+                if self.enter_quick_with(call, ReturnTo::Discard, restore_top) {
+                    return Ok(QuickWrite::Entered);
+                }
+                false
+            }
+            Ok(Some(SetPlan::Add)) => match entry {
+                SiteCache::Add { to, .. } => {
+                    self.heap.add_by_transition(object, to, value, &self.vm)?
+                }
+                _ => false,
+            },
+            Ok(Some(SetPlan::TargetSlot { target, slot })) => {
+                self.heap.write_target_slot(target, slot, value)?
+            }
+            _ => false,
+        };
+        Ok(if done {
+            QuickWrite::Done
+        } else {
+            QuickWrite::No
+        })
     }
 
     /// The value of a property of a primitive through a cache entry: the
@@ -1895,9 +1939,7 @@ impl Runtime {
                     let Some(frame) = self.vm.frames.pop() else {
                         return Err(VmError::invariant("a return without a frame"));
                     };
-                    self.vm
-                        .stack
-                        .resize(frame.restore_top as usize, Value::Undefined);
+                    self.vm.stack.set_top(frame.restore_top as usize);
                     return Err(VmError::type_error(DERIVED_RESULT));
                 }
             },
@@ -2073,7 +2115,7 @@ impl Runtime {
     }
 
     /// The cell of capture `index` of the running function.
-    pub(crate) fn capture(&self, index: u32) -> VmResult<crate::heap::Gc<crate::value::ValueCell>> {
+    pub(crate) fn capture(&self, index: u32) -> VmResult<Gc<crate::value::ValueCell>> {
         self.vm
             .frames
             .last()
@@ -2087,7 +2129,7 @@ impl Runtime {
         &self,
         base: usize,
         code: &FunctionCode,
-    ) -> VmResult<Box<[crate::heap::Gc<crate::value::ValueCell>]>> {
+    ) -> VmResult<Box<[Gc<crate::value::ValueCell>]>> {
         code.captures
             .iter()
             .map(|source| match *source {
@@ -2131,7 +2173,7 @@ impl Runtime {
     /// `typeof name` for a global name: `"undefined"` if it is not
     /// declared, otherwise the type of its value (a getter is called
     /// through re-entry).
-    fn typeof_global(&mut self, name: crate::heap::Gc<crate::string::JsString>) -> VmResult<Value> {
+    fn typeof_global(&mut self, name: Gc<crate::string::JsString>) -> VmResult<Value> {
         let value = match self.get_global(name)? {
             None => Value::Undefined,
             Some(Lookup::Value(value)) => value,

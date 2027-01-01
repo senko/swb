@@ -42,7 +42,7 @@ pub(super) fn install(rt: &mut Runtime, realm: u32) -> VmResult<()> {
         ("cosh", 1, cosh),
         ("exp", 1, exp),
         ("floor", 1, floor),
-        ("fround", 1, fround),
+        ("fround", 1, fround_function),
         ("hypot", 2, hypot),
         ("imul", 2, imul),
         ("log", 1, log),
@@ -54,7 +54,7 @@ pub(super) fn install(rt: &mut Runtime, realm: u32) -> VmResult<()> {
         ("pow", 2, pow),
         ("random", 0, random),
         ("round", 1, round),
-        ("sign", 1, sign),
+        ("sign", 1, sign_function),
         ("sin", 1, sin),
         ("sinh", 1, sinh),
         ("sqrt", 1, sqrt),
@@ -138,7 +138,7 @@ unary! {
     /// `Math.expm1(x)` (§21.3.2.15).
     expm1 => f64::exp_m1;
     /// `Math.fround(x)` (§21.3.2.17): the nearest binary32 value.
-    fround => |x| f64::from(x as f32);
+    fround_function => fround;
     /// `Math.f16round(x)` (ECMA-262 2025 §21.3.2.18).
     f16round => f16_round;
     /// `Math.log(x)` (§21.3.2.20).
@@ -160,7 +160,21 @@ unary! {
     /// `Math.tanh(x)` (§21.3.2.34).
     tanh => f64::tanh;
     /// `Math.sign(x)` (§21.3.2.29): NaN and ±0 stay, else ±1.
-    sign => |x| if x.is_nan() || x == 0.0 { x } else { x.signum() };
+    sign_function => sign;
+}
+
+/// The nearest binary32 value.
+pub(super) fn fround(x: f64) -> f64 {
+    f64::from(x as f32)
+}
+
+/// NaN and ±0 stay, else ±1.
+pub(super) fn sign(x: f64) -> f64 {
+    if x.is_nan() || x == 0.0 {
+        x
+    } else {
+        x.signum()
+    }
 }
 
 /// The rounding functions keep an integer argument as it is.
@@ -202,7 +216,7 @@ fn abs(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
 
 /// The rounding of `Math.round` (§21.3.2.28): the closest integer, the
 /// one closer to +∞ on a tie; -0 for -0.5 ≤ x < 0, +0 for 0 < x < 0.5.
-fn round_half_up(x: f64) -> f64 {
+pub(super) fn round_half_up(x: f64) -> f64 {
     if !x.is_finite() || x.trunc() == x {
         return x;
     }
@@ -246,18 +260,29 @@ fn imul(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
 }
 
 /// `Math.max(...args)` (§21.3.2.24) and `Math.min` (§21.3.2.25): every
-/// argument is converted first, in order; NaN wins, and +0 is larger
-/// than -0. Charged one time step per argument.
-fn extreme(rt: &mut Runtime, call: &NativeCall, larger: bool) -> VmResult<NativeReturn> {
+/// argument is converted first, in order (in place, as for `hypot`).
+/// Charged one time step per argument.
+fn extreme_of_args(rt: &mut Runtime, call: &NativeCall, larger: bool) -> VmResult<NativeReturn> {
     rt.charge(call.argc())?;
+    for index in 0..call.argc() {
+        let n = number_arg(rt, call, index)?;
+        rt.set_arg(call, index, Value::Double(n))?;
+    }
+    let numbers = (0..call.argc()).map(|index| rt.arg(call, index).as_number());
+    result(extreme(numbers, larger).unwrap_or(f64::NAN))
+}
+
+/// The largest (`larger`) or the smallest of some Numbers: NaN wins, and
+/// +0 is larger than -0. `None` if an item is `None`.
+pub(super) fn extreme(numbers: impl Iterator<Item = Option<f64>>, larger: bool) -> Option<f64> {
     let mut best = if larger {
         f64::NEG_INFINITY
     } else {
         f64::INFINITY
     };
     let mut nan = false;
-    for index in 0..call.argc() {
-        let n = number_arg(rt, call, index)?;
+    for n in numbers {
+        let n = n?;
         if n.is_nan() {
             nan = true;
         } else if (larger && (n > best || (n == 0.0 && best == 0.0 && best.is_sign_negative())))
@@ -266,17 +291,17 @@ fn extreme(rt: &mut Runtime, call: &NativeCall, larger: bool) -> VmResult<Native
             best = n;
         }
     }
-    result(if nan { f64::NAN } else { best })
+    Some(if nan { f64::NAN } else { best })
 }
 
 /// `Math.max(...args)` (§21.3.2.24).
 fn max(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
-    extreme(rt, call, true)
+    extreme_of_args(rt, call, true)
 }
 
 /// `Math.min(...args)` (§21.3.2.25).
 fn min(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
-    extreme(rt, call, false)
+    extreme_of_args(rt, call, false)
 }
 
 /// `Math.hypot(...args)` (§21.3.2.18): the arguments are converted in

@@ -2664,8 +2664,13 @@ findings to the area where they belong.
     0.06 µs): three allocations and one cell per mapped parameter;
     `arguments[i]` takes the generic `[[Get]]` (about 230
     instructions), a fast path for dense elements would halve it.
-  - The frame record is 128 bytes; `extra_args` and `new_target` could be
-    smaller.
+  - A resume of a generator moves its frame record (120 bytes) and its
+    registers out of the generator object and back (about 580 of the
+    1,450 machine instructions of a step of `for`-`of`). Frames that stay
+    in place would avoid it. (M30 step 3)
+  - A call of a built-in function without a leaf (ADR 0026 section 19)
+    costs about 180 machine instructions around its body: the handle
+    scope, the `NativeCall`, the realm and the budget. (M30 step 3)
   - A call of a chain of 100,000 bound functions ends with "Invalid
     string length"; Node calls it (13b review; also at 13a).
 - `[[VarNames]]`: the global environment does not record var names, so a
@@ -2921,6 +2926,9 @@ findings to the area where they belong.
     cheaper.
   - Typed-array `sort` with a comparator uses re-entry; a state machine
     like `SortMachine` would convert it.
+  - `filter` of typed arrays and `replace` with a function have no quick
+    step (ADR 0026 section 19): their callbacks still start a new frame
+    and a handle scope for each call. (M30 step 3)
   - The `find` family reads a run of indices that no object of the
     chain stores as `undefined`, also when a callback adds an element
     there during the run (as before 13c); `[[Get]]` would see it.
@@ -3153,9 +3161,6 @@ findings to the area where they belong.
     "Cannot assign to read only property" (V8: "Cannot add property x,
     object is not extensible").
 - Typed-array methods (M7 11c):
-  - The callback methods (`map`, `forEach`, `filter`, ...) cost one call
-    of the interpreter per element: `map` over 1M elements takes 104 ms,
-    `node --jitless` 8 ms. Feature 13 (native callbacks).
   - The default sort of 4- and 8-byte types keeps 2n keys of the
     element width (the keys and the merge buffer). An in-place merge
     would halve it.

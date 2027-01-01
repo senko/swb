@@ -68,23 +68,21 @@ impl Runtime {
         let count = argc.saturating_sub(start);
         self.charge(count)?;
         let proto = self.intrinsic(realm, Intrinsic::ArrayPrototype)?;
-        let array = self.heap.new_array(Some(proto), 0)?;
-        self.heap.record(array);
-        for (position, index) in (start..argc).enumerate() {
-            let value = if index < params {
-                self.stack_value(base + index)?
-            } else {
-                self.vm
-                    .frames
-                    .last()
-                    .and_then(|f| f.extra_args.get(index - params))
-                    .copied()
-                    .unwrap_or_default()
-            };
-            let key = PropertyKey::Index(position as u32);
-            self.heap
-                .create_data_property(array, key, value, &self.vm)?;
-        }
+        // The registers and the frame record root the arguments.
+        let extra = self
+            .vm
+            .frames
+            .last()
+            .map(|frame| frame.extra_args.as_slice())
+            .unwrap_or_default();
+        let array = if start >= params {
+            let values = extra.get(start - params..).unwrap_or_default();
+            self.heap.new_array_from(Some(proto), values, &self.vm)?
+        } else {
+            let declared = base + start..base + argc.min(params);
+            let values = [self.vm.stack.get(declared).unwrap_or_default(), extra].concat();
+            self.heap.new_array_from(Some(proto), &values, &self.vm)?
+        };
         Ok(array.into())
     }
 
@@ -148,11 +146,12 @@ impl Runtime {
         match heap.dense_elements(list)? {
             Some(values) if values.len() >= count => {
                 let values = values.get(..count).unwrap_or_default();
-                vm.stack.extend(
-                    values
-                        .iter()
-                        .map(|&v| if v.is_empty() { Value::Undefined } else { v }),
-                );
+                vm.stack.extend_from_slice(values);
+                for slot in vm.stack.get_mut(window..).unwrap_or_default() {
+                    if slot.is_empty() {
+                        *slot = Value::Undefined;
+                    }
+                }
             }
             _ => {
                 for index in 0..length {

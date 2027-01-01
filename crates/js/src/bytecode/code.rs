@@ -51,10 +51,8 @@ pub(crate) struct FunctionCode {
     /// of a class are strict, also the heritage and computed keys that
     /// the enclosing code evaluates). Sorted and disjoint.
     pub(crate) strict_ranges: Box<[(u32, u32)]>,
-    /// Whether the frame keeps the arguments beyond the declared
-    /// parameters: the code creates an `arguments` object or has a rest
-    /// parameter.
-    pub(crate) keeps_extra_args: bool,
+    /// What a call of the function has to do besides the common work.
+    pub(crate) entry: EntryNeeds,
     /// The name of the function (the empty string for anonymous ones).
     pub(crate) name: Gc<JsString>,
     /// The name that stack traces show for a function without a name:
@@ -79,6 +77,45 @@ pub(crate) struct FunctionCode {
     /// instructions and tables above are empty, the body is in here once
     /// it exists. `None` for compiled code.
     pub(crate) lazy: Option<Box<LazyCode>>,
+}
+
+/// What a call of a function needs besides the common work of each call,
+/// in one byte that the short way of a call tests
+/// ([`crate::runtime::Runtime::enter_quick`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EntryNeeds(u8);
+
+impl EntryNeeds {
+    /// The frame keeps the arguments beyond the declared parameters.
+    const ARGUMENTS: u8 = 1;
+    /// The general form of the call: the code is a stub, or it is a class
+    /// constructor, whose call without `new` is an error.
+    const GENERAL: u8 = 2;
+
+    /// `keeps_arguments`: the code creates an `arguments` object or has a
+    /// rest parameter.
+    pub(crate) fn new(kind: CodeKind, is_stub: bool, keeps_arguments: bool) -> EntryNeeds {
+        let arguments = if keeps_arguments { Self::ARGUMENTS } else { 0 };
+        let general = if is_stub || kind.is_class_constructor() {
+            Self::GENERAL
+        } else {
+            0
+        };
+        EntryNeeds(arguments | general)
+    }
+
+    /// Whether the frame keeps the arguments beyond the declared
+    /// parameters.
+    pub(crate) fn keeps_arguments(self) -> bool {
+        self.0 & Self::ARGUMENTS != 0
+    }
+
+    /// Whether a call takes the short way; `all_declared`: no argument is
+    /// beyond the declared parameters.
+    #[inline]
+    pub(crate) fn is_quick(self, all_declared: bool) -> bool {
+        self.0 == 0 || (self.0 == Self::ARGUMENTS && all_declared)
+    }
 }
 
 /// The part of a stub (ADR 0054 section 2) that the compile at the first

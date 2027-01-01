@@ -18,9 +18,11 @@
 //! The locals of the loop:
 //!
 //! - `rest`: the instructions from the next one on. The fetch is one
-//!   check and one step of a slice; the pc is the length of the code
-//!   minus the length of `rest`. An arm writes it to the frame record
-//!   before an operation that can fail, call or read it.
+//!   check and one step of an iterator, which is two pointers: only one of
+//!   them changes (the length of a slice would be a second value that each
+//!   instruction writes). The pc is the length of the code minus the length
+//!   of `rest`. An arm writes it to the frame record before an operation
+//!   that can fail, call or read it.
 //! - `window`: the registers of the frame, a slice to the end of the value
 //!   stack. It borrows the stack: after each operation that can change
 //!   the stack (`&mut self`), `refresh!` or `reload!` takes it again. The
@@ -33,12 +35,13 @@
 
 use std::rc::Rc;
 
-use crate::bytecode::{ARRAY_PATTERN, Constant, Insn};
-use crate::heap::Heap;
-use crate::object::{GetResult, SiteCache};
+use crate::bytecode::{ARRAY_PATTERN, Constant, FunctionCode, Insn};
+use crate::heap::{Gc, Heap};
+use crate::object::{GetResult, Object, SiteCache};
 use crate::runtime::Runtime;
 use crate::value::Value;
 use crate::vm::call::{CallSite, Step};
+use crate::vm::frames::QuickCall;
 use crate::vm::{ReturnTo, VmError, VmResult};
 
 /// Where the loop continues after [`Runtime::run_instruction`].
@@ -49,6 +52,22 @@ pub(super) enum Flow {
     Frame,
     /// Nowhere: the entry frame returned this value to the host.
     Done(Value),
+}
+
+/// What [`Runtime::set_named_quick`] did.
+pub(super) enum QuickWrite {
+    /// The write.
+    Done,
+    /// The call of a setter: the loop continues in its frame.
+    Entered,
+    /// Nothing: the general form does the write.
+    No,
+}
+
+/// The instructions of a function from the position `pc` on.
+#[inline(always)]
+fn instructions(code: &FunctionCode, pc: usize) -> std::slice::Iter<'_, Insn> {
+    code.insns.get(pc..).unwrap_or_default().iter()
 }
 
 /// The Number that a value is.
@@ -74,10 +93,14 @@ impl Runtime {
             .last()
             .ok_or(VmError::invariant("no frame"))?;
         let mut code = Rc::clone(&frame.compiled);
+        // The code of the frame that ran before: a loop that calls one
+        // function changes between two codes, and the exchange leaves their
+        // reference counts alone.
+        let mut other = Rc::clone(&code);
         // The instructions from the next one on.
-        let mut rest: &[Insn] = code.insns.get(frame.pc as usize..).unwrap_or_default();
+        let mut rest = instructions(&code, frame.pc as usize);
         let base = frame.base as usize;
-        let mut window: &mut [Value] = self.vm.stack.get_mut(base..).unwrap_or_default();
+        let mut window: &mut [Value] = self.vm.stack.window_mut(base);
 
         macro_rules! reg {
             ($r:expr) => {
@@ -108,7 +131,7 @@ impl Runtime {
         macro_rules! refresh {
             () => {{
                 let base = self.vm.frames.last().map_or(0, |frame| frame.base as usize);
-                window = self.vm.stack.get_mut(base..).unwrap_or_default();
+                window = self.vm.stack.window_mut(base);
             }};
         }
         macro_rules! reload {
@@ -116,29 +139,38 @@ impl Runtime {
                 let Some(frame) = self.vm.frames.last() else {
                     return Err(VmError::invariant("no frame"));
                 };
-                code = Rc::clone(&frame.compiled);
-                rest = code.insns.get(frame.pc as usize..).unwrap_or_default();
+                if !Rc::ptr_eq(&code, &frame.compiled) {
+                    std::mem::swap(&mut code, &mut other);
+                    if !Rc::ptr_eq(&code, &frame.compiled) {
+                        code = Rc::clone(&frame.compiled);
+                    }
+                }
+                rest = instructions(&code, frame.pc as usize);
                 let base = frame.base as usize;
-                window = self.vm.stack.get_mut(base..).unwrap_or_default();
+                window = self.vm.stack.window_mut(base);
             }};
         }
         macro_rules! pc {
             () => {
-                code.insns.len() - rest.len()
+                code.insns.len() - rest.as_slice().len()
             };
         }
         macro_rules! jump {
             ($offset:expr) => {{
                 let offset: i32 = $offset;
                 if offset > 0 {
-                    rest = rest.get(offset as usize - 1..).unwrap_or_default();
+                    rest = rest
+                        .as_slice()
+                        .get(offset as usize - 1..)
+                        .unwrap_or_default()
+                        .iter();
                     continue;
                 }
                 let countdown = self.vm.countdown.get();
                 if countdown != 1 && !self.heap.gc_due() {
                     self.vm.countdown.set(countdown.wrapping_sub(1));
                     let target = pc!().wrapping_add_signed(offset as isize).wrapping_sub(1);
-                    rest = code.insns.get(target..).unwrap_or_default();
+                    rest = instructions(&code, target);
                     continue;
                 }
             }};
@@ -216,10 +248,9 @@ impl Runtime {
         }
 
         loop {
-            let Some((insn, next)) = rest.split_first() else {
+            let Some(insn) = rest.next() else {
                 return Err(VmError::invariant("the pc is outside the code"));
             };
-            rest = next;
             match *insn {
                 Insn::Undefined { dst } => set!(dst, Value::Undefined),
                 Insn::Null { dst } => set!(dst, Value::Null),
@@ -277,6 +308,9 @@ impl Runtime {
                 }
                 Insn::This { dst } => {
                     if let Some(frame) = self.vm.frames.last() {
+                        if let Value::Object(this) = frame.this {
+                            set!(dst, Value::Object(this));
+                        }
                         set!(dst, frame.this);
                     }
                 }
@@ -301,6 +335,14 @@ impl Runtime {
                                     };
                                     frame.pc = pc;
                                     let base = frame.base as usize;
+                                    if self.enter_quick_with(
+                                        (getter, receiver, &[]),
+                                        ReturnTo::Register(dst),
+                                        base + code.register_count as usize,
+                                    ) {
+                                        reload!();
+                                        continue;
+                                    }
                                     if self.call_getter(&code, base, (getter, receiver), dst)? {
                                         reload!();
                                     } else {
@@ -332,15 +374,15 @@ impl Runtime {
                     let Some(&target) = reg!(obj) else {
                         return Err(VmError::invariant("a register outside the frame"));
                     };
-                    let entry = code.cache(site);
                     let value = if let Value::Object(object) = target {
-                        match self.heap.cached_get(object, entry) {
-                            Ok(Some(GetResult::Value(value))) => Some(value),
-                            Ok(None) => self.heap.cached_own_value(object, entry).ok().flatten(),
-                            _ => None,
+                        // (Two reads of the entry: the first needs no copy
+                        // of it.)
+                        match self.heap.cached_proto_value(object, code.cache(site)) {
+                            Some(value) => Some(value),
+                            None => method_value(&self.heap, object, code.cache(site)),
                         }
                     } else {
-                        let value = self.cached_primitive_value(target, entry);
+                        let value = self.cached_primitive_value(target, code.cache(site));
                         refresh!();
                         value.ok().flatten()
                     };
@@ -354,11 +396,32 @@ impl Runtime {
                     }
                 }
                 Insn::SetNamed { obj, src, site } => {
-                    if let (Some(&Value::Object(object)), Some(&value)) = (reg!(obj), reg!(src))
-                        && let Ok(true) =
-                            self.heap.cached_own_write(object, code.cache(site), value)
-                    {
-                        continue;
+                    if let (Some(&Value::Object(object)), Some(&value)) = (reg!(obj), reg!(src)) {
+                        let entry = code.cache(site);
+                        if let Ok(true) = self.heap.cached_own_write(object, entry, value) {
+                            continue;
+                        }
+                        // The entries without a quick form.
+                        if !matches!(
+                            entry,
+                            SiteCache::Empty | SiteCache::Own { .. } | SiteCache::Proxy
+                        ) {
+                            let pc = pc!() as u32;
+                            if let Some(frame) = self.vm.frames.last_mut() {
+                                frame.pc = pc;
+                            }
+                            match self.set_named_quick(&code, object, entry, value)? {
+                                QuickWrite::Done => {
+                                    refresh!();
+                                    continue;
+                                }
+                                QuickWrite::Entered => {
+                                    reload!();
+                                    continue;
+                                }
+                                QuickWrite::No => {}
+                            }
+                        }
                     }
                 }
                 Insn::GetIndex { dst, obj, key } => {
@@ -597,6 +660,22 @@ impl Runtime {
                     };
                     frame.pc = pc;
                     let base = frame.base as usize;
+                    if !matches!(insn, Insn::New { .. }) {
+                        let window = base + usize::from(callee) + 2;
+                        if self.enter_quick(QuickCall {
+                            window,
+                            argc: usize::from(argc),
+                            ret: ReturnTo::Register(dst),
+                            restore_top: base + code.register_count as usize,
+                        }) {
+                            reload!();
+                            continue;
+                        }
+                        if self.call_leaf(window, usize::from(argc), base + usize::from(dst)) {
+                            refresh!();
+                            continue;
+                        }
+                    }
                     let site = CallSite {
                         window: base + usize::from(callee) + 2,
                         argc: usize::from(argc),
@@ -661,6 +740,23 @@ impl Runtime {
                         _ => Some(Value::Undefined),
                     };
                     if let Some(value) = value {
+                        match self.leave_quick() {
+                            Some(ReturnTo::Register(dst)) => {
+                                reload!();
+                                set!(dst, value);
+                                return Err(VmError::invariant("a register outside the frame"));
+                            }
+                            Some(_) => {
+                                reload!();
+                                continue;
+                            }
+                            None => {}
+                        }
+                        if self.repeat_callback(value) {
+                            rest = code.insns.iter();
+                            refresh!();
+                            continue;
+                        }
                         // The return of an async function can run script
                         // code (a `then` getter) that reads the position.
                         let pc = pc!() as u32;
@@ -679,13 +775,24 @@ impl Runtime {
             let base = self.vm.frames.last().map_or(0, |frame| frame.base as usize);
             match self.run_instruction(*insn, &code, pc!(), base)? {
                 Flow::Next(next) => {
-                    rest = code.insns.get(next..).unwrap_or_default();
+                    rest = instructions(&code, next);
                     refresh!();
                 }
                 Flow::Frame => reload!(),
                 Flow::Done(value) => return Ok(value),
             }
         }
+    }
+}
+
+/// The function that `object.name(...)` calls, through the cache entry of
+/// the site, if no getter gives it.
+#[inline(never)]
+fn method_value(heap: &Heap, object: Gc<Object>, entry: SiteCache) -> Option<Value> {
+    match heap.cached_get(object, entry) {
+        Ok(Some(GetResult::Value(value))) => Some(value),
+        Ok(None) => heap.cached_own_value(object, entry).ok().flatten(),
+        _ => None,
     }
 }
 

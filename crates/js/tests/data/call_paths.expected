@@ -1,0 +1,414 @@
+site 0 -> 'one 0'
+site 1 -> 'one 1'
+site 2 -> 'two 21undefined'
+site 3 -> 'one 3'
+site 4 -> 'args 2true'
+site 5 -> 5
+site 6 -> 'one 6'
+site 7 -> 7
+site 8 -> 'two 781'
+site 9 -> 'one 2'
+site 10 -> '[object Generator]'
+site 11 -> '[object Promise]'
+site 12 -> TypeError: Class constructor K cannot be invoked without 'new'
+site 13 -> TypeError: f is not a function
+site 14 -> TypeError: f is not a function
+site 15 -> TypeError: f is not a function
+site 16 -> '16'
+site 17 -> 'one 17'
+['one 0','one -1','one -2',true,'two -4undefinedundefined',5]
+['one 0','two 1undefinedundefined','two 2undefinedundefined']
+[[undefined,undefined,undefined,undefined,undefined],[1,undefined,undefined,undefined,undefined],[1,2,3,4,undefined],undefined,[undefined,0,undefined,undefined,undefined],[1,1,1,undefined,undefined],[1,3,1,2,3]]
+[[undefined,'y','x',undefined,0],['x','y','x',undefined,1],['x','y','x','y',2],['x','y','x','y',3],[undefined,0,'undefined'],[5,1,'undefined'],[5,2,'undefined']]
+[0,[],[],[2,3],[undefined],[1],[2,1],[2,3,1]]
+[[],[1],[1,2,3,4,5,6,7,8,9,10,11],[undefined,null]]
+[[1,2,undefined,0],[5,6,undefined,1],[1,3,undefined,2],[1,2,2,4],[3,2,1,undefined],[2,1,undefined,undefined]]
+[[undefined,undefined,undefined,undefined,undefined],[1,undefined,undefined,undefined,undefined],[1,2,3,4,undefined],undefined,[undefined,0,undefined,undefined,undefined],[1,1,1,undefined,undefined],[1,3,1,2,3]]
+[[undefined,'y','x',undefined,0],['x','y','x',undefined,1],['x','y','x','y',2],['x','y','x','y',3],[undefined,0,'undefined'],[5,1,'undefined'],[5,2,'undefined']]
+[0,[],[],[2,3],[undefined],[1],[2,1],[2,3,1]]
+[[],[1],[1,2,3,4,5,6,7,8,9,10,11],[undefined,null]]
+[[1,2,undefined,0],[5,6,undefined,1],[1,3,undefined,2],[1,2,2,4],[3,2,1,undefined],[2,1,undefined,undefined]]
+[undefined,undefined,undefined,undefined,undefined,undefined]
+[4,undefined,undefined,undefined,undefined,undefined]
+['global','undefined undefined','object o','object o','object 5','number 5','object abc']
+['global/object null/global/global','global/undefined undefined/global/global','object 1/number 1/object 1/object 1','object a/string a/object a/object a','object true/boolean true/object true/object true','object o/object o/object o/object o']
+['global','undefined undefined','object o','object o','object 5','number 5','object abc']
+['global/object null/global/global','global/undefined undefined/global/global','object 1/number 1/object 1/object 1','object a/string a/object a/object a','object true/boolean true/object true/object true','object o/object o/object o/object o']
+[[undefined,undefined,undefined,0],[1,undefined,undefined,0],[1,2,undefined,1],[1,2,3,3]]
+[[1,2,undefined,1],[1,2,3,2],[1,2,undefined,1],[1,2,3,2]]
+[[1,undefined,undefined,0],[1,undefined,undefined,0],[1,2,3,2],[1,2,undefined,4],[1,undefined,'x',2]]
+[[{},7,8,2],[1,8,undefined,1]]
+[1,'mapped',8,2]
+[[undefined,undefined,undefined,0],[1,2,undefined,1],[1,2,3,2],[1,2,3,3],[1,6,7,2],[1,2,undefined,1],[1,2,3,2]]
+[3,[2,3],true,9,2]
+[2,4,6]
+[[undefined,undefined,undefined,0],[1,undefined,undefined,0],[1,2,undefined,1],[1,2,3,3]]
+[[1,2,undefined,1],[1,2,3,2],[1,2,undefined,1],[1,2,3,2]]
+[[1,undefined,undefined,0],[1,undefined,undefined,0],[1,2,3,2],[1,2,undefined,4],[1,undefined,'x',2]]
+[[{},7,8,2],[1,8,undefined,1]]
+[1,'mapped',8,2]
+[[undefined,undefined,undefined,0],[1,2,undefined,1],[1,2,3,2],[1,2,3,3],[1,6,7,2],[1,2,undefined,1],[1,2,3,2]]
+[3,[2,3],true,9,2]
+[2,4,6]
+call of undefined -> true
+call of an object -> TypeError: Function.prototype.call was called on #<Object>, which is an object and not a function
+call of a class -> TypeError: Class constructor Q cannot be invoked without 'new'
+call of a class without this -> TypeError: Class constructor Q cannot be invoked without 'new'
+bound class -> [{s:3},true]
+bound class without new -> TypeError: Class constructor Q cannot be invoked without 'new'
+apply with a number -> TypeError: CreateListFromArrayLike called on non-object
+apply with getters -> Error: g1
+apply with a hole -> [0,1,2,5,'1|2|3|proto|']
+20 [1,0,1,1,1,2,1,3,1,4] 7 14 true
+getter that throws -> TypeError: get 14
+setter that throws -> TypeError: set 2
+2
+changed
+changed
+number object
+number object
+[1,2]
+[1,2]
+[{a:1},{a:undefined},1,{other:1},{a:1},true,{n:3,t:true},{r:[1,2]}]
+[{a:1,b:undefined},{a:1,b:2,c:3},'DB',{a:4,b:2,c:3},{a:5,b:6},{o:1},{a:1,b:2,z:9},1,6]
+[{a:1},{a:undefined},1,{other:1},{a:1},true,{n:3,t:true},{r:[1,2]}]
+[{a:1,b:undefined},{a:1,b:2,c:3},'DB',{a:4,b:2,c:3},{a:5,b:6},{o:1},{a:1,b:2,z:9},1,6]
+[{a:1},{a:undefined},'new',{other:1},{a:1},true,{n:3,t:true},{r:[1,2]}]
+[{a:1,b:undefined},{a:1,b:2,c:3},'DB',{a:4,b:2,c:3},{a:5,b:6},{o:1},{a:1,b:2,z:9},1,6]
+true new
+no super -> ReferenceError: Must call super constructor in derived class before accessing 'this' or returning from derived constructor
+this before super -> ReferenceError: Must call super constructor in derived class before accessing 'this' or returning from derived constructor
+super twice -> ReferenceError: Super constructor may only be called once
+derived returns a number -> TypeError: Derived constructors may only return object or undefined
+class without new -> TypeError: Class constructor B cannot be invoked without 'new'
+new of an arrow -> TypeError: (intermediate value) is not a constructor
+new of a method -> TypeError: o.m is not a constructor
+new of Math.max -> TypeError: Math.max is not a constructor
+Reflect.construct -> [{a:3},true,false]
+new of a bound function -> [{a:6},true]
+new of a proxy -> [{a:8},true]
+prototype getter -> [true,1]
+constructor that throws -> Error: T2
+abs [0,0,1,1,2.5,2.5,0.49999999999999994,0.2,NaN,Infinity,Infinity,2147483647,2147483648,4294967296.5,1e+300,3,NaN,0,NaN,1,2.7] NaN
+ceil [0,-0,1,-1,3,-2,1,-0,NaN,Infinity,-Infinity,2147483647,-2147483648,4294967297,1e+300,3,NaN,0,NaN,1,3] NaN
+floor [0,-0,1,-1,2,-3,0,-1,NaN,Infinity,-Infinity,2147483647,-2147483648,4294967296,1e+300,3,NaN,0,NaN,1,2] NaN
+round [0,-0,1,-1,3,-2,0,-0,NaN,Infinity,-Infinity,2147483647,-2147483648,4294967297,1e+300,3,NaN,0,NaN,1,3] NaN
+trunc [0,-0,1,-1,2,-2,0,-0,NaN,Infinity,-Infinity,2147483647,-2147483648,4294967296,1e+300,3,NaN,0,NaN,1,2] NaN
+sign [0,-0,1,-1,1,-1,1,-1,NaN,1,-1,1,-1,1,1,1,NaN,0,NaN,1,1] NaN
+sqrt [0,-0,1,NaN,1.5811388300841898,NaN,0.7071067811865475,NaN,NaN,Infinity,NaN,46340.950001051984,NaN,65536.0000038147,1e+150,1.7320508075688772,NaN,0,NaN,1,1.6431676725154984] NaN
+clz32 [32,32,31,0,30,0,32,32,32,32,32,1,0,32,32,30,32,32,32,31,30] 32
+fround [0,-0,1,-1,2.5,-2.5,0.5,-0.20000000298023224,NaN,Infinity,-Infinity,2147483648,-2147483648,4294967296,Infinity,3,NaN,0,NaN,1,2.700000047683716] NaN
+imul 0 [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] [0,0,2]
+imul -0 [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] [0,0,2]
+imul 3 [0,0,3,-3,6,-6,0,0,0,0,0,2147483645,-2147483648,0,0,9,0,0,0,3,6] [0,0,2]
+imul -2.5 [0,0,-2,2,-4,4,0,0,0,0,0,2,0,0,0,-6,0,0,0,-2,-4] [0,0,2]
+imul NaN [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0] [0,0,2]
+imul '4' [0,0,4,-4,8,-8,0,0,0,0,0,-4,0,0,0,12,0,0,0,4,8] [0,0,2]
+max 0 [0,0,1,0,2.5,0,0.49999999999999994,0,NaN,Infinity,0,2147483647,0,4294967296.5,1e+300,3,NaN,0,NaN,1,2.7] [0,-Infinity,2]
+max -0 [0,-0,1,-0,2.5,-0,0.49999999999999994,-0,NaN,Infinity,-0,2147483647,-0,4294967296.5,1e+300,3,NaN,0,NaN,1,2.7] [-0,-Infinity,2]
+max 3 [3,3,3,3,3,3,3,3,NaN,Infinity,3,2147483647,3,4294967296.5,1e+300,3,NaN,3,NaN,3,3] [3,-Infinity,3]
+max -2.5 [0,-0,1,-1,2.5,-2.5,0.49999999999999994,-0.2,NaN,Infinity,-2.5,2147483647,-2.5,4294967296.5,1e+300,3,NaN,0,NaN,1,2.7] [-2.5,-Infinity,2]
+max NaN [NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN] [NaN,-Infinity,NaN]
+max '4' [4,4,4,4,4,4,4,4,NaN,Infinity,4,2147483647,4,4294967296.5,1e+300,4,NaN,4,NaN,4,4] [4,-Infinity,4]
+min 0 [0,-0,0,-1,0,-2.5,0,-0.2,NaN,0,-Infinity,0,-2147483648,0,0,0,NaN,0,NaN,0,0] [0,Infinity,0]
+min -0 [-0,-0,-0,-1,-0,-2.5,-0,-0.2,NaN,-0,-Infinity,-0,-2147483648,-0,-0,-0,NaN,-0,NaN,-0,-0] [-0,Infinity,-0]
+min 3 [0,-0,1,-1,2.5,-2.5,0.49999999999999994,-0.2,NaN,3,-Infinity,3,-2147483648,3,3,3,NaN,0,NaN,1,2.7] [3,Infinity,1]
+min -2.5 [-2.5,-2.5,-2.5,-2.5,-2.5,-2.5,-2.5,-2.5,NaN,-2.5,-Infinity,-2.5,-2147483648,-2.5,-2.5,-2.5,NaN,-2.5,NaN,-2.5,-2.5] [-2.5,Infinity,-2.5]
+min NaN [NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN] [NaN,Infinity,NaN]
+min '4' [0,-0,1,-1,2.5,-2.5,0.49999999999999994,-0.2,NaN,4,-Infinity,4,-2147483648,4,4,3,NaN,0,NaN,1,2.7] [4,Infinity,1]
+pow 0 [1,1,0,Infinity,0,Infinity,0,Infinity,NaN,0,Infinity,0,Infinity,0,0,0,NaN,1,NaN,0,0] [NaN,NaN,1]
+pow -0 [1,1,-0,-Infinity,0,Infinity,0,Infinity,NaN,0,Infinity,-0,Infinity,0,0,-0,NaN,1,NaN,-0,0] [NaN,NaN,1]
+pow 3 [1,1,3,0.3333333333333333,15.588457268119896,0.06415002990995841,1.7320508075688772,0.8027415617602307,NaN,Infinity,0,Infinity,0,Infinity,Infinity,27,NaN,1,NaN,3,19.419023519771343] [NaN,NaN,1]
+pow -2.5 [1,1,-2.5,-0.4,NaN,NaN,NaN,NaN,NaN,Infinity,0,-Infinity,0,NaN,Infinity,-15.625,NaN,1,NaN,-2.5,NaN] [NaN,NaN,1]
+pow NaN [1,1,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,1,NaN,NaN,NaN] [NaN,NaN,1]
+pow '4' [1,1,4,0.25,32,0.03125,1.9999999999999998,0.757858283255199,NaN,Infinity,0,Infinity,0,Infinity,Infinity,64,NaN,1,NaN,4,42.22425314473263] [NaN,NaN,1]
+[true,1,0,1,0,-0,3,3,3]
+Math.abs(1n) -> TypeError: Cannot convert a BigInt value to a number
+Math.max(1, Symbol()) -> TypeError: Cannot convert a Symbol value to a number
+charAt ['a','é','中','�','�','z','','é','a','é','a','',''] 'a'
+charCodeAt [97,233,20013,55357,56832,122,NaN,233,97,233,97,NaN,NaN] 97
+codePointAt [97,233,20013,128512,56832,122,undefined,233,97,233,97,undefined,undefined] 97
+charAt ['a','é','中','�','�','z','','é','a','é','a','',''] 'a'
+charCodeAt [97,233,20013,55357,56832,122,NaN,233,97,233,97,NaN,NaN] 97
+codePointAt [97,233,20013,128512,56832,122,undefined,233,97,233,97,undefined,undefined] 97
+charAt ['','','','','','','','','','','','',''] ''
+charCodeAt [NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN,NaN] NaN
+codePointAt [undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined] undefined
+charAt ['a','b','','','','','','b','a','b','a','',''] 'a'
+charCodeAt [97,98,NaN,NaN,NaN,NaN,NaN,98,97,98,97,NaN,NaN] 97
+codePointAt [97,98,undefined,undefined,undefined,undefined,undefined,98,97,98,97,undefined,undefined] 97
+charAt ['1','2','','','','','','2','1','2','1','',''] '1'
+charCodeAt [49,50,NaN,NaN,NaN,NaN,NaN,50,49,50,49,NaN,NaN] 49
+codePointAt [49,50,undefined,undefined,undefined,undefined,undefined,50,49,50,49,undefined,undefined] 49
+charAt ['t','r','u','e','','','','r','t','r','t','',''] 't'
+charCodeAt [116,114,117,101,NaN,NaN,NaN,114,116,114,116,NaN,NaN] 116
+codePointAt [116,114,117,101,undefined,undefined,undefined,114,116,114,116,undefined,undefined] 116
+charAt of null -> TypeError: String.prototype.charAt called on null or undefined
+charCodeAt(Symbol) -> TypeError: Cannot convert a Symbol value to a number
+['','A','é','中','AB','A','A','C',true]
+[0,1,3,[],3,2,1,undefined,[]]
+[4,[1],4,3,undefined,[1],3,{length:2},'x',{length:2}]
+push to a frozen array -> TypeError: Cannot add property 1, object is not extensible
+pop of a frozen array -> TypeError: Cannot delete property '0' of [object Array]
+push to a fixed length -> TypeError: Cannot assign to read only property 'length' of object '[object Array]'
+pop of a fixed length -> TypeError: Cannot assign to read only property 'length' of object '[object Array]'
+[3,3,got]
+['got',2]
+[true,false,false,false,false,true,false,true,false] false
+14 14 [['number',true,true],['number',true,true],['number',true,true],['number',true,true],['number',true,true],['string',true,true],['string',true,true],['string',true,true],['string',true,true],['object',true,true],['undefined',true,true],['boolean',true,true],['object',true,true],['object',true,true],['bigint',true,true],['symbol',true,true]]
+[undefined,false,false,'undefined',true,false,true,false,false,false,Infinity]
+get of a wrong receiver -> TypeError: Method Map.prototype.get called on incompatible receiver #<Set>
+set of a wrong receiver -> TypeError: Method Map.prototype.set called on incompatible receiver #<Set>
+has of a wrong receiver -> false
+delete of a wrong receiver -> false
+add of a wrong receiver -> TypeError: Method Set.prototype.add called on incompatible receiver #<Map>
+has of a wrong receiver -> TypeError: Method Set.prototype.has called on incompatible receiver #<Map>
+delete of a wrong receiver -> TypeError: Method Set.prototype.delete called on incompatible receiver #<Map>
+[1,undefined,true,undefined,false,undefined,false,undefined]
+weak get of a Map -> TypeError: Method WeakMap.prototype.get called on incompatible receiver #<Map>
+isFinite [true,true,true,true,true,true,true,true,false,false,false,true,true,true,true,false,false,false,false,false,false,true,true] false
+isInteger [true,true,true,true,false,false,false,false,false,false,false,true,true,false,true,false,false,false,false,false,false,true,true] false
+isNaN [false,false,false,false,false,false,false,false,true,false,false,false,false,false,false,false,false,false,false,false,false,false,false] false
+isSafeInteger [true,true,true,true,false,false,false,false,false,false,false,true,true,false,false,false,false,false,false,false,false,false,true] false
+isFinite [true,true,true,true,true,true,true,true,false,false,false,true,true,true,true,true,false,true,false,true,true,true,true] false
+isNaN [false,false,false,false,false,false,false,false,true,false,false,false,false,false,false,false,true,false,true,false,false,false,false] true
+forEach [[undefined,3],[undefined,3],[undefined,3],[undefined,3],[undefined,3],[undefined,3],[undefined,3],[undefined,3],[undefined,3],[undefined,3],[undefined,3],[undefined,3],[undefined,3],[undefined,3],[undefined,3]]
+map [[[true,true,true],3],[[false,false,false],3],[[0,0,0],3],[[1,1,1],3],[[-0,-0,-0],3],[[NaN,NaN,NaN],3],[['','',''],3],[['a','a','a'],3],[[null,null,null],3],[[undefined,undefined,undefined],3],[[{},{},{}],3],[[[],[],[]],3],[[0,0,0],3],[[1,1,1],3],[[0.5,0.5,0.5],3]]
+filter [[[1,2,3],3],[[],3],[[],3],[[1,2,3],3],[[],3],[[],3],[[],3],[[1,2,3],3],[[],3],[[],3],[[1,2,3],3],[[1,2,3],3],[[],3],[[1,2,3],3],[[1,2,3],3]]
+some [[true,1],[false,3],[false,3],[true,1],[false,3],[false,3],[false,3],[true,1],[false,3],[false,3],[true,1],[true,1],[false,3],[true,1],[true,1]]
+every [[true,3],[false,1],[false,1],[true,3],[false,1],[false,1],[false,1],[true,3],[false,1],[false,1],[true,3],[true,3],[false,1],[true,3],[true,3]]
+find [[1,1],[undefined,3],[undefined,3],[1,1],[undefined,3],[undefined,3],[undefined,3],[1,1],[undefined,3],[undefined,3],[1,1],[1,1],[undefined,3],[1,1],[1,1]]
+findIndex [[0,1],[-1,3],[-1,3],[0,1],[-1,3],[-1,3],[-1,3],[0,1],[-1,3],[-1,3],[0,1],[0,1],[-1,3],[0,1],[0,1]]
+findLast [[3,1],[undefined,3],[undefined,3],[3,1],[undefined,3],[undefined,3],[undefined,3],[3,1],[undefined,3],[undefined,3],[3,1],[3,1],[undefined,3],[3,1],[3,1]]
+findLastIndex [[2,1],[-1,3],[-1,3],[2,1],[-1,3],[-1,3],[-1,3],[2,1],[-1,3],[-1,3],[2,1],[2,1],[-1,3],[2,1],[2,1]]
+reduce [[true,2],[false,2],[0,2],[1,2],[-0,2],[NaN,2],['',2],['a',2],[null,2],[undefined,2],[{},2],[[],2],[0,2],[1,2],[0.5,2]]
+reduceRight [[true,2],[false,2],[0,2],[1,2],[-0,2],[NaN,2],['',2],['a',2],[null,2],[undefined,2],[{},2],[[],2],[0,2],[1,2],[0.5,2]]
+flatMap [[[true,true,true],3],[[false,false,false],3],[[0,0,0],3],[[1,1,1],3],[[-0,-0,-0],3],[[NaN,NaN,NaN],3],[['','',''],3],[['a','a','a'],3],[[null,null,null],3],[[undefined,undefined,undefined],3],[[{},{},{}],3],[[],3],[[0,0,0],3],[[1,1,1],3],[[0.5,0.5,0.5],3]]
+none forEach ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] null 5
+none map ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] ['a','b','c','d','e'] 5
+none filter ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] ['a','b','c','d','e'] 5
+none some ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] false 5
+none every ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] true 5
+none find ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] null 5
+none findIndex ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] -1 5
+none findLast ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] null 5
+none findLastIndex ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] -1 5
+none reduce ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] '#abcde' 5
+none reduceRight ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] '#edcba' 5
+none flatMap ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] ['a','b','c','d','e'] 5
+push forEach ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] null 10
+push map ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] ['a','b','c','d','e'] 10
+push filter ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] ['a','b','c','d','e'] 10
+push some ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] false 10
+push every ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] true 10
+push find ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] null 10
+push findIndex ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] -1 10
+push findLast ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] null 10
+push findLastIndex ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] -1 10
+push reduce ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] '#abcde' 10
+push reduceRight ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] '#edcba' 10
+push flatMap ['a',0,true,'b',1,true,'c',2,true,'d',3,true,'e',4,true] ['a','b','c','d','e'] 10
+pop forEach ['a',0,true,'b',1,true,'c',2,true] null 2
+pop map ['a',0,true,'b',1,true,'c',2,true] ['a','b','c',<hole>,<hole>] 2
+pop filter ['a',0,true,'b',1,true,'c',2,true] ['a','b','c'] 2
+pop some ['a',0,true,'b',1,true,'c',2,true] false 2
+pop every ['a',0,true,'b',1,true,'c',2,true] true 2
+pop find ['a',0,true,'b',1,true,'c',2,true,undefined,3,true,undefined,4,true] null 0
+pop findIndex ['a',0,true,'b',1,true,'c',2,true,undefined,3,true,undefined,4,true] -1 0
+pop findLast ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] null 0
+pop findLastIndex ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] -1 0
+pop reduce ['a',0,true,'b',1,true,'c',2,true] '#abc' 2
+pop reduceRight ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] '#edcba' 0
+pop flatMap ['a',0,true,'b',1,true,'c',2,true] ['a','b','c'] 2
+shift forEach ['a',0,true,'c',1,true,'e',2,true] null 2
+shift map ['a',0,true,'c',1,true,'e',2,true] ['a','c','e',<hole>,<hole>] 2
+shift filter ['a',0,true,'c',1,true,'e',2,true] ['a','c','e'] 2
+shift some ['a',0,true,'c',1,true,'e',2,true] false 2
+shift every ['a',0,true,'c',1,true,'e',2,true] true 2
+shift find ['a',0,true,'c',1,true,'e',2,true,undefined,3,true,undefined,4,true] null 0
+shift findIndex ['a',0,true,'c',1,true,'e',2,true,undefined,3,true,undefined,4,true] -1 0
+shift findLast ['e',4,true,'e',3,true,'e',2,true,'e',1,true,'e',0,true] null 0
+shift findLastIndex ['e',4,true,'e',3,true,'e',2,true,'e',1,true,'e',0,true] -1 0
+shift reduce ['a',0,true,'c',1,true,'e',2,true] '#ace' 2
+shift reduceRight ['e',4,true,'e',3,true,'e',2,true,'e',1,true,'e',0,true] '#eeeee' 0
+shift flatMap ['a',0,true,'c',1,true,'e',2,true] ['a','c','e'] 2
+cut forEach ['a',0,true,'b',1,true] null 2
+cut map ['a',0,true,'b',1,true] ['a','b',<hole>,<hole>,<hole>] 2
+cut filter ['a',0,true,'b',1,true] ['a','b'] 2
+cut some ['a',0,true,'b',1,true] false 2
+cut every ['a',0,true,'b',1,true] true 2
+cut find ['a',0,true,'b',1,true,undefined,2,true,undefined,3,true,undefined,4,true] null 2
+cut findIndex ['a',0,true,'b',1,true,undefined,2,true,undefined,3,true,undefined,4,true] -1 2
+cut findLast ['e',4,true,undefined,3,true,undefined,2,true,'b',1,true,'a',0,true] null 2
+cut findLastIndex ['e',4,true,undefined,3,true,undefined,2,true,'b',1,true,'a',0,true] -1 2
+cut reduce ['a',0,true,'b',1,true] '#ab' 2
+cut reduceRight ['e',4,true,'b',1,true,'a',0,true] '#eba' 2
+cut flatMap ['a',0,true,'b',1,true] ['a','b'] 2
+delete forEach ['a',0,true,'c',2,true,'e',4,true] null 5
+delete map ['a',0,true,'c',2,true,'e',4,true] ['a',<hole>,'c',<hole>,'e'] 5
+delete filter ['a',0,true,'c',2,true,'e',4,true] ['a','c','e'] 5
+delete some ['a',0,true,'c',2,true,'e',4,true] false 5
+delete every ['a',0,true,'c',2,true,'e',4,true] true 5
+delete find ['a',0,true,undefined,1,true,undefined,2,true,undefined,3,true,undefined,4,true] null 5
+delete findIndex ['a',0,true,undefined,1,true,undefined,2,true,undefined,3,true,undefined,4,true] -1 5
+delete findLast ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] null 5
+delete findLastIndex ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] -1 5
+delete reduce ['a',0,true,'c',2,true,'e',4,true] '#ace' 5
+delete reduceRight ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] '#edcba' 5
+delete flatMap ['a',0,true,'c',2,true,'e',4,true] ['a','c','e'] 5
+later forEach ['a',0,true,'set0',1,true,'set1',2,true,'set2',3,true,'set3',4,true] null 5
+later map ['a',0,true,'set0',1,true,'set1',2,true,'set2',3,true,'set3',4,true] ['a','set0','set1','set2','set3'] 5
+later filter ['a',0,true,'set0',1,true,'set1',2,true,'set2',3,true,'set3',4,true] ['a','set0','set1','set2','set3'] 5
+later some ['a',0,true,'set0',1,true,'set1',2,true,'set2',3,true,'set3',4,true] false 5
+later every ['a',0,true,'set0',1,true,'set1',2,true,'set2',3,true,'set3',4,true] true 5
+later find ['a',0,true,'set0',1,true,'set1',2,true,'set2',3,true,'set3',4,true] null 5
+later findIndex ['a',0,true,'set0',1,true,'set1',2,true,'set2',3,true,'set3',4,true] -1 5
+later findLast ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] null 5
+later findLastIndex ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] -1 5
+later reduce ['a',0,true,'set0',1,true,'set1',2,true,'set2',3,true,'set3',4,true] '#aset0set1set2set3' 5
+later reduceRight ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] '#edcba' 5
+later flatMap ['a',0,true,'set0',1,true,'set1',2,true,'set2',3,true,'set3',4,true] ['a','set0','set1','set2','set3'] 5
+accessor forEach ['a',0,true,'b',1,true,'c',2,true,'getter',3,true,'e',4,true] null 5
+accessor map ['a',0,true,'b',1,true,'c',2,true,'getter',3,true,'e',4,true] ['a','b','c','getter','e'] 5
+accessor filter ['a',0,true,'b',1,true,'c',2,true,'getter',3,true,'e',4,true] ['a','b','c','getter','e'] 5
+accessor some ['a',0,true,'b',1,true,'c',2,true,'getter',3,true,'e',4,true] false 5
+accessor every ['a',0,true,'b',1,true,'c',2,true,'getter',3,true,'e',4,true] true 5
+accessor find ['a',0,true,'b',1,true,'c',2,true,'getter',3,true,'e',4,true] null 5
+accessor findIndex ['a',0,true,'b',1,true,'c',2,true,'getter',3,true,'e',4,true] -1 5
+accessor findLast ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] null 5
+accessor findLastIndex ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] -1 5
+accessor reduce ['a',0,true,'b',1,true,'c',2,true,'getter',3,true,'e',4,true] '#abcgettere' 5
+accessor reduceRight ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] '#edcba' 5
+accessor flatMap ['a',0,true,'b',1,true,'c',2,true,'getter',3,true,'e',4,true] ['a','b','c','getter','e'] 5
+sparse forEach ['a',0,true,'b',1,true,'c',2,true,'d',3,true] null 4
+sparse map ['a',0,true,'b',1,true,'c',2,true,'d',3,true] ['a','b','c','d',<hole>] 4
+sparse filter ['a',0,true,'b',1,true,'c',2,true,'d',3,true] ['a','b','c','d'] 4
+sparse some ['a',0,true,'b',1,true,'c',2,true,'d',3,true] false 4
+sparse every ['a',0,true,'b',1,true,'c',2,true,'d',3,true] true 4
+sparse find ['a',0,true,'b',1,true,'c',2,true,'d',3,true,undefined,4,true] null 4
+sparse findIndex ['a',0,true,'b',1,true,'c',2,true,'d',3,true,undefined,4,true] -1 4
+sparse findLast ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] null 5000001
+sparse findLastIndex ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] -1 5000001
+sparse reduce ['a',0,true,'b',1,true,'c',2,true,'d',3,true] '#abcd' 4
+sparse reduceRight ['e',4,true,'d',3,true,'c',2,true,'b',1,true,'a',0,true] '#edcba' 5000001
+sparse flatMap ['a',0,true,'b',1,true,'c',2,true,'d',3,true] ['a','b','c','d'] 4
+map into the source -> [['1!','2!','late!'],true]
+filter with a changing target -> [[<hole>,<hole>,3,4],4]
+map to a frozen target -> TypeError: Cannot define property 0, object is not extensible
+[[2,4,6],[1,1,1],['1','2','3'],[3,3,3],[3,3,3],[[1,0,undefined,undefined],[2,1,undefined,undefined],[3,2,undefined,undefined]],['this','this','this'],['object','object','object'],['number','number','number']]
+[[[{0:'b'},'x',1],[{0:'b'},'x',2],[{0:'b'},'x',3]],['1','2.0','3.00'],[3,7],[3,3,3]]
+[[1,2,3],[5,9,13]]
+true true
+class as a callback -> TypeError: Class constructor Z cannot be invoked without 'new'
+[[[1],[1]],[[1],[1]],[[1],[1]]]
+[[2,3,4],[9,10]]
+forEach 3
+forEach stops -> RangeError: third
+forEach goes on -> 14
+map 3
+map stops -> RangeError: third
+map goes on -> 14
+filter 3
+filter stops -> RangeError: third
+filter goes on -> 14
+some 3
+some stops -> RangeError: third
+some goes on -> 14
+every 1
+every stops -> undefined
+every goes on -> 1
+find 3
+find stops -> RangeError: third
+find goes on -> 14
+findIndex 3
+findIndex stops -> RangeError: third
+findIndex goes on -> 14
+findLast 3
+findLast stops -> RangeError: third
+findLast goes on -> 14
+findLastIndex 3
+findLastIndex stops -> RangeError: third
+findLastIndex goes on -> 14
+reduce 3
+reduce stops -> RangeError: third
+reduce goes on -> 14
+reduceRight 3
+reduceRight stops -> RangeError: third
+reduceRight goes on -> 14
+flatMap 3
+flatMap stops -> RangeError: third
+flatMap goes on -> 14
+sort 3
+sort stops -> RangeError: third
+sort goes on -> true
+sort numbers -> [1,2,3,3,4,5,6,7,8,9,10,11]
+sort down -> [11,10,9,8,7,6,5,4,3,3,2,1]
+sort doubles -> [1,2,3,3,4,5,6,7,8,9,10,11]
+sort booleans -> [5,3,9,1,7,3,8,2,6,4,11,10]
+sort strings -> [1,2,3,3,4,5,6,7,8,9,10,11]
+sort objects -> [1,2,3,3,4,5,6,7,8,9,10,11]
+sort nan -> [5,3,9,1,7,3,8,2,6,4,11,10]
+sort nothing -> [5,3,9,1,7,3,8,2,6,4,11,10]
+sort nulls -> [5,3,9,1,7,3,8,2,6,4,11,10]
+sort zero -> [5,3,9,1,7,3,8,2,6,4,11,10]
+sort always -> [10,11,4,6,2,8,3,7,1,9,3,5]
+sort never -> [5,3,9,1,7,3,8,2,6,4,11,10]
+sort big -> TypeError: Cannot convert a BigInt value to a number
+sort symbol -> TypeError: Cannot convert a Symbol value to a number
+toSorted numbers -> [[1,2,3,3,4,5,6,7,8,9,10,11],12]
+toSorted strings -> [[1,2,3,3,4,5,6,7,8,9,10,11],12]
+toSorted down -> [[11,10,9,8,7,6,5,4,3,3,2,1],12]
+sort with holes -> [1,2,3,undefined,<hole>,<hole>]
+sort changes the array -> [1,2,3,3,4,5,6,7,8,9,10,11]
+sort by turns -> [1,2,3,3,4,5,6,7,8,9,10,11]
+typed sort -> [11,10,9,8,7,6,5,4,3,3,2,1]
+true 300
+Int8Array [undefined,[0,1,0],[2],true,false,2,1,2,1] [1,3,-84] -53 -5621
+Int8Array map to another kind -> TypeError: Cannot convert a BigInt value to a number
+Int8Array map to objects -> [1,2,-56]
+Uint8ClampedArray [undefined,[0,1,1],[2,200],true,false,2,1,200,2] [2,3,255] 203 20021
+Uint8ClampedArray map to another kind -> TypeError: Cannot convert a BigInt value to a number
+Uint8ClampedArray map to objects -> [1,2,200]
+Uint32Array [undefined,[0,1,1],[2,200],true,false,2,1,200,2] [1,3,300] 203 20021
+Uint32Array map to another kind -> TypeError: Cannot convert a BigInt value to a number
+Uint32Array map to objects -> [1,2,200]
+Float32Array [undefined,[0,1,1],[2,200],true,false,2,1,200,2] [1.5,3,300] 203 20021
+Float32Array map to another kind -> TypeError: Cannot convert a BigInt value to a number
+Float32Array map to objects -> [1,2,200]
+Float64Array [undefined,[0,1,1],[2,200],true,false,2,1,200,2] [1.5,3,300] 203 20021
+Float64Array map to another kind -> TypeError: Cannot convert a BigInt value to a number
+Float64Array map to objects -> [1,2,200]
+BigInt64Array [undefined,[0,1,1],[2,3],true,false,2,1,3,2] [2,4,6] 6 321
+BigInt64Array map to another kind -> TypeError: Cannot convert 1 to a BigInt
+BigInt64Array map to objects -> [1,2,3]
+[0,0,0,0,undefined,undefined,undefined,0] 16
+[0,1,2,3,4,5,6,7]
+typed map throws -> threw 'two'
+0 F0 < F1
+1 F0 < F1 < Object.F2
+2 F0 < F1
+3 F0 < F1
+4 F0 < F1 < F5
+5 F0 < F1
+6 F0 < F1 < F8 < F7
+7 F0 < F1 < F10 < F9
+8 F0 < F1 < F11
+9 F0 < F1 < F12
+10 F0 < F1 < F14
+11 F0 < F1 < F16 < F15
+12 F0 < F1 < F18 < F17
+13 F0 < F1 < F19 < F20
+0 F0 < F1
+1 F0 < F1 < Object.F2
+2 F0 < F1
+3 F0 < F1
+4 F0 < F1 < F5
+5 F0 < F1
+6 F0 < F1 < F8 < F7
+7 F0 < F1 < F10 < F9
+8 F0 < F1 < F11
+9 F0 < F1 < F12
+10 F0 < F1 < F14
+11 F0 < F1 < F16 < F15
+12 F0 < F1 < F18 < F17
+13 F0 < F1 < F19 < F20

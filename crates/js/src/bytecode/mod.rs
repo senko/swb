@@ -65,7 +65,8 @@ mod verify;
 
 pub(crate) use crate::source_text::Source;
 pub(crate) use code::{
-    CodeObject, FunctionCode, LazyCode, OuterEntry, ScriptOrModule, TEMPLATE_ENTRY_BYTES,
+    CodeObject, EntryNeeds, FunctionCode, LazyCode, OuterEntry, ScriptOrModule,
+    TEMPLATE_ENTRY_BYTES,
 };
 pub(crate) use eval_info::{
     EvalFlags, EvalInfo, EvalName, EvalScope, EvalSite, EvalSlot, EvalVarEnv, EvalWalk,
@@ -1804,7 +1805,7 @@ mod tests {
             this_mode: ThisMode::Strict,
             strict: true,
             strict_ranges: Box::new([]),
-            keeps_extra_args: false,
+            entry: EntryNeeds::new(CodeKind::Normal, false, false),
             name: Gc::new(0, 0),
             debug_name: Gc::new(0, 0),
             lines: Box::new([]),

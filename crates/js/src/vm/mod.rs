@@ -42,6 +42,8 @@ pub(crate) mod async_generator;
 pub(crate) mod async_iteration;
 pub(crate) mod bigint;
 mod call;
+#[cfg(test)]
+mod call_tests;
 pub(crate) mod class;
 pub(crate) mod convert;
 mod create_function;
@@ -50,6 +52,7 @@ pub(crate) mod env;
 mod eval;
 mod fast_loop;
 mod for_in;
+mod frames;
 mod function;
 pub(crate) mod generator;
 mod global;
@@ -76,6 +79,7 @@ pub(crate) mod stack_text;
 mod symbols;
 pub(crate) mod time;
 pub(crate) mod typed_array;
+mod value_stack;
 pub(crate) mod window_proxy;
 
 use std::borrow::Cow;
@@ -84,6 +88,7 @@ use std::rc::Rc;
 pub(crate) use create_function::DynamicKind;
 pub(crate) use env::EnvRecord;
 pub(crate) use eval::{PARSE_BYTES_PER_UNIT, eval_function};
+pub(crate) use frames::FrameStack;
 pub(crate) use function::{BoundFunction, Closure, LoopState, NativeFunction, ResumeMode};
 pub use function::{NativeCall, NativeFn, NativeReturn, Resume};
 pub(crate) use generator::GeneratorState;
@@ -101,6 +106,7 @@ pub(crate) use stack::{capture_stack_trace, stack_getter, stack_setter};
 pub(crate) use symbols::{Symbols, WELL_KNOWN, WellKnown};
 pub(crate) use time::TIME_CHECK_INTERVAL;
 pub use time::TerminationHandle;
+pub(crate) use value_stack::ValueStack;
 
 use crate::bytecode::{FunctionCode, Reg};
 use crate::error::{Error, InternalError, Termination, ThrowKind};
@@ -389,9 +395,9 @@ pub(crate) struct SplitCache {
 /// The VM state outside the heap: the roots of the collector.
 pub(crate) struct Vm {
     /// The value stack: the register windows of all frames.
-    pub(crate) stack: Vec<Value>,
+    pub(crate) stack: ValueStack,
     /// The frame records, innermost last.
-    pub(crate) frames: Vec<Frame>,
+    pub(crate) frames: FrameStack,
     /// The native loops that wait for a call (`native_loop.rs`),
     /// innermost last.
     pub(crate) loops: Vec<native_loop::LoopRecord>,
@@ -482,10 +488,10 @@ pub(crate) struct Vm {
 
 impl RootSource for Vm {
     fn trace_roots(&self, tracer: &mut Tracer<'_>) {
-        for value in &self.stack {
+        for value in self.stack.iter() {
             tracer.value(*value);
         }
-        for frame in &self.frames {
+        for frame in self.frames.iter() {
             frame.trace(tracer);
         }
         for realm in &self.realms {
@@ -560,10 +566,10 @@ mod tests {
     /// shows up here first.
     #[test]
     fn record_sizes() {
-        assert_eq!(size_of::<Frame>(), 128);
+        assert_eq!(size_of::<Frame>(), 120);
         assert_eq!(size_of::<FunctionCode>(), 224);
         assert_eq!(size_of::<crate::bytecode::Constant>(), 24);
-        assert_eq!(size_of::<GeneratorState>(), 176);
+        assert_eq!(size_of::<GeneratorState>(), 168);
         assert_eq!(size_of::<Closure>(), 48);
         assert_eq!(size_of::<PromiseState>(), 88);
         assert_eq!(size_of::<promise::Reaction>(), 64);

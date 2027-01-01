@@ -4,6 +4,25 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-01: M30 step 3: cheaper calls
+
+- A call of a script function has a short path in the interpreter loop: its frame record is written in
+  place, and a loop that calls one function touches no reference count. Getters, setters, bound
+  functions and `f.call` use it too (ADR 0026 section 19).
+- Callbacks of array methods, `sort` and typed arrays run in the same frame again and again: 2.3 to
+  4.5 times faster. 52 small built-in functions (`Math`, `charCodeAt`, `push`, `Map`, `Set`) have a second
+  form without scope, realm and frame, in one table.
+- `vm_bench` takes 0.89 of the time of step 2 on a fast core and 0.91 on a slow one (1.26 and 1.52 times
+  the speed of the base of M30), page loads 0.95 and 0.96, the game script 0.72 and 0.79. Typed array
+  loops and BigInt are 13 to 18 % slower on a slow core, probably by the placement of the code; the
+  release build of step 8 decides the placement.
+- `filter` with a callback that changes its result array now follows the specification.
+- The review compared 2,500 random programs with Node and with the code before, with and without the
+  stress mode of the collector, and 23 kinds of recursion to the limit: no difference.
+- `websocket_probe` `closing` failed once in the full check: the fake server of the test lost the CPU
+  between its message and its close frame. A delay there gives the same failure on the code before
+  (`tools/load_sensitive.toml`). The repair comes with the next commit.
+
 ## 2027-01-01: M30 step 7: a layout takes the results of the layout before
 
 - A layout after any change laid out the whole page. Now each document keeps its last box tree with

@@ -281,8 +281,8 @@ impl Runtime {
         let atoms = make_atoms(&mut heap).map_err(|e| finish_error(VmError::from(e)))?;
         let symbols = Symbols::new(&mut heap).map_err(|e| finish_error(VmError::from(e)))?;
         let vm = Vm {
-            stack: Vec::new(),
-            frames: Vec::new(),
+            stack: crate::vm::ValueStack::default(),
+            frames: crate::vm::FrameStack::default(),
             loops: Vec::new(),
             realms: Vec::new(),
             atoms,
@@ -704,7 +704,7 @@ impl Runtime {
             return Err(VmError::range_error(STACK_OVERFLOW));
         }
         let window = self.push_window(Value::Undefined, global_this.into(), &[])?;
-        self.vm.stack.resize(window + registers, Value::Undefined);
+        self.vm.stack.set_top(window + registers);
         self.vm.frames.push(Frame {
             function: None,
             code,

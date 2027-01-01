@@ -103,7 +103,7 @@ fn is_integer(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
 }
 
 /// `IsIntegralNumber` (§7.2.6) of a Number.
-fn is_integral(x: f64) -> bool {
+pub(super) fn is_integral(x: f64) -> bool {
     x.is_finite() && x.trunc() == x
 }
 
@@ -114,9 +114,12 @@ fn is_nan(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
 
 /// `Number.isSafeInteger(number)` (§21.1.2.5).
 fn is_safe_integer(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeReturn> {
-    boolean(
-        number_value(rt, call, 0).is_some_and(|x| is_integral(x) && x.abs() <= MAX_SAFE_INTEGER),
-    )
+    boolean(number_value(rt, call, 0).is_some_and(is_safe_integral))
+}
+
+/// Whether a Number is an integer of magnitude at most 2^53 − 1.
+pub(super) fn is_safe_integral(x: f64) -> bool {
+    is_integral(x) && x.abs() <= MAX_SAFE_INTEGER
 }
 
 /// `ThisNumberValue` (§21.1.3.7.1).

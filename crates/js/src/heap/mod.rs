@@ -153,6 +153,10 @@ pub struct Heap {
     /// a few prototypes, and the table's hash costs more than the object
     /// (checked alive at use).
     pub(crate) root_memo: [Option<RootMemo>; ROOT_MEMO_SIZE],
+    /// The slot of `prototype` in recent shapes of constructors, by the
+    /// index of the shape modulo [`PROTOTYPE_MEMO_SIZE`]
+    /// ([`Heap::function_prototype`]).
+    pub(crate) prototype_memo: [Option<(Gc<Shape>, u32)>; PROTOTYPE_MEMO_SIZE],
     /// (parent shape, key, attributes) → child shape (weak).
     pub(crate) transitions: HandleMap<Transition, Gc<Shape>>,
     roots: roots::HeapRoots,
@@ -190,6 +194,9 @@ pub(crate) type RootMemo = (Option<Gc<Object>>, Gc<Shape>);
 /// The entries of [`Heap::root_memo`].
 pub(crate) const ROOT_MEMO_SIZE: usize = 8;
 
+/// The entries of [`Heap::prototype_memo`].
+pub(crate) const PROTOTYPE_MEMO_SIZE: usize = 8;
+
 /// The stress mode collects at each of the first `2^STRESS_ALL`
 /// safepoints, then at `2^STRESS_PER_OCTAVE` safepoints in each doubling
 /// of the count: a loop of a million iterations (the generated property
@@ -224,6 +231,7 @@ impl Heap {
             atoms,
             root_shapes: HandleMap::default(),
             root_memo: [None; ROOT_MEMO_SIZE],
+            prototype_memo: [None; PROTOTYPE_MEMO_SIZE],
             transitions: HandleMap::default(),
             roots: roots::HeapRoots::default(),
             weak_roots: weak_roots::WeakRoots::default(),
@@ -703,6 +711,13 @@ impl Heap {
             *slot = Some(string);
         }
         Ok(string)
+    }
+
+    /// The string of one code unit that [`Heap::unit_string`] keeps, if it
+    /// exists already.
+    #[inline]
+    pub(crate) fn cached_unit_string(&self, unit: u16) -> Option<Gc<JsString>> {
+        *self.names.units.get(usize::from(unit))?
     }
 
     /// The atom `"length"`.

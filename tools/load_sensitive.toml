@@ -48,3 +48,9 @@ program = "engine/held_completions"
 name = "the_completion_of_a_request_in_real_time_does_not_wait"
 note = "The thread of the fake server must answer before the next frame, 16.7 ms of real time. 30 of 30 runs passed alone."
 seen = ["M30 step 6"]
+
+[[test]]
+program = "automation/websocket_probe"
+name = "closing"
+note = "`ws-close-race`: the fake server sends its message and its close frame in two writes; when it loses the CPU between them, the page's close frame is first. A delay of 50 ms there gives the failure on 354a4d6a. The repair (one write) is ready and comes with M30 step 8a."
+seen = ["M30 step 3"]

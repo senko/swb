@@ -22,6 +22,7 @@
 use std::fmt;
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
+use std::num::NonZeroU64;
 
 use crate::error::{Error, InternalError, Result, Termination};
 
@@ -30,30 +31,41 @@ use crate::error::{Error, InternalError, Result, Termination};
 /// Handles are plain data (`Copy`, 8 bytes). A handle keeps nothing
 /// alive: the thing lives while the collector can reach it from a root
 /// (ADR 0026 section 8).
+///
+/// The two numbers are one word (the index in its low half), so that a
+/// handle is written and read at once: a processor that reads a word
+/// which two stores of half a word just wrote has to wait for both. The
+/// word is not zero (generations start at 1), so an `Option` of a handle
+/// has the size of the handle. The alignment of 4 keeps the structures
+/// that hold handles beside small numbers small.
+#[repr(Rust, packed(4))]
 pub struct Gc<T> {
-    index: u32,
-    generation: u32,
+    bits: NonZeroU64,
     kind: PhantomData<fn() -> T>,
 }
 
 impl<T> Gc<T> {
-    /// A handle for the slot `index` in the generation `generation`.
+    /// A handle for the slot `index` in the generation `generation`, which
+    /// is not 0. (With 0, the handle can be one that fits no slot.)
     pub(crate) const fn new(index: u32, generation: u32) -> Self {
+        let bits = match NonZeroU64::new(((generation as u64) << 32) | index as u64) {
+            Some(bits) => bits,
+            None => NonZeroU64::MAX,
+        };
         Gc {
-            index,
-            generation,
+            bits,
             kind: PhantomData,
         }
     }
 
     /// The slot index.
     pub const fn index(self) -> u32 {
-        self.index
+        self.bits.get() as u32
     }
 
     /// The generation of the slot when the thing was allocated.
     pub const fn generation(self) -> u32 {
-        self.generation
+        (self.bits.get() >> 32) as u32
     }
 }
 
@@ -67,7 +79,7 @@ impl<T> Copy for Gc<T> {}
 
 impl<T> PartialEq for Gc<T> {
     fn eq(&self, other: &Self) -> bool {
-        self.index == other.index && self.generation == other.generation
+        self.bits.get() == other.bits.get()
     }
 }
 
@@ -75,13 +87,13 @@ impl<T> Eq for Gc<T> {}
 
 impl<T> Hash for Gc<T> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        state.write_u64((u64::from(self.generation) << 32) | u64::from(self.index));
+        state.write_u64(self.bits.get());
     }
 }
 
 impl<T> fmt::Debug for Gc<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Gc({}#{})", self.index, self.generation)
+        write!(f, "Gc({}#{})", self.index(), self.generation())
     }
 }
 
@@ -121,7 +133,7 @@ impl<T> Arena<T> {
             slots: Vec::new(),
             free_head: NO_SLOT,
             live: 0,
-            floor: 0,
+            floor: 1,
         }
     }
 
@@ -187,11 +199,11 @@ impl<T> Arena<T> {
     /// The data of a live handle.
     #[inline]
     pub(crate) fn get(&self, handle: Gc<T>) -> Result<&T> {
-        match self.slots.get(handle.index as usize) {
+        match self.slots.get(handle.index() as usize) {
             Some(Slot {
                 generation,
                 state: State::Live(value),
-            }) if *generation == handle.generation => Ok(value),
+            }) if *generation == handle.generation() => Ok(value),
             _ => Err(self.stale()),
         }
     }
@@ -200,11 +212,11 @@ impl<T> Arena<T> {
     #[inline]
     pub(crate) fn get_mut(&mut self, handle: Gc<T>) -> Result<&mut T> {
         let name = self.name;
-        match self.slots.get_mut(handle.index as usize) {
+        match self.slots.get_mut(handle.index() as usize) {
             Some(Slot {
                 generation,
                 state: State::Live(value),
-            }) if *generation == handle.generation => Ok(value),
+            }) if *generation == handle.generation() => Ok(value),
             _ => Err(Error::Internal(InternalError::StaleHandle(name))),
         }
     }
