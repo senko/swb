@@ -247,6 +247,46 @@ mod tests {
         assert_eq!(first, calls());
     }
 
+    /// The steps of a script do not depend on the form of its code: one for
+    /// each iteration of a loop (also where the test is at the bottom, and
+    /// the last iteration falls out of the loop) and one for each call. The
+    /// virtual clock of a page moves by them.
+    #[test]
+    fn the_steps_of_loops_and_calls() {
+        let steps = |body: &str| {
+            let mut rt = Runtime::new(RuntimeConfig::default()).unwrap();
+            rt.eval(&format!("function f(n, o) {{ {body} }} function g() {{}}"))
+                .unwrap();
+            rt.eval("f(0, { n: 0, g })").unwrap();
+            let start = rt.vm.countdown.get();
+            rt.eval("f(10, { n: 10, g })").unwrap();
+            start - rt.vm.countdown.get()
+        };
+        let call = steps("");
+        for (body, expected) in [
+            ("for (let i = 0; i < n; i++);", 10),
+            ("for (var i = 0; i < o.n && i < n; i++);", 10),
+            ("for (var i = n; i--;);", 10),
+            ("for (let i = 0; i < n; i++) { if (i === 5) break; }", 5),
+            ("for (let i = 0; i < n; i++) { if (i > 5) continue; }", 10),
+            ("for (let i = 0; ; i++) if (i >= n) break;", 10),
+            ("while (n-- > 0);", 10),
+            ("while (n > 0) { n--; continue; }", 10),
+            ("while (n) { n--; if (n === 3) return; }", 6),
+            ("while (true) if (!n--) break;", 10),
+            ("do n--; while (n > 0);", 9),
+            ("do n--; while (n > 0 && n !== 5);", 4),
+            ("for (let i = 0; i < n; i++) o.g();", 20),
+            ("for (let i = 0; i < n; i++) g();", 20),
+            (
+                "for (let i = 0; i < n; i++) for (let j = 0; j < n; j++);",
+                110,
+            ),
+        ] {
+            assert_eq!(steps(body) - call, expected, "{body}");
+        }
+    }
+
     /// The gate can block, and a request of another thread that comes while it blocks ends
     /// the script at once, also inside a `try` block.
     #[test]

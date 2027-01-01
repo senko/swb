@@ -1081,6 +1081,9 @@ impl Heap {
             return Ok(false);
         };
         let data = **data;
+        if self.typed_store(&data, index as usize, value) {
+            return Ok(true);
+        }
         let Some(element) = self.plain_element(data.ty, value)? else {
             return Ok(false);
         };

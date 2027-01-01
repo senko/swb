@@ -4,6 +4,28 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-01: M30 step 2: fewer and cheaper JavaScript instructions
+
+- Page loads execute 21 to 31 % fewer bytecode instructions: constants are operands, a comparison and
+  its jump are one instruction, calls write their result where it goes, and a loop tests at its
+  bottom. The interpreter loop holds only the frequent cases; the rest is in functions outside it
+  (ADR 0026 section 18).
+- `vm_bench` takes 0.72 of the time on a slow core and 0.91 on a fast one; the CPU time of page loads
+  0.88 and 0.94. Nine programs are 4 to 18 % slower on a fast core (docs/performance.md). Code memory
+  is 7 % smaller, the compile takes the same time. test262 has the same passes.
+- The review compared 2,500 random programs with Node and found no difference in results. A comparison
+  in a condition is now reported at its operator, as in Chromium.
+- The whole hostile set after steps 1 and 6: no crash, one known failure (`nest-div-100000`). Four
+  cases depended on the machine's load or on the old time limits, also with the base binary, and are
+  repaired: `xpath` and `insertHTML` run with the limits of the browser, the pointer moves of
+  `pointer_lock` are split with waits, and `workers-large-scripts` accepts a worker that fails for lack
+  of memory but needs an answer from each of the 128 and from a small one after them.
+- Three tests failed in the full check beside the builds of three agents and passed alone. Each
+  depends on real time, and each failure also comes on the base with a slow page or a small share of
+  the CPU (`tools/load_sensitive.toml`). Their repairs come with the next commit.
+- The plan had an exit criterion that cannot be met: GitHub's 20 frames a second are the rate of the
+  wheel events. The delay from the wheel to the frame replaces it.
+
 ## 2027-01-01: M30 step 6: shaped text stays cached
 
 - Each layout pass shaped all text again and chose the fonts of each style again. Shaped runs (at

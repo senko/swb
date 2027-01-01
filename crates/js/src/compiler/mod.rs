@@ -39,6 +39,8 @@ pub(crate) mod lazy;
 pub(crate) mod lazy_check;
 #[cfg(test)]
 mod lazy_tests;
+#[cfg(test)]
+mod operand_tests;
 mod params;
 mod pattern;
 mod positions;
@@ -117,6 +119,9 @@ pub(crate) type CResult<T> = Result<T, CompileError>;
 pub(crate) enum ConstSpec {
     String(String16),
     Number(f64),
+    Undefined,
+    Null,
+    Boolean(bool),
     Function(FunctionId),
     /// The code of the default constructor of a class (made by the
     /// compiler, [`Session::default_constructors`]).
@@ -729,6 +734,20 @@ fn site_keys(heap: &mut Heap, builder: &Builder) -> CResult<Box<[PropertyKey]>> 
         .ok_or(Error::invariant("a site without a key"))?)
 }
 
+/// The strings of a tagged template.
+fn template_constant(heap: &mut Heap, parts: &[(Option<String16>, String16)]) -> CResult<Constant> {
+    let mut atoms = Vec::with_capacity(parts.len());
+    for (cooked, raw) in parts {
+        let cooked = match cooked {
+            Some(text) => Some(heap.intern(text.as_str16())?),
+            None => None,
+        };
+        let raw = heap.intern(raw.as_str16())?;
+        atoms.push(TemplatePart { cooked, raw });
+    }
+    Ok(Constant::Template(atoms.into()))
+}
+
 /// Turns a builder into code: atoms for the texts, code objects for the
 /// nested functions, keys for the sites; then verifies it.
 fn finish_code(
@@ -745,6 +764,9 @@ fn finish_code(
                 Constant::Value(Value::String(heap.intern(text.as_str16())?))
             }
             ConstSpec::Number(x) => Constant::Value(Value::number(*x)),
+            ConstSpec::Undefined => Constant::Value(Value::Undefined),
+            ConstSpec::Null => Constant::Value(Value::Null),
+            ConstSpec::Boolean(value) => Constant::Value(Value::Bool(*value)),
             ConstSpec::BigInt(text, negative) => bigint_constant(heap, text, *negative)?,
             ConstSpec::Function(child) => {
                 let (handle, code) = done
@@ -763,18 +785,7 @@ fn finish_code(
                     .ok_or(Error::invariant("a default constructor without code"))?;
                 Constant::Function(handle, code)
             }
-            ConstSpec::Template(parts) => {
-                let mut atoms = Vec::with_capacity(parts.len());
-                for (cooked, raw) in parts {
-                    let cooked = match cooked {
-                        Some(text) => Some(heap.intern(text.as_str16())?),
-                        None => None,
-                    };
-                    let raw = heap.intern(raw.as_str16())?;
-                    atoms.push(TemplatePart { cooked, raw });
-                }
-                Constant::Template(atoms.into())
-            }
+            ConstSpec::Template(parts) => template_constant(heap, parts)?,
             ConstSpec::PrivateNames { class_name, names } => {
                 let mut specs = Vec::with_capacity(names.len());
                 for (name, kind, is_static) in names {

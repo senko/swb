@@ -75,9 +75,10 @@ def xpath_long_expressions_js_on() -> Page:
     "A script that evaluates `//*` and other expressions 100 times on a page of 50,000 "
     "elements, as an unordered iterator, an ordered snapshot and a single node, and `count()` "
     "and `string()` 1,000 times, with JavaScript on: each evaluation is linear in the page, "
-    "so the whole run takes seconds (ADR 0070)",
+    "so the whole run takes seconds (ADR 0070), close to the 5 s of the set",
     expect_log="m26 xpath many",
     swb_args=JS,
+    browser_limits=True,
     time_limit_s=30,
     rss_limit_mib=1536,
 )

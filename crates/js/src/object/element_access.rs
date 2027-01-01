@@ -28,7 +28,7 @@ use swb_js_text::Str16;
 use crate::error::{Error, Result};
 use crate::heap::{Gc, Heap, RootSource};
 use crate::object::dense::DenseVec;
-use crate::object::{Elements, Object, ObjectKind, RawValue, TypedArrayData};
+use crate::object::{Elements, Object, ObjectKind};
 use crate::string::{MAX_ARRAY_LENGTH, PropertyKey};
 use crate::value::Value;
 
@@ -248,16 +248,7 @@ impl Heap {
         let ObjectKind::TypedArray(data) = &self.object(object).ok()?.kind else {
             return None;
         };
-        self.typed_number(data, index)
-    }
-
-    #[inline(never)]
-    fn typed_number(&self, data: &TypedArrayData, index: u32) -> Option<Value> {
-        match self.typed_get(data, index as usize).ok()?? {
-            RawValue::Int(int) => Some(Value::Int(int)),
-            RawValue::Number(number) => Some(Value::number(number)),
-            RawValue::BigInt64(_) | RawValue::BigUint64(_) => None,
-        }
+        self.typed_number(data, index as usize)
     }
 
     /// Whether every prototype of the object `record` has ordinary

@@ -57,6 +57,25 @@ impl TypedArrayData {
             Some(bytes) => (bytes <= room).then(|| bytes / self.ty.size()),
         }
     }
+
+    /// The bytes of the elements (and of a part of an element at the end,
+    /// for an array that tracks the length of its buffer), or `None` when
+    /// the array is out of bounds.
+    #[inline]
+    fn elements<'a>(&self, buffer: &'a [u8]) -> Option<&'a [u8]> {
+        let bytes = buffer.get(self.view.byte_offset..)?;
+        match self.view.byte_length {
+            Some(length) => bytes.get(..length),
+            None => Some(bytes),
+        }
+    }
+}
+
+/// The bytes of the element `index` of `N` bytes.
+#[inline]
+fn element<const N: usize>(elements: &[u8], index: usize) -> Option<[u8; N]> {
+    let start = index.checked_mul(N)?;
+    elements.get(start..)?.first_chunk().copied()
 }
 
 /// `CanonicalNumericIndexString` (§7.1.21): the Number that `text` is the
@@ -114,6 +133,17 @@ fn element_range(
     };
     let offset = data.view.byte_offset;
     fits.then(|| offset + start..offset + end)
+}
+
+/// Writes the bytes of the element `index`, if it is there.
+#[inline]
+fn put_element<const N: usize>(elements: &mut [u8], index: usize, bytes: [u8; N]) {
+    let target = index
+        .checked_mul(N)
+        .and_then(|start| elements.get_mut(start..)?.first_chunk_mut());
+    if let Some(target) = target {
+        *target = bytes;
+    }
 }
 
 impl Heap {
@@ -189,6 +219,98 @@ impl Heap {
             .ok_or(Error::invariant("a typed array element outside its buffer"))?;
         let bits = load(raw).ok_or(Error::invariant("an element of another size"))?;
         Ok(Some(decode_bits(data.ty, bits)))
+    }
+
+    /// The Number at `index`, as [`Heap::typed_get`] reads it; `None` also
+    /// for the elements that are `BigInt`s. The read of the interpreter's
+    /// `a[i]`: one match on the element type. An element of a float array
+    /// keeps the double form, also when it is an integer.
+    #[inline]
+    pub(super) fn typed_number(&self, data: &TypedArrayData, index: usize) -> Option<Value> {
+        let ObjectKind::ArrayBuffer(buffer) = &self.object(data.view.buffer).ok()?.kind else {
+            return None;
+        };
+        let view = data.elements(buffer.bytes()?)?;
+        Some(match data.ty {
+            ElementType::Int8 => Value::Int(i32::from(i8::from_le_bytes(element(view, index)?))),
+            ElementType::Uint8 | ElementType::Uint8Clamped => {
+                Value::Int(i32::from(*view.get(index)?))
+            }
+            ElementType::Int16 => Value::Int(i32::from(i16::from_le_bytes(element(view, index)?))),
+            ElementType::Uint16 => Value::Int(i32::from(u16::from_le_bytes(element(view, index)?))),
+            ElementType::Int32 => Value::Int(i32::from_le_bytes(element(view, index)?)),
+            ElementType::Uint32 => {
+                let int = u32::from_le_bytes(element(view, index)?);
+                i32::try_from(int).map_or(Value::Double(f64::from(int)), Value::Int)
+            }
+            ElementType::Float16 => Value::Double(swb_js_text::number::f16_from_bits(
+                u16::from_le_bytes(element(view, index)?),
+            )),
+            ElementType::Float32 => {
+                Value::Double(f64::from(f32::from_le_bytes(element(view, index)?)))
+            }
+            ElementType::Float64 => Value::Double(f64::from_le_bytes(element(view, index)?)),
+            ElementType::BigInt64 | ElementType::BigUint64 => return None,
+        })
+    }
+
+    /// Writes a Number to element `index` if it is valid, when the element
+    /// type takes it without a rounding conversion to an integer: an
+    /// integer for an integer type, any Number for a float type. False for
+    /// other values and types ([`Heap::typed_set`] has all conversions).
+    #[inline]
+    pub(super) fn typed_store(
+        &mut self,
+        data: &TypedArrayData,
+        index: usize,
+        value: Value,
+    ) -> bool {
+        let Ok(Object {
+            kind: ObjectKind::ArrayBuffer(buffer),
+            ..
+        }) = self.object_mut(data.view.buffer)
+        else {
+            return false;
+        };
+        let view = buffer.bytes_mut().and_then(|bytes| {
+            let bytes = bytes.get_mut(data.view.byte_offset..)?;
+            match data.view.byte_length {
+                Some(length) => bytes.get_mut(..length),
+                None => Some(bytes),
+            }
+        });
+        // No elements (a detached buffer, or a view outside it): no write.
+        // The result is still false for a value that needs a conversion,
+        // because the conversion can run a script or throw.
+        let view = view.unwrap_or_default();
+        match (data.ty, value) {
+            (ElementType::Int8 | ElementType::Uint8, Value::Int(int)) => {
+                put_element(view, index, [int as u8]);
+            }
+            (ElementType::Uint8Clamped, Value::Int(int)) => {
+                put_element(view, index, [int.clamp(0, 255) as u8]);
+            }
+            (ElementType::Int16 | ElementType::Uint16, Value::Int(int)) => {
+                put_element(view, index, (int as u16).to_le_bytes());
+            }
+            (ElementType::Int32 | ElementType::Uint32, Value::Int(int)) => {
+                put_element(view, index, int.to_le_bytes());
+            }
+            (ElementType::Float32, Value::Double(double)) => {
+                put_element(view, index, (double as f32).to_le_bytes());
+            }
+            (ElementType::Float32, Value::Int(int)) => {
+                put_element(view, index, (int as f32).to_le_bytes());
+            }
+            (ElementType::Float64, Value::Double(double)) => {
+                put_element(view, index, double.to_le_bytes());
+            }
+            (ElementType::Float64, Value::Int(int)) => {
+                put_element(view, index, f64::from(int).to_le_bytes());
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// The end of `TypedArraySetElement`

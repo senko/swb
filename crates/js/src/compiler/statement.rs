@@ -2,13 +2,13 @@
 //! `try` with `finally`, and the completion value of scripts.
 
 use swb_js_syntax::{
-    AssignTarget, ExprId, ForHead, NameId, Resolution, ScopeId, StmtId, StmtKind, Storage,
-    VariableKind,
+    AssignTarget, ExprId, ExprKind, ForHead, NameId, Resolution, ScopeId, StmtId, StmtKind,
+    Storage, VariableKind,
 };
 
 use super::CResult;
 use super::function::{
-    Breakable, BreakableKind, Finally, FinallyBody, FunctionCompiler, STMT_WEIGHT,
+    Breakable, BreakableKind, EXPR_WEIGHT, Finally, FinallyBody, FunctionCompiler, STMT_WEIGHT,
 };
 use super::pattern::{BindMode, PatternSource};
 use crate::bytecode::{
@@ -135,11 +135,57 @@ impl FunctionCompiler<'_> {
                 self.emit_await(t);
                 t
             }
-            Some(e) => self.expr(e, None)?,
-            None => self.undefined_temp()?,
+            Some(e) => return self.return_value(e),
+            None => return self.return_undefined(),
         };
         self.emit_return(value);
         Ok(())
+    }
+
+    /// Returns the value of `e`. Each branch of a conditional returns its
+    /// own value.
+    fn return_value(&mut self, e: ExprId) -> CResult<()> {
+        let inner = self.unparen(e);
+        if let ExprKind::Conditional {
+            test,
+            consequent,
+            alternate,
+        } = self.ast.expr(inner).kind
+            && self.returns_directly()
+        {
+            self.enter(EXPR_WEIGHT)?;
+            let mark = self.mark();
+            let exits = self.branch(test, false)?;
+            self.return_value(consequent)?;
+            self.release(mark);
+            for exit in exits {
+                self.patch_here(exit);
+            }
+            self.return_value(alternate)?;
+            self.release(mark);
+            self.leave(EXPR_WEIGHT);
+            return Ok(());
+        }
+        let value = self.expr(e, None)?;
+        self.emit_return(value);
+        Ok(())
+    }
+
+    /// Returns `undefined`.
+    pub(super) fn return_undefined(&mut self) -> CResult<()> {
+        if self.returns_directly() {
+            self.emit(Insn::ReturnUndefined);
+        } else {
+            let value = self.undefined_temp()?;
+            self.emit_return(value);
+        }
+        Ok(())
+    }
+
+    /// Whether a `return` needs no more than a return instruction: no
+    /// `finally` block and no check of a derived constructor's result.
+    fn returns_directly(&self) -> bool {
+        self.finallys.is_empty() && self.derived_result.is_none()
     }
 
     /// Sets the completion value of script and eval code to `undefined`
@@ -180,7 +226,7 @@ impl FunctionCompiler<'_> {
         consequent: StmtId,
         alternate: Option<StmtId>,
     ) -> CResult<()> {
-        let exits = self.branch_false(test)?;
+        let exits = self.branch(test, false)?;
         self.stmt(consequent)?;
         if let Some(alternate) = alternate {
             let skip = self.emit(Insn::Jump { offset: 0 });
@@ -201,8 +247,8 @@ impl FunctionCompiler<'_> {
     fn while_statement(&mut self, test: ExprId, body: StmtId) -> CResult<()> {
         let labels = std::mem::take(&mut self.pending_labels);
         let top = self.here();
-        let exits = self.branch_false(test)?;
-        self.loop_body(labels, body, Some(top), exits, None)
+        let exits = self.branch(test, false)?;
+        self.loop_body(labels, body, (Some(test), exits), (top, None))
     }
 
     /// `do ... while` (§14.7.2).
@@ -216,12 +262,9 @@ impl FunctionCompiler<'_> {
             self.patch_here(at);
         }
         let mark = self.mark();
-        let v = self.expr(test, None)?;
-        let at = self.here();
-        self.emit(Insn::JumpIfTrue {
-            cond: v,
-            offset: (top as i64 - at as i64) as i32,
-        });
+        for at in self.branch(test, true)? {
+            self.patch(at, top);
+        }
         self.release(mark);
         for at in breakable.breaks {
             self.patch_here(at);
@@ -363,15 +406,14 @@ impl FunctionCompiler<'_> {
         }
         let top = self.here();
         let exits = match test {
-            Some(test) => self.branch_false(test)?,
+            Some(test) => self.branch(test, false)?,
             None => Vec::new(),
         };
         self.loop_body(
             labels,
             body,
-            None,
-            exits,
-            Some((scope, per_iteration, update, top)),
+            (test, exits),
+            (top, Some((scope, per_iteration, update))),
         )
     }
 
@@ -431,7 +473,7 @@ impl FunctionCompiler<'_> {
             (None, ForHead::Target(AssignTarget::Simple(target))) => {
                 // Chromium reports a write to a private member at its name.
                 let inner = self.unparen(target);
-                if let swb_js_syntax::ExprKind::PrivateMember { .. } = self.ast.expr(inner).kind {
+                if let ExprKind::PrivateMember { .. } = self.ast.expr(inner).kind {
                     self.position = self.name_position(inner);
                 }
                 self.assign_to_target(target, key)?;
@@ -443,7 +485,7 @@ impl FunctionCompiler<'_> {
                 return Err(Self::internal("a for-in declaration without a binding"));
             }
         }
-        self.loop_body(labels, body, Some(top), vec![exit], None)?;
+        self.loop_body(labels, body, (None, vec![exit]), (top, None))?;
         // After a `break`, the register still holds the iterator and its
         // key list; release them now, not when the register is reused.
         self.emit(Insn::Undefined { dst: iterator });
@@ -480,44 +522,88 @@ impl FunctionCompiler<'_> {
         }
     }
 
-    /// The body of a loop, its continue target and its exit. For `while`,
-    /// `continue_to` is the test; for `for`, `next` holds the update.
+    /// The body of a loop after its test at `top` (with the jumps that
+    /// leave the loop there), and its end; for `for`, `next` holds the
+    /// update. A short test is compiled again at the bottom, as the jump
+    /// back to the body: one jump less in each iteration, and the same
+    /// number of steps of the time countdown ([`Insn::LoopEnd`]).
     fn loop_body(
         &mut self,
         labels: Vec<NameId>,
         body: StmtId,
-        continue_to: Option<usize>,
-        exits: Vec<usize>,
-        next: Option<(ScopeId, bool, Option<ExprId>, usize)>,
+        (test, exits): (Option<ExprId>, Vec<usize>),
+        (top, next): (usize, Option<(ScopeId, bool, Option<ExprId>)>),
     ) -> CResult<()> {
+        let bottom_test = test.filter(|&test| self.repeats(test));
+        let start = self.here();
         self.push_breakable(labels, BreakableKind::Loop);
         self.stmt(body)?;
         let breakable = self.breakables.pop().ok_or(Self::internal("loop stack"))?;
-        match (continue_to, next) {
-            (Some(top), _) => {
-                for at in breakable.continues {
-                    self.patch(at, top);
-                }
-                self.jump_back(top);
+        // Without an update, `continue` can jump back to the test.
+        let continue_to = (next.is_none() && bottom_test.is_none()).then_some(top);
+        for at in breakable.continues {
+            self.patch(at, continue_to.unwrap_or(self.here()));
+        }
+        if let Some((scope, per_iteration, update)) = next {
+            if per_iteration {
+                self.copy_cells(scope);
             }
-            (None, Some((scope, per_iteration, update, top))) => {
-                for at in breakable.continues {
-                    self.patch_here(at);
-                }
-                if per_iteration {
-                    self.copy_cells(scope);
-                }
-                if let Some(update) = update {
-                    self.effect(update)?;
-                }
-                self.jump_back(top);
+            if let Some(update) = update {
+                self.effect(update)?;
             }
-            (None, None) => return Err(Self::internal("a loop without a continue target")),
+        }
+        match bottom_test {
+            Some(test) => {
+                for at in self.branch(test, true)? {
+                    self.patch(at, start);
+                }
+                self.emit(Insn::LoopEnd);
+            }
+            None => self.jump_back(top),
         }
         for at in exits.into_iter().chain(breakable.breaks) {
             self.patch_here(at);
         }
         Ok(())
+    }
+
+    /// Whether the test of a loop is compiled twice: an expression of a
+    /// few nodes without functions, calls and other long code, whose value
+    /// is not known.
+    fn repeats(&self, test: ExprId) -> bool {
+        const LIMIT: usize = 8;
+        let mut work = vec![test];
+        let mut seen = 0;
+        while let Some(e) = work.pop() {
+            seen += 1;
+            if seen > LIMIT {
+                return false;
+            }
+            match self.ast.expr(e).kind {
+                ExprKind::Identifier(_) | ExprKind::This(_) => {}
+                ExprKind::Number(_)
+                | ExprKind::String(_)
+                | ExprKind::Null
+                | ExprKind::Boolean(_)
+                    if seen > 1 => {}
+                ExprKind::Paren(inner)
+                | ExprKind::Member {
+                    object: inner,
+                    optional: false,
+                    ..
+                }
+                | ExprKind::Update { target: inner, .. } => work.push(inner),
+                ExprKind::Binary { left, right, .. }
+                | ExprKind::Logical { left, right, .. }
+                | ExprKind::Index {
+                    object: left,
+                    index: right,
+                    optional: false,
+                } => work.extend([left, right]),
+                _ => return false,
+            }
+        }
+        true
     }
 
     /// Starts a statement that `break` or `continue` can target.
@@ -632,14 +718,14 @@ impl FunctionCompiler<'_> {
             if let Some(test) = case.test {
                 self.position = case.span.start;
                 let mark = self.mark();
-                let v = self.expr(test, None)?;
-                let t = self.temp()?;
-                self.emit(Insn::StrictEq {
-                    dst: t,
+                let v = self.operand(test)?;
+                let jump = self.emit(Insn::JumpStrictEq {
+                    when: true,
                     a: value,
                     b: v,
+                    offset: 0,
                 });
-                tests.push((i, self.emit(Insn::JumpIfTrue { cond: t, offset: 0 })));
+                tests.push((i, jump));
                 self.release(mark);
             }
         }

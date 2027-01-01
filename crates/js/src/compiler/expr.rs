@@ -9,16 +9,18 @@
 
 use swb_js_syntax::{
     BinaryOp, BindingKind, ExprId, ExprKind, Ident, List, LogicalOp, PropertyKey as AstKey,
-    PropertyKind, RefId, Resolution, UnaryOp,
+    PropertyKind, RefId, Resolution, UnaryOp, names,
 };
 use swb_js_text::String16;
 
-use super::CResult;
 use super::call::{CallArgs, CallKind};
 use super::function::{EXPR_WEIGHT, FunctionCompiler};
+use super::{CResult, ConstSpec};
 use crate::bytecode::{
-    CodeKind, ITER_ARRAY_SPREAD, Insn, NAME_PREFIX_GET, NAME_PREFIX_NONE, NAME_PREFIX_SET, Reg,
+    CodeKind, ITER_ARRAY_SPREAD, Insn, NAME_PREFIX_GET, NAME_PREFIX_NONE, NAME_PREFIX_SET, Operand,
+    OperandKind, Reg,
 };
+use crate::value::Value;
 use crate::vm::number::number_to_string;
 
 /// How many nodes `may_write_locals` looks at before it gives up.
@@ -87,7 +89,7 @@ impl FunctionCompiler<'_> {
             ExprKind::RegExp { pattern, flags } => {
                 let t = self.target(dst)?;
                 let text = self.ast.string(pattern).clone();
-                let index = self.push_constant(super::ConstSpec::RegExp(text, flags));
+                let index = self.push_constant(ConstSpec::RegExp(text, flags));
                 self.emit(Insn::NewRegExp { dst: t, index });
                 Ok(t)
             }
@@ -111,7 +113,7 @@ impl FunctionCompiler<'_> {
                 alternate,
             } => {
                 let t = self.target(dst)?;
-                let exits = self.branch_false(test)?;
+                let exits = self.branch(test, false)?;
                 self.expr(consequent, Some(t))?;
                 let skip = self.emit(Insn::Jump { offset: 0 });
                 for exit in exits {
@@ -156,7 +158,7 @@ impl FunctionCompiler<'_> {
             } => {
                 let t = self.target(dst)?;
                 let mark = self.mark();
-                if let Some(text) = self.constant_key(index) {
+                if let Some(text) = self.site_key(index) {
                     let obj = self.expr(object, None)?;
                     if optional {
                         self.chain_jump(obj)?;
@@ -169,7 +171,7 @@ impl FunctionCompiler<'_> {
                     if optional {
                         self.chain_jump(obj)?;
                     }
-                    let key = self.expr(index, None)?;
+                    let key = self.operand(index)?;
                     self.position = self.bracket_position(e);
                     self.emit(Insn::GetIndex { dst: t, obj, key });
                 }
@@ -358,12 +360,66 @@ impl FunctionCompiler<'_> {
                     self.effect(item)?;
                 }
             }
+            ExprKind::Unary {
+                op: UnaryOp::Not | UnaryOp::Void,
+                argument,
+            } => {
+                self.enter(EXPR_WEIGHT)?;
+                self.effect(argument)?;
+                self.leave(EXPR_WEIGHT);
+            }
+            ExprKind::Logical { op, .. } => {
+                self.enter(EXPR_WEIGHT)?;
+                let mut exits = Vec::new();
+                let operands = self.logical_operands(e, op);
+                if let Some((&last, tests)) = operands.split_last() {
+                    for &test in tests {
+                        exits.extend(self.logical_exit(test, op)?);
+                    }
+                    self.effect(last)?;
+                }
+                for exit in exits {
+                    self.patch_here(exit);
+                }
+                self.leave(EXPR_WEIGHT);
+            }
+            ExprKind::Conditional {
+                test,
+                consequent,
+                alternate,
+            } => {
+                self.enter(EXPR_WEIGHT)?;
+                let exits = self.branch(test, false)?;
+                self.effect(consequent)?;
+                let skip = self.emit(Insn::Jump { offset: 0 });
+                for exit in exits {
+                    self.patch_here(exit);
+                }
+                self.effect(alternate)?;
+                self.patch_here(skip);
+                self.leave(EXPR_WEIGHT);
+            }
             _ => {
                 self.expr(e, None)?;
             }
         }
         self.release(mark);
         Ok(())
+    }
+
+    /// The jumps that leave a chain of `op` after the operand `test`, if
+    /// its value decides the result. The value is not needed.
+    fn logical_exit(&mut self, test: ExprId, op: LogicalOp) -> CResult<Vec<usize>> {
+        match op {
+            LogicalOp::And => self.branch(test, false),
+            LogicalOp::Or => self.branch(test, true),
+            LogicalOp::Coalesce => {
+                let mark = self.mark();
+                let src = self.expr(test, None)?;
+                self.release(mark);
+                Ok(vec![self.emit(Insn::JumpIfNotNullish { src, offset: 0 })])
+            }
+        }
     }
 
     /// Compiles `e` with `NamedEvaluation` (§8.4.5): an anonymous function
@@ -391,20 +447,98 @@ impl FunctionCompiler<'_> {
 
     /// Loads a number into `dst`: an integer instruction where possible.
     fn load_number(&mut self, value: f64, dst: Reg) {
-        let int = value as i32;
-        if f64::from(int) == value && !(int == 0 && value.is_sign_negative()) {
-            self.emit(Insn::Int { dst, value: int });
+        if let Value::Int(value) = Value::number(value) {
+            self.emit(Insn::Int { dst, value });
         } else {
             let index = self.number_const(value);
             self.emit(Insn::Const { dst, index });
         }
     }
 
+    // --- Operands ---
+
+    /// The constant that `e` evaluates to without an effect, if an
+    /// instruction can hold it ([`Operand`]).
+    fn constant_operand(&mut self, e: ExprId) -> Option<Operand> {
+        let index = match self.ast.expr(self.unparen(e)).kind {
+            ExprKind::Number(value) => self.number_const(value),
+            ExprKind::String(id) => self.string_const(self.ast.string(id).clone()),
+            ExprKind::Null => self.simple_const(ConstSpec::Null),
+            ExprKind::Boolean(value) => self.simple_const(ConstSpec::Boolean(value)),
+            ExprKind::Identifier(ident) if self.is_undefined(ident) => {
+                self.simple_const(ConstSpec::Undefined)
+            }
+            ExprKind::Unary { op, argument } => {
+                match (op, self.ast.expr(self.unparen(argument)).kind) {
+                    (UnaryOp::Minus, ExprKind::Number(value)) => self.number_const(-value),
+                    (UnaryOp::Void, ExprKind::Number(_)) => self.simple_const(ConstSpec::Undefined),
+                    (UnaryOp::Not, ExprKind::Number(value)) => {
+                        self.simple_const(ConstSpec::Boolean(!number_truthiness(value)))
+                    }
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        Operand::constant(index)
+    }
+
+    /// Whether `e` is a literal that [`FunctionCompiler::constant_operand`]
+    /// can hold.
+    fn is_literal(&self, e: ExprId) -> bool {
+        matches!(
+            self.ast.expr(self.unparen(e)).kind,
+            ExprKind::Number(_) | ExprKind::String(_) | ExprKind::Null | ExprKind::Boolean(_)
+        )
+    }
+
+    /// Whether the identifier is the global `undefined`, whose value never
+    /// changes (§19.1.4; a script cannot declare a lexical binding with
+    /// this name, §16.1.7 step 3).
+    fn is_undefined(&self, ident: Ident) -> bool {
+        ident.name == names::UNDEFINED
+            && self.reference(ident.reference).resolution == Resolution::Global
+            && self.dynamic_of(ident.reference).is_none()
+    }
+
+    /// The value of `e` as the second operand of an instruction: a
+    /// constant, or the register of [`FunctionCompiler::expr`].
+    pub(super) fn operand(&mut self, e: ExprId) -> CResult<Operand> {
+        match self.constant_operand(e) {
+            Some(constant) => Ok(constant),
+            None => Ok(self.expr(e, None)?.into()),
+        }
+    }
+
+    /// [`FunctionCompiler::operand`] that keeps its value while `later`
+    /// are evaluated (see [`FunctionCompiler::expr_stable`]).
+    pub(super) fn operand_stable(&mut self, e: ExprId, later: &[ExprId]) -> CResult<Operand> {
+        match self.constant_operand(e) {
+            Some(constant) => Ok(constant),
+            None => Ok(self.expr_stable(e, later)?.into()),
+        }
+    }
+
+    /// The key `index` of an element that is read and then written: a
+    /// literal, or a register with the value of `ToPropertyKey`, which
+    /// runs once.
+    pub(super) fn key_operand(&mut self, index: ExprId) -> CResult<Operand> {
+        if self.is_literal(index)
+            && let Some(constant) = self.constant_operand(index)
+        {
+            return Ok(constant);
+        }
+        let k = self.temp()?;
+        self.expr(index, Some(k))?;
+        self.emit(Insn::ToKey { dst: k, src: k });
+        Ok(k.into())
+    }
+
     /// Loads the value of a `BigInt` literal (negated with `negative`)
     /// into `dst`: a constant of the code object.
     fn load_bigint(&mut self, digits: swb_js_syntax::StringId, negative: bool, dst: Reg) {
         let text = self.ast.string(digits).clone();
-        let index = self.push_constant(super::ConstSpec::BigInt(text, negative));
+        let index = self.push_constant(ConstSpec::BigInt(text, negative));
         self.emit(Insn::Const { dst, index });
     }
 
@@ -456,6 +590,13 @@ impl FunctionCompiler<'_> {
                 let t = self.target(dst)?;
                 self.emit(Insn::LoadCapture { dst: t, index });
                 self.check_tdz(&reference, t);
+                Ok(t)
+            }
+            Resolution::Global
+                if reference.name == names::UNDEFINED && self.dynamic_of(id).is_none() =>
+            {
+                let t = self.target(dst)?;
+                self.emit(Insn::Undefined { dst: t });
                 Ok(t)
             }
             Resolution::Global => {
@@ -626,8 +767,29 @@ impl FunctionCompiler<'_> {
             | ExprKind::Call { .. }
             | ExprKind::New { .. } => true,
             ExprKind::Unary { op, .. } => op != UnaryOp::Delete,
+            // Each branch writes the register once, after the test.
+            ExprKind::Conditional {
+                consequent,
+                alternate,
+                ..
+            } => self.writes_target_last(consequent) && self.writes_target_last(alternate),
             _ => false,
         }
+    }
+
+    /// Whether `e` is a local binding in a register that a read gives
+    /// without a check (no dead zone, no dynamic environment).
+    pub(super) fn is_plain_local(&self, e: ExprId) -> bool {
+        let (ExprKind::Identifier(Ident { reference, .. }) | ExprKind::This(reference)) =
+            self.ast.expr(self.unparen(e)).kind
+        else {
+            return false;
+        };
+        let binding = self.reference(reference);
+        matches!(binding.resolution, Resolution::Register(_))
+            && !binding.tdz_check
+            && !self.is_derived_this(&binding)
+            && self.dynamic_of(reference).is_none()
     }
 
     /// Compiles `e` into a register that keeps its value while `later`
@@ -773,7 +935,10 @@ impl FunctionCompiler<'_> {
                 }
             }
             UnaryOp::Void => {
-                self.effect(argument)?;
+                // (`void 0` needs no load of its operand.)
+                if !self.is_literal(argument) {
+                    self.effect(argument)?;
+                }
                 self.emit(Insn::Undefined { dst: t });
             }
             UnaryOp::Typeof => {
@@ -805,8 +970,14 @@ impl FunctionCompiler<'_> {
                 self.emit(Insn::BitNot { dst: t, src });
             }
             UnaryOp::Not => {
-                let src = self.expr(argument, None)?;
-                self.emit(Insn::Not { dst: t, src });
+                // `!0` and `!1` of minified code.
+                if let ExprKind::Number(value) = self.ast.expr(self.unparen(argument)).kind {
+                    let value = !number_truthiness(value);
+                    self.emit(Insn::Bool { dst: t, value });
+                } else {
+                    let src = self.expr(argument, None)?;
+                    self.emit(Insn::Not { dst: t, src });
+                }
             }
         }
         self.release(mark);
@@ -887,8 +1058,8 @@ impl FunctionCompiler<'_> {
     }
 
     /// The instruction of a binary operator.
-    pub(super) fn binary_insn(op: BinaryOp, dst: Reg, a: Reg, b: Reg) -> Insn {
-        match op {
+    pub(super) fn binary_insn(op: BinaryOp, dst: Reg, a: Reg, b: Operand) -> CResult<Insn> {
+        Ok(match op {
             BinaryOp::Exponent => Insn::Exp { dst, a, b },
             BinaryOp::Multiply => Insn::Mul { dst, a, b },
             BinaryOp::Divide => Insn::Div { dst, a, b },
@@ -902,11 +1073,11 @@ impl FunctionCompiler<'_> {
             BinaryOp::Greater => Insn::Gt { dst, a, b },
             BinaryOp::LessEqual => Insn::Le { dst, a, b },
             BinaryOp::GreaterEqual => Insn::Ge { dst, a, b },
-            BinaryOp::Instanceof => Insn::InstanceOf { dst, a, b },
-            BinaryOp::In => Insn::In {
-                dst,
-                key: a,
-                obj: b,
+            // (The caller gives a register: `needs_register`.)
+            BinaryOp::Instanceof | BinaryOp::In => match (op, b.kind()) {
+                (BinaryOp::In, OperandKind::Register(obj)) => Insn::In { dst, key: a, obj },
+                (_, OperandKind::Register(b)) => Insn::InstanceOf { dst, a, b },
+                _ => return Err(Self::internal("a constant operand of in or instanceof")),
             },
             BinaryOp::Equal => Insn::Eq { dst, a, b },
             BinaryOp::NotEqual => Insn::Ne { dst, a, b },
@@ -915,6 +1086,82 @@ impl FunctionCompiler<'_> {
             BinaryOp::BitAnd => Insn::BitAnd { dst, a, b },
             BinaryOp::BitXor => Insn::BitXor { dst, a, b },
             BinaryOp::BitOr => Insn::BitOr { dst, a, b },
+        })
+    }
+
+    /// Whether the second operand of `op` must be in a register.
+    fn needs_register(op: BinaryOp) -> bool {
+        matches!(op, BinaryOp::Instanceof | BinaryOp::In)
+    }
+
+    /// The operator with its operands exchanged, where the exchange cannot
+    /// be observed if one operand is a literal: the conversions of a
+    /// literal have no effects.
+    fn mirrored(op: BinaryOp) -> Option<BinaryOp> {
+        Some(match op {
+            BinaryOp::Multiply
+            | BinaryOp::BitAnd
+            | BinaryOp::BitOr
+            | BinaryOp::BitXor
+            | BinaryOp::Equal
+            | BinaryOp::NotEqual
+            | BinaryOp::StrictEqual
+            | BinaryOp::StrictNotEqual => op,
+            BinaryOp::Less => BinaryOp::Greater,
+            BinaryOp::Greater => BinaryOp::Less,
+            BinaryOp::LessEqual => BinaryOp::GreaterEqual,
+            BinaryOp::GreaterEqual => BinaryOp::LessEqual,
+            _ => return None,
+        })
+    }
+
+    /// The operands of `left op right` and the operator to apply: a
+    /// literal on the left goes to the right, where the instruction holds
+    /// it. `typeof x == "string"` compares two strings, so it is strict.
+    fn operands(
+        &mut self,
+        op: BinaryOp,
+        left: ExprId,
+        right: ExprId,
+    ) -> CResult<(BinaryOp, Reg, Operand)> {
+        let op = match op {
+            BinaryOp::Equal if self.compares_typeof(left, right) => BinaryOp::StrictEqual,
+            BinaryOp::NotEqual if self.compares_typeof(left, right) => BinaryOp::StrictNotEqual,
+            op => op,
+        };
+        if let Some(mirrored) = Self::mirrored(op)
+            && self.is_literal(left)
+            && !self.is_literal(right)
+            && let Some(constant) = self.constant_operand(left)
+        {
+            let a = self.expr(right, None)?;
+            return Ok((mirrored, a, constant));
+        }
+        let a = self.expr_stable(left, &[right])?;
+        let b = if Self::needs_register(op) {
+            self.expr(right, None)?.into()
+        } else {
+            self.operand(right)?
+        };
+        Ok((op, a, b))
+    }
+
+    /// Whether one of the operands is a `typeof` and the other a string
+    /// literal.
+    fn compares_typeof(&self, left: ExprId, right: ExprId) -> bool {
+        let kind = |e| self.ast.expr(self.unparen(e)).kind;
+        let is_typeof = |kind| {
+            matches!(
+                kind,
+                ExprKind::Unary {
+                    op: UnaryOp::Typeof,
+                    ..
+                }
+            )
+        };
+        match (kind(left), kind(right)) {
+            (ExprKind::String(_), other) | (other, ExprKind::String(_)) => is_typeof(other),
+            _ => false,
         }
     }
 
@@ -929,26 +1176,34 @@ impl FunctionCompiler<'_> {
             links.push((op, right, position));
             leftmost = self.unparen(left);
         }
-        links.reverse();
         let t = self.target(dst)?;
         let mark = self.mark();
-        if let [(op, right, position)] = links.as_slice() {
-            let a = self.expr_stable(leftmost, &[*right])?;
-            let b = self.expr(*right, None)?;
-            self.position = *position;
-            self.emit(Self::binary_insn(*op, t, a, b));
+        let Some((op, right, position)) = links.pop() else {
+            return Err(Self::internal("a binary operator without operands"));
+        };
+        // The results before the last: `t` can be a local that a later
+        // operand reads.
+        let acc = if links.is_empty() || self.is_scratch(t) {
+            t
         } else {
-            let acc = self.temp()?;
-            self.expr(leftmost, Some(acc))?;
-            let count = links.len();
-            for (i, &(op, right, position)) in links.iter().enumerate() {
-                let inner = self.mark();
-                let b = self.expr(right, None)?;
-                let out = if i + 1 == count { t } else { acc };
-                self.position = position;
-                self.emit(Self::binary_insn(op, out, acc, b));
-                self.release(inner);
-            }
+            self.temp()?
+        };
+        let inner = self.mark();
+        let (op, a, b) = self.operands(op, leftmost, right)?;
+        let out = if links.is_empty() { t } else { acc };
+        self.position = position;
+        self.emit(Self::binary_insn(op, out, a, b)?);
+        self.release(inner);
+        while let Some((op, right, position)) = links.pop() {
+            let b = if Self::needs_register(op) {
+                self.expr(right, None)?.into()
+            } else {
+                self.operand(right)?
+            };
+            let out = if links.is_empty() { t } else { acc };
+            self.position = position;
+            self.emit(Self::binary_insn(op, out, acc, b)?);
+            self.release(inner);
         }
         self.release(mark);
         Ok(t)
@@ -999,59 +1254,114 @@ impl FunctionCompiler<'_> {
         Ok(t)
     }
 
-    /// Compiles a condition; returns the jumps to patch to the false
-    /// target. Relational operators use the fused compare-and-branch
-    /// instructions.
-    pub(super) fn branch_false(&mut self, test: ExprId) -> CResult<Vec<usize>> {
+    /// Compiles a condition: the code jumps if the truth value of `test` is
+    /// `when`, and goes on with the next instruction if it is not. Returns
+    /// the jumps to patch. The comparisons use the fused instructions.
+    pub(super) fn branch(&mut self, test: ExprId, when: bool) -> CResult<Vec<usize>> {
         self.enter(EXPR_WEIGHT)?;
         let test = self.unparen(test);
         self.position = self.ast.expr(test).span.start;
         let mark = self.mark();
         let exits = match self.ast.expr(test).kind {
-            ExprKind::Binary {
-                op:
-                    op @ (BinaryOp::Less
-                    | BinaryOp::LessEqual
-                    | BinaryOp::Greater
-                    | BinaryOp::GreaterEqual),
-                left,
-                right,
-            } => {
-                let a = self.expr_stable(left, &[right])?;
-                let b = self.expr(right, None)?;
-                let insn = match op {
-                    BinaryOp::Less => Insn::JumpIfNotLt { a, b, offset: 0 },
-                    BinaryOp::LessEqual => Insn::JumpIfNotLe { a, b, offset: 0 },
-                    BinaryOp::Greater => Insn::JumpIfNotGt { a, b, offset: 0 },
-                    _ => Insn::JumpIfNotGe { a, b, offset: 0 },
-                };
+            ExprKind::Binary { op, left, right }
+                if Self::jump_insn(op, when, 0, Operand::from(0)).is_some() =>
+            {
+                // (Chromium reports a comparison at the operator.)
+                let position = self.operator_position(left, self.position);
+                let (op, a, b) = self.operands(op, left, right)?;
+                self.position = position;
+                let insn = Self::jump_insn(op, when, a, b)
+                    .ok_or(Self::internal("a comparison without a jump"))?;
                 vec![self.emit(insn)]
             }
             ExprKind::Logical {
-                op: LogicalOp::And, ..
+                op: op @ (LogicalOp::And | LogicalOp::Or),
+                ..
             } => {
+                // The truth value of an operand that ends the chain.
+                let decides = op == LogicalOp::Or;
+                let operands = self.logical_operands(test, op);
                 let mut exits = Vec::new();
-                for operand in self.logical_operands(test, LogicalOp::And) {
-                    exits.extend(self.branch_false(operand)?);
+                if when == decides {
+                    for operand in operands {
+                        exits.extend(self.branch(operand, when)?);
+                    }
+                } else if let Some((&last, tests)) = operands.split_last() {
+                    let mut skips = Vec::new();
+                    for &operand in tests {
+                        skips.extend(self.branch(operand, decides)?);
+                    }
+                    exits = self.branch(last, when)?;
+                    for skip in skips {
+                        self.patch_here(skip);
+                    }
                 }
                 exits
             }
             ExprKind::Unary {
                 op: UnaryOp::Not,
                 argument,
-            } => {
-                let v = self.expr(argument, None)?;
-                vec![self.emit(Insn::JumpIfTrue { cond: v, offset: 0 })]
+            } => self.branch(argument, !when)?,
+            ExprKind::Sequence(list) => {
+                let items = self.ast.exprs(list);
+                let Some((&last, rest)) = items.split_last() else {
+                    return Err(Self::internal("an empty sequence"));
+                };
+                for &item in rest {
+                    self.effect(item)?;
+                }
+                self.branch(last, when)?
             }
-            ExprKind::Boolean(true) => Vec::new(),
+            ExprKind::Boolean(value) => self.constant_branch(value == when),
+            ExprKind::Number(value) => self.constant_branch(number_truthiness(value) == when),
             _ => {
-                let v = self.expr(test, None)?;
-                vec![self.emit(Insn::JumpIfFalse { cond: v, offset: 0 })]
+                let cond = self.expr(test, None)?;
+                vec![self.emit(if when {
+                    Insn::JumpIfTrue { cond, offset: 0 }
+                } else {
+                    Insn::JumpIfFalse { cond, offset: 0 }
+                })]
             }
         };
         self.release(mark);
         self.leave(EXPR_WEIGHT);
         Ok(exits)
+    }
+
+    /// The jump of a condition whose value is known.
+    fn constant_branch(&mut self, taken: bool) -> Vec<usize> {
+        if taken {
+            vec![self.emit(Insn::Jump { offset: 0 })]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// The fused jump that is taken if the result of a comparison is
+    /// `when`.
+    fn jump_insn(op: BinaryOp, when: bool, a: Reg, b: Operand) -> Option<Insn> {
+        let offset = 0;
+        Some(match op {
+            BinaryOp::Less => Insn::JumpLt { when, a, b, offset },
+            BinaryOp::LessEqual => Insn::JumpLe { when, a, b, offset },
+            BinaryOp::Greater => Insn::JumpGt { when, a, b, offset },
+            BinaryOp::GreaterEqual => Insn::JumpGe { when, a, b, offset },
+            BinaryOp::Equal => Insn::JumpEq { when, a, b, offset },
+            BinaryOp::StrictEqual => Insn::JumpStrictEq { when, a, b, offset },
+            BinaryOp::NotEqual => Insn::JumpEq {
+                when: !when,
+                a,
+                b,
+                offset,
+            },
+            BinaryOp::StrictNotEqual => Insn::JumpStrictEq {
+                when: !when,
+                a,
+                b,
+                offset,
+            },
+            _ => return None,
+        })
     }
 
     // --- Literals ---
@@ -1075,7 +1385,7 @@ impl FunctionCompiler<'_> {
         let mark = self.mark();
         // The first part goes into a temporary: `t` may be read by the
         // substitutions until the end.
-        let acc = self.temp()?;
+        let acc = if self.is_scratch(t) { t } else { self.temp()? };
         let head = cooked(self, 0)?;
         let index = self.string_const(head);
         self.emit(Insn::Const { dst: acc, index });
@@ -1087,21 +1397,26 @@ impl FunctionCompiler<'_> {
             self.emit(Insn::Add {
                 dst: acc,
                 a: acc,
-                b: v,
+                b: v.into(),
             });
             let part = cooked(self, i + 1)?;
             if !part.is_empty() {
                 let index = self.string_const(part);
-                self.emit(Insn::Const { dst: v, index });
+                let b = Operand::constant(index).unwrap_or_else(|| {
+                    self.emit(Insn::Const { dst: v, index });
+                    v.into()
+                });
                 self.emit(Insn::Add {
                     dst: acc,
                     a: acc,
-                    b: v,
+                    b,
                 });
             }
             self.release(inner);
         }
-        self.emit(Insn::Move { dst: t, src: acc });
+        if acc != t {
+            self.emit(Insn::Move { dst: t, src: acc });
+        }
         self.release(mark);
         Ok(t)
     }
@@ -1110,13 +1425,15 @@ impl FunctionCompiler<'_> {
     fn array(&mut self, elements: List<ExprId>, dst: Option<Reg>) -> CResult<Reg> {
         let t = self.target(dst)?;
         let mark = self.mark();
-        let array = self.temp()?;
+        let array = if self.is_scratch(t) { t } else { self.temp()? };
         let items = self.ast.exprs(elements).to_vec();
         self.emit(Insn::NewArray { dst: array });
         for item in items {
             self.array_element(array, item, ITER_ARRAY_SPREAD, None)?;
         }
-        self.emit(Insn::Move { dst: t, src: array });
+        if array != t {
+            self.emit(Insn::Move { dst: t, src: array });
+        }
         self.release(mark);
         Ok(t)
     }
@@ -1143,7 +1460,7 @@ impl FunctionCompiler<'_> {
         }
         let t = self.target(dst)?;
         let mark = self.mark();
-        let object = self.temp()?;
+        let object = if self.is_scratch(t) { t } else { self.temp()? };
         let start = self.position;
         self.emit(Insn::NewObject { dst: object });
         for (i, property) in self
@@ -1206,10 +1523,12 @@ impl FunctionCompiler<'_> {
             }
             self.release(inner);
         }
-        self.emit(Insn::Move {
-            dst: t,
-            src: object,
-        });
+        if object != t {
+            self.emit(Insn::Move {
+                dst: t,
+                src: object,
+            });
+        }
         self.release(mark);
         Ok(t)
     }
@@ -1264,7 +1583,7 @@ impl FunctionCompiler<'_> {
     ) -> CResult<Reg> {
         let t = self.target(dst)?;
         let mark = self.mark();
-        let object = self.temp()?;
+        let object = if self.is_scratch(t) { t } else { self.temp()? };
         // Consecutive sites for the keys; a literal without keys has one
         // site for its cache entry.
         let site = match keys.split_first() {
@@ -1312,10 +1631,12 @@ impl FunctionCompiler<'_> {
             });
             self.release(inner);
         }
-        self.emit(Insn::Move {
-            dst: t,
-            src: object,
-        });
+        if object != t {
+            self.emit(Insn::Move {
+                dst: t,
+                src: object,
+            });
+        }
         self.release(mark);
         Ok(t)
     }
@@ -1430,6 +1751,18 @@ impl FunctionCompiler<'_> {
         )
     }
 
+    /// The key text of a constant index expression that gets a property
+    /// site: not an array index, which goes into the instruction of an
+    /// element access (`o[0]`).
+    pub(super) fn site_key(&self, index: ExprId) -> Option<String16> {
+        if let ExprKind::Number(value) = self.ast.expr(self.unparen(index)).kind
+            && matches!(Value::number(value), Value::Int(0..))
+        {
+            return None;
+        }
+        self.constant_key(index)
+    }
+
     /// The key text of a constant index expression (`o["x"]`, `o[0]`).
     pub(super) fn constant_key(&self, index: ExprId) -> Option<String16> {
         match self.ast.expr(self.unparen(index)).kind {
@@ -1448,11 +1781,18 @@ pub(super) enum PropertyRef {
     Private(Ident),
 }
 
-/// A compiled property key: a site, a register, or a private name (its
-/// class's private environment in `env` and its index there).
+/// The truth value of a number (§7.1.2).
+fn number_truthiness(value: f64) -> bool {
+    !(value == 0.0 || value.is_nan())
+}
+
+/// A compiled property key: a site, a register, an operand of an element
+/// access, or a private name (its class's private environment in `env` and
+/// its index there).
 #[derive(Clone, Copy)]
 pub(super) enum KeyReg {
     Site(u32),
     Register(Reg),
+    Element(Operand),
     Private { env: Reg, index: u32 },
 }

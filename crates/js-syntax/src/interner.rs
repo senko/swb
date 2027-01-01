@@ -109,6 +109,8 @@ pub mod names {
         PROTOTYPE = "prototype",
         SET = "set",
         TARGET = "target",
+        // The global property whose value never changes (§19.1.4).
+        UNDEFINED = "undefined",
         PROTO = "__proto__",
         // The names of the implicit `new.target` binding and of the
         // active function binding of a derived constructor (not

@@ -606,6 +606,10 @@ Format: source, license (for code), what it influenced.
   calls script functions in a loop returns its state, and the
   interpreter runs each call as a frame of its own loop. No engine code
   was read.
+- "The Implementation of Lua 5.0" (Ierusalimschy, de Figueiredo, Celes),
+  section 7: an operand of an instruction is a register or a constant — the
+  `Operand` of M30 step 2 (`js/src/bytecode/mod.rs`, ADR 0026 section 18).
+  No engine code was read.
 - The study memos 1 and 2 for the compiler and interpreter (register
   machine with temporaries in stack order after "The Implementation of
   Lua 5.0" and Duktape's design notes; one value stack and frame records

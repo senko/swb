@@ -311,6 +311,7 @@ impl FunctionCompiler<'_> {
                 src: function,
             });
             self.emit(Insn::Call {
+                dst: window,
                 callee: window,
                 argc: 0,
             });
@@ -893,7 +894,9 @@ impl FunctionCompiler<'_> {
         match key {
             KeyReg::Site(site) => self.emit(Insn::GetSuperNamed { dst, base, site }),
             KeyReg::Register(key) => self.emit(Insn::GetSuper { dst, base, key }),
-            KeyReg::Private { .. } => return Err(Self::internal("a private super reference")),
+            KeyReg::Private { .. } | KeyReg::Element(_) => {
+                return Err(Self::internal("a super reference with another key"));
+            }
         };
         Ok(())
     }
@@ -903,7 +906,9 @@ impl FunctionCompiler<'_> {
         match key {
             KeyReg::Site(site) => self.emit(Insn::SetSuperNamed { base, src, site }),
             KeyReg::Register(key) => self.emit(Insn::SetSuper { base, key, src }),
-            KeyReg::Private { .. } => return Err(Self::internal("a private super reference")),
+            KeyReg::Private { .. } | KeyReg::Element(_) => {
+                return Err(Self::internal("a super reference with another key"));
+            }
         };
         Ok(())
     }

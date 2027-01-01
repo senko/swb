@@ -1,0 +1,89 @@
+0: TypeError: Cannot convert a Symbol value to a number | tests :16:23
+1: TypeError: Cannot convert a Symbol value to a number | tests :17:23
+2: TypeError: Cannot convert a Symbol value to a number | tests :18:23
+3: value 2
+4: TypeError: Cannot convert a Symbol value to a number | tests :20:26
+5: TypeError: Cannot convert a Symbol value to a number | tests :21:26
+6: TypeError: Cannot convert a Symbol value to a number | tests :22:26
+7: TypeError: Cannot convert a Symbol value to a number | tests :23:26
+8: TypeError: Cannot convert a Symbol value to a number | tests :24:26
+9: TypeError: Cannot convert a Symbol value to a number | tests :25:26
+10: TypeError: Cannot convert a Symbol value to a number | tests :26:30
+11: TypeError: Cannot convert a Symbol value to a number | tests :27:26
+12: TypeError: Cannot mix BigInt and other types, use explicit conversions | tests :28:27
+13: TypeError: Cannot mix BigInt and other types, use explicit conversions | tests :29:26
+14: TypeError: Cannot convert a Symbol value to a number | tests :30:26
+15: TypeError: Cannot convert a Symbol value to a number | tests :31:35
+16: TypeError: Cannot convert a Symbol value to a number | tests :32:49
+17: TypeError: Cannot convert a Symbol value to a number | tests :33:56
+18: Error: bad | Object.valueOf :13:59
+19: Error: bad | Object.valueOf :13:59
+20: TypeError: Cannot read properties of undefined (reading '0') | tests :36:32
+21: TypeError: Cannot set properties of null (setting '0') | tests :37:36
+22: TypeError: Cannot set properties of null (setting 'x') | tests :38:38
+23: TypeError: Cannot read properties of null (reading '0') | tests :39:39
+24: TypeError: Cannot read properties of null (reading 'foo') | tests :40:40
+25: TypeError: o.foo is not a function | tests :41:38
+26: TypeError: o[0] is not a function | tests :42:40
+27: TypeError: o.foo is not a function | tests :43:37
+28: TypeError: undefined is not a function | tests :44:24
+29: TypeError: Cannot read properties of undefined (reading 'x') | tests :45:34
+30: TypeError: u is not a function | tests :46:31
+31: TypeError: u is not a constructor | tests :47:36
+32: TypeError: u.x is not a constructor | tests :48:36
+33: TypeError: p is not a function | tests :49:51
+34: TypeError: p is not a function | tests :50:110 [apply]
+35: TypeError: p is not a constructor | tests :51:56
+36: value true [get f]
+37: value b
+38: value bbundefined3
+39: value 9
+40: value 20
+41: value 1
+42: value 1
+43: value 1
+44: value 1
+45: value 1
+46: value 1
+47: value 24
+48: value 3,4,4
+49: value {"a":3,"b":4,"c":4}
+50: value 3-4-4
+51: value 6
+52: value 6
+53: value 3
+54: value false [conv]
+55: value false [conv]
+56: value false [conv]
+57: value false [conv,conv]
+58: value 3 [conv,conv,conv,conv]
+59: value 3 [1,0,3]
+60: value 1 [1,0,4]
+61: value undefined [0,1,,5,6,7,0,9]
+62: ReferenceError: Cannot access 'x' before initialization | tests :78:25
+63: ReferenceError: Cannot access 'y' before initialization | tests :79:17
+64: TypeError: Math.nothing is not a function | tests :80:29
+65: value 3 [3,1]
+66: value d
+67: value n
+68: value u
+69: value u2
+70: value ,true,false,,true,-Infinity,-Infinity
+71: value 5
+72: value 6
+73: value 7
+74: value 8
+75: TypeError: Right-hand side of 'instanceof' is not an object | tests :91:29
+76: TypeError: Cannot use 'in' operator to search for '5' in 5 | tests :92:26
+77: value 1
+78: value 1.5,-Infinity,,,,3
+79: value 45,255
+80: Error: bad | Object.valueOf :13:59
+81: TypeError: Cannot convert 1 to a BigInt | tests :97:52
+82: value 4294967295
+83: value 1
+84: TypeError: Cannot assign to read only property '0' of object '[object Array]' | tests :100:64
+85: value 4294967294,-1,42949672954294967295
+86: value xxx
+87: value 8 [set0 5,get0,get0,set0 5]
+2 x 4 true undefined 2 1 9 zero

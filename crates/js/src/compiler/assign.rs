@@ -72,7 +72,7 @@ impl FunctionCompiler<'_> {
                 let text = self.name_text(property);
                 self.assign_property(op, object, PropertyRef::Named(text), value, dst, places)
             }
-            ExprKind::Index { object, index, .. } => match self.constant_key(index) {
+            ExprKind::Index { object, index, .. } => match self.site_key(index) {
                 Some(text) => {
                     self.assign_property(op, object, PropertyRef::Named(text), value, dst, places)
                 }
@@ -118,8 +118,8 @@ impl FunctionCompiler<'_> {
                     && !self.may_write_locals(value)
                 {
                     let mark = self.mark();
-                    let b = self.expr(value, None)?;
-                    self.emit(Self::binary_insn(binary, r, r, b));
+                    let b = self.operand(value)?;
+                    self.emit(Self::binary_insn(binary, r, r, b)?);
                     self.release(mark);
                     return match dst {
                         Some(dst) if dst != r => {
@@ -134,8 +134,8 @@ impl FunctionCompiler<'_> {
                 let rec = self.prepare_dynamic(ident.reference)?;
                 self.load_found(ident.reference, rec, t)?;
                 let mark = self.mark();
-                let b = self.expr(value, None)?;
-                self.emit(Self::binary_insn(binary, t, t, b));
+                let b = self.operand(value)?;
+                self.emit(Self::binary_insn(binary, t, t, b)?);
                 self.release(mark);
                 self.store_found(ident.reference, t, rec)?;
                 self.release(outer);
@@ -197,30 +197,34 @@ impl FunctionCompiler<'_> {
             PropertyRef::Computed(index) => {
                 let obj = self.expr_stable(object, &[index, value])?;
                 let k = if matches!(op, AssignOp::Assign) {
-                    self.expr_stable(index, &[value])?
+                    self.operand_stable(index, &[value])?
                 } else {
-                    // GetValue and PutValue convert the key once.
-                    let k = self.temp()?;
-                    self.expr(index, Some(k))?;
-                    self.emit(Insn::ToKey { dst: k, src: k });
-                    k
+                    self.key_operand(index)?
                 };
-                (obj, KeyReg::Register(k))
+                (obj, KeyReg::Element(k))
             }
         };
         match op {
             AssignOp::Assign => {
-                self.expr(value, Some(t))?;
+                // The value of a local goes into the property from its own
+                // register.
+                let value = if dst.is_none() && self.is_plain_local(value) {
+                    self.expr(value, None)?
+                } else {
+                    self.expr(value, Some(t))?
+                };
                 self.position = write_position;
-                self.emit_put(obj, key, t);
+                self.emit_put(obj, key, value);
+                self.release(mark);
+                return Ok(value);
             }
             AssignOp::Compound(binary) => {
                 self.position = read_position;
                 self.emit_get(t, obj, key);
                 let inner = self.mark();
-                let b = self.expr(value, None)?;
+                let b = self.operand(value)?;
                 self.position = write_position;
-                self.emit(Self::binary_insn(binary, t, t, b));
+                self.emit(Self::binary_insn(binary, t, t, b)?);
                 self.release(inner);
                 self.emit_put(obj, key, t);
             }
@@ -263,9 +267,9 @@ impl FunctionCompiler<'_> {
                 self.position = read_position;
                 self.emit_get_super(t, base, key)?;
                 let inner = self.mark();
-                let b = self.expr(value, None)?;
+                let b = self.operand(value)?;
                 self.position = write_position;
-                self.emit(Self::binary_insn(binary, t, t, b));
+                self.emit(Self::binary_insn(binary, t, t, b)?);
                 self.release(inner);
                 self.emit_put_super(base, key, t)?;
             }
@@ -303,7 +307,7 @@ impl FunctionCompiler<'_> {
                 });
             }
             ExprKind::Index { object, index, .. } => {
-                if let Some(text) = self.constant_key(index) {
+                if let Some(text) = self.site_key(index) {
                     let obj = self.expr(object, None)?;
                     let site = self.site(text);
                     self.emit(Insn::SetNamed {
@@ -313,11 +317,11 @@ impl FunctionCompiler<'_> {
                     });
                 } else {
                     let obj = self.expr_stable(object, &[index])?;
-                    let key = self.expr(index, None)?;
+                    let key = self.operand(index)?;
                     self.emit(Insn::SetIndex {
                         obj,
-                        key,
                         src: value,
+                        key,
                     });
                 }
             }
@@ -346,7 +350,12 @@ impl FunctionCompiler<'_> {
     pub(super) fn emit_get(&mut self, dst: Reg, obj: Reg, key: KeyReg) {
         match key {
             KeyReg::Site(site) => self.emit(Insn::GetNamed { dst, obj, site }),
-            KeyReg::Register(key) => self.emit(Insn::GetIndex { dst, obj, key }),
+            KeyReg::Register(key) => self.emit(Insn::GetIndex {
+                dst,
+                obj,
+                key: key.into(),
+            }),
+            KeyReg::Element(key) => self.emit(Insn::GetIndex { dst, obj, key }),
             KeyReg::Private { env, index } => self.emit(Insn::GetPrivate {
                 dst,
                 obj,
@@ -363,7 +372,12 @@ impl FunctionCompiler<'_> {
                 let site = self.site_like(site);
                 self.emit(Insn::SetNamed { obj, src, site })
             }
-            KeyReg::Register(key) => self.emit(Insn::SetIndex { obj, key, src }),
+            KeyReg::Register(key) => self.emit(Insn::SetIndex {
+                obj,
+                src,
+                key: key.into(),
+            }),
+            KeyReg::Element(key) => self.emit(Insn::SetIndex { obj, src, key }),
             KeyReg::Private { env, index } => self.emit(Insn::SetPrivate {
                 obj,
                 src,
@@ -488,15 +502,12 @@ impl FunctionCompiler<'_> {
                 (obj, KeyReg::Site(self.site(self.name_text(property))))
             }
             ExprKind::Index { object, index, .. } => {
-                if let Some(text) = self.constant_key(index) {
+                if let Some(text) = self.site_key(index) {
                     let obj = self.expr(object, None)?;
                     (obj, KeyReg::Site(self.site(text)))
                 } else {
                     let obj = self.expr_stable(object, &[index])?;
-                    let k = self.temp()?;
-                    self.expr(index, Some(k))?;
-                    self.emit(Insn::ToKey { dst: k, src: k });
-                    (obj, KeyReg::Register(k))
+                    (obj, KeyReg::Element(self.key_operand(index)?))
                 }
             }
             _ => return Err(Self::internal("an update target")),

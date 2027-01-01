@@ -135,7 +135,8 @@ def workers_fill_their_heaps() -> Page:
 @case(
     "128 workers of one Blob URL with a script of 60 MiB: the copies of the script that the "
     "workers hold while they load and run it stay within the 512 MiB for all workers of the "
-    "page together (ADR 0057 section 9); without that they took 130 MiB for each worker",
+    "page together (ADR 0057 section 9); without that they took 130 MiB for each worker. Each "
+    "worker runs or fails (all fail when many load at once), and a small worker made later runs",
     time_limit_s=30,
     rss_limit_mib=2048,
     swb_args=real_run(5000),
@@ -147,7 +148,8 @@ def workers_large_scripts() -> Page:
         "const url = URL.createObjectURL(new Blob(['postMessage(1);', ' '.repeat(60 << 20)]));"
         "for (let i = 0; i < 128; i++) { const w = new Worker(url);"
         " w.onmessage = () => up++; w.onerror = () => errors++; }"
-        "report(4000, () => up > 0 && up + errors === 128);"
+        "let late = 0; setTimeout(() => { mk('postMessage(1)').onmessage = () => late++; }, 3000);"
+        "report(4000, () => late === 1 && up + errors === 128);"
     )
 
 

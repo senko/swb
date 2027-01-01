@@ -122,7 +122,12 @@ setTimeout(() => {
     time_limit_s=30,
     swb_args=steps_args(
         [CLICK, {"wait": 100}]
-        + [{"lockmove": [1, 1]}] * 2500
+        # A motion while the lock waits for its answer is lost: wait where the handler locks.
+        + [{"lockmove": [1, 1]}] * 1000
+        + [{"wait": 200}]
+        + [{"lockmove": [1, 1]}] * 1000
+        + [{"wait": 200}]
+        + [{"lockmove": [1, 1]}] * 500
         + [{"mousedown": "left"}, {"mouseup": "left"}] * 100
         + [{"wait": 4500}]
     ),

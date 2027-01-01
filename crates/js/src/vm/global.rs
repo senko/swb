@@ -139,6 +139,35 @@ impl Runtime {
         }
     }
 
+    /// The value of a global binding through the cache entry of its site:
+    /// the hits of [`Runtime::cached_global_get`] that run no getter.
+    #[inline]
+    pub(crate) fn cached_global_value(&self, entry: SiteCache) -> Option<Value> {
+        match entry {
+            SiteCache::GlobalLexical { realm, index } if realm == self.current_realm() => {
+                let record = self.vm.realms.get(realm as usize)?;
+                let value = record.lexical.binding(index)?.value;
+                (!value.is_empty()).then_some(value)
+            }
+            SiteCache::GlobalProperty {
+                realm,
+                lexicals,
+                holder,
+                slot,
+                accessor: false,
+                epoch,
+            } if realm == self.current_realm() && epoch == self.heap.watch_epoch() => {
+                let record = self.vm.realms.get(realm as usize)?;
+                if record.lexical.len() != lexicals {
+                    return None;
+                }
+                let value = *self.heap.object(holder).ok()?.slots.get(slot as usize)?;
+                (!value.is_lazy()).then_some(value)
+            }
+            _ => None,
+        }
+    }
+
     /// A global write through the cache entry of its site: true if it
     /// wrote the value. A constant, a binding in its dead zone and every
     /// other case are a miss (the general path).

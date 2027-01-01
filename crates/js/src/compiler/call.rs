@@ -48,7 +48,7 @@ impl FunctionCompiler<'_> {
         // With spread, the arguments go into an array in `base + 2`.
         let base = self.temps(2 + if spread { 1 } else { count })?;
         let target = self.unparen(callee);
-        self.callee_and_this(callee, target, base, is_new)?;
+        let plain = self.callee_and_this(callee, target, base, is_new)?;
         if kind == (CallKind::Call { optional: true }) {
             self.chain_jump(base)?;
         }
@@ -74,18 +74,48 @@ impl FunctionCompiler<'_> {
             .unwrap_or_else(|| "(intermediate value)".to_owned());
         let text = self.string_const(String16::from(text.as_str()));
         self.position = call_position;
-        let pc = if kind == (CallKind::Call { optional: false }) && template.is_none() {
-            self.emit_call(target, base, argc, spread)?
-        } else {
-            match (is_new, spread) {
-                (true, false) => self.emit(Insn::New { callee: base, argc }),
-                (false, false) => self.emit(Insn::Call { callee: base, argc }),
-                (true, true) => self.emit(Insn::NewSpread { callee: base }),
-                (false, true) => self.emit(Insn::CallSpread { callee: base }),
+        // `eval(...)` (also `(eval)(...)`) is a direct eval if the callee is
+        // `%eval%` at run time (§13.3.6.1; the parser counted it too).
+        let direct_eval = kind == (CallKind::Call { optional: false })
+            && template.is_none()
+            && matches!(
+                self.ast.expr(target).kind,
+                ExprKind::Identifier(ident) if ident.name == swb_js_syntax::names::EVAL
+            );
+        let callee = base;
+        if plain && (direct_eval || spread) {
+            self.emit(Insn::Undefined { dst: base + 1 });
+        }
+        // The call instructions with a destination write it directly.
+        let out = dst.unwrap_or(base);
+        let (insn, direct) = match (is_new, spread) {
+            (false, false) if direct_eval => (Insn::CallEval { callee, argc }, false),
+            (false, true) if direct_eval => (Insn::CallEvalSpread { callee }, false),
+            (true, true) => (Insn::NewSpread { callee }, false),
+            (false, true) => (Insn::CallSpread { callee }, false),
+            (true, false) => {
+                let dst = out;
+                (Insn::New { dst, callee, argc }, true)
+            }
+            (false, false) if plain => {
+                let dst = out;
+                (Insn::CallPlain { dst, callee, argc }, true)
+            }
+            (false, false) => {
+                let dst = out;
+                (Insn::Call { dst, callee, argc }, true)
             }
         };
+        let pc = self.emit(insn);
+        if direct_eval {
+            self.note_eval_site(pc, target)?;
+        }
         self.call_names.push((pc as u32, text));
         match dst {
+            Some(dst) if direct => {
+                self.release(u32::from(base));
+                Ok(dst)
+            }
             Some(dst) if dst != base => {
                 self.emit(Insn::Move { dst, src: base });
                 self.release(u32::from(base));
@@ -100,19 +130,19 @@ impl FunctionCompiler<'_> {
 
     /// The callee of a call into `base` and its `this` into `base + 1`
     /// (§13.3.6.2 `EvaluateCall`): the object of a member access, the
-    /// object of a `with` statement that has the name, else `undefined`
-    /// (nothing for `new`).
+    /// object of a `with` statement that has the name. Returns whether
+    /// `this` is `undefined` and `base + 1` not written yet (also for
+    /// `new`).
     fn callee_and_this(
         &mut self,
         callee: ExprId,
         target: ExprId,
         base: Reg,
         is_new: bool,
-    ) -> CResult<()> {
+    ) -> CResult<bool> {
         if !is_new && self.method_callee(target, base)? {
-            return Ok(());
+            return Ok(false);
         }
-        let this = base + 1;
         match self.ast.expr(target).kind {
             ExprKind::Identifier(ident)
                 if !is_new && self.dynamic_callee(ident.reference, base)? => {}
@@ -135,31 +165,10 @@ impl FunctionCompiler<'_> {
             }
             _ => {
                 self.expr(callee, Some(base))?;
-                if !is_new {
-                    self.emit(Insn::Undefined { dst: this });
-                }
+                return Ok(true);
             }
         }
-        Ok(())
-    }
-
-    /// The call instruction of a plain call `f(...)` with its window at
-    /// `base`: `eval(...)` (also `(eval)(...)`) is a direct eval if the
-    /// callee is `%eval%` at run time (§13.3.6.1; the parser counted it
-    /// too).
-    fn emit_call(&mut self, target: ExprId, base: Reg, argc: u16, spread: bool) -> CResult<usize> {
-        let direct_eval = matches!(
-            self.ast.expr(target).kind,
-            ExprKind::Identifier(ident) if ident.name == swb_js_syntax::names::EVAL
-        );
-        let pc = match (direct_eval, spread) {
-            (false, false) => return Ok(self.emit(Insn::Call { callee: base, argc })),
-            (false, true) => return Ok(self.emit(Insn::CallSpread { callee: base })),
-            (true, false) => self.emit(Insn::CallEval { callee: base, argc }),
-            (true, true) => self.emit(Insn::CallEvalSpread { callee: base }),
-        };
-        self.note_eval_site(pc, target)?;
-        Ok(pc)
+        Ok(false)
     }
 
     /// The callee `target` of a call if it is a member access: the
@@ -173,16 +182,26 @@ impl FunctionCompiler<'_> {
                 property,
                 optional,
             } => {
-                self.expr(object, Some(this))?;
+                // A local object is copied by the read itself.
+                let local = !optional && self.is_plain_local(object);
+                let obj = self.expr(object, (!local).then_some(this))?;
                 if optional {
                     self.chain_jump(this)?;
                 }
                 let site = self.site(self.name_text(property));
                 self.position = self.read_position(target);
-                self.emit(Insn::GetNamed {
-                    dst: base,
-                    obj: this,
-                    site,
+                self.emit(if local {
+                    Insn::GetMethod {
+                        dst: base,
+                        obj,
+                        site,
+                    }
+                } else {
+                    Insn::GetNamed {
+                        dst: base,
+                        obj,
+                        site,
+                    }
                 });
             }
             ExprKind::Index {
@@ -194,7 +213,7 @@ impl FunctionCompiler<'_> {
                 if optional {
                     self.chain_jump(this)?;
                 }
-                if let Some(text) = self.constant_key(index) {
+                if let Some(text) = self.site_key(index) {
                     let site = self.site(text);
                     self.position = self.bracket_position(target);
                     self.emit(Insn::GetNamed {
@@ -204,7 +223,7 @@ impl FunctionCompiler<'_> {
                     });
                 } else {
                     let mark = self.mark();
-                    let key = self.expr(index, None)?;
+                    let key = self.operand(index)?;
                     self.position = self.bracket_position(target);
                     self.emit(Insn::GetIndex {
                         dst: base,

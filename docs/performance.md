@@ -3787,3 +3787,83 @@ of 4 MiB; with 1 MiB or less it was not). Now entries leave one at a time
 same as in the base (callgrind, 600 paragraphs: -0.7 %). A page with
 endless new text (hostile case `text-always-new`) holds at most the bound
 more than before.
+
+## Fewer and cheaper instructions (M30 step 2)
+
+2027-01-01; base 26dea78f, `vm_bench` (119 programs, each alone, best of
+3), base and new alternating, pinned to one core with normal priority.
+The machine has fast cores (0 to 11) and slow ones (12 to 19). ADR 0026
+section 18 has the changes.
+
+| Measurement | Slow core | Fast core |
+|-------------|----------:|----------:|
+| `vm_bench`, geometric mean of new / base | 0.716 | 0.906 |
+| The game script of the M30 diagnosis (`land.js`) | 15.2 → 8.6 s | 5.9 → 4.4 s |
+| CPU time of a page load: Ars Technica | 0.940 | 0.977 |
+| BBC | 0.803 | 0.864 |
+| GitHub | 0.963 | 0.981 |
+| Craigslist posting | 0.730 | 0.884 |
+| YouTube watch | 0.890 | 0.979 |
+| OpenStreetMap | 1.000 | 0.990 |
+| Geometric mean of the six loads | 0.883 | 0.944 |
+
+The gain on a fast core is much smaller. Probably it already executed
+more of the base's instructions at the same time (not measured).
+
+The loads are the best of 5. Loads in which a time limit ended a script
+are left out, because they did less work: on the slow core 3 of the base
+for Craigslist and the first of both builds for Ars Technica (0.3 s of CPU
+time in 40 s; probably another process held the core), on the fast core one of the
+base for BBC and one for Craigslist. With all loads the means are 0.916
+and 0.947.
+
+Executed bytecode instructions in a page load, in millions: BBC 186 →
+140, YouTube 236 → 166, GitHub 13.6 → 9.4, Ars Technica 13.0 → 9.75,
+Wikipedia 1.23 → 0.98 (21 to 31 % fewer). `Move` was 16 % of them and is
+10 %; most of the rest are arguments of calls.
+
+Code memory: BBC scripts 25.4 → 23.4 MB (-7.7 %), Ars Technica 8.9 →
+8.3 MB (-6.9 %). Compile time (best of 7, fast core): 1.005 and
+0.994 of the base.
+
+Single operations (ns, `micro.js`, slow core; fast core): step of an empty
+loop 17.2 → 8.6 (5.2 → 3.8), integer addition 69 → 19 (22.6 → 10.2), read
+of `o.x` 31 → 15 (9.6 → 6.8), `arr[i & 7]` 52 → 21 (15.8 → 11.2), write to
+a typed array 67 → 26 (20.2 → 13.2), call of a closure 95 → 48 (34 → 29),
+call of a method 109 → 65 (46 → 45), `switch` on strings 140 → 61 (43 →
+33). `new C` is slower: 263 → 281 (143 → 155), not traced; it belongs to the
+step on calls.
+
+Slower programs of `vm_bench` (more than 3 %), measured again with 10
+runs on a fast core:
+
+| Program | Time, new / base | Machine instructions, new / base |
+|---------|-----------------:|---------------------------------:|
+| `throw` and `catch` | 1.18 | 0.92 |
+| Destructuring `const [a, b] = pair` | 1.11 | 1.15 |
+| BigInt multiply, add, modulo | 1.07 | 1.14 |
+| `throw new Error` | 1.07 | 1.00 |
+| Proxy: writes with a `set` trap | 1.06 | 1.06 |
+| `for`-`of` over a generator | 1.05 | 1.21 |
+| Default sort of a `Float64Array` | 1.05 | 1.03 |
+| `for`-`of` over a `Map` | 1.04 | 1.13 |
+| Loop in `try`-`finally` | 1.04 | 0.91 |
+
+Rows with more instructions pay for the split of the loop: an
+instruction that the loop does not finish goes to a second function.
+Rows with the same number or fewer are slower for another reason, most
+likely the placement of the code. The same table with 3 runs had two more
+rows above 1.04 (`localeCompare` 1.08, sort with a callback 1.12); with 10
+runs they are at 1.03 or less.
+
+On the slow core two rows are slower: `indexOf` of an array (1.19) and of
+a typed array (1.26). Their native scan executes the same number of
+machine instructions in both builds, and two earlier builds of this step
+had 1.00: the address of the loop differs.
+
+**Code placement.** LLVM merges equal ends of the arms of the loop. Small
+changes of the source move such merges, and single small loops change by
+10 to 25 % without a change of their machine instruction count. With
+`-C llvm-args=-enable-tail-merge=false` 17 such programs took 0.96 of the
+time of an earlier build of this step. It is a flag for the whole build: the step
+on the release build decides it.

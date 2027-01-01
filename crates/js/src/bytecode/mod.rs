@@ -8,8 +8,10 @@
 //! scope analysis assigned, then the temporaries of the compiler. An
 //! instruction is a value of [`Insn`] with typed operands: registers are
 //! `u16`, constant, site, capture and name indices `u32`, jump offsets
-//! `i32` (relative to the jump instruction). A test keeps an instruction
-//! at 12 bytes or less.
+//! `i32` (relative to the jump instruction). The second operand of an
+//! operator and the key of an element access is an [`Operand`]: a register
+//! or a constant of the pool, so that `i < 10` and `a + "x"` load nothing.
+//! A test keeps an instruction at 12 bytes or less.
 //!
 //! Instruction families:
 //!
@@ -22,11 +24,16 @@
 //! - literals: objects (data properties, accessors, spread, the names of
 //!   functions with computed keys) and arrays, the template objects of
 //!   tagged templates;
-//! - operators (three registers or two);
-//! - control flow: jumps (a backward jump is a safepoint), the jump of an
-//!   optional chain, the key iteration of `for`-`in`;
-//! - calls: `Call` and `New` take a window of consecutive registers
-//!   `callee, this, arg0, ...`; the result goes into the callee register;
+//! - operators (three operands or two);
+//! - control flow: jumps (a backward jump is a safepoint and a step of the
+//!   time countdown), a comparison and its jump in one (`JumpLt` to
+//!   `JumpStrictEq`, with the result that jumps), the exit of a loop with
+//!   its test at the bottom (`LoopEnd`, a step as the jump would be), the
+//!   jump of an optional chain, the key iteration of `for`-`in`;
+//! - calls: `Call`, `CallPlain` (`this` is `undefined`) and `New` take a
+//!   window of consecutive registers `callee, this, arg0, ...` and write
+//!   the result to any register; `GetMethod` reads a method and puts its
+//!   object into the place of `this`;
 //! - errors, the end of a `finally` block, and the generator suspension
 //!   and resumption points;
 //! - classes and `super`: the class definition (heritage, constructor and
@@ -72,6 +79,71 @@ use crate::value::Value;
 
 /// A register operand: an index into the frame's register window.
 pub(crate) type Reg = u16;
+
+/// An operand that is a register or a value of the constant pool
+/// ([`Constant::Value`]): the second operand of the binary operators and
+/// of the fused jumps, and the key of an element access. A register is its
+/// index, a constant the complement of its index (a negative number), so
+/// one test tells them apart.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Operand(i32);
+
+/// What an [`Operand`] is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OperandKind {
+    Register(Reg),
+    Constant(u32),
+}
+
+impl Operand {
+    /// The constant at `index`, if the operand can hold the index.
+    pub(crate) fn constant(index: u32) -> Option<Operand> {
+        i32::try_from(index).ok().map(|index| Operand(!index))
+    }
+
+    /// Whether it is a constant. The loop tests this and then takes
+    /// [`Operand::place`]: [`Operand::kind`] costs it 10 machine
+    /// instructions more.
+    #[allow(clippy::inline_always)] // A part of each arm of the loop.
+    #[inline(always)]
+    pub(crate) fn is_constant(self) -> bool {
+        self.0 < 0
+    }
+
+    /// The index of the register or of the constant.
+    #[allow(clippy::inline_always)] // A part of each arm of the loop.
+    #[inline(always)]
+    pub(crate) fn place(self) -> usize {
+        (if self.0 < 0 { !self.0 } else { self.0 }) as usize
+    }
+
+    /// The register or the constant.
+    #[allow(clippy::inline_always)] // A part of each arm of the loop.
+    #[inline(always)]
+    pub(crate) fn kind(self) -> OperandKind {
+        if self.0 < 0 {
+            OperandKind::Constant(!self.0 as u32)
+        } else {
+            OperandKind::Register(self.0 as Reg)
+        }
+    }
+}
+
+impl From<Reg> for Operand {
+    fn from(register: Reg) -> Operand {
+        Operand(i32::from(register))
+    }
+}
+
+/// `r3` for a register, `k3` for a constant (the listing of the code).
+impl std::fmt::Debug for Operand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.kind() {
+            OperandKind::Register(register) => write!(f, "r{register}"),
+            OperandKind::Constant(index) => write!(f, "k{index}"),
+        }
+    }
+}
 
 /// The most registers of one frame (the operand width).
 pub(crate) const MAX_REGISTERS: u32 = 65_535;
@@ -350,6 +422,13 @@ pub(crate) enum Insn {
         obj: Reg,
         site: u32,
     },
+    /// The callee and `this` of a method call `obj.name(...)`:
+    /// `dst = obj[sites[site]]` and `dst + 1` = `obj`.
+    GetMethod {
+        dst: Reg,
+        obj: Reg,
+        site: u32,
+    },
     /// `obj[sites[site]] = src`.
     SetNamed {
         obj: Reg,
@@ -360,13 +439,13 @@ pub(crate) enum Insn {
     GetIndex {
         dst: Reg,
         obj: Reg,
-        key: Reg,
+        key: Operand,
     },
     /// `obj[key] = src`.
     SetIndex {
         obj: Reg,
-        key: Reg,
         src: Reg,
+        key: Operand,
     },
     /// `dst = delete obj[sites[site]]`.
     DeleteNamed {
@@ -502,106 +581,106 @@ pub(crate) enum Insn {
         index: u32,
     },
 
-    // --- Binary operators: dst = a op b ---
+    // --- Binary operators: dst = a op b (`b` can be a constant) ---
     Add {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     Sub {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     Mul {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     Div {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     Rem {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     Exp {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     BitAnd {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     BitOr {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     BitXor {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     Shl {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     Shr {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     UShr {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     Eq {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     Ne {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     StrictEq {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     StrictNe {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     Lt {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     Le {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     Gt {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     Ge {
         dst: Reg,
         a: Reg,
-        b: Reg,
+        b: Operand,
     },
     InstanceOf {
         dst: Reg,
@@ -654,6 +733,10 @@ pub(crate) enum Insn {
     Jump {
         offset: i32,
     },
+    /// The end of a loop that tests its condition again at the bottom: a
+    /// safepoint and a step of the time countdown, like the backward jump
+    /// that the last test did not take.
+    LoopEnd,
     JumpIfTrue {
         cond: Reg,
         offset: i32,
@@ -751,41 +834,69 @@ pub(crate) enum Insn {
         kind: Reg,
     },
 
-    /// Jumps unless `a < b` (a fused compare and branch for loops).
-    JumpIfNotLt {
+    // --- Fused compares and jumps (`b` can be a constant) ---
+    /// Jumps if the result of `a < b` is `when` (`false` also for a comparison with NaN).
+    JumpLt {
+        when: bool,
         a: Reg,
-        b: Reg,
+        b: Operand,
         offset: i32,
     },
-    /// Jumps unless `a <= b`.
-    JumpIfNotLe {
+    /// Jumps if the result of `a <= b` is `when`.
+    JumpLe {
+        when: bool,
         a: Reg,
-        b: Reg,
+        b: Operand,
         offset: i32,
     },
-    /// Jumps unless `a > b`.
-    JumpIfNotGt {
+    /// Jumps if the result of `a > b` is `when`.
+    JumpGt {
+        when: bool,
         a: Reg,
-        b: Reg,
+        b: Operand,
         offset: i32,
     },
-    /// Jumps unless `a >= b`.
-    JumpIfNotGe {
+    /// Jumps if the result of `a >= b` is `when`.
+    JumpGe {
+        when: bool,
         a: Reg,
-        b: Reg,
+        b: Operand,
+        offset: i32,
+    },
+    /// Jumps if the result of `a == b` is `when`.
+    JumpEq {
+        when: bool,
+        a: Reg,
+        b: Operand,
+        offset: i32,
+    },
+    /// Jumps if the result of `a === b` is `when`.
+    JumpStrictEq {
+        when: bool,
+        a: Reg,
+        b: Operand,
         offset: i32,
     },
 
     // --- Calls ---
     /// Calls `callee` with `this` in `callee + 1` and `argc` arguments
-    /// from `callee + 2`; the result goes into `callee`.
+    /// from `callee + 2`; the result goes into `dst`.
     Call {
+        dst: Reg,
+        callee: Reg,
+        argc: u16,
+    },
+    /// [`Insn::Call`] with `this` = `undefined`, which the instruction
+    /// writes into `callee + 1`.
+    CallPlain {
+        dst: Reg,
         callee: Reg,
         argc: u16,
     },
     /// `new callee(...)` with the arguments from `callee + 2`; the result
-    /// goes into `callee`.
+    /// goes into `dst`.
     New {
+        dst: Reg,
         callee: Reg,
         argc: u16,
     },
@@ -805,6 +916,8 @@ pub(crate) enum Insn {
     Return {
         src: Reg,
     },
+    /// Returns `undefined`.
+    ReturnUndefined,
     /// `dst` = a new closure of the function code `constants[index]`.
     Closure {
         dst: Reg,
@@ -1323,10 +1436,12 @@ impl Insn {
             | Insn::ForInNext { offset, .. }
             | Insn::JumpIfNotUndefined { offset, .. }
             | Insn::IteratorValue { offset, .. }
-            | Insn::JumpIfNotLt { offset, .. }
-            | Insn::JumpIfNotLe { offset, .. }
-            | Insn::JumpIfNotGt { offset, .. }
-            | Insn::JumpIfNotGe { offset, .. }
+            | Insn::JumpLt { offset, .. }
+            | Insn::JumpLe { offset, .. }
+            | Insn::JumpGt { offset, .. }
+            | Insn::JumpGe { offset, .. }
+            | Insn::JumpEq { offset, .. }
+            | Insn::JumpStrictEq { offset, .. }
             | Insn::EndFinally { offset, .. }
             | Insn::Resume { offset, .. }
             | Insn::DelegateCall { offset, .. }
@@ -1349,10 +1464,12 @@ impl Insn {
             | Insn::ForInNext { offset, .. }
             | Insn::JumpIfNotUndefined { offset, .. }
             | Insn::IteratorValue { offset, .. }
-            | Insn::JumpIfNotLt { offset, .. }
-            | Insn::JumpIfNotLe { offset, .. }
-            | Insn::JumpIfNotGt { offset, .. }
-            | Insn::JumpIfNotGe { offset, .. }
+            | Insn::JumpLt { offset, .. }
+            | Insn::JumpLe { offset, .. }
+            | Insn::JumpGt { offset, .. }
+            | Insn::JumpGe { offset, .. }
+            | Insn::JumpEq { offset, .. }
+            | Insn::JumpStrictEq { offset, .. }
             | Insn::EndFinally { offset, .. }
             | Insn::Resume { offset, .. }
             | Insn::DelegateCall { offset, .. }
@@ -1369,6 +1486,7 @@ impl Insn {
             self,
             Insn::Jump { .. }
                 | Insn::Return { .. }
+                | Insn::ReturnUndefined
                 | Insn::AsyncReject { .. }
                 | Insn::Throw { .. }
                 | Insn::ThrowConstAssign { .. }
@@ -1381,7 +1499,7 @@ impl Insn {
 /// An entry of the constant pool.
 #[derive(Clone, Debug)]
 pub(crate) enum Constant {
-    /// A string (an atom) or a number.
+    /// A string (an atom), a number or another primitive value.
     Value(Value),
     /// The code of a nested function: its code object and the shared code.
     Function(Gc<Generic>, Rc<FunctionCode>),
@@ -1574,6 +1692,7 @@ pub(crate) struct GlobalDecl {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::string::PropertyKey;
     use std::cell::OnceCell;
     use swb_js_text::Str16;
 
@@ -1582,6 +1701,92 @@ mod tests {
         // ADR 0026 section 4: two registers and one 32-bit operand, or
         // three registers.
         assert!(size_of::<Insn>() <= 12, "{}", size_of::<Insn>());
+    }
+
+    #[test]
+    fn an_operand_is_a_register_or_a_constant() {
+        for register in [0, 1, 65_535] {
+            let operand = Operand::from(register);
+            assert_eq!(operand.kind(), OperandKind::Register(register));
+            assert_eq!(format!("{operand:?}"), format!("r{register}"));
+        }
+        for index in [0, 1, 65_536, i32::MAX as u32] {
+            let operand = Operand::constant(index).unwrap();
+            assert_eq!(operand.kind(), OperandKind::Constant(index));
+            assert_eq!(format!("{operand:?}"), format!("k{index}"));
+        }
+        assert_eq!(Operand::constant(i32::MAX as u32 + 1), None);
+    }
+
+    /// The operands of the instructions of M30 step 2: a register or a
+    /// constant that is a value, two registers for the callee and `this`.
+    #[test]
+    fn verifier_checks_operands_and_register_pairs() {
+        let message = |insn: Insn, registers: u32, constants: Vec<Constant>| {
+            let mut c = code(vec![insn, Insn::ReturnUndefined], registers);
+            c.constants = constants.into();
+            c.sites = Box::new([PropertyKey::Index(0)]);
+            verify(&c).map_err(|failure| failure.message)
+        };
+        let value = || vec![Constant::Value(Value::Null)];
+        let k = Operand::constant(0).unwrap();
+        let add = |b: Operand| Insn::Add { dst: 0, a: 0, b };
+        assert_eq!(message(add(k), 1, value()), Ok(()));
+        assert_eq!(message(add(Operand::from(1)), 2, value()), Ok(()));
+        let register = Err("register operand out of range");
+        assert_eq!(message(add(Operand::from(1)), 1, value()), register);
+        let constant = Err("constant operand index");
+        assert_eq!(message(add(k), 1, Vec::new()), constant);
+        let pattern = vec![Constant::Template(Box::new([]))];
+        assert_eq!(message(add(k), 1, pattern), constant);
+        let (obj, src) = (0, 0);
+        for insn in [
+            Insn::GetIndex {
+                dst: 0,
+                obj,
+                key: k,
+            },
+            Insn::SetIndex { obj, src, key: k },
+            Insn::JumpStrictEq {
+                when: true,
+                a: 0,
+                b: k,
+                offset: 1,
+            },
+            Insn::JumpLt {
+                when: false,
+                a: 0,
+                b: k,
+                offset: 1,
+            },
+        ] {
+            assert_eq!(message(insn, 1, value()), Ok(()));
+            assert_eq!(message(insn, 1, Vec::new()), constant);
+            assert_eq!(message(insn, 0, value()), register);
+        }
+        let jump = Insn::JumpEq {
+            when: true,
+            a: 0,
+            b: k,
+            offset: 2,
+        };
+        assert!(message(jump, 1, value()).is_err());
+        // `callee + 1` is written by both.
+        let method = Insn::GetMethod {
+            dst: 1,
+            obj: 0,
+            site: 0,
+        };
+        assert_eq!(message(method, 3, Vec::new()), Ok(()));
+        let pair = Err("register pair outside the frame");
+        assert_eq!(message(method, 2, Vec::new()), pair);
+        let call = Insn::CallPlain {
+            dst: 0,
+            callee: 1,
+            argc: 0,
+        };
+        assert_eq!(message(call, 3, Vec::new()), Ok(()));
+        assert!(message(call, 2, Vec::new()).is_err());
     }
 
     fn code(insns: Vec<Insn>, registers: u32) -> FunctionCode {
@@ -1685,7 +1890,14 @@ mod tests {
         let falls_off = code(vec![Insn::Undefined { dst: 0 }], 1);
         assert!(verify(&falls_off).is_err());
         let bad_call = code(
-            vec![Insn::Call { callee: 0, argc: 1 }, Insn::Return { src: 0 }],
+            vec![
+                Insn::Call {
+                    dst: 0,
+                    callee: 0,
+                    argc: 1,
+                },
+                Insn::Return { src: 0 },
+            ],
             2,
         );
         assert!(verify(&bad_call).is_err());

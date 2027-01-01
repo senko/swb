@@ -957,7 +957,9 @@ Works list:
     - the loads of YouTube, BBC, Craigslist, GitHub and Ars Technica: 1.4
       times faster (geometric mean), none slower;
     - the wheel trace after the load: Ars Technica and BBC at least 30 frames
-      a second, GitHub and YouTube at least 1.5 times the base;
+      a second, YouTube at least 1.5 times the base; GitHub a frame for each
+      wheel event (the base has that: 20 a second) and no longer delay from
+      the wheel to the frame;
     - no score of the page fixtures or the JavaScript fixtures is lower, the
       hostile sets pass, test262 has the same passes, and no page needs more
       than 10 % more memory.
@@ -975,7 +977,9 @@ line (steps 2, 3, 4, then 5; `js`, `js-syntax`) and the layout line (steps 1,
 5. Works item 5, `implementer-hard`.
 6. Works item 6, `implementer`.
 7. Works item 7, `implementer-hard`.
-8. Works items 8 and 9.
+8. Works items 8 and 9. 8a: raster on several threads, and scaled images
+   that move with a scroll (both are drawn again in nearly every scroll
+   frame). 8b: the style work of YouTube's scroll. Then the release build.
 9. Works item 10 and the cleanup (CLAUDE.md, "Maintenance").
 
 Not in M30: the page on a thread of its own, an incremental collector
@@ -2644,11 +2648,8 @@ findings to the area where they belong.
     0.06 µs): three allocations and one cell per mapped parameter;
     `arguments[i]` takes the generic `[[Get]]` (about 230
     instructions), a fast path for dense elements would halve it.
-  - The interpreter loop spills the frame base, the stack length and the
-    operands: about 12 instructions of dispatch per bytecode instruction
-    and 9 per register access. Not tried: a local slice of the
-    instructions with an outer loop for frame changes. The frame record
-    is 128 bytes; `extra_args` and `new_target` could be smaller.
+  - The frame record is 128 bytes; `extra_args` and `new_target` could be
+    smaller.
   - A call of a chain of 100,000 bound functions ends with "Invalid
     string length"; Node calls it (13b review; also at 13a).
 - `[[VarNames]]`: the global environment does not record var names, so a

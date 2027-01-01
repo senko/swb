@@ -42,8 +42,10 @@ def editing_every_command_on_20000_elements_js_on() -> Page:
 @case(
     "`insertHTML` of 10 MB of markup (more than a million elements) and of 50,000 nested "
     "elements into a paragraph (ADR 0073): the markup goes through the parser with the "
-    "limits of the document, the command inserts what fits or nothing, and returns",
+    "limits of the document, the command inserts what fits or nothing, and returns. The task "
+    "takes close to the 5 s of the set",
     swb_args=virtual_run(500),
+    browser_limits=True,
     time_limit_s=40,
     rss_limit_mib=2048,
     expect_log="editing insertHTML done",

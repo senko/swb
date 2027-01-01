@@ -7,7 +7,7 @@ use std::rc::Rc;
 use super::{
     COERCIBLE_READ, CodeKind, Constant, DELEGATE_INTERMEDIATE, EvalInfo, EvalName, EvalSlot,
     EvalVarEnv, FunctionCode, HINT_NO_TEXT, HINT_PATTERN, HINT_SHIFT, Handler, INVALID_TARGET_FOR,
-    ITER_YIELD_STAR, Insn, MAX_REGISTERS, NAME_PREFIX_SET, Reg,
+    ITER_YIELD_STAR, Insn, MAX_REGISTERS, NAME_PREFIX_SET, Operand, OperandKind, Reg,
 };
 use crate::string::PropertyKey;
 
@@ -182,8 +182,9 @@ fn check_layout(code: &FunctionCode, insn: &Insn) -> Result<(), &'static str> {
     let registers = code.register_count;
     let window = |callee: Reg, args: u32| u32::from(callee) + 2 + args <= registers;
     let ok = match *insn {
-        Insn::Call { callee, argc }
-        | Insn::New { callee, argc }
+        Insn::Call { callee, argc, .. }
+        | Insn::CallPlain { callee, argc, .. }
+        | Insn::New { callee, argc, .. }
         | Insn::CallEval { callee, argc } => window(callee, u32::from(argc)),
         Insn::CallSpread { callee }
         | Insn::NewSpread { callee }
@@ -201,6 +202,10 @@ fn check_layout(code: &FunctionCode, insn: &Insn) -> Result<(), &'static str> {
         | Insn::SetSuperNamed { base: first, .. }
             if u32::from(first) + 2 > registers =>
         {
+            return Err("register pair outside the frame");
+        }
+        // The function and `this`.
+        Insn::GetMethod { dst, .. } if u32::from(dst) + 2 > registers => {
             return Err("register pair outside the frame");
         }
         // An iterator record takes three registers.
@@ -299,6 +304,11 @@ fn verify_eval_info(code: &FunctionCode, info: &EvalInfo) -> Result<(), VerifyEr
 /// `SetFunctionName`.
 fn check_tables(code: &FunctionCode, insn: &Insn) -> Result<(), &'static str> {
     let constant = |index: u32| code.constants.get(index as usize);
+    if constant_operand(insn)
+        .is_some_and(|index| !matches!(constant(index), Some(Constant::Value(_))))
+    {
+        return Err("constant operand index");
+    }
     let (ok, message) = match *insn {
         Insn::Const { index, .. } => (
             matches!(constant(index), Some(Constant::Value(_))),
@@ -360,6 +370,7 @@ fn check_tables(code: &FunctionCode, insn: &Insn) -> Result<(), &'static str> {
             "literal site range",
         ),
         Insn::GetNamed { site, .. }
+        | Insn::GetMethod { site, .. }
         | Insn::SetNamed { site, .. }
         | Insn::DeleteNamed { site, .. }
         | Insn::DefineNamed { site, .. }
@@ -407,6 +418,53 @@ fn verify_handlers(code: &FunctionCode) -> Result<(), VerifyError> {
         open.push(handler);
     }
     Ok(())
+}
+
+/// Calls `f` with the register of an operand that is one.
+fn register_of(operand: Operand, f: &mut impl FnMut(Reg)) {
+    if let OperandKind::Register(register) = operand.kind() {
+        f(register);
+    }
+}
+
+/// The constant of an instruction's [`Operand`].
+fn constant_operand(insn: &Insn) -> Option<u32> {
+    use Insn as I;
+    let (I::Add { b: operand, .. }
+    | I::Sub { b: operand, .. }
+    | I::Mul { b: operand, .. }
+    | I::Div { b: operand, .. }
+    | I::Rem { b: operand, .. }
+    | I::Exp { b: operand, .. }
+    | I::BitAnd { b: operand, .. }
+    | I::BitOr { b: operand, .. }
+    | I::BitXor { b: operand, .. }
+    | I::Shl { b: operand, .. }
+    | I::Shr { b: operand, .. }
+    | I::UShr { b: operand, .. }
+    | I::Eq { b: operand, .. }
+    | I::Ne { b: operand, .. }
+    | I::StrictEq { b: operand, .. }
+    | I::StrictNe { b: operand, .. }
+    | I::Lt { b: operand, .. }
+    | I::Le { b: operand, .. }
+    | I::Gt { b: operand, .. }
+    | I::Ge { b: operand, .. }
+    | I::JumpLt { b: operand, .. }
+    | I::JumpLe { b: operand, .. }
+    | I::JumpGt { b: operand, .. }
+    | I::JumpGe { b: operand, .. }
+    | I::JumpEq { b: operand, .. }
+    | I::JumpStrictEq { b: operand, .. }
+    | I::GetIndex { key: operand, .. }
+    | I::SetIndex { key: operand, .. }) = *insn
+    else {
+        return None;
+    };
+    match operand.kind() {
+        OperandKind::Constant(index) => Some(index),
+        OperandKind::Register(_) => None,
+    }
 }
 
 /// Calls `f` with every register operand of an instruction.
@@ -512,8 +570,8 @@ fn for_each_register(insn: &Insn, mut f: impl FnMut(Reg)) {
         | I::SetGlobal { src, .. }
         | I::InitGlobalLexical { src, .. }
         | I::InitGlobalFunction { src, .. }
-        | I::Return { src }
         | I::AsyncReject { src }
+        | I::Return { src }
         | I::Throw { src }
         | I::JumpIfNotNullish { src, .. }
         | I::JumpIfNullish { src, .. }
@@ -521,9 +579,13 @@ fn for_each_register(insn: &Insn, mut f: impl FnMut(Reg)) {
         | I::RequireObjectCoercible { src, .. } => f(src),
         I::JumpIfTrue { cond, .. } | I::JumpIfFalse { cond, .. } => f(cond),
         I::Hole { array } => f(array),
-        I::Call { callee, .. }
-        | I::New { callee, .. }
-        | I::CallSpread { callee }
+        I::Call { dst, callee, .. }
+        | I::CallPlain { dst, callee, .. }
+        | I::New { dst, callee, .. } => {
+            f(dst);
+            f(callee);
+        }
+        I::CallSpread { callee }
         | I::NewSpread { callee }
         | I::CallEval { callee, .. }
         | I::CallEvalSpread { callee } => f(callee),
@@ -589,14 +651,11 @@ fn for_each_register(insn: &Insn, mut f: impl FnMut(Reg)) {
             rec: src,
         }
         | I::GetNamed { dst, obj: src, .. }
+        | I::GetMethod { dst, obj: src, .. }
         | I::SetNamed { obj: dst, src, .. }
         | I::DeleteNamed { dst, obj: src, .. }
         | I::DefineNamed { obj: dst, src, .. }
         | I::InitSlot { obj: dst, src, .. }
-        | I::JumpIfNotLt { a: dst, b: src, .. }
-        | I::JumpIfNotLe { a: dst, b: src, .. }
-        | I::JumpIfNotGt { a: dst, b: src, .. }
-        | I::JumpIfNotGe { a: dst, b: src, .. }
         | I::NewVarEnv { dst, outer: src }
         | I::FindBinding { dst, env: src, .. }
         | I::GetBinding {
@@ -620,8 +679,17 @@ fn for_each_register(insn: &Insn, mut f: impl FnMut(Reg)) {
             f(obj);
             f(outer);
         }
-        I::GetIndex { dst, obj, key }
-        | I::DeleteIndex { dst, obj, key }
+        I::GetIndex { dst, obj, key } => {
+            f(dst);
+            f(obj);
+            register_of(key, &mut f);
+        }
+        I::SetIndex { obj, key, src } => {
+            f(obj);
+            f(src);
+            register_of(key, &mut f);
+        }
+        I::DeleteIndex { dst, obj, key }
         | I::ImportCall {
             dst,
             specifier: obj,
@@ -632,8 +700,7 @@ fn for_each_register(insn: &Insn, mut f: impl FnMut(Reg)) {
             f(obj);
             f(key);
         }
-        I::SetIndex { obj, key, src }
-        | I::GetSuper {
+        I::GetSuper {
             dst: obj,
             base: key,
             key: src,
@@ -678,8 +745,21 @@ fn for_each_register(insn: &Insn, mut f: impl FnMut(Reg)) {
         | I::Lt { dst, a, b }
         | I::Le { dst, a, b }
         | I::Gt { dst, a, b }
-        | I::Ge { dst, a, b }
-        | I::InstanceOf { dst, a, b } => {
+        | I::Ge { dst, a, b } => {
+            f(dst);
+            f(a);
+            register_of(b, &mut f);
+        }
+        I::JumpLt { a, b, .. }
+        | I::JumpLe { a, b, .. }
+        | I::JumpGt { a, b, .. }
+        | I::JumpGe { a, b, .. }
+        | I::JumpEq { a, b, .. }
+        | I::JumpStrictEq { a, b, .. } => {
+            f(a);
+            register_of(b, &mut f);
+        }
+        I::InstanceOf { dst, a, b } => {
             f(dst);
             f(a);
             f(b);
@@ -690,6 +770,8 @@ fn for_each_register(insn: &Insn, mut f: impl FnMut(Reg)) {
         | I::ThrowInvalidAssign { .. }
         | I::ThrowSuperDelete
         | I::InitialYield
+        | I::ReturnUndefined
+        | I::LoopEnd
         | I::AsyncStart
         | I::Nop => {}
     }

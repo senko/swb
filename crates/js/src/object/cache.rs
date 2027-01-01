@@ -221,6 +221,19 @@ fn getter_result(getter: Value, receiver: Value) -> GetResult {
 }
 
 impl Heap {
+    /// The cell of capture `index` of the closure `function`.
+    #[inline]
+    pub(crate) fn captured(
+        &self,
+        function: Option<Gc<Object>>,
+        index: u32,
+    ) -> Option<Gc<crate::value::ValueCell>> {
+        match &self.object(function?).ok()?.kind {
+            ObjectKind::Function(closure) => closure.captures.get(index as usize).copied(),
+            _ => None,
+        }
+    }
+
     /// The watch epoch (see the module comment).
     #[inline]
     pub(crate) fn watch_epoch(&self) -> u32 {

@@ -138,6 +138,8 @@ pub(super) struct FunctionCompiler<'a> {
     string_constants: HashMap<String16, u32>,
     number_constants: HashMap<u64, u32>,
     function_constants: HashMap<FunctionId, u32>,
+    /// The constants `undefined`, `null`, `false` and `true`.
+    simple_constants: [Option<u32>; 4],
     /// The key texts of the sites, each once, and their indices.
     site_keys: Vec<String16>,
     site_key_map: HashMap<String16, u32>,
@@ -208,6 +210,7 @@ impl<'a> FunctionCompiler<'a> {
             string_constants: HashMap::new(),
             number_constants: HashMap::new(),
             function_constants: HashMap::new(),
+            simple_constants: [None; 4],
             site_keys: Vec::new(),
             site_key_map: HashMap::new(),
             sites: Vec::new(),
@@ -272,12 +275,10 @@ impl<'a> FunctionCompiler<'a> {
             self.initializer_body()?;
         }
         self.position = self.function.span.end;
-        let result = if let Some(completion) = self.completion {
-            completion
-        } else {
-            self.undefined_temp()?
-        };
-        self.emit_return(result);
+        match self.completion {
+            Some(completion) => self.emit_return(completion),
+            None => self.return_undefined()?,
+        }
         if let Some(registers) = self.derived_result {
             self.derived_epilogue(registers);
         }
@@ -535,6 +536,13 @@ impl<'a> FunctionCompiler<'a> {
         Ok(t)
     }
 
+    /// Whether the register is a temporary whose value only the expression
+    /// that gets it as its destination can see: an expression can write it
+    /// before its last operand.
+    pub(super) fn is_scratch(&self, register: Reg) -> bool {
+        u32::from(register) >= self.first_temp && self.completion != Some(register)
+    }
+
     /// The register for a result: `dst` or a new temporary.
     pub(super) fn target(&mut self, dst: Option<Reg>) -> CResult<Reg> {
         match dst {
@@ -614,6 +622,23 @@ impl<'a> FunctionCompiler<'a> {
         let index = self.constants.len() as u32;
         self.constants.push(ConstSpec::Number(value));
         self.number_constants.insert(bits, index);
+        index
+    }
+
+    /// The constant index of `undefined`, `null` or a boolean.
+    pub(super) fn simple_const(&mut self, constant: ConstSpec) -> u32 {
+        let place = match constant {
+            ConstSpec::Null => 1,
+            ConstSpec::Boolean(value) => 2 + usize::from(value),
+            _ => 0,
+        };
+        if let Some(Some(index)) = self.simple_constants.get(place) {
+            return *index;
+        }
+        let index = self.push_constant(constant);
+        if let Some(entry) = self.simple_constants.get_mut(place) {
+            *entry = Some(index);
+        }
         index
     }
 

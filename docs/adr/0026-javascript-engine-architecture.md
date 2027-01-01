@@ -232,14 +232,17 @@ Duktape's notes). This is accepted; the spike measured it (docs/js-spike-report.
 (registers `u16`, constant and site indices `u32`, jump offsets `i32`).
 They need no decoding. A test keeps the size of an instruction at 12
 bytes or less, so an instruction has three register operands, or two
-register operands and one 32-bit operand. The interpreter is a loop around a `match`; the
-program counter and the frame base are local variables of the loop,
-written back to the frame record before any operation that can call out
-(memo 1.1). All instructions stay in the one `match`: in M7 13b a loop
-with only about 40 frequent arms (a third of the machine code) ran 3 to
-7 % slower and 3.5 % more instructions, and five alignments of
-functions, loops and jump targets changed the times by at most 2 %
-(section 15).
+register operands and one 32-bit operand. Since M30 the second operand of
+an operator can be a constant, and a comparison with its jump is one
+instruction (section 18). The interpreter is a loop around a `match`; the
+position in the code and the frame's registers are local variables of the
+loop, and the program counter is written to the frame record before any
+operation that can call out (memo 1.1). Since M30 there are two
+`match`es: the loop has the frequent cases of the frequent instructions,
+and the other cases go to functions outside the loop
+(section 18). In M7 13b such a split was 3 to 7 % slower: that loop kept
+the program counter and the base as indices, with the checks of the large
+one.
 
 **Verifier.** After code generation, a pass checks each function:
 register operands below the register count, jump targets inside the
@@ -3656,6 +3659,75 @@ where the first plan did not work:
   - Measured against Chromium: ADR 0031 section 5; tests
     `crates/js/tests/window_proxy.rs` (two realms, a retarget, the hooks, the
     collector) and `object/cache.rs`.
+
+### 18. Choices made during M30 (amendment, 2027-01-01)
+
+Step 2: fewer and cheaper instructions. The numbers are in
+docs/performance.md, "Fewer and cheaper instructions (M30 step 2)". Counts
+of the executed instructions and of their pairs on 7 pages chose the
+instructions; the new ones run on most of them.
+
+- **Operands.** The second operand of the binary operators and of the fused
+  jumps, and the key of an element access, is a register or a constant of
+  the pool (`Operand`, 32 bits; the sign tells them apart). The register or
+  constant form is in the operand and not in the opcode, so one instruction
+  serves both (an idea of Lua 5.0's instruction format, docs/credits.md).
+  A constant operand is a number, a string, `undefined`, `null` or a
+  boolean. A literal on the left is exchanged with the right operand where
+  nobody can observe it (`5 < x` is `x > 5`; never for `+`, `-`, `/`).
+  `undefined` is a constant where the name resolves to the global object,
+  whose property cannot change.
+- **Comparison and jump.** `JumpLt`, `JumpLe`, `JumpGt`, `JumpGe`, `JumpEq`
+  and `JumpStrictEq` jump if the result is the flag `when`. The flag makes
+  both directions one instruction, and keeps `!(a < b)` different from
+  `a >= b` for NaN. The compiler compiles a condition for a direction
+  (`branch`), so `!`, `&&` and `||` in a condition are jumps without values.
+- **Loops.** A short test without calls is compiled a second time at the
+  bottom of the loop, as the jump back. `LoopEnd` after it is a safepoint and
+  a step of the time countdown, in place of the backward jump of the last
+  iteration: the steps of a script, and with them the virtual clock of a
+  page, are the same as before.
+- **Direct results.** `Call`, `CallPlain` and `New` have a destination.
+  `CallPlain` writes `this` = `undefined` itself. `GetMethod` reads the
+  method of a local object and puts the object into the register of `this`.
+  A temporary that is the destination of a literal, a template or a chain of
+  operators also holds its parts; a local gets only the finished value,
+  because a part can read the local or throw.
+- **The loop** (`vm/fast_loop.rs`). Its locals are two slices: the
+  instructions from the next one on, and the registers of the frame. The
+  fetch is one check and one step of the slice. The frequent instructions
+  finish there in their frequent cases (numbers, hits of inline caches,
+  elements of dense and typed arrays, calls, returns, getters). An arm that
+  does not finish has had no effect, and the same instruction goes to
+  `run_instruction` (`vm/interp.rs`), which has the other cases of all
+  instructions. A new instruction needs only the second form. Between the
+  two is `run_simple` (`vm/simple.rs`): frequent instructions that are too
+  long for the loop and need no jump and no other frame (cells, closures,
+  literals, the steps of the built-in iterators). They are only there.
+  `run_instruction` has a stack frame of 7 KB, and a visit costs about
+  3 ns on a fast core; `run_simple` avoids that.
+- **Kinds of numbers.** The bit operators give an integer value for every
+  operand that is a Number, `>>>` and `%` if the result is one. Before, a
+  double operand made the result a double, and all later integer paths
+  were lost. An integral double is also an element index in the loop. The
+  results of `+`, `-`, `*` and `/` on doubles stay doubles: a test for an
+  integral result costs more there than it gives. An element of a
+  `Float32Array` or `Float64Array` is read as a double without that test.
+- **Error positions.** A comparison in a condition is reported at its
+  operator, as a comparison elsewhere (Chromium does the same; before, swb
+  reported some of them at the start of the condition).
+
+Not taken:
+
+- An operand that holds a small integer itself (not tried): it saves one
+  load, and every arm would need a third form of its operand.
+- Two forms of `Move` for numbers and other values: no gain.
+- The operators on values that are not Numbers in a function of their own:
+  3 to 5 % faster for string with number, 5 % slower for small loops.
+- The compiler flags of LLVM that duplicate the dispatch into each arm
+  (`-tail-dup-size` and others) had no effect. `-enable-tail-merge=false`
+  makes small loops 5 to 15 % faster. It is a flag for the whole build and
+  belongs to the release build of step 9.
 
 ## Consequences
 
