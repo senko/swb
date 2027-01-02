@@ -982,9 +982,13 @@ line (steps 2, 3, 4, then 5; `js`, `js-syntax`) and the layout line (steps 1,
 7. Works item 7, `implementer-hard`.
 8. Works items 8 and 9. 8a: raster on several threads, and scaled images
    that move with a scroll (both are drawn again in nearly every scroll
-   frame). 8b: the style work of YouTube's scroll. 8c (added 2027-01-01): one
-   fast keyed hash for the tables of all crates; SipHash takes 5 % of the
-   loads of YouTube and GitHub. Then the release build.
+   frame). 8b: the style work of YouTube's scroll. 8c (added 2027-01-01,
+   `implementer-hard`): work that a load repeats (the styles of an element and
+   its ancestors for each `getComputedStyle` after a change, 21 % of the load
+   of Ars Technica; class lists split for each test, 14 %; the boxes of the
+   page for one element, the tables of form controls and ids, 4 % on
+   YouTube), and one fast keyed hash for the tables of all crates (SipHash
+   takes 3 to 5 % of a load). The build for daily use is done.
 9. Works item 10 and the cleanup (CLAUDE.md, "Maintenance").
 
 Not in M30: the page on a thread of its own, an incremental collector
@@ -2882,10 +2886,22 @@ findings to the area where they belong.
 
 #### Interpreter speed and caches
 
-- The second parse at a first call parses the nested functions again. Skip
-  their bodies with facts that the first parse records (spans, captured
-  names, flags) (ADR 0054; 1.FM +11 %, GitHub +5 % load time). (M20
-  step 3)
+- A second parse at a first call parses the nested functions again. Since
+  M30 step 5 only scripts whose trees have gone need one (ADR 0081: trees
+  above 12 MiB, as that of YouTube's main script, trees that the next scripts
+  pushed out of these 12 MiB, and first calls later than 10 s after the last
+  script). Facts that the first parse records (spans,
+  captured names, flags) would let it skip the bodies. At most 1.9 % of
+  YouTube's load. (M20 step 3, M30 step 5)
+- Parses on other threads (M30 step 5, ADR 0081), what is left:
+  - Scripts of workers and `importScripts` are parsed on the worker's thread.
+  - A parse starts when the response is complete. The large parser-blocking
+    script of YouTube's page is needed at once, so the page waits for it: a
+    preload scanner (see "Engine: a preload scanner") would start the other
+    scripts and sheets earlier and gives the larger gain.
+  - The page makes the rule index and the atoms and code objects itself.
+  - The pool is first in, first out: a parser-blocking script can wait behind
+    `async` ones, and then the page parses it itself.
 - `js`: a function that uses `arguments` only as `arguments.length` (and has
   no `eval` or `with`) still makes an arguments object (0.8 M objects on the
   Craigslist page); the heap estimate counts the capacity of the object
@@ -5393,7 +5409,9 @@ findings to the area where they belong.
   pages faster on slow networks. (M8)
 - Engine: a preload scanner (ADR 0028 section 8: not in M8). Without it,
   async scripts after a waiting parser load later than in Chromium. (M8
-  feature 5c)
+  feature 5c) Since M30 step 5 a script that has arrived is parsed on another
+  thread (ADR 0081), so scripts that the scanner requests early would be ready
+  when the parser comes to them.
 - Encoding of a document without a declared encoding (a `file:` page): swb
   decodes it as UTF-8 when the bytes are valid UTF-8
   (`crates/dom/src/encoding.rs`), else windows-1252; Chromium uses
@@ -5914,9 +5932,7 @@ findings to the area where they belong.
   cases `xhr-retained-responses-js-on` and
   `xhr-handlers-of-unreferenced-requests-js-on` (60 MiB responses read on
   network threads, freed on the page thread); a fix could allow one
-  allocator on all platforms, Windows with MSVC too. jemalloc adds about 35
-  MiB of RSS to small pages: try fewer arenas (`narenas`) through
-  `JEMALLOC_SYS_WITH_MALLOC_CONF`. The `jsbench` rows `typed: toBase64 of 16
+  allocator on all platforms, Windows with MSVC too. The `jsbench` rows `typed: toBase64 of 16
   MiB` and `string: split into 1M one-unit pieces` are 1.4x slower with
   jemalloc (growth of large vectors; not looked at). (M8 feature 11a2, ADR
   0029)

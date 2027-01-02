@@ -114,7 +114,7 @@ impl Runtime {
         let imports = self.vm.modules.has_hooks();
         let (handle, compiled) = compile_dynamic_function(
             &mut self.heap,
-            &script,
+            script,
             (text.as_str16(), origin),
             &mut self.budget,
             imports,

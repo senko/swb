@@ -6,7 +6,8 @@
 use std::fmt::Write;
 use std::rc::Rc;
 
-use super::lazy::{Plan, plan};
+use super::ParsedScript;
+use super::lazy::{Planned, plan};
 use super::lazy_check::{compile_all_stubs, fingerprint};
 use crate::bytecode::{Constant, FunctionCode};
 use crate::runtime::{Goal, Runtime, RuntimeConfig};
@@ -22,21 +23,26 @@ fn runtime(lazy: bool) -> Runtime {
 
 /// Compiles `source` and returns its code.
 fn compile(rt: &mut Runtime, source: &str, goal: Goal) -> Rc<FunctionCode> {
-    let text = swb_js_text::String16::from(source);
     let (_, _, code) = rt
-        .parse_and_compile(text.as_str16(), "t.js", (0, 0), goal)
+        .parse_and_compile((source, None), "t.js", (0, 0), goal)
         .expect("the test script compiles");
     code
 }
 
 /// The code of `source` compiled at once, and compiled with stubs that
-/// are then all compiled; with the number of stubs.
-fn both(source: &str, goal: Goal) -> (String, String, usize) {
+/// are then all compiled, from the kept tree or (`second_parse`) from
+/// their text; with the number of stubs.
+fn both(source: &str, goal: Goal, second_parse: bool) -> (String, String, usize) {
     let mut eager = runtime(false);
     let code = compile(&mut eager, source, goal);
     let expected = fingerprint(&eager.heap, &code);
     let mut lazy = runtime(true);
     let code = compile(&mut lazy, source, goal);
+    assert!(lazy.kept_tree_bytes() > 0);
+    if second_parse {
+        lazy.drop_kept_trees();
+        assert_eq!(lazy.kept_tree_bytes(), 0);
+    }
     let stubs =
         compile_all_stubs(&mut lazy.heap, &mut lazy.budget, &code).expect("the stubs compile");
     let actual = fingerprint(&lazy.heap, &code);
@@ -121,10 +127,12 @@ const SCRIPTS: &[&str] = &[
 fn stubs_compile_to_the_code_of_the_eager_compile() {
     let mut failures = Vec::new();
     for (index, source) in SCRIPTS.iter().enumerate() {
-        let (expected, actual, stubs) = both(source, Goal::Script);
-        assert!(stubs > 0, "script {index} made no stub");
-        if let Some(difference) = super::lazy_check::first_difference(&expected, &actual) {
-            failures.push(format!("--- script {index}\n{difference}"));
+        for second_parse in [false, true] {
+            let (expected, actual, stubs) = both(source, Goal::Script, second_parse);
+            assert!(stubs > 0, "script {index} made no stub");
+            if let Some(difference) = super::lazy_check::first_difference(&expected, &actual) {
+                failures.push(format!("--- script {index} {second_parse}\n{difference}"));
+            }
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -137,9 +145,11 @@ fn stubs_of_a_module_compile_to_the_code_of_the_eager_compile() {
          export function f() { return x + y; }
          const g = async () => { await null; return f(); };
          export default function () { return () => g; }";
-    let (expected, actual, stubs) = both(source, Goal::Module);
-    assert!(stubs > 0);
-    assert_eq!(expected, actual);
+    for second_parse in [false, true] {
+        let (expected, actual, stubs) = both(source, Goal::Module, second_parse);
+        assert!(stubs > 0);
+        assert_eq!(expected, actual);
+    }
 }
 
 #[test]
@@ -201,12 +211,26 @@ fn a_body_that_does_not_fit_its_stub_is_an_internal_error() {
     }
 }
 
+/// What a compile does with a function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Plan {
+    Compile,
+    Stub,
+    /// Nothing: it is inside a stub.
+    Skip,
+}
+
 /// The plan of `source`'s functions, in order (the script first).
 fn plan_of(source: &str) -> Vec<Plan> {
     let text = swb_js_text::String16::from(source);
     let mut budget = swb_js_text::RecursionBudget::default();
     let script = swb_js_syntax::parse_script(text.as_str16(), &mut budget).expect("parses");
-    plan(&script, script.top, true)
+    let parsed = ParsedScript::new(script, true);
+    let mut plans = vec![Plan::Skip; parsed.script.ast.function_count()];
+    for Planned { id, stub, .. } in plan(&parsed.script, &parsed.facts, parsed.script.top, true) {
+        plans[id.index()] = if stub { Plan::Stub } else { Plan::Compile };
+    }
+    plans
 }
 
 #[test]

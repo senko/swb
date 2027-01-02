@@ -1016,6 +1016,21 @@ impl Page {
         }
     }
 
+    /// Drops the trees of scripts that the first calls of functions use (ADR
+    /// 0081), for each runtime that got no script for a while. Returns when
+    /// the next ones are due, in real time: a loop that would wait longer
+    /// calls it then. It is not in [`Pump::next`]: nothing of the page
+    /// happens then.
+    pub fn drop_old_trees(&mut self) -> Option<Instant> {
+        if self.lent {
+            return None;
+        }
+        let now = Instant::now();
+        self.all_runtimes_mut()
+            .filter_map(|runtime| runtime.drop_old_trees(now))
+            .min()
+    }
+
     /// Runs the tasks that are due now (at most [`PUMP_BUDGET`]). Returns
     /// how many ran.
     pub(super) fn run_due_tasks(&mut self) -> usize {

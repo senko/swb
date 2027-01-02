@@ -4,6 +4,30 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-02: M30 step 5: parses on other threads
+
+- External scripts, modules and style sheets are parsed on up to three threads that all pages share, as
+  soon as their response is complete (ADR 0081). The page asks for the result at the place where it
+  parsed before: it takes a finished one, waits for one in work, or parses itself when none has started.
+  So order, events, errors and positions do not change; a new test runs each page in all three states
+  and compares the logs.
+- A function that runs later needs no second parse while the tree of its script stays (12 MiB for each
+  runtime, 32 MiB for the process, 10 s). The main script of YouTube has a tree of 170 MiB and never
+  stays. The maps of the lexer and the compiler use a keyed multiply in place of SipHash (8.5 % of a
+  compile).
+- The first version took up to 100 MB more at the peak (GitHub 335 to 440 MB). Half of it was memory that
+  the threads had freed: jemalloc gives each thread an arena that keeps it. Now all threads share one
+  arena, without a cost in time that we could measure. The review found two more bounds that were missing:
+  results that no page takes go after 10 s, and sheets count with a bound of their real size.
+- Loads on four slow cores against the step before: GitHub -21 %, Ars Technica -22 %, Video.js -21 %,
+  Wikipedia -21 %, OpenStreetMap -10 %, BBC -9 %, YouTube -1 %; on one core -3 to -22 %. Peak memory on
+  four cores is 9 to 62 % below the base of M30 on all eight pages, on one core at most 10 % above it
+  (Wikipedia 101 to 111 MB).
+- A false failure of `engine/workers` came back (also without this step): its cases sleep in real time while
+  other tests of the program run 128 busy workers. A lock keeps the two apart.
+- Next for YouTube: nothing requests its main script before the parser comes to it. The preload scanner in
+  the backlog is the next gain there.
+
 ## 2027-01-02: M30 step 8a: the raster on threads, scaled images move
 
 - A raster that takes 5 ms or more is cut into bands of rows that up to three threads draw (ADR 0082). Each

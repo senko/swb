@@ -31,10 +31,13 @@
 //! response's charset, else the document's encoding).
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
+use std::time::Instant;
 
 use swb_dom::{Document, NodeData, NodeId, TextPosition, local_name};
-use swb_js::{Module, Runtime, ScriptError, Tracer, Value, VmError, VmResult};
+use swb_js::{Module, PreparedScript, Runtime, ScriptError, Tracer, Value, VmError, VmResult};
 
+use crate::background::{Pending, Taken};
 use crate::bindings::{self as b, Cx};
 use crate::event_loop::{Task, queue_task};
 use crate::events::{DispatchTarget, TrustedEvent};
@@ -87,14 +90,62 @@ pub fn is_javascript_mime_type(essence: &str) -> bool {
 }
 
 /// A classic script that the engine fetched for a script element.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct FetchedScript {
-    /// The decoded source text.
-    pub source: String,
+    /// The decoded source text, shared with the thread that prepares it.
+    pub source: Arc<String>,
     /// The URL of the response, which names the script in error reports
     /// and stack traces.
     pub url: String,
+    /// The parse and compile of the text on another thread (ADR 0081).
+    /// `None`: the runtime does both when it needs the script.
+    pub prepared: Option<Pending<PreparedScript>>,
 }
+
+impl FetchedScript {
+    /// A script that the runtime parses itself.
+    pub fn new(source: String, url: String) -> FetchedScript {
+        FetchedScript {
+            source: Arc::new(source),
+            url,
+            prepared: None,
+        }
+    }
+}
+
+/// The result of [`FetchedScript::prepared`] for the runtime: `None` if the
+/// runtime parses the script itself. The error: the parse panicked (a bug),
+/// and the script fails.
+fn take_prepared(
+    prepared: Option<Pending<PreparedScript>>,
+    url: &str,
+) -> Result<Option<PreparedScript>, ParsePanicked> {
+    let Some(prepared) = prepared else {
+        return Ok(None);
+    };
+    let started = Instant::now();
+    let taken = prepared.take();
+    log::debug!(
+        "script {url}: the background parse is {}, after {:.2} ms",
+        match taken {
+            Taken::Ready(_) => "ready",
+            Taken::NotStarted => "not started",
+            Taken::Failed => "lost",
+        },
+        started.elapsed().as_secs_f64() * 1e3
+    );
+    match taken {
+        Taken::Ready(script) => Ok(Some(script)),
+        Taken::NotStarted => Ok(None),
+        Taken::Failed => {
+            log::warn!("the script {url} fails: its parse panicked");
+            Err(ParsePanicked)
+        }
+    }
+}
+
+/// The parse of a script panicked on its thread.
+struct ParsePanicked;
 
 /// How the engine fetches the script of a script element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,7 +168,9 @@ pub enum ScriptFetchMode {
 /// The source of a classic script or a module and where it comes from.
 #[derive(Debug)]
 pub(crate) struct ClassicScript {
-    pub(crate) source: String,
+    pub(crate) source: Arc<String>,
+    /// See [`FetchedScript::prepared`].
+    prepared: Option<Pending<PreparedScript>>,
     /// The name in errors and stack traces: the script's URL, or the
     /// document's for an inline script.
     pub(crate) url: String,
@@ -764,7 +817,8 @@ fn prepare_inline(
         ScriptResult::ImportMap(Box::new(ImportMapSource { text: source, base }))
     } else {
         ScriptResult::Classic(Box::new(ClassicScript {
-            source,
+            source: Arc::new(source),
+            prepared: None,
             url,
             start,
             written: parser == Some(ParserScript::Written),
@@ -816,6 +870,7 @@ pub(crate) fn mark_as_ready(
     let script = fetched.map(|script| {
         Box::new(ClassicScript {
             source: script.source,
+            prepared: script.prepared,
             base: script.url.clone(),
             url: script.url,
             start: (0, 0),
@@ -870,7 +925,7 @@ pub(crate) fn execute(rt: &mut Runtime, node: NodeId) -> Result<(), ScriptError>
     }
     let external = el.from_external_file;
     let result = std::mem::replace(&mut el.result, ScriptResult::Done);
-    let script = match result {
+    let mut script = match result {
         ScriptResult::Classic(script) => {
             scripts.held_bytes = scripts.held_bytes.saturating_sub(script.held);
             script
@@ -884,6 +939,9 @@ pub(crate) fn execute(rt: &mut Runtime, node: NodeId) -> Result<(), ScriptError>
         }
         ScriptResult::Uninitialized | ScriptResult::Done => return Ok(()),
     };
+    let Ok(prepared) = take_prepared(script.prepared.take(), &script.url) else {
+        return fire_at_element(rt, node, "error").map_err(crate::runtime::task_error);
+    };
     let old = scripts.current_script.replace(node);
     let realm = crate::state::doc_realm(rt).map_err(crate::runtime::task_error)?;
     // The Script Record number: `import()` in the script resolves against
@@ -891,9 +949,9 @@ pub(crate) fn execute(rt: &mut Runtime, node: NodeId) -> Result<(), ScriptError>
     let number = module_map::script_number(rt, &script.base, script.muted)
         .map_err(crate::runtime::task_error)?;
     let run = rt
-        .eval_named_at(
+        .eval_prepared_at(
             realm,
-            &script.source,
+            (&script.source, prepared),
             &script.url,
             script.start,
             Some(number),

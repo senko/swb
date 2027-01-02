@@ -69,7 +69,8 @@ fn check(files: &[std::path::PathBuf], sources: &[String]) -> (serde_json::Value
             false,
         );
     };
-    let (mut stubs, mut eager_bytes, mut lazy_bytes, mut seconds) = (0, 0, 0, 0.0);
+    let (mut stubs, mut eager_bytes, mut lazy_bytes) = (0, 0, 0);
+    let (mut seconds, mut tree_seconds) = (0.0, 0.0);
     let mut differences = BTreeMap::new();
     let mut failures = BTreeMap::new();
     for (path, source) in files.iter().zip(sources) {
@@ -85,6 +86,7 @@ fn check(files: &[std::path::PathBuf], sources: &[String]) -> (serde_json::Value
                 eager_bytes += result.eager_bytes;
                 lazy_bytes += result.lazy_bytes;
                 seconds += result.stub_seconds;
+                tree_seconds += result.tree_seconds;
                 if let Some(difference) = result.difference {
                     differences.insert(name, difference);
                 }
@@ -93,6 +95,7 @@ fn check(files: &[std::path::PathBuf], sources: &[String]) -> (serde_json::Value
                 failures.insert(name, error.to_string());
             }
         }
+        rt.drop_kept_trees();
         rt.collect();
     }
     let same = differences.is_empty();
@@ -102,6 +105,7 @@ fn check(files: &[std::path::PathBuf], sources: &[String]) -> (serde_json::Value
         "eager_code_bytes": eager_bytes,
         "lazy_code_bytes": lazy_bytes,
         "all_stubs_seconds": seconds,
+        "all_stubs_from_trees_seconds": tree_seconds,
         "differences": differences,
         "failures": failures,
     });

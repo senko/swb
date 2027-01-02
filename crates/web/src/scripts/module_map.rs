@@ -27,13 +27,15 @@
 //! document's state.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use swb_dom::NodeId;
-use swb_js::{Gc, Module, Object, Runtime, ScriptError, SourceLocation, ThrowKind, Tracer, Value};
-use swb_js::{VmError, VmResult};
+use swb_js::{Gc, Module, Object, PreparedScript, Runtime, ScriptError, SourceLocation};
+use swb_js::{ThrowKind, Tracer, Value, VmError, VmResult};
 
 use super::import_map::ImportMap;
 use super::{FetchedScript, MAX_HELD_SCRIPT_BYTES, WhenReady, scripts, scripts_mut};
+use crate::background::Pending;
 use crate::event_loop::{Task, queue_task};
 use crate::state::engine_mut;
 
@@ -87,7 +89,9 @@ pub(crate) enum EntryState {
 /// Fetched text that waits for its parse.
 #[derive(Debug)]
 pub(crate) struct FetchedText {
-    source: String,
+    source: Arc<String>,
+    /// See [`FetchedScript::prepared`].
+    prepared: Option<Pending<PreparedScript>>,
     /// The URL of the response.
     url: String,
     /// The bytes that count against the held script text.
@@ -521,13 +525,15 @@ fn parse_waiting(rt: &mut Runtime, url: &str) -> VmResult<Result<Module, Value>>
         return Err(VmError::invariant("a module entry that went away"));
     };
     let options = entry.options;
-    let EntryState::Fetched(text) = std::mem::replace(&mut entry.state, EntryState::Fetching(0))
+    let EntryState::Fetched(mut text) =
+        std::mem::replace(&mut entry.state, EntryState::Fetching(0))
     else {
         return Err(VmError::invariant("a module entry without its text"));
     };
     let scripts = scripts_mut(rt)?;
     scripts.held_bytes = scripts.held_bytes.saturating_sub(text.held);
-    let state = match parse(rt, url, (&text.source, &text.url), options) {
+    let prepared = text.prepared.take();
+    let state = match parse(rt, url, (&text.source, prepared, &text.url), options) {
         Ok(state) => state,
         Err(error) => {
             // A termination: the entry has its text again.
@@ -667,12 +673,15 @@ fn module_url(key: &str, response: &str) -> String {
 fn parse(
     rt: &mut Runtime,
     key: &str,
-    (source, response_url): (&str, &str),
+    (source, prepared, response_url): (&str, Option<Pending<PreparedScript>>, &str),
     options: Options,
 ) -> VmResult<EntryState> {
     let url = module_url(key, response_url);
+    let Ok(prepared) = super::take_prepared(prepared, &url) else {
+        return Ok(EntryState::Failed(failure(rt, &url)?));
+    };
     Ok(
-        match parse_text(rt, source, (&url, (0, 0)), &url, options)? {
+        match parse_text(rt, (source, prepared), (&url, (0, 0)), &url, options)? {
             Ok(module) => EntryState::Module(module),
             Err(error) if map(rt)?.is_fetch_failure(error) => EntryState::Failed(error),
             Err(error) => EntryState::ParseError(error),
@@ -691,7 +700,7 @@ pub(crate) fn parse_inline(
     url: &str,
     options: Options,
 ) -> VmResult<Result<Module, Value>> {
-    parse_text(rt, source, name, url, options)
+    parse_text(rt, (source, None), name, url, options)
 }
 
 /// Puts the module `root`, parsed from text that is not in the map, into the map under `url`
@@ -714,14 +723,14 @@ pub(crate) fn insert_root(rt: &mut Runtime, url: &str, root: Module) -> VmResult
 /// engine error of the parse).
 fn parse_text(
     rt: &mut Runtime,
-    source: &str,
+    (source, prepared): (&str, Option<PreparedScript>),
     (name, start): (&str, (u32, u32)),
     url: &str,
     options: Options,
 ) -> VmResult<Result<Module, Value>> {
     let realm = crate::state::doc_realm(rt)?;
     let number = map(rt)?.infos.len() as u32;
-    match rt.parse_module(realm, source, name, start, number) {
+    match rt.parse_prepared_module(realm, (source, prepared), name, start, number) {
         Ok(module) => {
             map_mut(rt)?.infos.push(ModuleInfo {
                 url: url.to_owned(),
@@ -797,7 +806,7 @@ pub(crate) fn fetched(
         }
         let waiters = std::mem::take(&mut entry.waiters);
         let options = entry.options;
-        let state = match &script {
+        let state = match &mut script {
             None => EntryState::Failed(failure(rt, &key)?),
             Some(script)
                 if waiters.iter().all(|w| matches!(w, Waiter::Preload(_)))
@@ -806,15 +815,20 @@ pub(crate) fn fetched(
                 // No graph needs the text yet: it waits for its first use.
                 EntryState::Fetched(hold_text(rt, script)?)
             }
-            Some(script) => match parse(rt, &key, (&script.source, &script.url), options) {
-                Ok(state) => state,
-                Err(error) => {
-                    // The waiters of this entry get no answer, as the loads
-                    // that a termination ended.
-                    terminated = Some(error);
-                    EntryState::Fetched(hold_text(rt, script)?)
+            Some(script) => {
+                // The first entry gets what another thread prepared; each
+                // entry is a module of its own.
+                let text = (&**script.source, script.prepared.take(), &*script.url);
+                match parse(rt, &key, text, options) {
+                    Ok(state) => state,
+                    Err(error) => {
+                        // The waiters of this entry get no answer, as the
+                        // loads that a termination ended.
+                        terminated = Some(error);
+                        EntryState::Fetched(hold_text(rt, script)?)
+                    }
                 }
-            },
+            }
         };
         let result = result_of(&state);
         let failed = matches!(state, EntryState::Failed(_));
@@ -858,11 +872,12 @@ pub(crate) fn fetched(
 }
 
 /// The text of a fetched script, which waits for its parse.
-fn hold_text(rt: &mut Runtime, script: &FetchedScript) -> VmResult<Box<FetchedText>> {
+fn hold_text(rt: &mut Runtime, script: &mut FetchedScript) -> VmResult<Box<FetchedText>> {
     let held = script.source.len();
     scripts_mut(rt)?.held_bytes += held;
     Ok(Box::new(FetchedText {
-        source: script.source.clone(),
+        source: Arc::clone(&script.source),
+        prepared: script.prepared.take(),
         url: script.url.clone(),
         held,
     }))

@@ -1175,6 +1175,7 @@ impl Worker {
         begun: Instant,
     ) -> Completion {
         let reservation = request.reservation.clone();
+        let on_arrival = request.on_arrival.clone();
         // A panic in a fetcher is a bug, but it must not leave the request
         // without a completion or kill the worker.
         let fetched = panic::catch_unwind(AssertUnwindSafe(|| {
@@ -1200,19 +1201,29 @@ impl Worker {
             Ok(fetched)
         });
         match fetched {
-            Ok(fetched) => Completion {
-                timing: Some(Box::new(
-                    fetched
-                        .trace
-                        .timing(begun, Some(fetched.response.body.len() as u64)),
-                )),
-                id,
-                client,
-                late: claim.and_then(|claim| claim.lateness(fetched.response.body.len())),
-                result: Ok(fetched.response),
-                kind: fetched.kind,
-                reservation,
-            },
+            Ok(fetched) => {
+                let bytes = fetched.response.body.len();
+                let timing = fetched.trace.timing(begun, Some(bytes as u64));
+                let mut response = fetched.response;
+                let arrived = panic::catch_unwind(AssertUnwindSafe(|| {
+                    if let Some(function) = &on_arrival {
+                        function.call(&mut response);
+                    }
+                }));
+                if arrived.is_err() {
+                    let error = NetError::Internal("a response handler panicked".to_string());
+                    return Completion::failed(id, client, error);
+                }
+                Completion {
+                    timing: Some(Box::new(timing)),
+                    id,
+                    client,
+                    late: claim.and_then(|claim| claim.lateness(bytes)),
+                    result: Ok(response),
+                    kind: fetched.kind,
+                    reservation,
+                }
+            }
             Err(error) => Completion::failed(id, client, error),
         }
     }

@@ -217,6 +217,8 @@ impl Worker<'_> {
                 );
                 return;
             }
+            // An idle worker keeps no memory for the first calls of functions.
+            self.runtime.drop_kept_trees();
             self.wait(released);
         }
     }

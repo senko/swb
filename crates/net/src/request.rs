@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use url::{Origin, Url};
 
+use crate::arrival::OnArrival;
 use crate::budget::Reservation;
 use crate::fetch_metadata::SiteDistance;
 use crate::head_seen::HeadSeen;
@@ -357,6 +358,9 @@ pub struct Request {
     /// [`Incoming`]): the loader delivers the response at its head and
     /// writes the body there. `None` reads the whole body first.
     pub incoming: Option<Arc<Incoming>>,
+    /// What the network thread does with the whole response before the page
+    /// gets it ([`OnArrival`]); not for a request with [`Request::incoming`].
+    pub on_arrival: Option<OnArrival>,
     /// Where the network fetcher notes the head of the final response of a
     /// top-level navigation, before it reads the body ([`HeadSeen`]). `None`
     /// for every other request.
@@ -430,6 +434,7 @@ impl Request {
             use_cors_preflight: false,
             event_stream: false,
             incoming: None,
+            on_arrival: None,
             head_seen: None,
             referrer: ReferrerSource::Client,
             referrer_policy: None,

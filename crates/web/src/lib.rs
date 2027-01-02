@@ -109,6 +109,7 @@ mod abort;
 mod adopted;
 mod animation_frames;
 mod animations;
+mod background;
 mod base64;
 pub mod bindings;
 mod broadcast_channel;
@@ -200,6 +201,7 @@ mod workers;
 mod xhr;
 mod xpath;
 
+pub use background::{Background, Pending, Stage, Taken};
 pub use clock::{ClockMode, ClockSeed, PageClock};
 pub use cssom_view::inner_height;
 pub use editing::data_transfer::TransferItems;
@@ -244,6 +246,7 @@ pub use storage::{
 };
 pub use structured::Serialized;
 pub use swb_js::{ConsoleLevel, ScriptError, TerminationHandle, TimeZone};
+pub use swb_js::{PrepareSettings, PreparedScript};
 #[cfg(feature = "webgl")]
 pub use webgl::{GpuSink, HostBudget, Recorder};
 pub use workers::{

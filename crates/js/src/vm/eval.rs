@@ -195,7 +195,7 @@ impl Runtime {
                 skip_block_functions: declarations.skip.clone(),
                 function_name: None,
             };
-            let (handle, compiled) = rt.compile_eval_code(&script, text.as_str16(), input)?;
+            let (handle, compiled) = rt.compile_eval_code(script, text.as_str16(), input)?;
             rt.heap.record(handle);
             let record = match site.var_env {
                 EvalVarEnv::Record(slot) => Some(rt.caller_record(base, slot)?),
@@ -241,7 +241,7 @@ impl Runtime {
             skip_block_functions: declarations.skip.clone(),
             function_name: None,
         };
-        let (handle, compiled) = self.compile_eval_code(&script, text.as_str16(), input)?;
+        let (handle, compiled) = self.compile_eval_code(script, text.as_str16(), input)?;
         self.heap.record(handle);
         self.create_eval_bindings(&declarations, &var_env, None)?;
         let closure = self.new_closure(handle, &compiled, Box::new([]), call.realm)?;
@@ -286,12 +286,12 @@ impl Runtime {
     /// Compiles parsed eval code; a compile failure is thrown at the call.
     fn compile_eval_code(
         &mut self,
-        script: &Script,
+        script: Script,
         text: Str16<'_>,
         input: EvalInput,
     ) -> VmResult<(Gc<Generic>, Rc<FunctionCode>)> {
         if let Some(caller) = &input.caller {
-            self.check_handed_captures(script, caller)?;
+            self.check_handed_captures(&script, caller)?;
         }
         let origin = self.eval_origin();
         let imports = self.vm.modules.has_hooks();

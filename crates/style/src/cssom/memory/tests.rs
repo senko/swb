@@ -52,3 +52,28 @@ fn values_cost_their_tokens() {
     let tokens = swb_css::parse_component_values("rgb(1, 2, 3)");
     assert!(values_bytes(&tokens) > 8 * size_of::<ComponentValue>());
 }
+
+#[test]
+fn the_bound_of_a_parsed_sheet_is_not_below_its_size() {
+    // The memory that one more repetition of each text takes, measured with texts of 2 MiB.
+    for (text, bytes) in [
+        ("1 ", 98),
+        ("a{}", 393),
+        ("a,", 161),
+        ("b:1;", 297),
+        (".a", 105),
+        ("[a]", 393),
+        ("()", 50),
+        ("f(1)", 289),
+        (":not(a)", 553),
+        ("@media a{}", 524),
+        ("0%{}", 97),
+    ] {
+        let bound = parsed_bytes_bound(&text.repeat(1000)) / 1000;
+        assert!(bound >= bytes, "{text}: {bound} < {bytes}");
+    }
+    assert_eq!(parsed_bytes_bound(""), 0);
+    // A usual rule: a selector, two declarations.
+    let bound = parsed_bytes_bound(".item > a { color: red; margin: 0 auto }");
+    assert!(bound < 3000, "{bound}");
+}

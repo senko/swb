@@ -155,6 +155,15 @@ impl Script {
             .map(Str16::to_string_lossy)
             .unwrap_or_default()
     }
+
+    /// Drops what only the parse and the analysis need, and the spare room of the tables: for a
+    /// script that is kept. Returns the bytes that are left.
+    pub fn trim(&mut self) -> usize {
+        self.ast.trim();
+        self.scopes.trim();
+        self.names.trim();
+        self.ast.heap_size() + self.scopes.heap_size() + self.names.names_size()
+    }
 }
 
 /// Checks the length of a source: offsets are `u32`, so a source has

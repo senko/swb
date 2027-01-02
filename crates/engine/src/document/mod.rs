@@ -39,6 +39,7 @@ mod canvases;
 mod changes;
 mod cssom;
 mod derived;
+pub(crate) mod early;
 mod element_events;
 mod fonts_api;
 mod frame_damage;
@@ -235,6 +236,8 @@ pub(crate) struct DocumentInit {
     /// What the media elements of the page share (the bound on open
     /// pipelines).
     pub(crate) media: crate::media::MediaContext,
+    /// The threads that parse the document's scripts and style sheets.
+    pub(crate) background: swb_web::Background,
 }
 
 /// The animation setting of a new document: on or off, the page time of
@@ -348,6 +351,8 @@ pub struct DocumentState {
     /// The URL that a `base` element and the base URL resolve against: the
     /// document URL, or the creator's base URL for `about:` documents.
     pub(crate) base_fallback: Url,
+    /// See [`DocumentInit::background`].
+    background: swb_web::Background,
     /// See [`DocumentInit::style_budget`].
     pub(crate) style_budget: Option<Arc<ByteBudget>>,
     /// The policy of the response, or of the creator of a document without one.
@@ -663,6 +668,7 @@ impl DocumentState {
             parser_links: Vec::new(),
             base_url: Derived::new(base_fallback.clone()),
             base_fallback,
+            background: init.background,
             style_budget: init.style_budget,
             referrer_policy: init.referrer_policy,
             css_sources: crate::referrer::CssSources::default(),

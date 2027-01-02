@@ -9,9 +9,7 @@
 //! The well-known names in [`names`] (the reserved words and the
 //! contextual keywords) have fixed ids in every table.
 
-use std::collections::HashMap;
-
-use swb_js_text::{Str16, String16};
+use swb_js_text::{Str16, String16, TextMap};
 
 /// The id of a name in an [`Interner`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -143,9 +141,8 @@ pub struct Interner {
     /// The names after the well-known ones.
     names: Vec<String16>,
     /// Name units (always the wide form, so that both widths of a source
-    /// find the same entry) to id. The standard hasher has a random seed,
-    /// so a script cannot choose colliding names.
-    ids: HashMap<Box<[u16]>, NameId>,
+    /// find the same entry) to id.
+    ids: TextMap<Box<[u16]>, NameId>,
     /// A buffer for the wide form of narrow names.
     scratch: Vec<u16>,
     /// A direct-mapped cache in front of `ids`: the id of a recent name
@@ -160,7 +157,7 @@ pub struct Interner {
 #[derive(Debug)]
 struct WellKnown {
     names: Vec<String16>,
-    ids: HashMap<Box<[u16]>, NameId>,
+    ids: TextMap<Box<[u16]>, NameId>,
     /// Per length below [`FILTER_LENGTHS`]: the ASCII code units that
     /// start a well-known name of that length (a name outside the filter
     /// needs no lookup in `ids`; one-letter names, common in minified
@@ -188,7 +185,7 @@ fn well_known() -> &'static WellKnown {
     TABLE.get_or_init(|| {
         let names: Vec<String16> = names::TEXTS.iter().map(|&t| String16::from(t)).collect();
         let mut first_units = [0u128; FILTER_LENGTHS];
-        let mut ids = HashMap::new();
+        let mut ids = TextMap::default();
         for (i, name) in names.iter().enumerate() {
             let wide: Box<[u16]> = name.as_str16().units().collect();
             if let (Some(mask), Some(&first)) = (first_units.get_mut(wide.len()), wide.first())
@@ -255,7 +252,7 @@ impl Interner {
             .clamp(FIRST_CACHE_SLOTS, CACHE_SLOTS);
         Interner {
             names: Vec::new(),
-            ids: HashMap::new(),
+            ids: TextMap::default(),
             scratch: Vec::new(),
             cache: vec![NO_ID; slots],
         }
@@ -323,6 +320,27 @@ impl Interner {
             None => base.names.get(index).map(String16::as_str16),
             Some(own) => self.names.get(own).map(String16::as_str16),
         }
+    }
+
+    /// Drops what finds the id of a name, for a tree that is kept: no name may come after this.
+    pub(crate) fn trim(&mut self) {
+        self.names.shrink_to_fit();
+        self.ids = TextMap::default();
+        self.scratch = Vec::new();
+        self.cache = Vec::new();
+    }
+
+    /// The bytes of the names, without the tables that find their ids.
+    pub(crate) fn names_size(&self) -> usize {
+        let texts: usize = self
+            .names
+            .iter()
+            .map(|name| match name.as_str16() {
+                Str16::Latin1(units) => units.len(),
+                Str16::Wide(units) => 2 * units.len(),
+            })
+            .sum();
+        self.names.capacity() * size_of::<String16>() + texts
     }
 
     /// The number of names.

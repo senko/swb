@@ -36,13 +36,14 @@ use std::fmt;
 use std::rc::Rc;
 
 use swb_js_syntax::ParseError;
-use swb_js_text::{RecursionBudget, Str16, String16};
+use swb_js_text::{RecursionBudget, String16};
 
 use crate::bytecode::FunctionCode;
-use crate::compiler::{CompileError, CompileMode, CompileStats, compile_script};
+use crate::compiler::{CompileError, CompileStats, ParsedScript, finish_script};
 use crate::error::{Error, InternalError, Termination, ThrowKind};
 use crate::heap::{Gc, GcStats, Generic, Heap, HeapConfig};
 use crate::object::{GetResult, Object};
+use crate::prepared::{ParsedText, PrepareSettings, PreparedScript};
 use crate::string::PropertyKey;
 use crate::value::Value;
 use crate::vm::{
@@ -93,8 +94,10 @@ pub struct LazyCheck {
     pub eager_bytes: usize,
     /// The bytes of the code of the compile with stubs, before any call.
     pub lazy_bytes: usize,
-    /// The time of the compiles of all stubs.
+    /// The time of the compiles of all stubs with a second parse of each.
     pub stub_seconds: f64,
+    /// The time of the compiles of all stubs from the tree of the script.
+    pub tree_seconds: f64,
     /// The first difference of the code, if any (an engine bug).
     pub difference: Option<String>,
 }
@@ -261,7 +264,7 @@ pub struct Runtime {
     pub(crate) console_state: crate::builtins::console::ConsoleState,
     /// Compile `import()` and `import.meta` although no module hooks are
     /// set (the check of [`Runtime::lazy_check`], which runs nothing).
-    force_imports: bool,
+    pub(crate) force_imports: bool,
 }
 
 /// The lengths of the VM's stacks and regions before a host run, to
@@ -273,6 +276,9 @@ pub(crate) struct RunStart {
     no_gc: u32,
     joins: usize,
 }
+
+/// The tree of a compiled text, if the runtime has it, with the code object and its code.
+pub(crate) type CompiledText = (Option<Rc<ParsedScript>>, Gc<Generic>, Rc<FunctionCode>);
 
 impl Runtime {
     /// A runtime with one realm (index 0).
@@ -313,6 +319,7 @@ impl Runtime {
             native_caller: None,
             terminating: None,
             lazy_functions: config.lazy_functions,
+            kept_trees: crate::vm::kept_trees::KeptTrees::default(),
         };
         let mut runtime = Runtime {
             heap,
@@ -516,15 +523,28 @@ impl Runtime {
         start: (u32, u32),
         host_defined: Option<u32>,
     ) -> Result<Value, ScriptError> {
+        self.eval_prepared_at(realm, (source, None), name, start, host_defined)
+    }
+
+    /// [`Runtime::eval_named_at`] of a source that may have been parsed and compiled before, for
+    /// example on another thread (ADR 0081): `prepared` was made of the same text. The result is
+    /// the same as without it.
+    pub fn eval_prepared_at(
+        &mut self,
+        realm: u32,
+        source: (&str, Option<PreparedScript>),
+        name: &str,
+        start: (u32, u32),
+        host_defined: Option<u32>,
+    ) -> Result<Value, ScriptError> {
         if self.budget.enter(REENTRY_WEIGHT).is_err() {
             return self.finish(Err(VmError::range_error(STACK_OVERFLOW)));
         }
-        let text = String16::from(source);
         let referrer = match host_defined {
             Some(number) => crate::bytecode::ScriptOrModule::Script(number),
             None => crate::bytecode::ScriptOrModule::None,
         };
-        let result = self.eval_text(realm, text.as_str16(), (name, start), referrer);
+        let result = self.eval_text(realm, source, (name, start), referrer);
         self.budget.leave(REENTRY_WEIGHT);
         result
     }
@@ -532,7 +552,7 @@ impl Runtime {
     fn eval_text(
         &mut self,
         realm: u32,
-        source: Str16<'_>,
+        source: (&str, Option<PreparedScript>),
         (name, position): (&str, (u32, u32)),
         referrer: crate::bytecode::ScriptOrModule,
     ) -> Result<Value, ScriptError> {
@@ -553,7 +573,7 @@ impl Runtime {
     /// rooted, so the caller runs it before anything can collect.
     fn compile(
         &mut self,
-        source: Str16<'_>,
+        source: (&str, Option<PreparedScript>),
         name: &str,
         start: (u32, u32),
         goal: Goal,
@@ -562,64 +582,88 @@ impl Runtime {
             .map(|(_, code, compiled)| (code, compiled))
     }
 
-    /// [`Runtime::compile`] that also returns the parsed script (the
-    /// records of a module).
+    /// [`Runtime::compile`] that also returns the tree (the records of a
+    /// module), if it is not too large; a module always has it. `prepared` is the text compiled
+    /// before (ADR 0081); this runtime compiles the text itself if it has other settings.
     pub(crate) fn parse_and_compile(
         &mut self,
-        source: Str16<'_>,
+        (source, prepared): (&str, Option<PreparedScript>),
         name: &str,
         start: (u32, u32),
         goal: Goal,
-    ) -> Result<(swb_js_syntax::Script, Gc<Generic>, Rc<FunctionCode>), ScriptError> {
+    ) -> Result<CompiledText, ScriptError> {
         let started = std::time::Instant::now();
-        let script = match goal {
-            Goal::Script => swb_js_syntax::parse_script(source, &mut self.budget)?,
-            Goal::Module => swb_js_syntax::parse_module(source, &mut self.budget)?,
+        let settings = PrepareSettings {
+            goal,
+            imports: self.force_imports || self.vm.modules.has_hooks(),
+            lazy: self.vm.lazy_functions,
+            budget: self.budget,
         };
-        let parsed = started.elapsed();
+        let prepared = prepared.filter(|prepared| prepared.fits(settings));
+        let was_prepared = prepared.is_some();
         // The compile data counts against the heap limit while it exists
         // (ADR 0026 section 3).
-        let size = script.ast.heap_size() + script.scopes.heap_size();
-        self.heap
-            .reserve(size, &self.vm)
-            .map_err(|e| finish_error(e.into()))?;
-        let imports = self.force_imports || self.vm.modules.has_hooks();
-        let result = compile_script(
-            &mut self.heap,
-            &script,
-            (source, name, start),
-            &mut self.budget,
-            CompileMode {
-                imports,
-                lazy: self.vm.lazy_functions,
-            },
-        )
-        .map_err(compile_error);
+        let ready = if let Some(prepared) = prepared {
+            let ready = prepared.result?;
+            self.reserve_tree(ready.tree_size)?;
+            ready
+        } else {
+            let parsed = ParsedText::parse(String16::from(source), settings)?;
+            self.reserve_tree(parsed.tree_size())?;
+            parsed.compile()
+        };
+        let units = ready.text.len();
+        let mut text = crate::bytecode::Source::of_text(ready.text, Rc::from(name));
+        text.start = start;
+        let text = Rc::new(text);
+        let result = ready
+            .compiled
+            .and_then(|compiled| finish_script(&mut self.heap, compiled, &text, ready.top))
+            .map_err(compile_error);
         // The time of each script, for the measurements of the load time
         // (docs/performance.md, "BBC with hydration").
         if log::log_enabled!(log::Level::Debug) {
             // The name of a script from a `data:` URL can be long.
             let shown: String = name.chars().take(120).collect();
+            let parsed = ready.parse_time;
             log::debug!(
-                "compiled {shown}: {} {} units, parse {parsed:.1?}, parse and compile {:.1?}",
-                if matches!(source, Str16::Latin1(_)) {
-                    "8-bit"
+                "compiled {shown}: {} {units} units, parse {parsed:.1?}, parse and compile {:.1?}{}",
+                if ready.wide { "16-bit" } else { "8-bit" },
+                if was_prepared {
+                    parsed + ready.compile_time + started.elapsed()
                 } else {
-                    "16-bit"
+                    started.elapsed()
                 },
-                source.len(),
-                started.elapsed(),
+                if was_prepared {
+                    format!(" (here {:.1?})", started.elapsed())
+                } else {
+                    String::new()
+                },
             );
         }
-        result.map(|(code, compiled)| (script, code, compiled))
+        let (code, compiled) = result?;
+        let tree = ready.tree.map(Rc::new);
+        if let Some(tree) = &tree
+            && settings.lazy
+        {
+            let kept = Rc::clone(tree);
+            self.vm.kept_trees.keep(&text, kept, ready.kept_size);
+        }
+        Ok((tree, code, compiled))
+    }
+
+    /// Room in the heap for the tree of a compile.
+    fn reserve_tree(&mut self, size: usize) -> Result<(), ScriptError> {
+        self.heap
+            .reserve(size, &self.vm)
+            .map_err(|e| finish_error(e.into()))
     }
 
     /// Compiles a script and returns the statistics of its code (for
     /// measurements); nothing runs. Every function compiles with the
     /// script (ADR 0054 section 5).
     pub fn compile_stats(&mut self, source: &str) -> Result<CompileStats, ScriptError> {
-        let text = String16::from(source);
-        let (_, compiled) = self.compile_eagerly(text.as_str16(), Goal::Script)?;
+        let (_, compiled) = self.compile_eagerly(source, Goal::Script)?;
         Ok(CompileStats::of(&compiled))
     }
 
@@ -627,8 +671,7 @@ impl Runtime {
     /// functions (for tests and debugging); nothing runs. Every function
     /// compiles with the script.
     pub fn disassemble(&mut self, source: &str) -> Result<String, ScriptError> {
-        let text = String16::from(source);
-        let (_, compiled) = self.compile_eagerly(text.as_str16(), Goal::Script)?;
+        let (_, compiled) = self.compile_eagerly(source, Goal::Script)?;
         Ok(crate::bytecode::disassemble(&compiled, &self.heap))
     }
 
@@ -646,16 +689,35 @@ impl Runtime {
     }
 
     fn lazy_check_inner(&mut self, source: &str, module: bool) -> Result<LazyCheck, ScriptError> {
-        let text = String16::from(source);
         let goal = if module { Goal::Module } else { Goal::Script };
-        let (_, eager) = self.compile_eagerly(text.as_str16(), goal)?;
+        let (_, eager) = self.compile_eagerly(source, goal)?;
         let expected = crate::compiler::lazy_check::fingerprint(&self.heap, &eager);
         let eager_bytes = CompileStats::of(&eager).bytes;
         drop(eager);
+        // With the tree of the script, then with a second parse of each function.
+        let from_tree = self.check_stubs(source, goal, true, &expected)?;
+        let mut check = self.check_stubs(source, goal, false, &expected)?;
+        check.eager_bytes = eager_bytes;
+        check.tree_seconds = from_tree.stub_seconds;
+        check.difference = from_tree.difference.or(check.difference);
+        Ok(check)
+    }
+
+    /// Compiles `source` with stubs, then all of them, and compares the code with `expected`.
+    fn check_stubs(
+        &mut self,
+        source: &str,
+        goal: Goal,
+        keep_tree: bool,
+        expected: &str,
+    ) -> Result<LazyCheck, ScriptError> {
         let lazy = std::mem::replace(&mut self.vm.lazy_functions, true);
-        let result = self.compile(text.as_str16(), "", (0, 0), goal);
+        let result = self.compile((source, None), "", (0, 0), goal);
         self.vm.lazy_functions = lazy;
         let (_, code) = result?;
+        if !keep_tree {
+            self.drop_kept_trees();
+        }
         let lazy_bytes = CompileStats::of(&code).bytes;
         let started = std::time::Instant::now();
         let stubs =
@@ -665,10 +727,11 @@ impl Runtime {
         let actual = crate::compiler::lazy_check::fingerprint(&self.heap, &code);
         Ok(LazyCheck {
             stubs,
-            eager_bytes,
+            eager_bytes: 0,
             lazy_bytes,
             stub_seconds,
-            difference: crate::compiler::lazy_check::first_difference(&expected, &actual),
+            tree_seconds: 0.0,
+            difference: crate::compiler::lazy_check::first_difference(expected, &actual),
         })
     }
 
@@ -676,11 +739,11 @@ impl Runtime {
     /// function.
     fn compile_eagerly(
         &mut self,
-        text: Str16<'_>,
+        text: &str,
         goal: Goal,
     ) -> Result<(Gc<Generic>, Rc<FunctionCode>), ScriptError> {
         let lazy = std::mem::replace(&mut self.vm.lazy_functions, false);
-        let result = self.compile(text, "", (0, 0), goal);
+        let result = self.compile((text, None), "", (0, 0), goal);
         self.vm.lazy_functions = lazy;
         result
     }

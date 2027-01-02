@@ -19,18 +19,25 @@ use swb_paint::{
 use swb_style::Length;
 use swb_style::cssom::sheet::{SheetRef, StyleMemory, StyleSheet};
 
+use swb_web::Taken;
+
 use crate::blob_images::BlobImages;
+use crate::document::early::{Early, EarlySlot, ParsedSheet};
 use crate::image_animations::ImageAnimations;
 use crate::image_source::SelectedImage;
 use crate::media::controls::ControlsKey;
 
 /// What an in-flight request of a document's subresource is for. (The
 /// page tracks the request of a navigation's document itself.)
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) enum Pending {
     /// The stylesheet of a `link` element, from its load number `serial`:
     /// a response for an older load of the element is ignored.
-    Stylesheet { owner: NodeId, serial: u64 },
+    Stylesheet {
+        owner: NodeId,
+        serial: u64,
+        early: Option<EarlySlot<ParsedSheet>>,
+    },
     /// An image.
     Image { url: Url },
     /// A web font file.
@@ -40,6 +47,7 @@ pub(crate) enum Pending {
     Script {
         target: ScriptTarget,
         mode: swb_web::ScriptFetchMode,
+        early: Option<EarlySlot<swb_web::PreparedScript>>,
     },
 }
 
@@ -95,7 +103,10 @@ pub(crate) struct SheetSlot {
     pub(crate) serial: u64,
     /// The CSS text, once available. `None` while loading or after an
     /// error (`failed` tells which).
-    css: Option<String>,
+    css: Option<Arc<String>>,
+    /// The parse of `css` on another thread (ADR 0081), until the sheet is
+    /// made.
+    parsed: Option<swb_web::Pending<ParsedSheet>>,
     /// The CSSOM sheet of `css` (an empty one after a failed load), made at
     /// its first use: a stylist build or a script.
     sheet: Option<SheetRef>,
@@ -129,7 +140,8 @@ impl SheetSlot {
             scope: NodeId::DOCUMENT,
             source: SheetSource::Inline,
             serial: 0,
-            css: Some(css),
+            css: Some(Arc::new(css)),
+            parsed: None,
             sheet: None,
             base_url,
             media,
@@ -150,6 +162,7 @@ impl SheetSlot {
             source: SheetSource::Link(url.clone()),
             serial,
             css: None,
+            parsed: None,
             sheet: None,
             base_url: url,
             media,
@@ -170,7 +183,7 @@ impl SheetSlot {
 
     /// The CSS text, once available.
     pub(crate) fn css(&self) -> Option<&str> {
-        self.css.as_deref()
+        self.css.as_deref().map(String::as_str)
     }
 
     /// Sets the CSS text. The CSSOM sheet of the old text (if any) loses its
@@ -178,8 +191,17 @@ impl SheetSlot {
     /// true if a script made the text.
     pub(crate) fn set_css(&mut self, css: Option<String>, script: bool) {
         self.detach();
-        self.css = css;
+        self.css = css.map(Arc::new);
+        self.parsed = None;
         self.script_made = script;
+    }
+
+    /// Sets the CSS text of a response with its parse, as
+    /// [`SheetSlot::set_css`].
+    pub(crate) fn set_fetched(&mut self, early: Early<ParsedSheet>) {
+        self.set_css(None, false);
+        self.css = Some(early.text);
+        self.parsed = early.parsed;
     }
 
     /// True if the CSSOM sheet was made.
@@ -201,7 +223,7 @@ impl SheetSlot {
     ) -> Option<SheetRef> {
         if let Some(sheet) = &self.sheet {
             if std::mem::take(&mut self.parse_pending)
-                && !StyleSheet::reparse(sheet, self.css.as_deref().unwrap_or(""))
+                && !StyleSheet::reparse(sheet, self.css().unwrap_or(""))
             {
                 sheet.borrow().clear_cascade_blocks();
             }
@@ -216,7 +238,15 @@ impl SheetSlot {
         // like those that scripts made (ADR 0036 section 12): a page can
         // make one per shadow root.
         let counted = self.script_made || self.scope != NodeId::DOCUMENT;
-        let sheet = StyleSheet::parse_in(css, quirks, memory, counted);
+        let parsed = match self.parsed.take().map(swb_web::Pending::take) {
+            Some(Taken::Ready(parsed)) => Some(parsed.sheet),
+            None | Some(Taken::NotStarted) => None,
+            Some(Taken::Failed) => {
+                log::warn!("a style sheet has no rules: its parse panicked");
+                Some(swb_css::Stylesheet::default())
+            }
+        };
+        let sheet = StyleSheet::parsed_in((css, parsed), quirks, memory, counted);
         {
             let mut s = sheet.borrow_mut();
             s.owner = Some(self.owner);

@@ -34,7 +34,7 @@ use std::sync::Arc;
 
 use swb_css::{
     ComponentValue, ContainerCondition, CssRule, Declaration, FontFaceRule, ImportLayer,
-    ImportRule, KeyframesRule, LayerName, MediaQueryList, PropertyRule, SelectorList,
+    ImportRule, KeyframesRule, LayerName, MediaQueryList, PropertyRule, SelectorList, Stylesheet,
     SupportsCondition, parse_component_values, parse_nested_rule, parse_rule, parse_stylesheet,
     serialize_component_values, serialize_identifier, serialize_string, trim_whitespace,
 };
@@ -43,6 +43,7 @@ use url::Url;
 
 pub use super::memory::{
     Hold, MAX_SCRIPT_STYLE_BYTES, StyleMemory, WriteBudget, estimate_style_bytes,
+    parsed_bytes_bound,
 };
 use super::memory::{declarations_bytes, rule_bytes, rules_bytes, selectors_bytes};
 use super::{StyleDeclarations, format_number};
@@ -277,6 +278,17 @@ impl StyleSheet {
     /// estimated bytes of the parsed rules count in `memory`, and a text
     /// that does not fit gives a sheet without rules.
     pub fn parse_in(css: &str, quirks: bool, memory: &StyleMemory, script: bool) -> SheetRef {
+        Self::parsed_in((css, None), quirks, memory, script)
+    }
+
+    /// [`StyleSheet::parse_in`] for a text that the caller may have parsed
+    /// already with [`parse_stylesheet`], on another thread (ADR 0081).
+    pub fn parsed_in(
+        css: (&str, Option<Stylesheet>),
+        quirks: bool,
+        memory: &StyleMemory,
+        script: bool,
+    ) -> SheetRef {
         let sheet = Rc::new(RefCell::new(Self::empty(quirks, memory, None)));
         if let Some((rules, hold)) = parse_rules(&sheet, css, memory, script, false) {
             let mut this = sheet.borrow_mut();
@@ -360,7 +372,8 @@ impl StyleSheet {
         for rule in old {
             rule.borrow_mut().sheet = Weak::new();
         }
-        let (rules, hold) = parse_rules(sheet, css, &memory, true, true).unwrap_or_default();
+        let (rules, hold) =
+            parse_rules(sheet, (css, None), &memory, true, true).unwrap_or_default();
         let mut this = sheet.borrow_mut();
         this.rules = rules;
         this.hold = hold;
@@ -933,7 +946,7 @@ impl StyleRule {
 /// `@import` rules are dropped (a constructed sheet).
 fn parse_rules(
     sheet: &SheetRef,
-    css: &str,
+    (css, parsed): (&str, Option<Stylesheet>),
     memory: &StyleMemory,
     script: bool,
     no_imports: bool,
@@ -941,7 +954,7 @@ fn parse_rules(
     if script && !memory.fits(estimate_style_bytes(css), "style sheet text") {
         return None;
     }
-    let mut parsed = parse_stylesheet(css).rules;
+    let mut parsed = parsed.unwrap_or_else(|| parse_stylesheet(css)).rules;
     if no_imports {
         let before = parsed.len();
         parsed.retain(|r| !matches!(r, CssRule::Import(_)));

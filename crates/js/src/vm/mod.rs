@@ -61,6 +61,7 @@ pub(crate) mod internal;
 mod interp;
 pub(crate) mod iter;
 pub(crate) mod jobs;
+pub(crate) mod kept_trees;
 mod lazy;
 mod literal;
 pub(crate) mod messages;
@@ -498,6 +499,8 @@ pub(crate) struct Vm {
     /// Whether the functions of scripts and modules compile at their first
     /// call (ADR 0054; [`crate::RuntimeConfig::lazy_functions`]).
     pub(crate) lazy_functions: bool,
+    /// The trees of the last scripts, for the first calls of functions.
+    pub(crate) kept_trees: kept_trees::KeptTrees,
 }
 
 impl RootSource for Vm {

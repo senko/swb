@@ -53,10 +53,7 @@ fn answer_fetch(rt: &mut ScriptRuntime, fetches: &Fetches, url: &str, source: Op
             || panic!("no fetch of {url}: {:?}", fetches.borrow()),
             |f| f.0,
         );
-    let script = source.map(|text| FetchedScript {
-        source: text.to_owned(),
-        url: url.to_owned(),
-    });
+    let script = source.map(|text| FetchedScript::new(text.to_owned(), url.to_owned()));
     rt.module_fetched(id, script);
     settle(rt);
 }

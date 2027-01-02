@@ -62,6 +62,8 @@ pub(crate) struct DocumentMaker {
     /// What the media elements of the page's documents share (the bound on
     /// open pipelines).
     pub(crate) media: crate::media::MediaContext,
+    /// The threads that parse for the page's documents (ADR 0081).
+    pub(crate) background: RefCell<swb_web::Background>,
     /// What starts the workers of the page's documents.
     pub(crate) workers: Arc<crate::workers::WorkerPool>,
     /// The page's user activations ([`super::ActivationLog`]), shared with
@@ -144,6 +146,7 @@ impl DocumentMaker {
                 room: Some(Rc::clone(&self.animation_room)),
             },
             media: self.media.clone(),
+            background: self.background.borrow().clone(),
         }));
         doc.history = init.history;
         doc.activations = Rc::clone(&self.activations);

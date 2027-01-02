@@ -188,6 +188,9 @@ impl EntryNeeds {
 pub(crate) struct LazyCode {
     /// Where and how the function's text parses again.
     pub(crate) function: swb_js_syntax::LazyFunction,
+    /// The function in the tree of its whole script, for a compile from the kept tree
+    /// (`vm/kept_trees.rs`). `None` in the code that a second parse made.
+    pub(crate) id: Option<swb_js_syntax::FunctionId>,
     /// One entry per capture, in the order of the capture list.
     pub(crate) outer: Box<[OuterEntry]>,
     /// The compiled code, after the first call.

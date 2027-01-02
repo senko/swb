@@ -21,6 +21,7 @@ mod string16;
 pub mod unicode;
 
 pub use budget::{BudgetExhausted, RecursionBudget};
+pub use hash::{KeyedMap, TextMap};
 pub use number::RadixAccumulator;
 pub use string16::{
     CodePoints, CodeUnit, Str16, String16, Units, combine_surrogates, is_lead_surrogate,

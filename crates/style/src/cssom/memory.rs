@@ -73,6 +73,35 @@ pub fn estimate_style_bytes(text: &str) -> usize {
         .saturating_add(items.saturating_mul(BYTES_PER_ITEM))
 }
 
+/// The bytes of a token in [`parsed_bytes_bound`]: a component value with a part of its text.
+const TOKEN_BYTES: usize = 64;
+
+/// The bytes of a rule, a selector, a declaration, a function or an attribute selector in
+/// [`parsed_bytes_bound`].
+const ITEM_BYTES: usize = 256;
+
+/// A bound of the memory that the parsed form of the CSS `text` takes (the `Stylesheet` alone),
+/// for any text: each token can become a value or a part of a selector, and each of `;{,([` can
+/// make an item that is larger. 1.4 to 2 times what the sheets of the fixtures take.
+pub fn parsed_bytes_bound(text: &str) -> usize {
+    let (mut tokens, mut items) = (0_usize, 0_usize);
+    let mut last = 0;
+    for byte in text.bytes() {
+        let class = match byte {
+            b' ' | b'\t' | b'\n' | b'\r' | 0x0C => 1,
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'\\' | 0x80.. => 2,
+            // Each one can be a token.
+            _ => 0,
+        };
+        tokens += usize::from(class == 0 || class != last);
+        items += usize::from(matches!(byte, b';' | b'{' | b',' | b'(' | b'['));
+        last = class;
+    }
+    text.len()
+        .saturating_add(tokens.saturating_mul(TOKEN_BYTES))
+        .saturating_add(items.saturating_mul(ITEM_BYTES))
+}
+
 /// The bytes of component values: each one takes its own size, and the
 /// text and the values inside it. Short tokens dominate (`1 1 1` is five
 /// values for five bytes of text).

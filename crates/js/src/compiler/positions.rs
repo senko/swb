@@ -73,7 +73,7 @@ impl FunctionCompiler<'_> {
         let field = self
             .scopes
             .private_name(name.reference)
-            .and_then(|binding| self.session.private_kinds.get(&binding))
+            .and_then(|binding| self.session.facts.private_kinds.get(&binding))
             .is_none_or(|&kind| kind == crate::bytecode::PrivateKind::Field);
         if field {
             self.dot_position(member)

@@ -3,10 +3,12 @@
 //! script in a sorted list ([`SourceText`]), and the text of a script with
 //! its name and line index ([`Source`]).
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
 use swb_js_text::{Str16, String16};
+
+use crate::compiler::ParsedScript;
 
 /// The text of a script as the functions keep it. Source text is mostly
 /// Latin-1: one byte per unit. A script with a few units of 256 or above
@@ -28,8 +30,18 @@ pub(crate) enum SourceText {
 impl SourceText {
     /// Keeps a copy of `text` in the smallest form.
     pub(crate) fn new(text: Str16<'_>) -> Self {
+        SourceText::sparse(text).unwrap_or_else(|| SourceText::Flat(text.to_string16()))
+    }
+
+    /// [`SourceText::new`] of an owned text, which moves if it keeps its form.
+    pub(crate) fn from_string(text: String16) -> Self {
+        SourceText::sparse(text.as_str16()).unwrap_or(SourceText::Flat(text))
+    }
+
+    /// The sparse form, if it is the smallest one.
+    fn sparse(text: Str16<'_>) -> Option<Self> {
         let Str16::Wide(units) = text else {
-            return SourceText::Flat(text.to_string16());
+            return None;
         };
         let wide_count = units.iter().filter(|&&u| u >= 256).count();
         // Sparse: 1 byte per unit and 8 per wide unit; flat wide: 2 per unit.
@@ -37,7 +49,7 @@ impl SourceText {
             && wide_count.saturating_mul(8) < units.len()
             && u32::try_from(units.len()).is_ok();
         if !sparse {
-            return SourceText::Flat(text.to_string16());
+            return None;
         }
         let narrow = units
             .iter()
@@ -49,7 +61,7 @@ impl SourceText {
             .filter(|&(_, &u)| u >= 256)
             .map(|(i, &u)| (i as u32, u))
             .collect();
-        SourceText::Sparse { narrow, wide }
+        Some(SourceText::Sparse { narrow, wide })
     }
 
     /// The length in code units.
@@ -147,32 +159,36 @@ pub(crate) struct Source {
     /// it, so scripts with different numbers must not share a `Source`.
     pub(crate) script: Cell<Option<u32>>,
     lines: OnceCell<swb_js_syntax::LineIndex>,
+    /// The tree of the script, while the runtime keeps it (`vm/kept_trees.rs`).
+    tree: RefCell<Option<Rc<ParsedScript>>>,
 }
 
 impl Source {
     /// A script text with its name.
     pub(crate) fn new(text: Str16<'_>, name: Rc<str>) -> Self {
+        Source::of_text(SourceText::new(text), name)
+    }
+
+    /// [`Source::new`] of a kept text.
+    pub(crate) fn of_text(text: SourceText, name: Rc<str>) -> Self {
         Source {
-            text: SourceText::new(text),
+            text,
             name,
             origin: None,
             dynamic_function: false,
             start: (0, 0),
             script: Cell::new(None),
             lines: OnceCell::new(),
+            tree: RefCell::new(None),
         }
     }
 
     /// The text of eval code with its origin.
     pub(crate) fn eval_code(text: Str16<'_>, origin: Rc<str>) -> Self {
+        let name = Rc::from(format!("{origin}, <anonymous>"));
         Source {
-            text: SourceText::new(text),
-            name: Rc::from(format!("{origin}, <anonymous>")),
             origin: Some(origin),
-            dynamic_function: false,
-            start: (0, 0),
-            script: Cell::new(None),
-            lines: OnceCell::new(),
+            ..Source::new(text, name)
         }
     }
 
@@ -183,6 +199,15 @@ impl Source {
             dynamic_function: true,
             ..Source::eval_code(text, origin)
         }
+    }
+
+    /// The tree of the script, if the runtime keeps it.
+    pub(crate) fn tree(&self) -> Option<Rc<ParsedScript>> {
+        self.tree.borrow().clone()
+    }
+
+    pub(crate) fn set_tree(&self, tree: Option<Rc<ParsedScript>>) {
+        *self.tree.borrow_mut() = tree;
     }
 
     /// The line and column of a code-unit offset (both from 1), counted

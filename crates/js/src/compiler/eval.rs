@@ -30,7 +30,7 @@ use swb_js_syntax::{
     BindingId, BindingKind, CaptureSource, FunctionId, FunctionKind, Ident, RefId, Resolution,
     ScopeId, ScopeKind, Script, Storage, names,
 };
-use swb_js_text::{Str16, String16};
+use swb_js_text::{KeyedMap, Str16, String16};
 
 use super::dynamic::{Dynamic, EnvSource, count_operand};
 use super::function::FunctionCompiler;
@@ -349,8 +349,8 @@ pub(super) fn materialize_eval(heap: &mut Heap, spec: EvalSpec) -> Result<EvalIn
 
 impl Session {
     /// The scopes of each function with a direct `eval`, in tree order.
-    pub(super) fn eval_scopes(script: &Script) -> HashMap<FunctionId, Vec<ScopeId>> {
-        let mut map: HashMap<FunctionId, Vec<ScopeId>> = HashMap::new();
+    pub(super) fn eval_scopes(script: &Script) -> KeyedMap<FunctionId, Vec<ScopeId>> {
+        let mut map: KeyedMap<FunctionId, Vec<ScopeId>> = KeyedMap::default();
         let tree = &script.scopes;
         if !script
             .ast
@@ -603,6 +603,7 @@ impl FunctionCompiler<'_> {
         }
         let scopes = self
             .session
+            .facts
             .eval_scopes
             .get(&self.id)
             .cloned()

@@ -120,7 +120,7 @@ impl Runtime {
         let imports = self.vm.modules.has_hooks();
         let (code, compiled) = compile_event_handler(
             &mut self.heap,
-            &script,
+            script,
             (text.as_str16(), Rc::from(handler.script_name)),
             name,
             &mut self.budget,

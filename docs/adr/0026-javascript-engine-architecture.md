@@ -92,7 +92,8 @@ only correct way to separate `/` from a regular expression literal
 **Parser.** Recursive descent for statements, precedence climbing for
 binary operators. The parser builds an AST in an arena per script:
 nodes in vectors, addressed by `u32` indices, freed as a whole after the
-compile. Cover grammars follow the specification's model: parse an
+compile (since M30 step 5 some trees stay for a short time, and the parse of
+an external script runs on another thread: ADR 0081). Cover grammars follow the specification's model: parse an
 expression, and at `=>` or `=` convert it into parameters or an
 assignment pattern and apply the early errors of the pattern. This is
 linear and needs no lookahead scans (memo 2.2). All early errors are
@@ -3981,6 +3982,25 @@ Not taken:
 - `Math.random` as a leaf: its state is in the VM, and a leaf gets only the heap.
 - The short way for `new` of a native function (`new Map()`): about 250 of
   about 1,600 instructions; the rest is the creation (step 4).
+
+### 22. The front end (M30 step 5, amendment, 2027-01-01)
+
+ADR 0081 has the parse on other threads and the trees that stay. To make the
+first possible, the compile of a script has two halves. The first
+(`prepared.rs`: `PreparedScript`) has no access to the runtime: text, tree,
+instructions, and constants as plain data. The second makes the atoms and the
+code objects in the heap. Every script takes both, whoever computed the first.
+
+The lexer and the compiler, measured with the scripts of the fixtures:
+
+- The maps of the front end (the names of the interner, the string constants
+  of a function, the maps by function, class and binding) used the hash of the
+  standard library, SipHash. They use the keyed folded multiply of the atom
+  table now (`js-text/src/hash.rs`: `TextMap` for texts, `KeyedMap` for
+  numbers). The key is random for each process, so a script cannot choose
+  names that collide. This is 8.5 % of the instructions of a compile.
+- The text of a script becomes code units in blocks of 64 bytes when they are
+  ASCII (`js-text/src/string16.rs`), another 1 %.
 
 ## Consequences
 

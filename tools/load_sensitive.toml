@@ -38,12 +38,6 @@ note = "The time limit of the probe helper: 70,000 promises did not settle in ti
 seen = ["parallel run"]
 
 [[test]]
-program = "engine/workers"
-name = "the_probe_cases_match_chromium"
-note = "`terminate.ticks`: the case waits 100 ms for the first ticks of a worker, whose thread starts late under load."
-seen = ["parallel run"]
-
-[[test]]
 program = "engine/held_completions"
 name = "the_completion_of_a_request_in_real_time_does_not_wait"
 note = "The thread of the fake server must answer before the next frame, 16.7 ms of real time. 30 of 30 runs passed alone."

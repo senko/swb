@@ -76,6 +76,7 @@ fn state_with(
         node_room: None,
         animations: super::AnimationSetting::default(),
         media: crate::media::MediaContext::new(),
+        background: swb_web::Background::off(),
     });
     doc.run_parser();
     doc
@@ -1180,6 +1181,7 @@ fn module_map_fetches_and_the_load_event() {
     doc.script_arrived(
         target,
         mode,
+        None,
         Ok(script_response("text/javascript", false, b"1")),
     );
     let arrived = doc.take_arrived_scripts();
@@ -1219,6 +1221,7 @@ fn a_module_fetch_that_a_script_element_joins_delays_the_load_event() {
     doc.script_arrived(
         target,
         mode,
+        None,
         Ok(script_response("text/javascript", false, b"1")),
     );
     assert_eq!(doc.script_fetches.quiet_in_flight, 1);
@@ -1250,10 +1253,10 @@ fn module_scripts_need_a_javascript_type_and_decode_as_utf8() {
     let module = ScriptFetchMode::Module { credentials: false };
     let node = NodeId::DOCUMENT;
     let mut run = |mode, response| {
-        doc.script_arrived(ScriptTarget::Element(node), mode, Ok(response));
+        doc.script_arrived(ScriptTarget::Element(node), mode, None, Ok(response));
         let mut arrived = doc.take_arrived_scripts();
         assert_eq!(arrived.len(), 1);
-        arrived.remove(0).1.map(|script| script.source)
+        arrived.remove(0).1.map(|script| (*script.source).clone())
     };
     let utf8 = "'\u{e9}'".as_bytes();
     // A classic script of any type that a script may have runs.

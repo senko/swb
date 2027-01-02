@@ -113,6 +113,7 @@ MODULES = (
     "scroll_snap",
     "multi_column",
     "script_limits",
+    "background_parse",
 )
 for _module in MODULES:
     importlib.import_module(f"{__name__}.{_module}")

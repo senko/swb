@@ -44,6 +44,7 @@ pub use load::{
 };
 pub(crate) use namespace::{NAMESPACE_HOOKS, NamespaceData};
 
+use crate::PreparedScript;
 use crate::bytecode::{FunctionCode, ScriptOrModule};
 use crate::error::Termination;
 use crate::heap::{Gc, Generic, GenericData, Tracer};
@@ -370,11 +371,26 @@ impl Runtime {
         start: (u32, u32),
         host_defined: u32,
     ) -> Result<Module, ScriptError> {
-        let text = String16::from(source);
-        let (script, code, compiled) =
-            self.parse_and_compile(text.as_str16(), name, start, crate::runtime::Goal::Module)?;
+        self.parse_prepared_module(realm, (source, None), name, start, host_defined)
+    }
+
+    /// [`Runtime::parse_module`] of a source that may have been parsed and compiled before, as
+    /// [`Runtime::eval_prepared_at`] takes it.
+    pub fn parse_prepared_module(
+        &mut self,
+        realm: u32,
+        source: (&str, Option<PreparedScript>),
+        name: &str,
+        start: (u32, u32),
+        host_defined: u32,
+    ) -> Result<Module, ScriptError> {
+        let (tree, code, compiled) =
+            self.parse_and_compile(source, name, start, crate::runtime::Goal::Module)?;
+        let tree = tree.ok_or_else(|| {
+            crate::runtime::finish_error(VmError::invariant("a module without its tree"))
+        })?;
         let record = self
-            .module_record(&script, (code, compiled), realm, host_defined)
+            .module_record(&tree.script, (code, compiled), realm, host_defined)
             .map_err(crate::runtime::finish_error)?;
         let handle = self
             .heap

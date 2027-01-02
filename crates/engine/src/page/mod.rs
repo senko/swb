@@ -526,6 +526,13 @@ pub struct Page {
     webgl: crate::webgl::PageWebGl,
 }
 
+/// An empty frame tree that writes to the page's log of user activations.
+fn frames_with(activations: &Rc<crate::frames::ActivationLog>) -> Box<Frames> {
+    let mut frames = Box::new(Frames::new());
+    frames.activations = Rc::clone(activations);
+    frames
+}
+
 impl Page {
     /// Creates an empty page.
     pub fn new(config: PageConfig, fonts: FontContext, viewport: Size, scale: f32) -> Self {
@@ -547,11 +554,7 @@ impl Page {
         // page's and the registry's, which swap during a task) and every
         // document.
         let activations: Rc<crate::frames::ActivationLog> = Rc::default();
-        let new_frames = || {
-            let mut frames = Box::new(Frames::new());
-            frames.activations = Rc::clone(&activations);
-            frames
-        };
+        let new_frames = || frames_with(&activations);
         let workers = crate::workers::PageWorkers::new(loader.waker());
         let maker = Rc::new(crate::frames::registry::DocumentMaker {
             activations: Rc::clone(&activations),
@@ -569,6 +572,7 @@ impl Page {
             clock: RefCell::new(swb_web::PageClock::real()),
             animation_room: swb_style::animation::DocumentAnimations::page_room(),
             media: crate::media::MediaContext::new(),
+            background: RefCell::new(swb_web::Background::shared()),
             workers: Arc::clone(workers.pool()),
         });
         let view = View::new(viewport, scale);
@@ -719,6 +723,13 @@ impl Page {
             );
         }
         self.javascript = enabled && self.scripts_allowed;
+    }
+
+    /// Sets the threads that parse the scripts and style sheets of the next
+    /// documents (ADR 0081): [`Background::shared`](swb_web::Background::shared)
+    /// at the start. For tests: every choice gives the same page.
+    pub fn set_background(&mut self, background: swb_web::Background) {
+        *self.maker.background.borrow_mut() = background;
     }
 
     /// True if the current document was created with JavaScript on.

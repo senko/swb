@@ -3,6 +3,9 @@
 # the development machine. An existing TMPDIR wins.
 [env]
 TMPDIR = { value = "tmp", relative = true }
+# The options of jemalloc, the allocator of the binaries (ADR 0029): all threads
+# share one arena, so that memory that one thread freed serves the others.
+JEMALLOC_SYS_WITH_MALLOC_CONF = "narenas:1"
 
 # Test binaries and `cargo run` get a memory limit (24G; SWB_MEMORY_MAX
 # changes it): a test that allocates without bound is killed alone.

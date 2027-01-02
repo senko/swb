@@ -3,6 +3,8 @@
 - Status: accepted (M20 step 3b). Amends ADR 0026 sections 3 ("Lazy
   compilation"), 4 (code objects) and 8 (accounting).
 - Date: 2026-12-10
+- Amended by: ADR 0081 (M30 step 5: a first call takes the function from the
+  tree of its script while the runtime keeps it)
 
 ## Context
 
@@ -126,7 +128,10 @@ through the code object.
 `enter_function` (the one path of every closure call and construct)
 finds a stub with no body and compiles it, then updates the closure to
 the compiled code; a closure made later from the same constant takes the
-compiled code at once. The compile:
+compiled code at once. Since M30 step 5 the runtime keeps the trees of
+the last scripts for a short time (ADR 0081 section 5). With such a tree
+the compile takes the function, its scopes and its captures from there and
+starts at step 4; the code is the same. Without one the compile:
 
 1. takes the function's text from the kept source (`SourceText`): the
    one-width forms are sliced without a copy, the mostly-Latin-1 form
@@ -156,7 +161,7 @@ compiled code at once. The compile:
    ADR 0034 section 4), stores the body in the stub and charges its bytes
    to the heap.
 
-The early errors all happened in the first parse; the second parse of the
+The early errors all happened in the first parse; a second parse of the
 same text in the same context finds none. The only errors a first call
 can now raise are those of resources:
 
@@ -164,16 +169,18 @@ can now raise are those of resources:
   while they exist (ADR 0026 section 3); the lazy compile checks the room
   without collecting (the callers of a call do not expect a collection
   inside it) and ends the script with the heap-limit termination if
-  there is none. The interpreter's safepoint before every call collects
+  there is none. Since M30 step 5 the check comes before the parse, with
+  22 bytes for each code unit of the function, and is the same when the
+  tree is there (ADR 0081 section 5). The interpreter's safepoint before every call collects
   first when a collection is due, so this needs a heap within the size of
   one function's tree of its limit;
-- the recursion budget: the second parse and the compile charge the
+- the recursion budget: the second parse (if there is one) and the compile charge the
   shared budget from the depth of the call (native re-entries charge it
   too). A function that the first parse accepted near the nesting limit
   can then fail with `RangeError` "Maximum call stack size exceeded" at
   the call, as a stack overflow in Chromium does;
-- time: the parse charges the time countdown per code unit, as eval code
-  does.
+- time: the first call charges the time countdown per code unit, as eval
+  code does, with and without a tree.
 
 A compile is not re-entrant: it runs no script code. A function compiled
 during a stress run (`--stress`) gets its collection at the next
@@ -199,6 +206,9 @@ backlog item of M20 step 1 about uncharged source text is unchanged).
   rule 7 of section 1 keeps them at the compile for every input that
   can reach them, except a function whose expressions nest deeper than
   the recursion budget allows in a compile anyway.
+- Whether a first call deep in native re-entry has enough recursion budget
+  can depend on whether the tree is still there (ADR 0081, M30 step 5): the
+  second parse needs budget, the compile from the tree less.
 - `swb-js --disassemble`, `Runtime::disassemble` and `bench-compile`
   compile eagerly (they show or measure all code).
 
@@ -215,7 +225,8 @@ backlog item of M20 step 1 about uncharged source text is unchanged).
   The loads of the other JavaScript targets change by -26 % to +11 %
   (details in `docs/milestone-records.md`, M20 "Step 3b
   results"); a script whose functions
-  all run once is slower (every function is parsed twice).
+  all run once is slower (every function is parsed twice; since M30 step 5
+  only when its tree has gone, ADR 0081).
 - Every call of a closure tests one field of its code (`lazy`); the
   compiled code replaces the stub in the closure at the first call.
 - The parser records a small context per function, and the lexer reads a

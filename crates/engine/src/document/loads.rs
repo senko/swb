@@ -24,6 +24,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use encoding_rs::Encoding;
+use swb_css::MediaQueryList;
 use swb_dom::NodeId;
 use swb_layout::{FragmentRef, FragmentTree};
 use swb_net::{Destination, NetError, Request, Reservation, Response, ResponseKind, Url};
@@ -31,6 +32,7 @@ use swb_text::{FontContext, WebFaceId};
 
 use super::DocumentState;
 use super::changes::LoadPlan;
+use super::early::{EarlySlot, ParsedSheet};
 use crate::image_source;
 use crate::resources::{AutoSizes, ImageState, Images, Pending, Requests};
 use crate::web_fonts::{FACE_COST, FontFile, LOCAL_FACE_COST, Source, web_font_face};
@@ -45,9 +47,17 @@ impl DocumentState {
         fonts: &mut FontContext,
     ) {
         match pending {
-            Pending::Stylesheet { owner, serial } => self.stylesheet_arrived(owner, serial, result),
+            Pending::Stylesheet {
+                owner,
+                serial,
+                early,
+            } => self.stylesheet_arrived(owner, serial, early, result),
             Pending::Font { url } => self.font_file_arrived(&url, result, fonts),
-            Pending::Script { target, mode } => self.script_arrived(target, mode, result),
+            Pending::Script {
+                target,
+                mode,
+                early,
+            } => self.script_arrived(target, mode, early, result),
             Pending::Image { url } => {
                 self.images.note_origin(&url, &self.origin(), &result, kind);
                 let no_room =
@@ -88,6 +98,7 @@ impl DocumentState {
         &mut self,
         owner: NodeId,
         serial: u64,
+        early: Option<EarlySlot<ParsedSheet>>,
         result: Result<Response, NetError>,
     ) {
         let Some(sheet) = self.sheets.of(owner).filter(|s| s.serial == serial) else {
@@ -96,9 +107,14 @@ impl DocumentState {
         };
         match result {
             Ok(response) if response.is_success() => {
+                let early = EarlySlot::text_or(early, &response, || {
+                    let charset = response.content_type().and_then(|c| c.charset);
+                    decode_css(&response.body, charset.as_deref())
+                });
+                let bytes = early.body;
                 if let Some(budget) = self.style_budget.clone() {
                     // The style sheets of frame documents share a budget.
-                    if let Some(held) = Reservation::new(&budget, response.body.len()) {
+                    if let Some(held) = Reservation::new(&budget, bytes) {
                         sheet.held = Some(held);
                     } else {
                         log::warn!(
@@ -106,7 +122,7 @@ impl DocumentState {
                             response.url,
                             budget.used(),
                             budget.limit(),
-                            response.body.len()
+                            bytes
                         );
                         sheet.failed = true;
                         self.sheet_event(owner, false);
@@ -114,14 +130,12 @@ impl DocumentState {
                         return;
                     }
                 }
-                let charset = response.content_type().and_then(|c| c.charset);
-                let css = decode_css(&response.body, charset.as_deref());
                 let policy = swb_net::ReferrerPolicy::of_response(&response.headers);
-                self.css_sources.note(&css, &response.url, policy);
+                self.css_sources.note(&early.text, &response.url, policy);
                 if !super::cssom::origin_clean(&self.url, &response.url) {
                     self.resource_timings.note_unreadable_sheet();
                 }
-                sheet.set_css(Some(css), false);
+                sheet.set_fetched(early);
                 sheet.base_url = response.url;
                 self.sheet_event(owner, true);
             }
@@ -162,6 +176,7 @@ impl DocumentState {
     /// load number, URL); a stylesheet that the document may not load
     /// fails.
     fn start_stylesheets(&mut self, loads: Vec<(NodeId, u64, Url)>) {
+        let environment = self.media_environment();
         for (owner, serial, url) in loads {
             if !self.may_load_resource(&url) {
                 if let Some(sheet) = self.sheets.of(owner) {
@@ -176,10 +191,24 @@ impl DocumentState {
             request.referrer_policy = crate::referrer::element_policy(&self.dom, owner);
             let blocking =
                 self.sheets.of(owner).is_some_and(|s| s.blocks_scripts) && self.is_in_head(owner);
+            let applies = self.sheets.of(owner).is_some_and(|slot| {
+                let media = slot.media.as_deref();
+                media.is_none_or(|m| MediaQueryList::parse_str(m).matches(&environment))
+            });
+            let early = applies
+                .then(|| super::early::style_sheet(&self.background))
+                .flatten()
+                .map(|(function, slot)| {
+                    request.on_arrival = Some(function);
+                    slot
+                });
             let id = self.start_recorded(request, "link", blocking);
-            self.requests
-                .pending
-                .insert(id, Pending::Stylesheet { owner, serial });
+            let pending = Pending::Stylesheet {
+                owner,
+                serial,
+                early,
+            };
+            self.requests.pending.insert(id, pending);
         }
     }
 
@@ -687,7 +716,7 @@ fn content_widths(tree: &FragmentTree, nodes: &[NodeId]) -> HashMap<NodeId, f32>
     widths
 }
 
-fn decode_css(bytes: &[u8], charset: Option<&str>) -> String {
+pub(super) fn decode_css(bytes: &[u8], charset: Option<&str>) -> String {
     // CSS Syntax §3.2 (<https://www.w3.org/TR/css-syntax-3/#input-byte-stream>):
     // BOM, then the protocol charset, then @charset, then UTF-8. The BOM
     // (handled by `decode`), the protocol charset and UTF-8 are supported.

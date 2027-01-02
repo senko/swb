@@ -53,6 +53,7 @@ fn the_threads_and_the_queue_have_limits() {
 /// The page answers input while 128 workers, the limit, run endless loops.
 #[test]
 fn the_page_answers_input_while_128_workers_run() {
+    let _alone = crate::machine_alone();
     with_page(Site::new("<button id=b>b</button>"), |page, _| {
         evaluate_json(
             page,

@@ -382,6 +382,7 @@ fn a_tree_past_the_threads_waits_and_ends_with_its_root() {
 /// workers at the limit of the queue, and the page is not stopped.
 #[test]
 fn a_worker_that_starts_itself_without_end_stops() {
+    let _alone = crate::machine_alone();
     in_both_modes(site, |page, _| {
         let threads = page.worker_threads();
         evaluate_json(

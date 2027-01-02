@@ -1228,6 +1228,18 @@ impl ScriptRuntime {
         self.shared.console_messages()
     }
 
+    /// Drops the trees of scripts that the first calls of functions use (ADR
+    /// 0081) when no script has come for a while. Returns when to call it
+    /// again, if there are trees.
+    pub fn drop_old_trees(&mut self, now: Instant) -> Option<Instant> {
+        self.rt.drop_old_trees(now)
+    }
+
+    /// Drops all of them.
+    pub fn drop_kept_trees(&mut self) {
+        self.rt.drop_kept_trees();
+    }
+
     /// The bytes that the heap uses (for tests and measurements).
     pub fn heap_size(&self) -> usize {
         self.rt.heap().heap_size()

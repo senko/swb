@@ -4356,6 +4356,95 @@ Hostile cases (one run each, base and new, s): a custom property on the root of 
 elements 1.87 → 1.46; 1,000 nested containers that change their type 0.20 → 0.15; 2,000
 containers with 20 readers 1.61 → 1.37; 300 style sheets one at a time 4.24 → 1.87.
 
+## M30 step 5: parses on other threads (2027-01-01)
+
+Base: the tree with step 4. ADR 0081 has the design. Loads of the fixtures with JavaScript (`--headless
+--replay --dump-boxes`), base and new in turn, the least of 4 to 6 runs each. Other programs ran on the
+machine; differences of 1 to 3 % in a row are noise. A replay answers at once, so the page finds its
+first parser-blocking script unparsed and waits for it; on a network the responses come while the
+page does other work.
+
+Wall time of a load, new against base:
+
+| Page | 2 fast cores (4 threads) | 4 slow cores | 2 slow cores | 1 slow core |
+|------|-----:|-----:|-----:|-----:|
+| ars-technica | 0.75 → 0.61 s (-18 %) | -18 % | -18 % | -12 % |
+| bbc | 2.12 → 2.01 s (-5 %; -10 % in another run) | -8 % | -7 % | -5 % |
+| github-swb | 0.88 → 0.73 s (-17 %) | -25 % | -20 % | -11 % |
+| wikipedia-web-browser | 0.26 → 0.22 s (-16 %) | -20 % | -22 % | -15 % |
+| osm-zagreb | 0.22 → 0.20 s (-7 %) | -11 % | -11 % | -10 % |
+| videojs | 0.34 → 0.30 s (-12 %) | -26 % | -19 % | -10 % |
+| videojs-player | 0.44 → 0.34 s (-21 %) | -20 % | | |
+| craigslist-posting | 1.77 → 1.76 s (-1 %) | 0 % | 0 % | 0 to +1 % |
+| youtube-watch | 4.96 → 4.92 s (-1 %) | -2 % | | -1 % |
+| super-on-and-off-road | 5.29 → 5.24 s (-1 %) | +1 % | | 0 % |
+
+Pages with little script text (hacker-news, senko-clock, senko-net, craigslist-search: 20 to 40 ms)
+change by less than 3 ms. git-kernel-org-challenge is 1 to 3 % slower on slow cores and runs the same
+number of instructions.
+
+CPU time: 4 to 7 % less on slow cores for the pages with much script text (Wikipedia 14 %). On
+the two fast cores GitHub takes 5 to 9 % more: the parse and the page share one core there
+(hyperthreads), and the CPU time of both grows. On one core no work goes to another thread; the gain
+there comes from the trees that stay for the first calls and from the cheaper hashes.
+
+Tasks of the page (`task-time`, 2 fast cores, three runs):
+
+| Page | Sum of the tasks | Longest task |
+|------|-----:|-----:|
+| github-swb | 0.64 → 0.50 s | 124 → 114 ms |
+| ars-technica | 0.57 → 0.45 s | 164 → 150 ms |
+| bbc | 1.87 → 1.70 s | 589 → 574 ms |
+| wikipedia-web-browser | 0.16 → 0.11 s | 28 → 18 ms |
+
+The table was measured before the bounds below got their last values. They cost 3 to 5 % on one
+core; the next table has the final code.
+
+Peak memory (`ru_maxrss`, MB) and time of a load, slow cores, each number the least of 5 to 22
+runs in one to three series: the base of M30, the base of this step, this step.
+
+| Page | 4 cores: MB | s | 1 core: MB | s |
+|------|-----:|-----:|-----:|-----:|
+| ars-technica | 235 / 232 / 184 | 1.63 / 1.20 / 0.93 | 177 / 174 / 188 | 1.66 / 1.40 / 1.09 |
+| bbc | 563 / 375 / 325 | 5.50 / 3.57 / 3.24 | 525 / 321 / 335 | 6.47 / 4.14 / 4.02 |
+| github-swb | 343 / 332 / 287 | 1.78 / 1.42 / 1.13 | 281 / 271 / 283 | 2.07 / 1.70 / 1.63 |
+| craigslist-posting | 370 / 157 / 140 | 5.02 / 3.11 / 3.05 | 342 / 125 / 141 | 5.16 / 3.39 / 3.32 |
+| youtube-watch | 785 / 748 / 682 | 12.69 / 8.64 / 8.56 | 714 / 674 / 681 | 12.90 / 8.66 / 8.40 |
+| osm-zagreb | 161 / 171 / 127 | 0.37 / 0.35 / 0.31 | 124 / 120 / 123 | 0.36 / 0.33 / 0.32 |
+| videojs | 165 / 168 / 150 | 0.67 / 0.58 / 0.45 | 139 / 139 / 151 | 0.66 / 0.57 / 0.52 |
+| wikipedia-web-browser | 130 / 130 / 111 | 0.55 / 0.45 / 0.35 | 101 / 102 / 111 | 0.54 / 0.44 / 0.37 |
+
+Where the memory was. The first version of this step took 421 MB on github-swb (4 cores, run with a
+sampler), 89 more than its base: about 36 MB of trees that stay, 3.5 MB of results that wait, and
+about 48 MB that the threads had freed and that stayed in the arenas of jemalloc. The peak is at the
+end of the load, when nearly no result waits. The bounds and what each one costs:
+
+| Bound | Peak | Time of the load |
+|-------|------|------|
+| one arena (`narenas:1`) in place of four for each processor | github-swb, 4 cores: 419 → 309 MB | none found (1.115 to 1.185 → 1.167 s); workers that allocate all the time: none (ADR 0081 section 7) |
+| results that wait: 128 MiB in place of 256 | no page changes; the bound is for hostile pages | github-swb, 4 cores: 1.155 → 1.194 s (+3 %), ars-technica: none |
+| trees without the tables of the parser | a quarter of the bytes of the trees | 2 to 8 ms for all scripts of a page |
+| trees that stay: 12 MiB in place of 32 | 1 core: ars-technica 213 → 189, github-swb 305 → 285, osm-zagreb 143 → 124 MB | 1 core: +3 to +5 %; 4 cores: github-swb 1.092 → 1.155 s (+6 %) |
+
+The script heap does not change: YouTube 311,288 → 311,304 KiB live after the last collection,
+GitHub 59,104 → 59,153 KiB.
+
+First calls: the compile of all stubs of a page's scripts (`swb-js bench-compile --check-lazy`) from a
+second parse of each function and from the tree: github-swb 449 → 145 ms, bbc 730 → 232, ars-technica
+456 → 155, wikipedia 113 → 34, videojs 389 → 135, osm-zagreb 229 → 87, craigslist-posting 274 →
+180. YouTube's main script (11 MB) has too large a tree, so it stays at 1.2 s (a load needs a small part
+of it).
+
+Hashes of the front end: a compile of the scripts of craigslist-posting takes 6.96 G instructions with
+SipHash, 6.37 G with the keyed multiply, 6.31 G with the faster conversion of the text (-9.4 %).
+
+Style sheets: the parse of the text is 97 % of the time between the text and the rules of a sheet
+(github-swb: 3.8 of 3.9 % of the load), so it moved to the threads too; the rule index stays in the page.
+
+Not reached: YouTube. Its page needs the main script (300 ms of parse, 120 ms of code generation on a
+fast core) at the moment when the parser comes to it, and nothing requests it earlier. A
+preload scanner would (backlog).
+
 ## M30 step 8a: the raster on threads, scaled images move (2027-01-01)
 
 ADR 0082 and ADR 0075 section 9. Base: `8edd927f`.
@@ -4510,3 +4599,4 @@ a fast core and of 4 on a slow one, without media and WebGL:
   callgrind counts 15 % more instructions for the BigInt program than in the base, in both builds:
   10 % are collections, which the base had put off (step 4), 5 % the two levels of the interpreter
   loop; the rest is the placement.
+

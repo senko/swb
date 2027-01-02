@@ -29,18 +29,30 @@
 use encoding_rs::Encoding;
 use swb_dom::NodeId;
 use swb_net::{CredentialsMode, Destination, NetError, Request, RequestMode, Response, Url};
-use swb_web::{ModuleFetch, ScriptFetchMode};
+use swb_web::{ModuleFetch, PreparedScript, ScriptFetchMode};
 
 use super::DocumentState;
+use super::early::EarlySlot;
 use crate::resources::{MAX_SCRIPT_FETCHES, Pending, ScriptTarget};
 
-/// True if a response may not run as a script because of its MIME type (the module
-/// comment), with a warning. A module needs a JavaScript type (HTML "fetch a single module
-/// script": a response with another MIME type essence is a network error), with or without
-/// `nosniff`.
+/// True if a response may not run as a script because of its MIME type
+/// ([`refused_script_type`]), with a warning.
 pub(crate) fn script_type_is_refused(response: &Response, module: bool) -> bool {
-    let content_type = response.content_type();
-    let essence = content_type.as_ref().map_or("", |c| c.essence.as_str());
+    let refused = refused_script_type(response, module);
+    if let Some(essence) = &refused {
+        log::warn!(
+            "script {} refused: its MIME type ('{essence}') is not executable",
+            response.url
+        );
+    }
+    refused.is_some()
+}
+
+/// The MIME type of a response that may not run as a script because of it (the module
+/// comment). A module needs a JavaScript type (HTML "fetch a single module script": a response
+/// with another MIME type essence is a network error), with or without `nosniff`.
+pub(super) fn refused_script_type(response: &Response, module: bool) -> Option<String> {
+    let essence = response.content_type().map_or(String::new(), |c| c.essence);
     let blocked = essence.starts_with("audio/")
         || essence.starts_with("image/")
         || essence.starts_with("video/")
@@ -50,14 +62,14 @@ pub(crate) fn script_type_is_refused(response: &Response, module: bool) -> bool 
         .get("x-content-type-options")
         .and_then(|v| v.split(',').next())
         .is_some_and(|v| v.trim().eq_ignore_ascii_case("nosniff"));
-    let refused = blocked || ((nosniff || module) && !swb_web::is_javascript_mime_type(essence));
-    if refused {
-        log::warn!(
-            "script {} refused: its MIME type ('{essence}') is not executable",
-            response.url
-        );
-    }
-    refused
+    let refused = blocked || ((nosniff || module) && !swb_web::is_javascript_mime_type(&essence));
+    refused.then_some(essence)
+}
+
+/// True for a response that runs with any type: Chromium 148 runs a classic script of a Blob of
+/// any type, also `image/png` (measured, case `script-types`).
+pub(super) fn runs_any_type(response: &Response, module: bool) -> bool {
+    !module && response.url.scheme() == "blob"
 }
 
 /// The text of a script: decoded with its byte order mark, else `charset`, else `fallback`.
@@ -189,10 +201,19 @@ impl DocumentState {
             && matches!(target, ScriptTarget::Element(node)
                 if self.is_in_head(node)
                     && self.dom.element(node).is_some_and(|e| e.attr("async").is_none() && e.attr("defer").is_none()));
+        let module = matches!(mode, ScriptFetchMode::Module { .. });
+        let early = super::early::script(&self.background, module, self.script_encoding(module));
+        let early = early.map(|(function, slot)| {
+            request.on_arrival = Some(function);
+            slot
+        });
         let id = self.start_recorded(*request, "script", blocking);
-        self.requests
-            .pending
-            .insert(id, Pending::Script { target, mode });
+        let pending = Pending::Script {
+            target,
+            mode,
+            early,
+        };
+        self.requests.pending.insert(id, pending);
         self.script_fetches.in_flight += 1;
         if target.is_quiet() {
             self.script_fetches.quiet_in_flight += 1;
@@ -205,6 +226,7 @@ impl DocumentState {
         &mut self,
         target: ScriptTarget,
         mode: ScriptFetchMode,
+        early: Option<EarlySlot<PreparedScript>>,
         result: Result<Response, NetError>,
     ) {
         let fetches = &mut self.script_fetches;
@@ -213,7 +235,7 @@ impl DocumentState {
             fetches.quiet_in_flight = fetches.quiet_in_flight.saturating_sub(1);
         }
         let script = match result {
-            Ok(response) => self.script_of(&response, mode),
+            Ok(response) => self.script_of(&response, mode, early),
             Err(error) => {
                 log::warn!("script failed: {error}");
                 None
@@ -235,28 +257,39 @@ impl DocumentState {
         &self,
         response: &Response,
         mode: ScriptFetchMode,
+        early: Option<EarlySlot<PreparedScript>>,
     ) -> Option<swb_web::FetchedScript> {
         if !response.is_success() {
             log::warn!("script {} failed: HTTP {}", response.url, response.status);
             return None;
         }
         let module = matches!(mode, ScriptFetchMode::Module { .. });
-        // Chromium 148 runs a classic script of a Blob of any type, also `image/png` (measured,
-        // case `script-types`).
-        let any_type = !module && response.url.scheme() == "blob";
-        if !any_type && script_type_is_refused(response, module) {
+        if !runs_any_type(response, module) && script_type_is_refused(response, module) {
             return None;
         }
-        let charset = response.content_type().and_then(|c| c.charset);
-        let fallback = if module {
+        let early = EarlySlot::text_or(early, response, || {
+            let charset = response.content_type().and_then(|c| c.charset);
+            decode_script(
+                &response.body,
+                charset.as_deref(),
+                self.script_encoding(module),
+            )
+        });
+        Some(swb_web::FetchedScript {
+            source: early.text,
+            url: response.url.to_string(),
+            prepared: early.parsed,
+        })
+    }
+
+    /// The encoding of a script whose response names none and that has no
+    /// byte order mark.
+    fn script_encoding(&self, module: bool) -> &'static Encoding {
+        if module {
             encoding_rs::UTF_8
         } else {
             self.encoding
-        };
-        Some(swb_web::FetchedScript {
-            source: decode_script(&response.body, charset.as_deref(), fallback),
-            url: response.url.to_string(),
-        })
+        }
     }
 
     /// The scripts that arrived since the last call, for the runtime, in

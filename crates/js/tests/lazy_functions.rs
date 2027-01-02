@@ -9,7 +9,7 @@
 mod common;
 
 use common::{on_big_stack, run_in_named, runtime_with_tests};
-use swb_js::{HeapConfig, RuntimeConfig};
+use swb_js::{HeapConfig, Runtime, RuntimeConfig};
 
 /// Runs `source` (named `t.js`) in a new runtime.
 fn run_mode(source: &str, lazy: bool, stress: bool) -> String {
@@ -237,17 +237,82 @@ fn a_first_call_deep_in_native_reentry_can_run_out_of_recursion_budget() {
     // its script, but not under 200 native re-entries (`String` of an
     // object calls its `toString` through Rust recursion); the call throws
     // the `RangeError` of a stack overflow, and the function still runs
-    // later.
+    // later. While the runtime has the tree of the script (ADR 0081), there
+    // is no second parse, and the call runs as in an eager compile.
     let depth = 1000;
     let body = format!("{}1{}", "[".repeat(depth), "]".repeat(depth));
-    let source = format!(
+    let declarations = format!(
         "function deep() {{ return {body}; }}
-         function r(n) {{ return n ? String({{ toString() {{ return r(n - 1); }} }}) : deep().length; }}
-         try {{ r(200); print('no error'); }} catch (e) {{ print(e.name); }}
-         print(Array.isArray(deep()));"
+         function r(n) {{ return n ? String({{ toString() {{ return r(n - 1); }} }}) : deep().length; }}"
     );
-    let lazy = run_mode(&source, true, false);
-    assert_eq!(lazy, "RangeError\ntrue");
-    let eager = run_mode(&source, false, false);
-    assert_eq!(eager, "no error\ntrue");
+    let calls = "try { r(200); print('no error'); } catch (e) { print(e.name); }
+         print(Array.isArray(deep()));";
+    for (lazy, keep, expected) in [
+        (true, true, "no error\ntrue"),
+        (true, false, "RangeError\ntrue"),
+        (false, true, "no error\ntrue"),
+    ] {
+        let declarations = declarations.clone();
+        let out = on_big_stack(move || {
+            let mut rt = runtime_with_tests(RuntimeConfig {
+                lazy_functions: lazy,
+                ..RuntimeConfig::default()
+            });
+            run_in_named(&mut rt, &declarations, "t.js");
+            if !keep {
+                rt.drop_kept_trees();
+            }
+            run_in_named(&mut rt, calls, "t.js")
+        });
+        assert_eq!(out, expected, "lazy: {lazy}, keep: {keep}");
+    }
+}
+
+#[test]
+fn a_first_call_near_the_heap_limit_ends_the_same_way_with_and_without_the_tree() {
+    // The compile at a first call needs room for the tree of its function (ADR 0026 section 3),
+    // also when the tree is there already (ADR 0081 section 5).
+    // Live data may fill nine tenths of the heap, so the tree of the function is larger than the rest.
+    const LIMIT: usize = 4 << 20;
+    let declaration = format!(
+        "function f() {{ {} return 7; }}",
+        "a = b + 1;".repeat(3_000)
+    );
+    let run = |fill: usize, keep: bool| {
+        let declaration = declaration.clone();
+        on_big_stack(move || {
+            let mut rt = Runtime::new(RuntimeConfig {
+                heap: HeapConfig {
+                    limit: LIMIT,
+                    ..HeapConfig::default()
+                },
+                ..RuntimeConfig::default()
+            })
+            .expect("a runtime");
+            rt.eval("var b = 1, a;").expect("the variables");
+            rt.eval(&declaration).expect("the declaration runs");
+            if !keep {
+                rt.drop_kept_trees();
+            }
+            let fill = format!("var o = []; for (let i = 0; i < {fill}; i++) o.push({{ i }});");
+            if rt.eval(&fill).is_err() {
+                return "no room for the objects".to_owned();
+            }
+            match rt.eval("f()") {
+                Ok(value) => rt.display(value),
+                Err(error) => format!("{error:?}"),
+            }
+        })
+    };
+    let mut results = Vec::new();
+    for fill in (5_000..30_000).step_by(500) {
+        let with_tree = run(fill, true);
+        assert_eq!(with_tree, run(fill, false), "{fill} objects");
+        results.push(with_tree);
+    }
+    assert_eq!(results.first().map(String::as_str), Some("7"));
+    assert!(
+        results.iter().any(|r| r.contains("HeapLimit")),
+        "{results:?}"
+    );
 }

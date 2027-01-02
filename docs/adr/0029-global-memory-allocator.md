@@ -129,8 +129,12 @@ Reasons, in the order of the criteria:
 - jemalloc's options can be set at build time, without `unsafe`, through
   the `JEMALLOC_SYS_WITH_MALLOC_CONF` environment variable of
   `tikv-jemalloc-sys` (for example in `[env]` of `.cargo/config.toml`).
-  swb sets none now. Fewer arenas (`narenas`) may lower the RSS of small
-  pages (backlog).
+  Since M30 step 5 swb sets `narenas:1` there: all threads share one
+  arena. With 4 processors the peak of a page load with parses on other
+  threads falls by about a quarter (GitHub 419 → 309 MB), and the time does not
+  change, also with 16 workers that allocate all the time (ADR 0081 section
+  7). A program that links `swb` from another workspace must set the
+  variable itself.
 - `swb-js` is also a library. Cargo cannot limit a dependency to the
   binary target, so jemalloc compiles for every crate that uses
   `swb-js`; only the binaries that set the static use it.

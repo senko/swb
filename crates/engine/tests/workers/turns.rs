@@ -322,6 +322,7 @@ fn the_timeout_of_a_run_holds() {
 /// and the page answers input.
 #[test]
 fn the_queue_does_not_stop_the_clock() {
+    let _alone = crate::machine_alone();
     on_page_thread(|| {
         let mut page = page_of(Arc::new(Site::new("<button id=b>b</button>")));
         evaluate_json(

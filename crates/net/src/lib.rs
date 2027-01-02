@@ -33,6 +33,7 @@
 //!
 //! The fixture directory format is documented in [`fixture`].
 
+mod arrival;
 mod budget;
 mod builtin;
 mod cookies;
@@ -66,6 +67,7 @@ mod test_util;
 mod timing;
 mod websocket;
 
+pub use arrival::OnArrival;
 pub use budget::{ByteBudget, MediaLease, Reservation};
 pub use cookies::{Cookie, CookieJar, SameSite, TimeSource};
 pub use cors::{

@@ -87,4 +87,5 @@ whole file before you rely on a section.
 | 0078 | [Faster checks: low priority, jobs without `sleep`, tests in parallel](0078-faster-checks.md) | 2026-12-30 | accepted |
 | 0079 | [Multi-column layout](0079-multi-column-layout.md) | 2026-12-31 | accepted (M29 steps 1 to 3: the properties, the layout, the limits, paint and the readers, accuracy) |
 | 0080 | [A layout takes the results of the layout before](0080-incremental-layout.md) | 2027-01-01 | accepted (M30 step 7: independent formatting contexts, absolutely positioned boxes, content sizes) |
+| 0081 | [Scripts and style sheets are parsed on other threads](0081-background-parse.md) | 2027-01-01 | accepted (M30 step 5: external classic scripts, modules, external style sheets; the trees of scripts stay for the first calls) |
 | 0082 | [The raster in bands on several threads](0082-the-raster-in-bands-on-threads.md) | 2027-01-01 | accepted (M30 step 8a) |

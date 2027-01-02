@@ -1344,6 +1344,27 @@ impl Ast {
         self.template_elements.get(list.range()).unwrap_or(&[])
     }
 
+    /// Gives back the spare room of the tables: for a tree that is kept.
+    pub(crate) fn trim(&mut self) {
+        self.exprs.shrink_to_fit();
+        self.stmts.shrink_to_fit();
+        self.patterns.shrink_to_fit();
+        self.functions.shrink_to_fit();
+        self.strings.shrink_to_fit();
+        self.templates.shrink_to_fit();
+        self.expr_lists.shrink_to_fit();
+        self.stmt_lists.shrink_to_fit();
+        self.pattern_lists.shrink_to_fit();
+        self.pattern_properties.shrink_to_fit();
+        self.properties.shrink_to_fit();
+        self.declarators.shrink_to_fit();
+        self.template_elements.shrink_to_fit();
+        self.cases.shrink_to_fit();
+        self.classes.shrink_to_fit();
+        self.class_elements.shrink_to_fit();
+        self.super_calls.shrink_to_fit();
+    }
+
     /// The approximate heap size of the arena in bytes.
     pub fn heap_size(&self) -> usize {
         fn bytes<T>(v: &Vec<T>) -> usize {

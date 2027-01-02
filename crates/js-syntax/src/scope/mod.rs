@@ -833,6 +833,25 @@ impl ScopeTree {
         (0..self.scopes.len()).map(ScopeId::from_index)
     }
 
+    /// Drops what only the parser and the analysis need, and the spare room of the rest: for a tree
+    /// that is kept.
+    pub(crate) fn trim(&mut self) {
+        self.open_lexical = IdMap::default();
+        self.last_var_scope = IdMap::default();
+        self.open_lexical_log = Vec::new();
+        self.special_block_functions = std::collections::HashSet::default();
+        self.pattern_catch_scopes = std::collections::HashSet::default();
+        self.function_decls = Vec::new();
+        self.declared.shrink_to_fit();
+        self.scopes.shrink_to_fit();
+        self.bindings.shrink_to_fit();
+        self.references.shrink_to_fit();
+        self.functions.shrink_to_fit();
+        self.scope_bindings.shrink_to_fit();
+        self.scope_functions.shrink_to_fit();
+        self.private_refs.shrink_to_fit();
+    }
+
     /// The approximate heap size in bytes.
     pub fn heap_size(&self) -> usize {
         fn bytes<T>(v: &Vec<T>) -> usize {

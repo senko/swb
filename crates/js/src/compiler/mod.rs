@@ -50,10 +50,10 @@ mod support;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use swb_js_syntax::{BindingId, CaptureSource, ClassId, FunctionId, Script};
-use swb_js_text::RecursionBudget;
-use swb_js_text::{Str16, String16};
+use swb_js_text::{KeyedMap, RecursionBudget, Str16, String16};
 
 use crate::bytecode::{
     CodeKind, CodeObject, Constant, EntryNeeds, FunctionCode, GlobalDecl, Insn, PrivateKind,
@@ -174,51 +174,44 @@ pub(crate) struct Builder {
     pub(crate) lazy: Option<lazy::StubSpec>,
 }
 
-/// State shared by the functions of one script: the names that
-/// `NamedEvaluation` gives anonymous functions (§8.4.5).
-#[derive(Default)]
-pub(crate) struct Session {
-    pub(crate) inferred_names: HashMap<FunctionId, String16>,
-    /// The names that Chromium shows in stack traces for anonymous
-    /// functions assigned to members (`a.b = function () {}` gives
-    /// `a.b`); they do not change the `name` property.
-    pub(crate) debug_names: HashMap<FunctionId, String16>,
-    /// The names that `NamedEvaluation` gives anonymous classes.
-    pub(crate) class_names: HashMap<ClassId, String16>,
-    /// The code of the default constructors (classes without a
-    /// `constructor` method).
-    pub(crate) default_constructors: HashMap<ClassId, Builder>,
+/// What the compile of every function of a script needs to know of the whole script, collected
+/// once from its tree. Plain data: another thread can make it (ADR 0081), and it stays with a kept
+/// tree for the functions that compile at their first call ([`ParsedScript`]).
+#[derive(Debug, Default)]
+pub(crate) struct ScriptFacts {
     /// The class of each constructor and field initializer function.
-    pub(crate) function_classes: HashMap<FunctionId, ClassId>,
+    pub(crate) function_classes: KeyedMap<FunctionId, ClassId>,
     /// The kind of each private name binding (for Chromium's positions).
-    pub(crate) private_kinds: HashMap<BindingId, PrivateKind>,
+    pub(crate) private_kinds: KeyedMap<BindingId, PrivateKind>,
     /// The private name bindings that an expression uses (`o.#x`,
     /// `#x in o`), for V8's name of an anonymous class.
     pub(crate) used_private_names: std::collections::HashSet<BindingId>,
     /// The scopes of each function with a direct `eval`.
-    pub(crate) eval_scopes: HashMap<FunctionId, Vec<swb_js_syntax::ScopeId>>,
-    /// Eval code: the captures of the caller's cells.
-    pub(crate) caller: Option<eval::CallerPlan>,
+    pub(crate) eval_scopes: KeyedMap<FunctionId, Vec<swb_js_syntax::ScopeId>>,
     /// Module code: the index in the module's environment of each
     /// exported binding ([`module_environment`]).
-    pub(crate) module_cells: HashMap<BindingId, u32>,
-    /// The compile of a stub at its first call: its outer bindings (ADR
-    /// 0054).
-    pub(crate) outer: Option<lazy::LazyOuter>,
+    pub(crate) module_cells: KeyedMap<BindingId, u32>,
+    /// The functions directly inside each function.
+    pub(crate) children: lazy::Children,
+    /// Per function: whether the rules 6 and 7 of ADR 0054 section 1 compile it with its parent.
+    /// Empty for a compile without stubs.
+    pub(crate) forced: Vec<bool>,
+    /// The private names that the code of each function uses, without the functions inside it.
+    pub(crate) private_uses: KeyedMap<FunctionId, Vec<BindingId>>,
 }
 
-impl Session {
-    /// The session of a script: the classes of its class functions.
-    fn new(script: &Script, input: Option<eval::EvalInput>) -> Self {
-        let mut session = Session {
+impl ScriptFacts {
+    /// The facts of a script; with `lazy` also those that decide about the stubs.
+    pub(crate) fn new(script: &Script, lazy: bool) -> Self {
+        let mut facts = ScriptFacts {
             eval_scopes: Session::eval_scopes(script),
-            caller: input.map(|input| eval::CallerPlan::new(script, input)),
             module_cells: module_environment(script)
                 .into_iter()
                 .enumerate()
                 .map(|(index, binding)| (binding, index as u32))
                 .collect(),
-            ..Session::default()
+            children: lazy::Children::of(script),
+            ..ScriptFacts::default()
         };
         for id in script.ast.class_ids() {
             let class = script.ast.class(id);
@@ -226,7 +219,7 @@ impl Session {
                 .into_iter()
                 .flatten()
             {
-                session.function_classes.insert(function, id);
+                facts.function_classes.insert(function, id);
             }
             for element in script.ast.class_elements(class.elements) {
                 let swb_js_syntax::ClassKey::Private(ident) = element.key else {
@@ -238,16 +231,101 @@ impl Session {
                         swb_js_syntax::ClassElementKind::Method => PrivateKind::Method,
                         _ => PrivateKind::Accessor,
                     };
-                    session.private_kinds.insert(binding, kind);
+                    facts.private_kinds.insert(binding, kind);
                 }
             }
         }
         for &(reference, binding) in script.scopes.private_references() {
             if !script.scopes.reference(reference).declaration {
-                session.used_private_names.insert(binding);
+                facts.used_private_names.insert(binding);
             }
         }
-        session
+        if lazy {
+            facts.forced = lazy::forced(script);
+            facts.private_uses = lazy::private_uses(script);
+        }
+        facts
+    }
+}
+
+/// A parsed script with its facts: what the compile of each of its functions reads. A runtime
+/// keeps it for a short time for the functions that compile at their first call
+/// (`vm/kept_trees.rs`).
+#[derive(Debug)]
+pub(crate) struct ParsedScript {
+    pub(crate) script: Script,
+    pub(crate) facts: Arc<ScriptFacts>,
+}
+
+impl ParsedScript {
+    /// The facts of `script` added to it.
+    pub(crate) fn new(script: Script, lazy: bool) -> Self {
+        let facts = Arc::new(ScriptFacts::new(&script, lazy));
+        ParsedScript { script, facts }
+    }
+
+    /// The bytes of the tree and the scopes, which count against the heap limit during a compile.
+    pub(crate) fn heap_size(&self) -> usize {
+        self.script.ast.heap_size() + self.script.scopes.heap_size()
+    }
+}
+
+/// State shared by the functions of one compile: the names that
+/// `NamedEvaluation` gives anonymous functions (§8.4.5).
+#[derive(Default)]
+pub(crate) struct Session {
+    pub(crate) facts: Arc<ScriptFacts>,
+    pub(crate) inferred_names: KeyedMap<FunctionId, String16>,
+    /// The names that Chromium shows in stack traces for anonymous
+    /// functions assigned to members (`a.b = function () {}` gives
+    /// `a.b`); they do not change the `name` property.
+    pub(crate) debug_names: KeyedMap<FunctionId, String16>,
+    /// The names that `NamedEvaluation` gives anonymous classes.
+    pub(crate) class_names: KeyedMap<ClassId, String16>,
+    /// The code of the default constructors (classes without a
+    /// `constructor` method).
+    pub(crate) default_constructors: KeyedMap<ClassId, Builder>,
+    /// Eval code: the captures of the caller's cells.
+    pub(crate) caller: Option<eval::CallerPlan>,
+    /// The compile of a stub at its first call from its text: its outer
+    /// bindings (ADR 0054).
+    pub(crate) outer: Option<lazy::LazyOuter>,
+}
+
+impl Session {
+    /// The session of a compile of functions of the script with `facts`.
+    pub(crate) fn new(facts: &Arc<ScriptFacts>) -> Self {
+        Session {
+            facts: Arc::clone(facts),
+            ..Session::default()
+        }
+    }
+}
+
+/// The compiled functions of one compile before the heap things exist: plain data, so that another
+/// thread can make it (ADR 0081).
+#[derive(Debug)]
+pub(crate) struct Compiled {
+    /// Each function with its depth below the compile's root, in the order of the ids.
+    functions: Vec<(FunctionId, u32, Builder)>,
+    defaults: KeyedMap<ClassId, Builder>,
+    inferred_names: KeyedMap<FunctionId, String16>,
+    debug_names: KeyedMap<FunctionId, String16>,
+}
+
+impl Compiled {
+    /// About how many bytes the functions take.
+    pub(crate) fn heap_size(&self) -> usize {
+        self.functions
+            .iter()
+            .map(|(_, _, builder)| {
+                size_of::<(FunctionId, u32, Builder)>()
+                    + builder.insns.capacity() * size_of::<Insn>()
+                    + builder.constants.capacity() * size_of::<ConstSpec>()
+                    + builder.site_keys.capacity() * size_of::<String16>()
+                    + builder.lines.capacity() * size_of::<(u32, u32)>()
+            })
+            .sum()
     }
 }
 
@@ -343,40 +421,51 @@ pub(crate) struct CompileMode {
     pub(crate) lazy: bool,
 }
 
-/// Compiles a parsed script or module. Returns the script's code object
-/// (not rooted: the caller runs it or roots it before the next safepoint)
-/// and its code. The recursion budget is restored when the compile ends.
-pub(crate) fn compile_script(
-    heap: &mut Heap,
-    script: &Script,
-    (source, name, start): (Str16<'_>, &str, (u32, u32)),
-    budget: &mut RecursionBudget,
+/// Compiles the functions of a parsed script or module, without the heap ([`finish_script`] makes
+/// the code objects). `text` is the source of the script.
+pub(crate) fn compile_parsed(
+    parsed: &ParsedScript,
+    text: Str16<'_>,
+    budget: RecursionBudget,
     mode: CompileMode,
+) -> CResult<Compiled> {
+    let mut budget = budget;
+    compile_functions(parsed, text, &mut budget, (None, mode.imports), mode.lazy)
+}
+
+/// Makes the code objects of a compiled script or module (`top` is its top-level function).
+/// Returns the script's code object (not rooted: the caller runs it or roots it before the next
+/// safepoint) and its code.
+pub(crate) fn finish_script(
+    heap: &mut Heap,
+    compiled: Compiled,
+    source: &Rc<crate::bytecode::Source>,
+    top: FunctionId,
 ) -> CResult<(Gc<Generic>, Rc<FunctionCode>)> {
-    let mut text = crate::bytecode::Source::new(source, Rc::from(name));
-    text.start = start;
-    let shared = Rc::new(text);
-    compile_code(heap, script, (source, shared), budget, (None, mode))
+    materialize(heap, compiled, source, top)
 }
 
 /// Compiles eval code (§19.2.1.1 `PerformEval`): its top-level function
 /// is eval code (`CodeKind::Eval`); direct eval code reaches the bindings
 /// of its caller through `input.caller` (`compiler/eval.rs`). `origin`
-/// names the call in stack traces. Like [`compile_script`], the code
-/// object is not rooted.
+/// names the call in stack traces. The code object is not rooted.
 pub(crate) fn compile_eval(
     heap: &mut Heap,
-    script: &Script,
+    script: Script,
     (source, origin): (Str16<'_>, Rc<str>),
     budget: &mut RecursionBudget,
     (input, imports): (eval::EvalInput, bool),
 ) -> CResult<(Gc<Generic>, Rc<FunctionCode>)> {
     let shared = Rc::new(crate::bytecode::Source::eval_code(source, origin));
-    let mode = CompileMode {
-        imports,
-        lazy: false,
-    };
-    compile_code(heap, script, (source, shared), budget, (Some(input), mode))
+    let top = script.top;
+    compile_at_once(
+        heap,
+        script,
+        (source, &shared),
+        budget,
+        (input, imports),
+        top,
+    )
 }
 
 /// Compiles the source of a `Function` constructor call (parsed by
@@ -386,7 +475,7 @@ pub(crate) fn compile_eval(
 /// function captures nothing; its code object is garbage after the call.
 pub(crate) fn compile_dynamic_function(
     heap: &mut Heap,
-    script: &Script,
+    script: Script,
     (source, origin): (Str16<'_>, Rc<str>),
     budget: &mut RecursionBudget,
     imports: bool,
@@ -398,12 +487,14 @@ pub(crate) fn compile_dynamic_function(
         )))?;
     let shared = Rc::new(crate::bytecode::Source::dynamic_function(source, origin));
     let input = eval::EvalInput::default();
-    let initial = *budget;
-    let result = compile_functions(script, source, budget, (Some(input), imports), false).and_then(
-        |(builders, session)| materialize(heap, script, builders, session, &shared, function),
-    );
-    *budget = initial;
-    result
+    compile_at_once(
+        heap,
+        script,
+        (source, &shared),
+        budget,
+        (input, imports),
+        function,
+    )
 }
 
 /// Compiles the source of an event handler (parsed by
@@ -414,7 +505,7 @@ pub(crate) fn compile_dynamic_function(
 /// code around it, `EvalSlot::Capture(0)`), then global names.
 pub(crate) fn compile_event_handler(
     heap: &mut Heap,
-    script: &Script,
+    script: Script,
     (source, script_name): (Str16<'_>, Rc<str>),
     name: String16,
     budget: &mut RecursionBudget,
@@ -439,47 +530,52 @@ pub(crate) fn compile_event_handler(
         function_name: Some(name),
         ..eval::EvalInput::default()
     };
-    let initial = *budget;
-    let result = compile_functions(script, source, budget, (Some(input), imports), false).and_then(
-        |(builders, session)| materialize(heap, script, builders, session, &shared, function),
-    );
-    *budget = initial;
-    result
+    compile_at_once(
+        heap,
+        script,
+        (source, &shared),
+        budget,
+        (input, imports),
+        function,
+    )
 }
 
-fn compile_code(
+/// Compiles every function of a source that runs now (eval code and functions from strings) and
+/// makes its code objects; returns the one of `result`.
+fn compile_at_once(
     heap: &mut Heap,
-    script: &Script,
-    (text, source): (Str16<'_>, Rc<crate::bytecode::Source>),
+    script: Script,
+    (text, source): (Str16<'_>, &Rc<crate::bytecode::Source>),
     budget: &mut RecursionBudget,
-    (input, mode): (Option<eval::EvalInput>, CompileMode),
+    (input, imports): (eval::EvalInput, bool),
+    result: FunctionId,
 ) -> CResult<(Gc<Generic>, Rc<FunctionCode>)> {
     let initial = *budget;
-    let result = compile_functions(script, text, budget, (input, mode.imports), mode.lazy)
-        .and_then(|(builders, session)| {
-            materialize(heap, script, builders, session, &source, script.top)
-        });
+    let parsed = ParsedScript::new(script, false);
+    let compiled = compile_functions(&parsed, text, budget, (Some(input), imports), false);
     *budget = initial;
-    result
+    materialize(heap, compiled?, source, result)
 }
 
 /// Compiles the functions of the script: all of them, or with `lazy` the
 /// ones that cannot wait (ADR 0054). Without `imports` (a runtime without
 /// module hooks), `import()` and `import.meta` are refused.
-fn compile_functions<'a>(
-    script: &'a Script,
-    text: Str16<'a>,
+fn compile_functions(
+    parsed: &ParsedScript,
+    text: Str16<'_>,
     budget: &mut RecursionBudget,
     (input, imports): (Option<eval::EvalInput>, bool),
     lazy: bool,
-) -> CResult<(Vec<Option<Builder>>, Session)> {
+) -> CResult<Compiled> {
+    let script = &parsed.script;
     if !imports && let Some((offset, construct)) = support::first_unsupported(script) {
         return Err(CompileError::unsupported(offset, construct));
     }
     if let Some(offset) = bigint::first_oversized(script) {
         return Err(CompileError::syntax(offset, bigint::TOO_LARGE));
     }
-    let session = Session::new(script, input);
+    let mut session = Session::new(&parsed.facts);
+    session.caller = input.map(|input| eval::CallerPlan::new(script, input));
     if session.caller.as_ref().is_some_and(|plan| plan.overflow) {
         return Err(CompileError::range(
             0,
@@ -499,98 +595,58 @@ fn compile_planned<'a>(
     mut session: Session,
     root: FunctionId,
     lazy: bool,
-) -> CResult<(Vec<Option<Builder>>, Session)> {
-    let plan = lazy::plan(script, root, lazy);
-    let uses = if plan.contains(&lazy::Plan::Stub) {
-        lazy::private_uses(script, &plan)
-    } else {
-        HashMap::new()
-    };
-    let mut builders = Vec::with_capacity(script.ast.function_count());
-    for id in script.ast.function_ids() {
-        let builder = match plan.get(id.index()) {
-            Some(lazy::Plan::Compile) => Some(
-                function::FunctionCompiler::new(script, id, &mut session, budget, text)
-                    .compile()?,
-            ),
-            Some(lazy::Plan::Stub) => {
-                let function = swb_js_syntax::LazyFunction::of(script, id)
-                    .ok_or(Error::invariant("a stub of a function that cannot wait"))?;
-                let used = uses.get(&id).map_or(&[][..], Vec::as_slice);
-                let outer = lazy::stub_entries(script, &session, id, used);
-                let spec = lazy::StubSpec { function, outer };
-                Some(
-                    function::FunctionCompiler::new(script, id, &mut session, budget, text)
-                        .stub(spec),
-                )
-            }
-            _ => None,
+) -> CResult<Compiled> {
+    let facts = Arc::clone(&session.facts);
+    let plan = lazy::plan(script, &facts, root, lazy);
+    let mut functions = Vec::with_capacity(plan.len());
+    for lazy::Planned { id, depth, stub } in plan {
+        let builder = if stub {
+            let function = swb_js_syntax::LazyFunction::of(script, id)
+                .ok_or(Error::invariant("a stub of a function that cannot wait"))?;
+            let uses = lazy::private_uses_inside(script, &facts, id);
+            let spec = lazy::StubSpec {
+                function,
+                // The id names the function in the tree of the whole script only.
+                id: session.outer.is_none().then_some(id),
+                outer: lazy::stub_entries(script, &session, id, &uses),
+            };
+            function::FunctionCompiler::new(script, id, &mut session, budget, text).stub(spec)
+        } else {
+            function::FunctionCompiler::new(script, id, &mut session, budget, text).compile()?
         };
-        builders.push(builder);
+        functions.push((id, depth, builder));
     }
-    Ok((builders, session))
+    Ok(Compiled {
+        functions,
+        defaults: session.default_constructors,
+        inferred_names: session.inferred_names,
+        debug_names: session.debug_names,
+    })
 }
 
-/// Compiles the function of a stub that its first call parsed again
-/// (`compiler/lazy.rs`): the code of `root` and of the functions inside it
-/// that cannot wait, stubs for the others. `text` is the function's text.
+/// Compiles the function of a stub at its first call (`compiler/lazy.rs`): the code of `root` and
+/// of the functions inside it that cannot wait, stubs for the others. `script` is the tree of the
+/// whole script or of the function alone, `text` the function's text.
 pub(crate) fn compile_stub_functions(
     heap: &mut Heap,
     script: &Script,
-    (text, base): (Str16<'_>, u32),
+    text: (Str16<'_>, u32),
     budget: &mut RecursionBudget,
-    (session, imports): (Session, bool),
+    session: Session,
     (root, source): (FunctionId, &Rc<crate::bytecode::Source>),
 ) -> CResult<Rc<FunctionCode>> {
-    if !imports && let Some((offset, construct)) = support::first_unsupported(script) {
-        return Err(CompileError::unsupported(offset, construct));
-    }
     let initial = *budget;
-    let result = compile_planned(script, (text, base), budget, session, root, true).and_then(
-        |(builders, session)| {
-            materialize_stub_body(heap, script, (builders, session), source, root)
-        },
-    );
+    let compiled = compile_planned(script, text, budget, session, root, true);
     *budget = initial;
-    result
-}
-
-/// The nesting depth of each function (the script is 0).
-fn depths(script: &Script) -> Vec<u32> {
-    let count = script.ast.function_count();
-    let mut depth: Vec<Option<u32>> = vec![None; count];
-    for id in script.ast.function_ids() {
-        // Walk up to a function with a known depth, then fill in the
-        // chain on the way down.
-        let mut chain = Vec::new();
-        let mut current = Some(id);
-        let mut known = 0;
-        while let Some(f) = current {
-            if let Some(Some(d)) = depth.get(f.index()) {
-                known = *d + 1;
-                break;
-            }
-            chain.push(f);
-            current = script.ast.function(f).parent;
-        }
-        if current.is_none() {
-            known = 0;
-        }
-        for f in chain.into_iter().rev() {
-            if let Some(slot) = depth.get_mut(f.index()) {
-                *slot = Some(known);
-            }
-            known += 1;
-        }
-    }
-    depth.into_iter().map(Option::unwrap_or_default).collect()
+    let (_, body) = finish_all(heap, compiled?, source, Some(root))?;
+    body.ok_or(CompileError::Heap(Error::invariant("the stub has no body")))
 }
 
 /// The code objects made so far: by function, and the default
 /// constructors by class.
 struct Done {
-    functions: Vec<Option<(Gc<Generic>, Rc<FunctionCode>)>>,
-    defaults: HashMap<ClassId, (Gc<Generic>, Rc<FunctionCode>)>,
+    functions: KeyedMap<FunctionId, (Gc<Generic>, Rc<FunctionCode>)>,
+    defaults: KeyedMap<ClassId, (Gc<Generic>, Rc<FunctionCode>)>,
 }
 
 /// Creates the code objects in the heap, innermost functions first, in a
@@ -598,59 +654,41 @@ struct Done {
 /// of a `Function` constructor source).
 fn materialize(
     heap: &mut Heap,
-    script: &Script,
-    builders: Vec<Option<Builder>>,
-    session: Session,
+    compiled: Compiled,
     source: &Rc<crate::bytecode::Source>,
     result: FunctionId,
 ) -> CResult<(Gc<Generic>, Rc<FunctionCode>)> {
-    let (done, _) = finish_all(heap, script, (builders, session), source, None)?;
+    let (mut done, _) = finish_all(heap, compiled, source, None)?;
     done.functions
-        .get(result.index())
-        .cloned()
-        .flatten()
+        .remove(&result)
         .ok_or(CompileError::Heap(Error::invariant(
             "the script has no code",
         )))
 }
 
-/// [`materialize`] for the body of a stub: the code of `root` gets no
-/// code object (the stub has it), and the other functions get theirs.
-fn materialize_stub_body(
-    heap: &mut Heap,
-    script: &Script,
-    (builders, session): (Vec<Option<Builder>>, Session),
-    source: &Rc<crate::bytecode::Source>,
-    root: FunctionId,
-) -> CResult<Rc<FunctionCode>> {
-    let (_, body) = finish_all(heap, script, (builders, session), source, Some(root))?;
-    body.ok_or(CompileError::Heap(Error::invariant("the stub has no body")))
-}
-
-/// Makes the code of the functions that have builders, innermost first,
+/// Makes the code of the compiled functions, innermost first,
 /// and their code objects, except for `body_of`: the code of that
-/// function is returned, without an object.
+/// function is returned, without an object (the stub has one).
 fn finish_all(
     heap: &mut Heap,
-    script: &Script,
-    (mut builders, mut session): (Vec<Option<Builder>>, Session),
+    compiled: Compiled,
     source: &Rc<crate::bytecode::Source>,
     body_of: Option<FunctionId>,
 ) -> CResult<(Done, Option<Rc<FunctionCode>>)> {
-    let depth = depths(script);
-    let defaults = std::mem::take(&mut session.default_constructors);
-    let mut order: Vec<FunctionId> = script
-        .ast
-        .function_ids()
-        .filter(|f| builders.get(f.index()).is_some_and(Option::is_some))
-        .collect();
-    order.sort_by_key(|f| std::cmp::Reverse(depth.get(f.index()).copied().unwrap_or(0)));
+    let Compiled {
+        mut functions,
+        defaults,
+        mut inferred_names,
+        mut debug_names,
+    } = compiled;
+    functions.sort_by_key(|&(_, depth, _)| std::cmp::Reverse(depth));
     let saved = heap.no_gc_depth();
     heap.enter_no_gc();
     let mut done = Done {
-        functions: vec![None; builders.len()],
-        defaults: HashMap::with_capacity(defaults.len()),
+        functions: KeyedMap::default(),
+        defaults: KeyedMap::default(),
     };
+    done.functions.reserve(functions.len());
     let result = (|| {
         let mut body = None;
         // The default constructors have no nested functions.
@@ -659,23 +697,15 @@ fn finish_all(
             let handle = heap.alloc_generic(CodeObject::new(Rc::clone(&code)))?;
             done.defaults.insert(class, (handle, code));
         }
-        for id in order {
-            let builder = builders
-                .get_mut(id.index())
-                .and_then(Option::take)
-                .ok_or(Error::invariant("a function compiled twice"))?;
-            let name = session.inferred_names.get(&id).cloned();
-            let debug_name = session.debug_names.get(&id).cloned();
-            let code = finish_code(heap, builder, (name, debug_name), &done, source)?;
-            let code = Rc::new(code);
+        for (id, _, builder) in functions {
+            let names = (inferred_names.remove(&id), debug_names.remove(&id));
+            let code = Rc::new(finish_code(heap, builder, names, &done, source)?);
             if body_of == Some(id) {
                 body = Some(code);
                 continue;
             }
             let handle = heap.alloc_generic(CodeObject::new(Rc::clone(&code)))?;
-            if let Some(slot) = done.functions.get_mut(id.index()) {
-                *slot = Some((handle, code));
-            }
+            done.functions.insert(id, (handle, code));
         }
         Ok(body)
     })();
@@ -771,9 +801,8 @@ fn finish_code(
             ConstSpec::Function(child) => {
                 let (handle, code) = done
                     .functions
-                    .get(child.index())
+                    .get(child)
                     .cloned()
-                    .flatten()
                     .ok_or(Error::invariant("a nested function without code"))?;
                 Constant::Function(handle, code)
             }

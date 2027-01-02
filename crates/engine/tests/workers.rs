@@ -12,7 +12,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a test program")]
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use serde_json::{Value, json};
 use swb_engine::{ClockMode, Evaluation, JsonForm, Page, PageClock, Size, Url};
@@ -395,8 +395,23 @@ const VIRTUAL_DEPARTURES: &[(&str, &str, &str)] = &[(
     "less than 0.1 ms of page time has passed, which performance.now() rounds to 0",
 )];
 
-/// The factors of the sleeps of a case, one for each run.
-const SLEEPS: [u32; 3] = [1, 4, 12];
+/// The factors of the sleeps of a case, one for each run. Only the page sleeps longer: a case
+/// whose page must be faster than a timer of its worker can pass with the first factor alone.
+const SLEEPS: [u32; 5] = [1, 4, 12, 1, 1];
+
+/// Keeps the cases that sleep in real time and the tests that fill the machine with busy
+/// workers apart: 128 of them in this process make the longest sleeps too short.
+static MACHINE: RwLock<()> = RwLock::new(());
+
+/// For a case that sleeps in real time.
+fn beside_others() -> RwLockReadGuard<'static, ()> {
+    MACHINE.read().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// For a test with about 100 busy workers or more.
+pub(crate) fn machine_alone() -> RwLockWriteGuard<'static, ()> {
+    MACHINE.write().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The origin of the page of a case, and the other origin of the probe's server.
 const ORIGIN: &str = "http://127.0.0.1:8000";
@@ -574,7 +589,10 @@ pub(crate) fn open_in(mode: ClockMode, site: Arc<dyn Fetcher>, url: &str) -> Pag
 fn failures(name: &str, case: &Value, chromium: &Value) -> Vec<String> {
     let mut best: Option<Vec<String>> = None;
     for factor in SLEEPS {
-        let value = swb(case, factor, ClockMode::Real);
+        let value = {
+            let _shared = beside_others();
+            swb(case, factor, ClockMode::Real)
+        };
         let failures = differences(name, &value, chromium);
         if failures.is_empty() {
             return failures;

@@ -7,7 +7,8 @@
 //! enough. Its key is random per process.
 //!
 //! [`TextHash`] is for the content of strings, which a page chooses (the
-//! atom table, `Map` and `Set`; ADR 0026 sections 7 and 20).
+//! atom table, `Map` and `Set`; ADR 0026 sections 7 and 20; the names and
+//! the string constants of a compile, [`TextMap`]).
 
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -175,9 +176,110 @@ impl TextHash {
     }
 }
 
+/// A map whose keys are text that a page chooses, with [`TextHash`].
+pub type TextMap<K, V> = HashMap<K, V, BuildTextHasher>;
+
+/// Builds [`TextHasher`]s with a random key of the process.
+#[derive(Clone, Copy, Debug)]
+pub struct BuildTextHasher(TextHash);
+
+impl Default for BuildTextHasher {
+    fn default() -> Self {
+        static HASH: OnceLock<TextHash> = OnceLock::new();
+        BuildTextHasher(*HASH.get_or_init(TextHash::random))
+    }
+}
+
+impl BuildHasher for BuildTextHasher {
+    type Hasher = TextHasher;
+
+    #[inline]
+    fn build_hasher(&self) -> TextHasher {
+        TextHasher {
+            hash: self.0,
+            state: self.0.start,
+        }
+    }
+}
+
+/// [`TextHash`] as a [`Hasher`]: the steps over what the key writes. (The
+/// standard keys of text write their length first, as [`TextHash::hash`]
+/// does. Keys of different widths are different keys.)
+pub struct TextHasher {
+    hash: TextHash,
+    state: u64,
+}
+
+impl Hasher for TextHasher {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        self.state = self.hash.bytes(self.state, bytes);
+    }
+
+    #[inline]
+    fn write_u8(&mut self, value: u8) {
+        self.write_u64(u64::from(value));
+    }
+
+    #[inline]
+    fn write_u32(&mut self, value: u32) {
+        self.write_u64(u64::from(value));
+    }
+
+    #[inline]
+    fn write_u64(&mut self, value: u64) {
+        self.state = self.hash.step(self.state, value);
+    }
+
+    #[inline]
+    fn write_usize(&mut self, value: usize) {
+        self.write_u64(value as u64);
+    }
+
+    #[inline]
+    fn write_isize(&mut self, value: isize) {
+        self.write_u64(value as u64);
+    }
+
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.hash.step(self.state, self.hash.start)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::String16;
+
+    #[test]
+    fn a_text_map_finds_its_texts() {
+        let mut map: TextMap<String16, u32> = TextMap::default();
+        let build = BuildTextHasher::default();
+        let mut hashes = std::collections::HashSet::new();
+        let texts = (0..20_000).map(|i| match i % 3 {
+            0 => format!("name{i}"),
+            1 => format!("{i}"),
+            _ => format!("\u{11f}{i}"),
+        });
+        for (index, text) in texts.clone().enumerate() {
+            let text = String16::from(text.as_str());
+            hashes.insert(build.hash_one(&text));
+            map.insert(text, index as u32);
+        }
+        for (index, text) in texts.enumerate() {
+            let text = String16::from(text.as_str());
+            assert_eq!(map.get(&text), Some(&(index as u32)));
+        }
+        assert_eq!(hashes.len(), 20_000);
+        // The zeros that fill the last word are no content.
+        assert_ne!(
+            build.hash_one("a".as_bytes()),
+            build.hash_one("a\0".as_bytes())
+        );
+        let wide: [&[u16]; 2] = [&[1, 2], &[1, 2, 0]];
+        assert_ne!(build.hash_one(wide[0]), build.hash_one(wide[1]));
+    }
 
     #[test]
     fn a_text_hash_sees_the_content_and_not_the_width() {

@@ -18,9 +18,8 @@ fn function(source: &str) -> (Rc<FunctionCode>, String) {
         ..RuntimeConfig::default()
     })
     .expect("a runtime");
-    let text = swb_js_text::String16::from(source);
     let (_, _, script) = rt
-        .parse_and_compile(text.as_str16(), "t.js", (0, 0), Goal::Script)
+        .parse_and_compile((source, None), "t.js", (0, 0), Goal::Script)
         .expect("the test script compiles");
     let code = script
         .constants

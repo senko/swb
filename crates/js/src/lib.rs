@@ -24,6 +24,7 @@ mod host;
 mod intl;
 mod module;
 mod object;
+mod prepared;
 mod runtime;
 mod source_text;
 mod string;
@@ -51,6 +52,7 @@ pub use string::{JsString, PropertyKey};
 pub use value::{BigInt, Symbol, Value, ValueCell};
 
 pub use date::{Clock, TimeZone, TimeZoneError};
+pub use prepared::{PrepareSettings, PreparedScript};
 pub use runtime::{
     ConsoleLevel, ConsoleSink, LazyCheck, MAX_STACK_LIMIT, Runtime, RuntimeConfig, ScriptError,
     SourceLocation,

@@ -2,22 +2,23 @@
 //!
 //! A compile starts at its root function (the script, the module, or the
 //! function of a stub) and descends: [`plan`] decides for each function
-//! whether it gets code now ([`Plan::Compile`]), a stub ([`Plan::Stub`]:
-//! its parent got code, and nothing requires its code now) or nothing yet
-//! ([`Plan::Skip`]: it is inside a stub, or outside the root). A stub
-//! keeps what the parse of its text alone needs ([`StubSpec`]); its first
-//! call compiles it ([`compile_stub`], called from the VM's call path).
+//! whether it gets code now or a stub (its parent got code, and nothing
+//! requires its code now); the functions inside a stub get nothing yet. A
+//! stub keeps what the parse of its text alone needs ([`StubSpec`]); its
+//! first call compiles it ([`compile_stub`], called from the VM's call
+//! path): from the tree of the script while the runtime keeps it
+//! (`vm/kept_trees.rs`), else from a second parse of its text.
 
-use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use swb_js_syntax::{
     BindingId, BindingKind, ExprKind, FunctionId, FunctionKind, LazyFunction, OuterBinding,
     ScopeKind, Script, Storage,
 };
-use swb_js_text::{RecursionBudget, String16};
+use swb_js_text::{KeyedMap, RecursionBudget, String16};
 
-use super::{CResult, CompileError, Session};
+use super::{CResult, CompileError, ParsedScript, ScriptFacts, Session};
 use crate::bytecode::{FunctionCode, LazyCode, OuterEntry, PrivateKind};
 use crate::error::{Error, ThrowKind};
 use crate::heap::{Gc, Heap};
@@ -39,15 +40,65 @@ const LARGE_FRAME: u32 = 32_768;
 /// text again.
 const LARGE_FUNCTION: u32 = 32_768;
 
-/// What a compile does with a function.
+/// A function that a compile makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Plan {
-    /// Its code is made now.
-    Compile,
-    /// It gets a stub; its code is made at its first call.
-    Stub,
-    /// Nothing now: it is inside a stub, or not part of this compile.
-    Skip,
+pub(crate) struct Planned {
+    pub(crate) id: FunctionId,
+    /// The functions around it, up to the root of the compile.
+    pub(crate) depth: u32,
+    /// Whether it gets a stub (its code is made at its first call); else its code is made now.
+    pub(crate) stub: bool,
+}
+
+/// The functions directly inside each function of a script.
+#[derive(Debug, Default)]
+pub(crate) struct Children {
+    /// Per function (by index): where its part of `ids` starts; one more entry for the end.
+    starts: Vec<u32>,
+    ids: Vec<FunctionId>,
+}
+
+impl Children {
+    pub(crate) fn of(script: &Script) -> Children {
+        let ast = &script.ast;
+        let mut starts = vec![0_u32; ast.function_count() + 2];
+        // Counts two places up, then sums: `starts[i + 1]` is where part `i` starts, and the
+        // fill below moves it to where the part ends, which is where part `i + 1` starts.
+        for id in ast.function_ids() {
+            if let Some(parent) = ast.function(id).parent
+                && let Some(count) = starts.get_mut(parent.index() + 2)
+            {
+                *count += 1;
+            }
+        }
+        let mut sum = 0;
+        for start in &mut starts {
+            sum += *start;
+            *start = sum;
+        }
+        let mut ids = vec![script.top; sum as usize];
+        for id in ast.function_ids() {
+            if let Some(parent) = ast.function(id).parent
+                && let Some(next) = starts.get_mut(parent.index() + 1)
+                && let Some(slot) = ids.get_mut(*next as usize)
+            {
+                *slot = id;
+                *next += 1;
+            }
+        }
+        Children { starts, ids }
+    }
+
+    /// The functions directly inside `id`, in the order of their ids.
+    pub(crate) fn of_function(&self, id: FunctionId) -> &[FunctionId] {
+        let bounds = self
+            .starts
+            .get(id.index())
+            .zip(self.starts.get(id.index() + 1));
+        bounds
+            .and_then(|(&start, &end)| self.ids.get(start as usize..end as usize))
+            .unwrap_or(&[])
+    }
 }
 
 /// A captured binding of a stub before the heap things exist.
@@ -65,6 +116,8 @@ pub(crate) struct OuterSpec {
 #[derive(Clone, Debug)]
 pub(crate) struct StubSpec {
     pub(crate) function: LazyFunction,
+    /// See [`LazyCode::id`].
+    pub(crate) id: Option<FunctionId>,
     pub(crate) outer: Vec<OuterSpec>,
 }
 
@@ -74,51 +127,46 @@ pub(crate) struct StubSpec {
 #[derive(Default)]
 pub(crate) struct LazyOuter {
     pub(crate) entries: Vec<OuterSpec>,
-    pub(crate) by_binding: HashMap<BindingId, usize>,
+    pub(crate) by_binding: KeyedMap<BindingId, usize>,
 }
 
-/// The plan of a compile whose code starts at `root`. With `lazy` false,
-/// every function of the root's tree compiles.
-pub(crate) fn plan(script: &Script, root: FunctionId, lazy: bool) -> Vec<Plan> {
-    let count = script.ast.function_count();
-    let mut plan: Vec<Option<Plan>> = vec![None; count];
-    if let Some(slot) = plan.get_mut(root.index()) {
-        *slot = Some(Plan::Compile);
-    }
-    // The functions that rules 6 and 7 of ADR 0054 section 1 keep.
-    let forced = if lazy {
-        let mut forced = called_where_defined(script);
-        mark_large_lists(script, &mut forced);
-        forced
-    } else {
-        Vec::new()
-    };
-    for id in script.ast.function_ids() {
-        // Walk up to a function with a plan, then decide on the way down.
-        let mut chain = Vec::new();
-        let mut current = Some(id);
-        let mut above = Plan::Skip;
-        while let Some(f) = current {
-            if let Some(Some(known)) = plan.get(f.index()) {
-                above = *known;
-                break;
-            }
-            chain.push(f);
-            current = script.ast.function(f).parent;
+/// The functions of a compile whose code starts at `root`, in the order of their ids. With `lazy`
+/// false, every function of the root's tree compiles.
+pub(crate) fn plan(
+    script: &Script,
+    facts: &ScriptFacts,
+    root: FunctionId,
+    lazy: bool,
+) -> Vec<Planned> {
+    let mut plan = vec![Planned {
+        id: root,
+        depth: 0,
+        stub: false,
+    }];
+    let mut next = 0;
+    while let Some(&Planned { id, depth, stub }) = plan.get(next) {
+        next += 1;
+        if stub {
+            // Nothing now for the functions inside it.
+            continue;
         }
-        for f in chain.into_iter().rev() {
-            let decided = match above {
-                Plan::Compile if !lazy || must_compile(script, f, &forced) => Plan::Compile,
-                Plan::Compile => Plan::Stub,
-                Plan::Stub | Plan::Skip => Plan::Skip,
-            };
-            if let Some(slot) = plan.get_mut(f.index()) {
-                *slot = Some(decided);
-            }
-            above = decided;
+        for &child in facts.children.of_function(id) {
+            plan.push(Planned {
+                id: child,
+                depth: depth + 1,
+                stub: lazy && !must_compile(script, child, &facts.forced),
+            });
         }
     }
-    plan.into_iter().map(|p| p.unwrap_or(Plan::Skip)).collect()
+    plan.sort_unstable_by_key(|planned| planned.id.index());
+    plan
+}
+
+/// Per function: whether rule 6 or 7 of ADR 0054 section 1 compiles it with its parent.
+pub(crate) fn forced(script: &Script) -> Vec<bool> {
+    let mut forced = called_where_defined(script);
+    mark_large_lists(script, &mut forced);
+    forced
 }
 
 /// Marks in `eager` the functions that contain a list of [`LARGE_LIST`]
@@ -261,27 +309,44 @@ fn in_with_body(script: &Script, scope: swb_js_syntax::ScopeId) -> bool {
     false
 }
 
-/// The private name bindings that the code of each stub (and of the
-/// functions inside it) uses.
-pub(crate) fn private_uses(script: &Script, plan: &[Plan]) -> HashMap<FunctionId, Vec<BindingId>> {
-    let mut uses: HashMap<FunctionId, Vec<BindingId>> = HashMap::new();
+/// The private name bindings that the code of each function uses, without the functions inside it.
+pub(crate) fn private_uses(script: &Script) -> KeyedMap<FunctionId, Vec<BindingId>> {
+    let mut uses: KeyedMap<FunctionId, Vec<BindingId>> = KeyedMap::default();
     for &(reference, binding) in script.scopes.private_references() {
         let scope = script.scopes.reference(reference).scope;
-        let mut current = Some(script.scopes.scope(scope).function);
-        while let Some(f) = current {
-            match plan.get(f.index()) {
-                Some(Plan::Stub) => {
-                    let list = uses.entry(f).or_default();
-                    if !list.contains(&binding) {
-                        list.push(binding);
-                    }
-                    break;
-                }
-                Some(Plan::Skip) => current = script.ast.function(f).parent,
-                _ => break,
-            }
-        }
+        uses.entry(script.scopes.scope(scope).function)
+            .or_default()
+            .push(binding);
     }
+    for list in uses.values_mut() {
+        list.sort_unstable_by_key(|binding| binding.index());
+        list.dedup();
+    }
+    uses
+}
+
+/// The private name bindings that the code of `id` and of the functions inside it uses.
+pub(crate) fn private_uses_inside(
+    script: &Script,
+    facts: &ScriptFacts,
+    id: FunctionId,
+) -> Vec<BindingId> {
+    let scopes = &script.scopes;
+    let captures = &scopes.function(id).captures;
+    if !captures
+        .iter()
+        .any(|c| scopes.binding(c.binding).kind == BindingKind::PrivateEnvironment)
+    {
+        return Vec::new();
+    }
+    let mut uses = Vec::new();
+    let mut work = vec![id];
+    while let Some(function) = work.pop() {
+        uses.extend(facts.private_uses.get(&function).into_iter().flatten());
+        work.extend(facts.children.of_function(function));
+    }
+    uses.sort_unstable_by_key(|binding: &BindingId| binding.index());
+    uses.dedup();
     uses
 }
 
@@ -319,6 +384,7 @@ pub(crate) fn stub_entries(
                             return None;
                         };
                         let kind = session
+                            .facts
                             .private_kinds
                             .get(&name)
                             .copied()
@@ -359,6 +425,7 @@ pub(crate) fn stub_entries(
 pub(crate) fn lazy_code(heap: &mut Heap, spec: &StubSpec) -> CResult<Box<LazyCode>> {
     Ok(Box::new(LazyCode {
         function: spec.function,
+        id: spec.id,
         outer: outer_entries(heap, &spec.outer)?,
         body: std::cell::OnceCell::new(),
     }))
@@ -444,48 +511,98 @@ fn parse_failure(error: swb_js_syntax::ParseError) -> CompileError {
     }
 }
 
-/// The compile of a stub at its first call (ADR 0054 section 3): parses
-/// its text again below its outer bindings, compiles it (with stubs for
-/// the functions inside it that can wait) and returns its code; the
-/// caller stores it in the stub. The new code objects of the nested
-/// functions are not rooted: the caller stores the body before anything
-/// can collect. The heap must have room for the parse's bytes; the
-/// compile does not collect.
+/// The bytes of the tree of a function for each code unit of its text: the mean over the functions
+/// of the target pages is 19 to 22.
+const TREE_BYTES_PER_UNIT: usize = 22;
+
+/// The compile of a stub at its first call (ADR 0054 section 3): takes the function from the tree
+/// of its script, if the runtime still has it, or parses its text again below its outer bindings;
+/// compiles it (with stubs for the functions inside it that can wait) and returns its code; the
+/// caller stores it in the stub. The new code objects of the nested functions are not rooted: the
+/// caller stores the body before anything can collect. The heap must have room for the bytes of a
+/// second parse ([`TREE_BYTES_PER_UNIT`]) also when there is none, so that a page near its heap limit
+/// does not see which way the compile took; the compile does not collect.
 pub(crate) fn compile_stub(
     heap: &mut Heap,
     stub: &Rc<FunctionCode>,
     budget: &mut RecursionBudget,
     imports: bool,
 ) -> CResult<Rc<FunctionCode>> {
-    let function = stub
+    let (function, id) = stub
         .lazy
         .as_ref()
-        .map(|lazy| lazy.function)
+        .map(|lazy| (lazy.function, lazy.id))
         .ok_or(Error::invariant("a compile of code that is not a stub"))?;
     let names = (
         heap_text(heap, stub.name)?,
         heap_text(heap, stub.debug_name)?,
     );
-    let input = stub_input(heap, stub)?;
-    let mut body = stub
-        .source
-        .text
-        .with_slice(function.start as usize, function.end as usize, |text| {
+    let kept = id.zip(stub.source.tree());
+    let (start, end) = (function.start as usize, function.end as usize);
+    // The compile data counts against the heap limit while it exists (ADR 0026 section 3).
+    heap.check_room(
+        end.saturating_sub(start)
+            .saturating_mul(TREE_BYTES_PER_UNIT),
+    )?;
+    let text = &stub.source.text;
+    let body = if let Some((id, tree)) = &kept {
+        text.with_slice(start, end, |text| {
+            let text = (text, function.start);
+            compile_from_tree(heap, stub, (tree, *id), text, names, budget)
+        })
+    } else {
+        let input = stub_input(heap, stub)?;
+        text.with_slice(start, end, |text| {
             compile_text(heap, stub, (text, &function), input, names, budget, imports)
         })
-        .ok_or(Error::invariant("a stub outside its source"))??;
+    };
+    let mut body = body.ok_or(Error::invariant("a stub outside its source"))??;
     if !body_fits_stub(heap, &body, stub) {
         log::warn!(
             "JavaScript engine bug: a function compiled at its first call does not fit its stub"
         );
         return Err(Error::invariant("a function that does not fit its stub").into());
     }
-    // The body's capture list as the parse made it is relative to the
+    // The body's capture list as a second parse made it is relative to the
     // synthetic code around it; closures take their cells as the stub
     // says (the same bindings, in the same order).
     let fresh = Rc::get_mut(&mut body).ok_or(Error::invariant("a new body that is shared"))?;
     fresh.captures.clone_from(&stub.captures);
     Ok(body)
+}
+
+/// [`compile_stub`] of the function `id` in the tree of its script; `text` is the function's text.
+fn compile_from_tree(
+    heap: &mut Heap,
+    stub: &Rc<FunctionCode>,
+    (tree, id): (&ParsedScript, FunctionId),
+    text: (swb_js_text::Str16<'_>, u32),
+    names: (String16, String16),
+    budget: &mut RecursionBudget,
+) -> CResult<Rc<FunctionCode>> {
+    let session = named_session(&tree.facts, id, names);
+    super::compile_stub_functions(
+        heap,
+        &tree.script,
+        text,
+        budget,
+        session,
+        (id, &stub.source),
+    )
+}
+
+/// The session of the compile of one function `root` that has its names already.
+fn named_session(
+    facts: &Arc<ScriptFacts>,
+    root: FunctionId,
+    (name, debug_name): (String16, String16),
+) -> Session {
+    let mut session = Session::new(facts);
+    session.inferred_names.insert(root, name);
+    if !debug_name.is_empty() {
+        session.debug_names.insert(root, debug_name);
+    }
+    session
 }
 
 /// Whether a body agrees with its stub on everything that a closure made
@@ -508,7 +625,7 @@ pub(super) fn body_fits_stub(heap: &Heap, body: &FunctionCode, stub: &FunctionCo
         && same_text(body.debug_name, stub.debug_name)
 }
 
-/// [`compile_stub`] of the function's text (from the function's start
+/// [`compile_stub`] of the function's text alone (from the function's start
 /// offset on): the parse, the session with the outer bindings and the
 /// stub's names, the compile.
 fn compile_text(
@@ -516,23 +633,24 @@ fn compile_text(
     stub: &Rc<FunctionCode>,
     (text, function): (swb_js_text::Str16<'_>, &LazyFunction),
     (specs, bindings): (Vec<OuterSpec>, Vec<OuterBinding>),
-    (name, debug_name): (String16, String16),
+    names: (String16, String16),
     budget: &mut RecursionBudget,
     imports: bool,
 ) -> CResult<Rc<FunctionCode>> {
     let parsed = swb_js_syntax::parse_lazy_function(text, function, &bindings, budget)
         .map_err(parse_failure)?;
-    // The compile data counts against the heap limit while it exists
-    // (ADR 0026 section 3); a compile does not collect.
-    let size = parsed.script.ast.heap_size() + parsed.script.scopes.heap_size();
-    heap.check_room(size)?;
     let script = &parsed.script;
-    let mut session = Session::new(script, None);
+    if !imports && let Some((offset, construct)) = super::support::first_unsupported(script) {
+        return Err(CompileError::unsupported(offset, construct));
+    }
+    let mut facts = ScriptFacts::new(script, true);
     for &(binding, entry, index) in &parsed.private_bindings {
         if let Some(&(_, _, kind)) = specs.get(entry).and_then(|spec| spec.private.get(index)) {
-            session.private_kinds.insert(binding, kind);
+            facts.private_kinds.insert(binding, kind);
         }
     }
+    let root = parsed.function;
+    let mut session = named_session(&Arc::new(facts), root, names);
     session.outer = Some(LazyOuter {
         by_binding: parsed
             .outer_bindings
@@ -542,17 +660,12 @@ fn compile_text(
             .collect(),
         entries: specs,
     });
-    let root = parsed.function;
-    session.inferred_names.insert(root, name);
-    if !debug_name.is_empty() {
-        session.debug_names.insert(root, debug_name);
-    }
     super::compile_stub_functions(
         heap,
         script,
         (text, function.start),
         budget,
-        (session, imports),
+        session,
         (root, &stub.source),
     )
 }

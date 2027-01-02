@@ -228,7 +228,9 @@ impl FunctionCompiler<'_> {
                 && self
                     .scopes
                     .private_name(ident.reference)
-                    .is_some_and(|binding| self.session.used_private_names.contains(&binding));
+                    .is_some_and(|binding| {
+                        self.session.facts.used_private_names.contains(&binding)
+                    });
             let slot = names
                 .get_mut(index as usize)
                 .ok_or(Self::internal("a private name outside its class"))?;
@@ -523,6 +525,7 @@ impl FunctionCompiler<'_> {
     /// The class whose constructor or initializer function this is.
     fn own_class(&self) -> CResult<ClassId> {
         self.session
+            .facts
             .function_classes
             .get(&self.id)
             .copied()

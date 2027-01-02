@@ -210,10 +210,7 @@ pub(super) fn module_of(
     }
     let content_type = response.content_type();
     let source = decode(held, content_type.as_ref(), response.body).ok()?;
-    Some(FetchedScript {
-        source,
-        url: response.url.to_string(),
-    })
+    Some(FetchedScript::new(source, response.url.to_string()))
 }
 
 /// True if a module of `content_type` may run: a JavaScript MIME type, for Blob and `data:`
@@ -273,10 +270,7 @@ pub(super) fn local_module(
     held: &mut Held,
 ) -> Option<FetchedScript> {
     let source = local_text(url, script, true, held).ok()??;
-    Some(FetchedScript {
-        source,
-        url: url.to_string(),
-    })
+    Some(FetchedScript::new(source, url.to_string()))
 }
 
 #[cfg(test)]
@@ -325,7 +319,7 @@ mod tests {
             )),
             &mut held,
         );
-        assert_eq!(latin.unwrap().source, "'é'");
+        assert_eq!(latin.unwrap().source.as_str(), "'é'");
     }
 
     /// Blob and `data:` modules come without a request, with a JavaScript type; another type, a
@@ -335,7 +329,7 @@ mod tests {
         let mut held = held();
         let data = Url::parse("data:text/javascript,export%20default%201").unwrap();
         let module = local_module(&data, &WorkerScript::Url, &mut held).unwrap();
-        assert_eq!(module.source, "export default 1");
+        assert_eq!(module.source.as_str(), "export default 1");
         for other in [
             "data:text/plain,export%20default%201",
             "data:,export%20default%201",

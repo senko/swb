@@ -489,8 +489,30 @@ impl From<&str> for String16 {
                 s.chars().map(|c| u32::from(c) as u8).collect(),
             ));
         }
-        String16(Repr::Wide(s.encode_utf16().collect()))
+        String16(Repr::Wide(wide_units(s)))
     }
+}
+
+/// The UTF-16 code units of `s`. The source text of a script is mostly ASCII, whose runs are
+/// copied as a whole.
+fn wide_units(s: &str) -> Vec<u16> {
+    const BLOCK: usize = 64;
+    // Each character has one byte that is no continuation byte; those of four bytes have two
+    // units.
+    let units_of = |&byte: &u8| usize::from(byte & 0xC0 != 0x80) + usize::from(byte >= 0xF0);
+    let count = s.as_bytes().iter().map(units_of).sum();
+    let mut units = Vec::with_capacity(count);
+    let mut rest = s;
+    while !rest.is_empty() {
+        let blocks = rest.as_bytes().chunks(BLOCK);
+        let ascii = blocks.take_while(|b| b.is_ascii()).map(<[u8]>::len).sum();
+        let (run, tail) = rest.split_at(ascii);
+        units.extend(run.as_bytes().iter().map(|&byte| u16::from(byte)));
+        let (mixed, tail) = tail.split_at(tail.ceil_char_boundary(BLOCK.min(tail.len())));
+        units.extend(mixed.encode_utf16());
+        rest = tail;
+    }
+    units
 }
 
 impl fmt::Debug for String16 {
@@ -508,6 +530,29 @@ impl fmt::Display for String16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_wide_form_of_a_text_is_its_utf16() {
+        let parts = [
+            "",
+            "a",
+            "plain text",
+            "\u{e9}",
+            "\u{7ff}\u{800}",
+            "\u{ffff}",
+            "\u{1F600}",
+        ];
+        for a in parts {
+            for b in parts {
+                for c in parts {
+                    let text = [a, b, c].concat();
+                    let units = wide_units(&text);
+                    assert_eq!(units, text.encode_utf16().collect::<Vec<u16>>());
+                    assert_eq!(units.capacity(), units.len());
+                }
+            }
+        }
+    }
 
     #[test]
     fn concat_and_from_int_give_the_plain_text() {
