@@ -4,9 +4,9 @@
 //! The result does not depend on the available width, so it is computed
 //! once per inline formatting context and cached.
 
-use std::collections::HashMap;
 use std::ops::Range;
 
+use swb_hash::HashMap;
 use swb_style::{
     ComputedStyle, FontVariantCaps, UnicodeBidi, VerticalAlign, VerticalAlignKeyword, WhiteSpace,
 };
@@ -176,7 +176,7 @@ fn shape_all_text(
         context_ends,
         scale,
         bidi_override: false,
-        line_metrics: HashMap::new(),
+        line_metrics: HashMap::default(),
         out: ifc.items.iter().map(|_| Vec::new()).collect(),
     };
     let mut group: Vec<usize> = Vec::new();

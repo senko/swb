@@ -16,10 +16,11 @@ pub(crate) mod registry;
 mod sandbox;
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_layout::Size;
 use swb_net::{ClientId, Origin, RequestId, Url, same_site};
 use swb_web::DocumentKey;
@@ -463,7 +464,7 @@ impl Frames {
         let origin = self.get(frame).and_then(|f| f.origin.clone());
         let seq = self.activations.note();
         let mut reached = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         for id in self.chain(frame) {
             if let Some(record) = self.get_mut(id) {
                 record.activation = Some(now);
@@ -515,16 +516,16 @@ impl Frames {
             free: Vec::new(),
             count: 0,
             focused: FrameId::TOP,
-            clients: HashMap::new(),
-            requests: HashMap::new(),
-            containers: HashMap::new(),
+            clients: HashMap::default(),
+            requests: HashMap::default(),
+            containers: HashMap::default(),
             count_warned: false,
             depth_warned: false,
             budget: Budget::default(),
             count_cell: Rc::default(),
             node_room: Rc::new(Cell::new(MAX_NODES)),
             activations: Rc::default(),
-            retired_nodes: HashMap::new(),
+            retired_nodes: HashMap::default(),
         }
     }
 

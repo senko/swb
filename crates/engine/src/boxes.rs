@@ -32,7 +32,7 @@ pub fn element_boxes(page: &Page) -> Vec<ElementBox> {
     };
     let boxes = tree.element_boxes_scrolled(state.scroll_offsets(), state.scroll_position());
     let mut out = Vec::new();
-    let mut index_of = std::collections::HashMap::new();
+    let mut index_of = swb_hash::HashMap::default();
     for node in doc.descendants(NodeId::DOCUMENT) {
         let Some(element) = doc.element(node) else {
             continue;

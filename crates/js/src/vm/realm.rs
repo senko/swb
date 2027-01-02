@@ -13,7 +13,9 @@
 //! `%ThrowTypeError%`. The realm is built in a no-GC region; then the
 //! built-in functions are installed ([`crate::builtins`]).
 
-use crate::heap::{Gc, HandleMap, Tracer};
+use swb_hash::HashMap;
+
+use crate::heap::{Gc, Tracer};
 use crate::object::{Object, ObjectKind};
 use crate::runtime::Runtime;
 use crate::string::{JsString, PropertyKey};
@@ -198,7 +200,7 @@ pub(crate) struct LexicalBinding {
 /// a site can name it by position.
 #[derive(Default)]
 pub(crate) struct GlobalLexicals {
-    index: HandleMap<Gc<JsString>, u32>,
+    index: HashMap<Gc<JsString>, u32>,
     bindings: Vec<(Gc<JsString>, LexicalBinding)>,
 }
 

@@ -3218,10 +3218,6 @@ findings to the area where they belong.
     instructions (`for`-`of` does not take this way).
   - Code with `eval` or `with` looks each name up by its text
     (`find_binding`, 0.6 % of the YouTube load).
-  - The tables of the DOM and of `web` with `NodeId` keys still hash with
-    SipHash: about 5 % of the instructions of the YouTube load. A page
-    does not choose these keys, so the keyed fast hash of
-    `swb_js_text::hash` or a plain multiplication is enough.
 
 #### Host integration and shell
 

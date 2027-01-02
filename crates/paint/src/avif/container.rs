@@ -10,7 +10,7 @@
 //! nothing. Every size, count and offset is checked against the data
 //! before it is used; counts do not allocate before the data backs them.
 
-use std::collections::HashMap;
+use swb_hash::HashMap;
 
 use super::AvifError;
 
@@ -216,10 +216,10 @@ impl<'a> Container<'a> {
             data,
             is_avif: false,
             primary: None,
-            items: HashMap::new(),
-            locations: HashMap::new(),
+            items: HashMap::default(),
+            locations: HashMap::default(),
             properties: Vec::new(),
-            associations: HashMap::new(),
+            associations: HashMap::default(),
             references: Vec::new(),
             idat: &[],
         };

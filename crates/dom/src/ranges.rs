@@ -31,7 +31,9 @@
 //! looks.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
+
+use swb_hash::HashMap;
 
 use crate::subtree_search::{self, SCAN_BELOW};
 use crate::tree::{Document, NodeData, NodeId};
@@ -757,7 +759,7 @@ impl Document {
     /// of the start that is an inclusive ancestor of the end.
     /// <https://dom.spec.whatwg.org/#dom-range-commonancestorcontainer>
     pub fn range_common_ancestor(&self, range: LiveRange) -> NodeId {
-        let ends: std::collections::HashSet<NodeId> = std::iter::once(range.end.node)
+        let ends: swb_hash::HashSet<NodeId> = std::iter::once(range.end.node)
             .chain(self.ancestors(range.end.node))
             .collect();
         let mut steps = ends.len();
@@ -896,7 +898,7 @@ impl Document {
         }
         // The inclusive ancestors of the end node: the range contains none of
         // them (they hold its end).
-        let holders: std::collections::HashSet<NodeId> = std::iter::once(end.node)
+        let holders: swb_hash::HashSet<NodeId> = std::iter::once(end.node)
             .chain(self.ancestors(end.node))
             .collect();
         let stop = if self.is_character_data(end.node) {

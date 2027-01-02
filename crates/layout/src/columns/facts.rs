@@ -11,8 +11,7 @@
 //! its box has rows of items ([`Items`]), whether it can be cut
 //! ([`is_solid`]), and where it is in the strip ([`strip_top`]).
 
-use std::collections::HashMap;
-
+use swb_hash::HashMap;
 use swb_style::{BreakBetween, BreakInside, ComputedStyle, Float};
 
 use crate::block::{ContainingBlock, margin_or_zero, relative_offset};

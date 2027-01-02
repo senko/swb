@@ -24,10 +24,10 @@
 //! the values in layout units rounded to whole px (halves up);
 //! `scrollWidth` and `scrollHeight` too; scroll offsets are whole px.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use swb_dom::{NodeId, QuirksMode, local_name, ns};
+use swb_hash::HashMap;
 use swb_layout::{
     BoxContent, BoxFragment, Caret, Fragment, FragmentRef, Matrix, Point, Rect, Size,
     scrolling_area,
@@ -1186,7 +1186,7 @@ fn align(position: ScrollAlign) -> Align {
 /// The boxes of the elements of a layout: those of the root fragment and
 /// of the top layer.
 fn index_geometry(tree: &swb_layout::FragmentTree) -> GeometryIndex {
-    let mut index = GeometryIndex::new();
+    let mut index = GeometryIndex::default();
     for root in tree.roots() {
         add_box(root, Point::default(), None, &mut index);
     }
@@ -1272,8 +1272,8 @@ fn index_rects(
     offsets: &dyn swb_layout::ScrollOffsets,
     scroll: Point,
 ) -> (HashMap<NodeId, Vec<Rect>>, HashMap<NodeId, Rect>) {
-    let mut rects: HashMap<NodeId, Vec<Rect>> = HashMap::new();
-    let mut wholes = HashMap::new();
+    let mut rects: HashMap<NodeId, Vec<Rect>> = HashMap::default();
+    let mut wholes = HashMap::default();
     tree.walk_painted_with_hidden(offsets, scroll, |fragment, layout_rect, matrix| {
         let FragmentRef::Box(b) = fragment else {
             return;
@@ -1314,7 +1314,7 @@ fn index_texts(
     offsets: &dyn swb_layout::ScrollOffsets,
     scroll: Point,
 ) -> HashMap<NodeId, Vec<TextPiece>> {
-    let mut texts: HashMap<NodeId, Vec<TextPiece>> = HashMap::new();
+    let mut texts: HashMap<NodeId, Vec<TextPiece>> = HashMap::default();
     tree.walk_painted_with_hidden(offsets, scroll, |fragment, rect, matrix| {
         let FragmentRef::Text(t) = fragment else {
             return;

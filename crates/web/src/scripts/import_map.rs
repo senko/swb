@@ -30,9 +30,8 @@
 //! Chromium 148's messages and rules were measured in
 //! `tools/probes/web-module-graph.json` (`importmap-*`, `msg-importmap-*`).
 
-use std::collections::{HashMap, HashSet};
-
 use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use swb_hash::{HashMap, HashSet};
 use url::Url;
 
 /// The most entries of a document's merged import map (ADR 0034 section 11;
@@ -135,7 +134,7 @@ impl<'de> Deserialize<'de> for Node {
                 // A repeated key keeps its first place and gets the last
                 // value (JSON.parse).
                 let mut entries: Vec<(String, Node)> = Vec::new();
-                let mut places: HashMap<String, usize> = HashMap::new();
+                let mut places: HashMap<String, usize> = HashMap::default();
                 while let Some((key, value)) = map.next_entry::<String, Node>()? {
                     if let Some(&at) = places.get(&key) {
                         if let Some(entry) = entries.get_mut(at) {

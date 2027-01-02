@@ -10,10 +10,10 @@
 //! time, as in Chromium.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use swb_hash::{HashMap, HashSet};
 use swb_net::Url;
 use swb_paint::{Animation, Pixmap};
 
@@ -238,7 +238,7 @@ mod tests {
     }
 
     fn view(url: &Url) -> HashSet<Url> {
-        HashSet::from([url.clone()])
+        HashSet::from_iter([url.clone()])
     }
 
     #[test]
@@ -265,7 +265,7 @@ mod tests {
     #[test]
     fn an_image_out_of_view_does_not_advance_and_wakes_nothing() {
         let (mut set, url) = started(TIMING, "b.gif", 0.0);
-        let none = HashSet::new();
+        let none = HashSet::default();
         assert_eq!(set.next_due(&none), None);
         assert_eq!(advance(&mut set, 10_000.0, &none).len(), 0);
         // In view later: it shows the frame of the time at once.
@@ -305,7 +305,7 @@ mod tests {
         // The same key: the computation does not run again.
         let again = set.in_view((1, [0; 4], 1), || unreachable!());
         assert!(Rc::ptr_eq(&first, &again));
-        let other = set.in_view((2, [0; 4], 1), HashSet::new);
+        let other = set.in_view((2, [0; 4], 1), HashSet::default);
         assert!(other.is_empty());
     }
 
@@ -341,7 +341,7 @@ mod tests {
     fn an_animation_that_is_not_reached_counts_as_behind() {
         let (mut set, url) = started(TIMING, "e.gif", 0.0);
         let other = url_other(&mut set);
-        let in_view = HashSet::from([url.clone(), other]);
+        let in_view = HashSet::from_iter([url.clone(), other]);
         // A work limit that the first animation uses up: the second waits.
         let (_, behind) = set.advance(10_050.0, &in_view, 1);
         assert_eq!(behind, 1);

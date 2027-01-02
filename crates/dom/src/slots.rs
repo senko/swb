@@ -18,9 +18,10 @@
 //! touches; the result equals DOM "assign slottables for a tree" of the
 //! whole root, which visits every slot.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 
 use html5ever::{QualName, local_name, ns};
+use swb_hash::{HashMap, HashSet};
 
 use crate::tree::{Document, ElementData, NodeData, NodeId, SlotAssignment, flags};
 
@@ -253,9 +254,9 @@ impl Document {
         }
         // Steps 2 to 4. The nodes leave the lists of their earlier slots
         // together: one pass over each list.
-        let mut left: HashMap<NodeId, HashSet<NodeId>> = HashMap::new();
+        let mut left: HashMap<NodeId, HashSet<NodeId>> = HashMap::default();
         let mut set = Vec::with_capacity(nodes.len());
-        let mut seen = HashSet::with_capacity(nodes.len());
+        let mut seen = swb_hash::set_with_capacity(nodes.len());
         for &node in nodes {
             if !seen.insert(node) {
                 continue;
@@ -882,7 +883,7 @@ impl Document {
             return;
         };
         // Manual lists of slots that stay, and the nodes that leave them.
-        let mut manual_left: HashMap<NodeId, HashSet<NodeId>> = HashMap::new();
+        let mut manual_left: HashMap<NodeId, HashSet<NodeId>> = HashMap::default();
         let mut signalled = false;
         let mut work = 0;
         for &node in nodes {

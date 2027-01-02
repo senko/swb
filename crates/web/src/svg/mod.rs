@@ -23,10 +23,10 @@
 
 mod geometry;
 
-use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use swb_dom::{Document, LocalName, NodeId, ns};
+use swb_hash::HashMap;
 use swb_js::{ClassId, Gc, Object};
 
 use crate::bindings::{self as b, Cx, Platform};

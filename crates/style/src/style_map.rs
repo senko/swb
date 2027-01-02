@@ -4,13 +4,13 @@
 use std::sync::Arc;
 
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 
 use crate::ComputedStyle;
 use crate::container::{ContainerLog, ContainerSizes};
 use crate::content::content_text;
 use crate::counter_style::marker_text;
 use crate::custom::{CustomPool, CustomProperties};
-use crate::hash::{HashMap, HashSet};
 use crate::node_set::NodeSet;
 use crate::values::{Content, Image, ListStyleType, MaskImage};
 

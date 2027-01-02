@@ -6,9 +6,8 @@
 //! Design of scrolling: ADR 0019. The scrolls of the user (wheel, keys)
 //! are in `crate::page`.
 
-use std::collections::HashMap;
-
 use swb_dom::{Boundary, Document, NodeId, QuirksMode, local_name};
+use swb_hash::HashMap;
 use swb_layout::{FragmentRef, FragmentTree, Point, Rect, ScrollOffsets, Size};
 use swb_style::{ComputedStyle, InertStyle, Overflow, StyleMap, Visibility};
 use swb_text::FontContext;
@@ -758,7 +757,7 @@ fn first_rendered(
     scroll: Point,
     node: NodeId,
 ) -> Option<(NodeId, Rect)> {
-    let mut first: HashMap<NodeId, Rect> = HashMap::new();
+    let mut first: HashMap<NodeId, Rect> = HashMap::default();
     tree.walk_painted(offsets, scroll, |fragment, rect, matrix| {
         let owner = match fragment {
             FragmentRef::Box(b) if b.pseudo.is_none() => match b.node {

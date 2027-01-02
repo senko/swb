@@ -20,12 +20,12 @@
 //! selects at most [`MAX_AUTO_SELECTIONS`](crate::resources::MAX_AUTO_SELECTIONS)
 //! times (an image with `sizes=" auto"` has no containment).
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use encoding_rs::Encoding;
 use swb_css::MediaQueryList;
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_layout::{FragmentRef, FragmentTree};
 use swb_net::{Destination, NetError, Request, Reservation, Response, ResponseKind, Url};
 use swb_text::{FontContext, WebFaceId};
@@ -308,7 +308,7 @@ impl DocumentState {
         {
             return;
         }
-        let mut old: HashMap<NodeId, AutoSizes> = HashMap::new();
+        let mut old: HashMap<NodeId, AutoSizes> = HashMap::default();
         let mut kept = Vec::new();
         let selected: HashSet<NodeId> = only.unwrap_or_default().iter().copied().collect();
         for (node, state) in std::mem::take(&mut self.images.auto) {
@@ -417,7 +417,7 @@ impl DocumentState {
         self.abandon_api_fetches();
         // The images of the cancelled requests are requested again by the
         // next selection or style computation.
-        self.images.forget_cancelled(&HashSet::new());
+        self.images.forget_cancelled(&HashSet::default());
         let mut sheets_dropped = false;
         for sheet in self.sheets.iter_mut() {
             if !sheet.is_settled() {
@@ -701,7 +701,7 @@ impl DocumentState {
 /// CSS px: the "concrete object size" width of an image.
 fn content_widths(tree: &FragmentTree, nodes: &[NodeId]) -> HashMap<NodeId, f32> {
     let wanted: HashSet<NodeId> = nodes.iter().copied().collect();
-    let mut widths = HashMap::new();
+    let mut widths = HashMap::default();
     tree.walk(|fragment, _| {
         if let FragmentRef::Box(b) = fragment
             && b.pseudo.is_none()

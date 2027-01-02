@@ -18,9 +18,8 @@
 //! the elements (measured). Ids come from the DOM's id index; the `name`
 //! attributes are cached by DOM generation.
 
-use std::collections::HashMap;
-
 use swb_dom::{Document, NodeId};
+use swb_hash::HashMap;
 use swb_js::{
     ClassId, ClassSpec, Gc, HostHooks, NativeCall, NativeReturn, Object, Property,
     PropertyDescriptor, PropertyKey, Runtime, Value, VmResult,
@@ -598,7 +597,7 @@ pub(crate) fn install(rt: &mut Runtime, realm: u32, class: ClassId) -> VmResult<
 /// many there are (counted up to 2). An element whose `id` is its `name`
 /// counts as an element of the id.
 fn build_names(dom: &Document) -> HashMap<String, (NodeId, u8)> {
-    let mut names: HashMap<String, (NodeId, u8)> = HashMap::new();
+    let mut names: HashMap<String, (NodeId, u8)> = HashMap::default();
     for node in dom.descendants(NodeId::DOCUMENT) {
         let Some(element) = dom.element(node) else {
             continue;

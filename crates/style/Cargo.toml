@@ -18,4 +18,5 @@ smallvec.workspace = true
 svgtypes.workspace = true
 swb-css.workspace = true
 swb-dom.workspace = true
+swb-hash.workspace = true
 url.workspace = true

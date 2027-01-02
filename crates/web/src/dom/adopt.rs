@@ -9,9 +9,8 @@
 //! inert documents of template contents) share the arena of their window's
 //! document, so a move between them changes no id and does not come here.
 
-use std::collections::HashMap;
-
 use swb_dom::{NodeData, NodeId, local_name};
+use swb_hash::HashMap;
 use swb_js::Runtime;
 
 use super::dom_result;

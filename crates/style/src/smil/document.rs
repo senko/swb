@@ -21,10 +21,11 @@
 //! `pauseAnimations()`, `unpauseAnimations()` and `setCurrentTime()` act on
 //! it ([`SmilDocument::pause`] and the others).
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use swb_dom::{Document, ElementData, NodeId, is_svg_animation_element, local_name, ns};
+use swb_hash::{HashMap, HashSet};
 
 use super::timing::{Next, Sample, Timing, TimingAttributes};
 use super::values::{Function, Num, Sampled, Shape, TransformType, ValueAttributes, ValueKind};
@@ -607,7 +608,7 @@ impl SmilDocument {
         dom: &Document,
         now: f64,
     ) -> HashMap<NodeId, Vec<(Box<str>, Channel, String)>> {
-        let mut effects: HashMap<(NodeId, &str), Vec<Effect>> = HashMap::new();
+        let mut effects: HashMap<(NodeId, &str), Vec<Effect>> = HashMap::default();
         for (index, a) in self.animations.iter().enumerate().filter(|(_, a)| a.live) {
             let Some(timeline) = self.timelines.get(&a.timeline) else {
                 continue;
@@ -631,7 +632,7 @@ impl SmilDocument {
                     iteration,
                 });
         }
-        let mut out: HashMap<NodeId, Vec<(Box<str>, Channel, String)>> = HashMap::new();
+        let mut out: HashMap<NodeId, Vec<(Box<str>, Channel, String)>> = HashMap::default();
         for ((node, name), mut list) in effects {
             list.sort_by(|a, b| a.begin.total_cmp(&b.begin).then(a.index.cmp(&b.index)));
             let Some(value) = self.sandwich(dom, &list) else {
@@ -712,7 +713,7 @@ impl SmilDocument {
     ) -> SmilChanges {
         let mut changes = SmilChanges::default();
         let mut restyle = BTreeSet::new();
-        let mut next: HashMap<NodeId, Arc<ElementValues>> = HashMap::new();
+        let mut next: HashMap<NodeId, Arc<ElementValues>> = HashMap::default();
         for (node, mut entries) in computed {
             entries.sort_by(|a, b| a.0.cmp(&b.0));
             let old = self.values.get(&node);

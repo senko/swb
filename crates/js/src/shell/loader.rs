@@ -10,9 +10,9 @@
 //! records stay in the host state (traced). `import.meta.url` is the
 //! file URL of the module.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use swb_hash::HashMap;
 use swb_js::{
     LoadAnswer, LoadRequest, Module, PromiseStatus, Referrer, Runtime, ScriptError, ThrowKind,
     Tracer, Value, VmResult,

@@ -53,9 +53,9 @@ mod form_data;
 mod reader;
 mod urls;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
+use swb_hash::HashMap;
 use swb_js::{Gc, GenericData, HostData, Object, Runtime, Tracer, Value};
 
 use crate::bindings::{self as b, Cx, Exception, Platform};

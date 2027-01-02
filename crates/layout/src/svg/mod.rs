@@ -68,11 +68,11 @@ mod path;
 mod text;
 mod viewport;
 
-use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
 use swb_dom::{Document, ElementData, IdLookups, NodeId, ns};
+use swb_hash::HashMap;
 use swb_style::smil::SmilDocument;
 use swb_style::{ComputedStyle, Display, InstanceId, LengthPercentage, Overflow, StyleMap};
 
@@ -494,7 +494,7 @@ impl Default for SvgBudget {
             clip_layers: Counter::new(MAX_CLIP_LAYERS),
             text_chars: Counter::new(text::MAX_TEXT_CHARS),
             ids: IdLookups::default(),
-            clips: HashMap::new(),
+            clips: HashMap::default(),
             clip_stack: Vec::new(),
             paths: ParsedPaths::default(),
         }

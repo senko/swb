@@ -34,9 +34,8 @@
 //!   interrupts an animation gives the `scrollend` of the animation, before
 //!   its own `scroll` event, and no other.
 
-use std::collections::HashMap;
-
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_layout::Point;
 use swb_style::animation::Easing;
 

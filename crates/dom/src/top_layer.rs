@@ -29,10 +29,10 @@
 //!   or showing an auto popover hides all hints of the hint list first.
 //! - Every error of a hide carries the sentence about `beforetoggle`.
 
-use std::collections::HashMap;
 use std::fmt;
 
 use html5ever::local_name;
+use swb_hash::HashMap;
 
 use crate::journal::Change;
 use crate::tree::{Document, NodeId, flags};
@@ -916,7 +916,7 @@ impl Document {
         // node that left the arena goes to the document (its id can be
         // reused).
         if !state.fullscreen.is_empty() || !state.fullscreen_events.is_empty() {
-            let gone: std::collections::HashSet<NodeId> = taken.iter().copied().collect();
+            let gone: swb_hash::HashSet<NodeId> = taken.iter().copied().collect();
             for event in &mut state.fullscreen_events {
                 if gone.contains(&event.target) {
                     event.target = NodeId::DOCUMENT;

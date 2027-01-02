@@ -30,9 +30,9 @@ mod link;
 mod load;
 mod namespace;
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
+use swb_hash::HashMap;
 use swb_js_syntax::{BindingKind, Script};
 use swb_js_text::String16;
 
@@ -430,7 +430,7 @@ impl Runtime {
             });
         }
         let environment = crate::compiler::module_environment(script);
-        let mut exports = HashMap::new();
+        let mut exports = HashMap::default();
         let local_names = self.record_local_exports(script, &environment, &mut exports)?;
         let indirect_exports = self.record_indirect_exports(script, &mut exports)?;
         let star_exports: Vec<(u32, u32)> = parsed
@@ -466,7 +466,7 @@ impl Runtime {
             namespace_cell: None,
             meta: None,
             body: None,
-            resolved: HashMap::new(),
+            resolved: HashMap::default(),
         })
     }
 
@@ -647,7 +647,7 @@ fn name_atom(
 /// answers now.
 #[cfg(test)]
 pub(crate) mod test_support {
-    use std::collections::HashMap;
+    use swb_hash::HashMap;
 
     use super::{LoadAnswer, LoadRequest, Module, ModuleHooks};
     use crate::heap::{HeapConfig, Tracer};
@@ -717,7 +717,7 @@ pub(crate) mod test_support {
                 .iter()
                 .map(|&(name, text)| (name.to_owned(), text.to_owned()))
                 .collect(),
-            modules: HashMap::new(),
+            modules: HashMap::default(),
             waiting: None,
         });
         rt.set_module_hooks(ModuleHooks {

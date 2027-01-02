@@ -1,13 +1,13 @@
 //! [`FontContext`]: the font database, font selection and all caches.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use harfrust::{ShapePlan, ShaperInstance};
 use skrifa::instance::NormalizedCoord;
 use skrifa::{MetadataProvider, Tag};
+use swb_hash::{HashMap, HashSet};
 
 use crate::cache::{MAX_CACHED_METRICS, SHAPE_CACHE_BUDGET, ShapeCache};
 use crate::error::TextError;
@@ -206,25 +206,25 @@ impl FontContext {
         FontContext {
             source,
             faces: Vec::new(),
-            face_ids: HashMap::new(),
+            face_ids: HashMap::default(),
             families: Vec::new(),
-            family_ids: HashMap::new(),
-            named: HashMap::new(),
-            generic: HashMap::new(),
+            family_ids: HashMap::default(),
+            named: HashMap::default(),
+            generic: HashMap::default(),
             default_family: None,
             default_family_resolved: false,
-            selections: HashMap::new(),
+            selections: HashMap::default(),
             instances: Vec::new(),
-            instance_ids: HashMap::new(),
+            instance_ids: HashMap::default(),
             variation_sets: Vec::new(),
-            variation_set_ids: HashMap::new(),
-            fallback: HashMap::new(),
+            variation_set_ids: HashMap::default(),
+            fallback: HashMap::default(),
             masks: MaskCache::new(MASK_CACHE_BUDGET),
             shaped: ShapeCache::new(SHAPE_CACHE_BUDGET),
             metrics: RefCell::default(),
-            color_warned: HashSet::new(),
+            color_warned: HashSet::default(),
             web: WebFonts::default(),
-            unit_ratios: HashMap::new(),
+            unit_ratios: HashMap::default(),
         }
     }
 
@@ -275,7 +275,7 @@ impl FontContext {
         if !self.web.queries.accepts(query) {
             return self.select_uncached(query);
         }
-        let hash = self.web.queries.hash(query);
+        let hash = crate::cache::QueryCache::hash(query);
         let known = self.web.queries.get(hash, query).and_then(|e| e.selected);
         if let Some(font) = known {
             if cfg!(debug_assertions) {

@@ -29,7 +29,7 @@
 //! activations that the frame tree records (HTML "activation notification":
 //! the frame, its ancestors and the frames of its origin).
 
-use std::collections::HashMap;
+use swb_hash::HashMap;
 
 use super::{Document, HideOptions, NodeId, PopoverError, TopLayerHost, hide_popover};
 
@@ -69,7 +69,7 @@ impl Default for CloseWatchers {
             allowed: 1,
             next_allows_new_group: true,
             history_action: false,
-            serials: HashMap::new(),
+            serials: HashMap::default(),
             next_serial: 0,
         }
     }

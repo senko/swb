@@ -11,9 +11,7 @@
 //! stays below 2^27 values (V8's limit for argument lists, as for
 //! `Function.prototype.apply`).
 
-use std::collections::HashSet;
-
-use swb_js_text::hash::BuildKeyedHasher;
+use swb_hash::HashSet;
 
 use crate::bytecode::{COERCIBLE_PARAMETER, COERCIBLE_RENDERED, COERCIBLE_VALUE};
 use crate::heap::Gc;
@@ -98,7 +96,7 @@ impl Runtime {
         };
         let (count, _) = self.heap.array_length(list)?;
         self.charge(count as usize)?;
-        let mut keys: HashSet<PropertyKey, BuildKeyedHasher> = HashSet::default();
+        let mut keys: HashSet<PropertyKey> = HashSet::default();
         for index in 0..count {
             let key = data_value(
                 self.heap

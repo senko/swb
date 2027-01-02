@@ -20,12 +20,6 @@
 # --- swb-engine ---
 
 [[test]]
-program = "engine/frame_outdated"
-name = "images_and_lazy_images_arrive_later"
-note = "A run of 50 ms of real time after a lazy image."
-seen = ["M16"]
-
-[[test]]
 program = "engine/restyle_oracle"
 name = "targeted_restyles_equal_full_restyles_on_js_fixtures"
 note = "The GitHub fixture once, then 52 runs without: real-time timers."

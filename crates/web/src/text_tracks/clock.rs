@@ -7,9 +7,8 @@
 //! start these functions are in the parent module; the pure structure of the
 //! cues of a track is `cue_timeline.rs`.
 
-use std::collections::{HashMap, HashSet};
-
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_js::{Runtime, VmResult};
 
 use super::{

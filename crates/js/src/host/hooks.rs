@@ -367,6 +367,6 @@ impl Runtime {
 /// Drops the later copies of keys that occur twice (a supported name that
 /// is also a supported index, `"0"`).
 fn without_duplicates(keys: Vec<PropertyKey>) -> Vec<PropertyKey> {
-    let mut seen = std::collections::HashSet::with_capacity(keys.len());
+    let mut seen = swb_hash::set_with_capacity(keys.len());
     keys.into_iter().filter(|key| seen.insert(*key)).collect()
 }

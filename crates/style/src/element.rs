@@ -9,11 +9,11 @@
 //! [`ElementStates::controls`] for the controls whose state it knows.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use swb_css::{CaseSensitivity, Element, ElementState};
 use swb_dom::{Document, ElementData, NodeData, NodeId, local_name};
+use swb_hash::HashMap;
 
 /// The form-control states that depend on the current state of a control
 /// (its checkedness, its value) and not only on its attributes: `:checked`,
@@ -1086,7 +1086,7 @@ mod tests {
     fn control_states_from_the_page_replace_attributes() {
         let doc = parse_html("<input id=c type=checkbox checked><input id=t placeholder=p>");
         let (c, t) = (find(&doc, "c"), find(&doc, "t"));
-        let controls = HashMap::from([(c, ElementState::empty()), (t, ElementState::VALID)]);
+        let controls = HashMap::from_iter([(c, ElementState::empty()), (t, ElementState::VALID)]);
         let states = ElementStates {
             controls: Arc::new(controls),
             ..ElementStates::default()

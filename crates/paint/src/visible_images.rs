@@ -1,8 +1,7 @@
 //! Which images a display list draws near the viewport: the animated images that need frames
 //! (ADR 0056 section 3).
 
-use std::collections::HashSet;
-
+use swb_hash::HashSet;
 use swb_layout::Rect;
 
 use crate::border_image::BorderImageSource;
@@ -22,7 +21,7 @@ pub fn images_near(list: &DisplayList, view: Rect) -> Vec<ImageRef> {
         view.height * 3.0,
     );
     let mut depth = 0usize;
-    let mut seen: HashSet<&ImageRef> = HashSet::new();
+    let mut seen: HashSet<&ImageRef> = HashSet::default();
     let mut found: Vec<ImageRef> = Vec::new();
     for item in &list.items {
         match item {

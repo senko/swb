@@ -9,8 +9,8 @@
 //! `length` and the width of a rope need no flatten. Property names are
 //! atoms: the atom table maps the content to the one string handle with
 //! that content. Atoms are always flat. The table holds its entries
-//! weakly; the collector removes the dead ones. Its hash has a random key
-//! per heap, against collision floods ([`TextHash`]).
+//! weakly; the collector removes the dead ones. Its hash has a random key,
+//! against collision floods ([`text_hash`]).
 //!
 //! [`Heap::flatten`]: crate::heap::Heap::flatten
 //! [`Heap::text`]: crate::heap::Heap::text
@@ -18,10 +18,9 @@
 pub(crate) mod rope;
 
 use std::cell::Cell;
-use std::collections::HashMap;
-use std::hash::{BuildHasher, BuildHasherDefault, Hasher};
 
-use swb_js_text::hash::TextHash;
+use swb_hash::HashMap;
+use swb_js_text::hash::text_hash;
 use swb_js_text::{Str16, String16};
 
 use crate::heap::{Arena, Gc, MarkBits};
@@ -37,7 +36,7 @@ pub struct JsString {
     /// index: then the property key of the string is the index, not the
     /// atom.
     atom_index: bool,
-    /// The keyed hash of the content ([`AtomTable::hash`]; 0: not
+    /// The keyed hash of the content ([`text_hash`]; 0: not
     /// computed yet). It sits in the padding after `atom`, so it costs no
     /// memory.
     key_hash: Cell<u32>,
@@ -91,6 +90,17 @@ impl JsString {
     #[inline]
     pub(crate) fn remember_key_hash(&self, hash: u32) {
         self.key_hash.set(hash.max(1));
+    }
+
+    /// The hash of the content, which the string remembers; `None` for a rope.
+    #[inline]
+    pub(crate) fn key_hash(&self) -> Option<u32> {
+        if let Some(hash) = self.cached_key_hash() {
+            return Some(hash);
+        }
+        let hash = text_hash(self.as_flat()?);
+        self.remember_key_hash(hash);
+        Some(hash)
     }
 
     /// Whether the string is a rope (not flattened yet).
@@ -231,44 +241,13 @@ pub(crate) fn decimal(value: u32) -> String16 {
     }
 }
 
-/// A hasher that passes a precomputed 64-bit hash through.
-#[derive(Default)]
-pub(crate) struct PrehashedHasher(u64);
-
-impl Hasher for PrehashedHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            self.0 = self.0.rotate_left(8) ^ u64::from(byte);
-        }
-    }
-
-    fn write_u64(&mut self, value: u64) {
-        self.0 = value;
-    }
-
-    /// A hash of 32 bits. The table takes its bits at both ends of the 64:
-    /// an odd factor spreads them.
-    fn write_u32(&mut self, value: u32) {
-        self.0 = u64::from(value).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    }
-}
-
-/// A map keyed by a precomputed hash.
-type HashKeyed<V> = HashMap<u32, V, BuildHasherDefault<PrehashedHasher>>;
-
 /// The weak table of interned strings.
 pub(crate) struct AtomTable {
     /// Keyed hash of the content → the atom.
-    primary: HashKeyed<Gc<JsString>>,
+    primary: HashMap<u32, Gc<JsString>>,
     /// Further atoms whose content has the same hash as the one in `primary`
     /// (about one pair among 100,000 atoms).
-    overflow: HashKeyed<Vec<Gc<JsString>>>,
-    /// The random key of the content hash.
-    seed: TextHash,
+    overflow: HashMap<u32, Vec<Gc<JsString>>>,
     len: usize,
 }
 
@@ -277,7 +256,6 @@ impl AtomTable {
         AtomTable {
             primary: HashMap::default(),
             overflow: HashMap::default(),
-            seed: TextHash::random(),
             len: 0,
         }
     }
@@ -285,24 +263,6 @@ impl AtomTable {
     /// The number of atoms.
     pub(crate) fn len(&self) -> usize {
         self.len
-    }
-
-    /// The keyed hash of the content, never 0. Both widths of equal content
-    /// give the same hash.
-    #[inline]
-    pub(crate) fn hash(&self, text: Str16<'_>) -> u32 {
-        self.seed.hash(text)
-    }
-
-    /// The hash of a string, which the string remembers.
-    #[inline]
-    pub(crate) fn hash_of(&self, string: &JsString) -> Option<u32> {
-        if let Some(hash) = string.cached_key_hash() {
-            return Some(hash);
-        }
-        let hash = self.hash(string.as_flat()?);
-        string.remember_key_hash(hash);
-        Some(hash)
     }
 
     /// The atom with the content `text`, if there is one.
@@ -357,9 +317,7 @@ impl AtomTable {
 }
 
 /// Shrinks a hash map whose capacity is more than four times its length.
-pub(crate) fn shrink_if_sparse<K: Eq + std::hash::Hash, V, S: BuildHasher>(
-    map: &mut HashMap<K, V, S>,
-) {
+pub(crate) fn shrink_if_sparse<K: Eq + std::hash::Hash, V>(map: &mut HashMap<K, V>) {
     if map.capacity() > 64 && map.capacity() / 4 > map.len() {
         map.shrink_to(map.len() * 2);
     }
@@ -402,18 +360,5 @@ mod tests {
         assert_eq!(text.cached_key_hash(), Some(1));
         text.remember_key_hash(77);
         assert_eq!(text.cached_key_hash(), Some(77));
-    }
-
-    #[test]
-    fn hash_ignores_the_width() {
-        let table = AtomTable::new();
-        assert_eq!(
-            table.hash(Str16::Latin1(b"ab")),
-            table.hash(Str16::Wide(&[0x61, 0x62]))
-        );
-        assert_ne!(
-            table.hash(Str16::Wide(&[0x100])),
-            table.hash(Str16::Latin1(&[0x00, 0x01]))
-        );
     }
 }

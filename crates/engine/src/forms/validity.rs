@@ -20,9 +20,9 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 use swb_dom::{Document, ElementData, NodeId, is_html_whitespace, is_valid_float};
+use swb_hash::HashMap;
 use swb_js_regexp::{Flags, Matcher, Outcome, Regex};
 use swb_js_text::Str16;
 
@@ -108,7 +108,7 @@ impl Default for Patterns {
     fn default() -> Patterns {
         Patterns {
             regexes: Regexes::default(),
-            memo: HashMap::new(),
+            memo: HashMap::default(),
             memo_entries: 0,
             memo_bytes: 0,
             steps_left: PASS_STEPS,
@@ -140,7 +140,7 @@ impl Patterns {
         if let Some(values) = self.memo.get_mut(pattern) {
             values.insert(value.to_owned(), result);
         } else {
-            let values = HashMap::from([(value.to_owned(), result)]);
+            let values = HashMap::from_iter([(value.to_owned(), result)]);
             self.memo.insert(pattern.to_owned(), values);
         }
     }
@@ -1148,7 +1148,7 @@ mod tests {
             forms.validation_message(&doc, node, &cx).as_deref(),
             Some("bad")
         );
-        let states = forms.element_states(&doc, &std::collections::HashSet::new(), &cx);
+        let states = forms.element_states(&doc, &swb_hash::HashSet::default(), &cx);
         assert!(states[&node].contains(ElementState::INVALID));
     }
 
@@ -1161,7 +1161,7 @@ mod tests {
         );
         let forms = Forms::new(&doc);
         let cx = ValidityCx::default();
-        let states = forms.element_states(&doc, &std::collections::HashSet::new(), &cx);
+        let states = forms.element_states(&doc, &swb_hash::HashSet::default(), &cx);
         let has = |id: &str, flag| states[&doc.element_by_id(id).expect("exists")].contains(flag);
         assert!(has("f", ElementState::INVALID) && !has("f", ElementState::VALID));
         assert!(has("fs", ElementState::INVALID));

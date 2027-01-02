@@ -42,14 +42,13 @@
 //!   X:
 //! ```
 
-use std::collections::HashMap;
-
+use swb_hash::HashMap;
 use swb_js_syntax::messages::{STACK_OVERFLOW, TOO_MANY_ARGUMENTS, TOO_MANY_VARIABLES};
 use swb_js_syntax::{
     Ast, BindingId, BindingKind, ExprId, Function, FunctionId, FunctionKind, FunctionScope, NameId,
     Reference, ScopeId, ScopeKind, ScopeTree, Script, StmtId, Storage,
 };
-use swb_js_text::{KeyedMap, RecursionBudget, Str16, String16, TextMap};
+use swb_js_text::{RecursionBudget, Str16, String16};
 
 use super::{Builder, CResult, CompileError, ConstSpec, Session};
 use crate::bytecode::{
@@ -135,14 +134,14 @@ pub(super) struct FunctionCompiler<'a> {
     budget: &'a mut RecursionBudget,
     pub(super) insns: Vec<Insn>,
     constants: Vec<ConstSpec>,
-    string_constants: TextMap<String16, u32>,
+    string_constants: HashMap<String16, u32>,
     number_constants: HashMap<u64, u32>,
-    function_constants: KeyedMap<FunctionId, u32>,
+    function_constants: HashMap<FunctionId, u32>,
     /// The constants `undefined`, `null`, `false` and `true`.
     simple_constants: [Option<u32>; 4],
     /// The key texts of the sites, each once, and their indices.
     site_keys: Vec<String16>,
-    site_key_map: TextMap<String16, u32>,
+    site_key_map: HashMap<String16, u32>,
     /// Per site, the index of its key.
     sites: Vec<u32>,
     /// The first register above the declared bindings.
@@ -207,12 +206,12 @@ impl<'a> FunctionCompiler<'a> {
             budget,
             insns: Vec::new(),
             constants: Vec::new(),
-            string_constants: TextMap::default(),
-            number_constants: HashMap::new(),
-            function_constants: KeyedMap::default(),
+            string_constants: HashMap::default(),
+            number_constants: HashMap::default(),
+            function_constants: HashMap::default(),
             simple_constants: [None; 4],
             site_keys: Vec::new(),
-            site_key_map: TextMap::default(),
+            site_key_map: HashMap::default(),
             sites: Vec::new(),
             first_temp: fscope.register_count,
             next_reg: fscope.register_count,

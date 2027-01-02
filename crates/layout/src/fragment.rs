@@ -7,10 +7,10 @@
 //! [`FragmentTree::walk_scrolled`] for their positions with the scroll
 //! offsets of scroll containers applied (see `scroll.rs`).
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_style::{ComputedStyle, PseudoKind};
 use swb_text::{FontId, GlyphId};
 
@@ -280,7 +280,7 @@ impl FragmentTree {
         offsets: &dyn ScrollOffsets,
         scroll: Point,
     ) -> HashMap<NodeId, Rect> {
-        let mut boxes: HashMap<NodeId, Rect> = HashMap::new();
+        let mut boxes: HashMap<NodeId, Rect> = HashMap::default();
         self.walk_painted_in(offsets, scroll, true, |f, layout_rect, matrix| {
             if let FragmentRef::Box(b) = f
                 && let Some(node) = b.node
@@ -324,7 +324,7 @@ impl FragmentTree {
 
     /// The keys of [`FragmentTree::element_boxes`], without the geometry.
     pub fn nodes_with_boxes(&self) -> HashSet<NodeId> {
-        let mut nodes = HashSet::new();
+        let mut nodes = HashSet::default();
         self.any_node_with_box(&mut |node| {
             nodes.insert(node);
             false

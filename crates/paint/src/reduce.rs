@@ -14,9 +14,9 @@
 //! continues. An image keeps levels up to the size of its own pixels, so
 //! the levels at most double its memory.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use swb_hash::HashMap;
 use tiny_skia::Pixmap;
 
 /// The source pixels that the reductions of one frame may average in

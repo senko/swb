@@ -3,8 +3,9 @@
 //! when the row meets the end of a column, and how the row grows. What the
 //! specification leaves open is measured in Chromium 148.
 
-use std::collections::HashMap;
 use std::sync::Arc;
+
+use swb_hash::HashMap;
 
 use crate::block::margin_or_zero;
 use crate::fragment::{BoxContent, BoxFragment, Fragment};
@@ -225,7 +226,7 @@ impl Slicer<'_> {
         content: &mut Content,
     ) {
         // The last piece of each child: its place in the list and its column.
-        let mut lasts: HashMap<usize, (usize, usize)> = HashMap::with_capacity(group.len());
+        let mut lasts: HashMap<usize, (usize, usize)> = swb_hash::map_with_capacity(group.len());
         for (place, (index, piece)) in content.pieces.iter().enumerate().skip(from) {
             let last = lasts.entry(*index).or_insert((place, piece.column));
             if piece.column >= last.1 {

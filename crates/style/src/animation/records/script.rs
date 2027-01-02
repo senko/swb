@@ -27,10 +27,11 @@
 //! that fill, below others that animate the same properties, are removed,
 //! unless a script asked them to persist.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use swb_dom::NodeId;
+use swb_hash::HashSet;
 
 use super::{
     AnimationError, AnimationId, AnimationOwner, AnimationPlayState, AnimationRecord,
@@ -761,7 +762,7 @@ impl DocumentAnimations {
             let Some(stack) = self.stacks.get(&owner) else {
                 continue;
             };
-            let mut covered: HashSet<&AnimatedProperty> = HashSet::new();
+            let mut covered: HashSet<&AnimatedProperty> = HashSet::default();
             for (class, id) in stack.iter().rev() {
                 let Some(record) = self.records.get(id) else {
                     continue;

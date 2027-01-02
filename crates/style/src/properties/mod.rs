@@ -28,11 +28,11 @@ pub(crate) mod svg;
 pub(crate) mod transform;
 
 use std::borrow::Cow;
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use log::trace;
 use swb_css::{ComponentValue, Declaration, Parser, contains_function, trim_whitespace};
+use swb_hash::HashSet;
 
 use ids::LonghandValue;
 pub(crate) use ids::{ComputedSlot, LonghandId};
@@ -216,8 +216,8 @@ fn dedup(list: &mut Vec<PropertyDeclaration>) {
         return;
     }
     let mut seen = [false; LonghandId::COUNT];
-    let mut seen_custom: HashSet<Arc<str>> = HashSet::new();
-    let mut seen_keyword: HashSet<u8> = HashSet::new();
+    let mut seen_custom: HashSet<Arc<str>> = HashSet::default();
+    let mut seen_keyword: HashSet<u8> = HashSet::default();
     let mut keep = vec![true; list.len()];
     for (i, decl) in list.iter().enumerate().rev() {
         let duplicate = match decl {

@@ -32,10 +32,9 @@
 //! `<meta name=referrer>`) and of the element (`referrerpolicy`, `rel=noreferrer`) rule the
 //! property too, and the `Referer` header of the requests (ADR 0064).
 
-use std::collections::HashMap;
-
 use swb_css::Token;
 use swb_dom::{Document, NodeId, local_name};
+use swb_hash::HashMap;
 use swb_net::{Origin, ReferrerPolicy, Url};
 
 /// The most URLs of external style sheets that a document remembers (a hostile sheet can

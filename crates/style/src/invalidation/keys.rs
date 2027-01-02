@@ -8,7 +8,7 @@ use std::sync::Arc;
 use swb_css::BucketKey;
 use swb_dom::{ElementData, LocalName};
 
-use crate::hash::{HashMap, HashSet};
+use swb_hash::{HashMap, HashSet};
 
 /// A subject or element key, owned.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

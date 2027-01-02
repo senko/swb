@@ -10,9 +10,8 @@
 //! object that `createBuffer` made (`getParameter(ARRAY_BUFFER_BINDING) ===
 //! buffer`, measured).
 
-use std::collections::{HashMap, HashSet};
-
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_js::{ClassId, Gc, GenericData, Object, Runtime, Slots, Tracer, Value};
 
 use super::context::{BufferInput, Context, ObjectKind, ObjectRef, Param};
@@ -45,8 +44,8 @@ impl ContextData {
         ContextData {
             ctx,
             element,
-            objects: HashMap::new(),
-            pending: HashSet::new(),
+            objects: HashMap::default(),
+            pending: HashSet::default(),
             color_spaces: [PredefinedColorSpace::Srgb; 2],
         }
     }

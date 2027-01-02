@@ -99,7 +99,7 @@ impl CoverageKey {
     /// A number that equal keys share (and few others do).
     fn fingerprint(&self) -> u64 {
         use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let mut h = swb_hash::Keyed::default();
         self.matrix.hash(&mut h);
         self.size.hash(&mut h);
         self.clip.shapes.len().hash(&mut h);

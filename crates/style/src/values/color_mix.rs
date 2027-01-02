@@ -34,8 +34,9 @@
 //!
 //! <https://www.w3.org/TR/css-color-5/#color-mix>
 
-use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
+
+use swb_hash::HashMap;
 
 use super::{Color, Rgba};
 use crate::parse::color::{

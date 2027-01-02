@@ -15,7 +15,6 @@
 //! <https://registry.khronos.org/webgl/specs/latest/1.0/#5.14.9>,
 //! <https://registry.khronos.org/OpenGL/specs/es/3.0/es_spec_3.0.pdf>
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::rc::Rc;
 
@@ -23,6 +22,7 @@ use swb_glsl::{Bindings, Program, Shader, Stage};
 use swb_gpu_ipc::{
     Command, Data, ErrorCode, INLINE_DATA_MAX, ShaderKind, UniformName, encode_uniform_names,
 };
+use swb_hash::HashMap;
 
 use super::context::{Context, ObjectKind, ObjectRef, Param};
 use super::limits::MAX_VERTEX_ATTRIBS;
@@ -1137,7 +1137,7 @@ impl Context {
         let Some(link) = state.linked_program() else {
             return false;
         };
-        let mut units: HashMap<u32, u32> = HashMap::new();
+        let mut units: HashMap<u32, u32> = HashMap::default();
         for (u, values) in link.uniforms.iter().zip(&state.values) {
             if super::uniforms::sampler(u.ty).is_none() {
                 continue;

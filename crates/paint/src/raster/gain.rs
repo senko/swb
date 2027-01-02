@@ -12,8 +12,10 @@
 //! ([`Costs::note_threads`]): a document whose rasters do not get clearly
 //! faster goes back to one thread for a while.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
+
+use swb_hash::HashMap;
 
 use super::PixelRect;
 use super::parallel;
@@ -273,10 +275,10 @@ impl Costs {
 /// The repeated drawings of the bands, each once with the most time that a
 /// band took for it, and the time that one thread saves.
 fn once<'a>(bands: impl Iterator<Item = &'a [Repeated]>) -> (Vec<Repeated>, f64) {
-    let mut all: HashMap<usize, Repeated> = HashMap::new();
+    let mut all: HashMap<usize, Repeated> = HashMap::default();
     let mut sum = 0.0;
     for band in bands {
-        let mut here: HashMap<usize, Repeated> = HashMap::new();
+        let mut here: HashMap<usize, Repeated> = HashMap::default();
         for r in band {
             sum += r.ns;
             here.entry(r.item)

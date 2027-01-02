@@ -43,9 +43,8 @@
 //! that owns the document's selection is part of the selection's state in
 //! the arena (`swb_dom::SelectionState::control`).
 
-use std::collections::HashSet;
-
 use swb_dom::NodeId;
+use swb_hash::HashSet;
 use swb_js::{Runtime, ScriptError, VmResult};
 
 use crate::event_loop::{Task, queue_task};

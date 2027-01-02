@@ -67,9 +67,10 @@ mod select;
 pub(crate) mod source;
 mod step;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_net::Url;
 use swb_web::{MediaDelivery, MediaErrorInfo, MediaInfo, MediaTask};
 
@@ -725,7 +726,7 @@ impl Media {
             retained: retained::Retained::default(),
             paint_tick: 0,
             sources: source::Sources::default(),
-            cue_watch: HashMap::new(),
+            cue_watch: HashMap::default(),
         }
     }
 

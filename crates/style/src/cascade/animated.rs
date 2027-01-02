@@ -40,11 +40,11 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
 use swb_css::ComponentValue;
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 
 use super::{CascadeContext, ImportantPhase, ResolvedVariables, apply_declaration};
 use crate::ComputedStyle;
@@ -228,7 +228,7 @@ impl AnimationInput {
     /// Adds the values of the running transitions (a later one of a
     /// property wins).
     pub(crate) fn add_transitions(&mut self, effects: Vec<TransitionEffect>) {
-        let mut longhands: HashMap<LonghandId, usize> = HashMap::new();
+        let mut longhands: HashMap<LonghandId, usize> = HashMap::default();
         for (i, effect) in effects.iter().enumerate() {
             if let TransitionTarget::Longhand(id) = effect.target {
                 longhands.insert(id, i);

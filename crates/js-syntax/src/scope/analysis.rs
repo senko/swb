@@ -179,8 +179,7 @@ pub(crate) fn analyze_seeded(
 /// The dead zone checks of the references to a seed's bindings, and the
 /// indices of its private names (see [`analyze_seeded`]).
 fn apply_seed(tree: &mut ScopeTree, seed: &Seed<'_>) {
-    let checks: std::collections::HashMap<BindingId, bool> =
-        seed.bindings.iter().copied().collect();
+    let checks: swb_hash::HashMap<BindingId, bool> = seed.bindings.iter().copied().collect();
     for reference in &mut tree.references {
         if reference.dead {
             continue;
@@ -988,7 +987,7 @@ fn mark_needs_tdz(tree: &mut ScopeTree) {
 /// own captures; in the module function, an import's cell from the
 /// linker.
 fn finish_captures(ast: &Ast, tree: &mut ScopeTree, captures: &IdMap<u32>) {
-    let imports: std::collections::HashMap<BindingId, u32> = tree
+    let imports: swb_hash::HashMap<BindingId, u32> = tree
         .import_bindings
         .iter()
         .enumerate()

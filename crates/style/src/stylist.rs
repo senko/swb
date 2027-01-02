@@ -53,6 +53,8 @@ use url::Url;
 
 use smallvec::SmallVec;
 
+use swb_hash::HashMap;
+
 use crate::animation::KeyframeSet;
 use crate::bloom::{AncestorFilter, MAX_ANCESTOR_HASHES, ancestor_hashes};
 use crate::container::Containers;
@@ -60,7 +62,6 @@ use crate::cssom::sheet::{Hold, RuleKind, RuleRef, StyleSheet};
 use crate::custom::CustomMemo;
 use crate::element::DomElement;
 use crate::font_face::FontFace;
-use crate::hash::HashMap;
 use crate::invalidation::{InvalidationIndex, attribute_names};
 use crate::layers::{LayerTree, UNLAYERED};
 use crate::parse::ParserContext;

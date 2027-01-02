@@ -16,11 +16,11 @@
 //! do the parsed sheets of shadow trees (`SheetSlot::sheet`): past the
 //! budget, sheets are not parsed and stylists not built, with one warning.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use swb_css::MediaEnvironment;
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_net::Url;
 use swb_style::Stylist;
 use swb_style::cssom::sheet::SheetRef;
@@ -63,7 +63,7 @@ impl DocumentState {
         let mut lists: Vec<(Vec<ScopeSheet>, Vec<NodeId>)> = Vec::new();
         {
             let mut roots: Vec<(NodeId, Vec<ScopeSheet>)> = Vec::new();
-            let mut root_index: HashMap<NodeId, usize> = HashMap::new();
+            let mut root_index: HashMap<NodeId, usize> = HashMap::default();
             let mut list_of = |root: NodeId, roots: &mut Vec<(NodeId, Vec<ScopeSheet>)>| {
                 *root_index.entry(root).or_insert_with(|| {
                     roots.push((root, Vec::new()));
@@ -89,7 +89,7 @@ impl DocumentState {
                     list.extend(sheets.into_iter().map(ScopeSheet::Adopted));
                 }
             }
-            let mut by_key: HashMap<Vec<SheetKey<'_>>, usize> = HashMap::new();
+            let mut by_key: HashMap<Vec<SheetKey<'_>>, usize> = HashMap::default();
             for (root, list) in roots {
                 let key: Vec<SheetKey<'_>> =
                     list.iter().filter_map(|s| self.sheet_key(s)).collect();

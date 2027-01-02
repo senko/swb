@@ -136,9 +136,10 @@ pub(crate) mod analysis;
 mod block_functions;
 mod dynamic;
 
+use swb_hash::HashMap;
+
 use crate::ast::{BindingId, FunctionId, List, RefId, ScopeId};
 use crate::interner::NameId;
-use swb_js_text::hash::KeyedMap;
 
 /// The kinds of scopes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -569,7 +570,7 @@ pub struct FunctionScope {
 }
 
 /// A map with the `u64` keys of the scope maps (scope id and name id).
-pub(crate) type IdMap<V> = KeyedMap<u64, V>;
+pub(crate) type IdMap<V> = HashMap<u64, V>;
 
 /// The map key of a name in a scope.
 fn key(scope: ScopeId, name: NameId) -> u64 {
@@ -636,14 +637,14 @@ pub struct ScopeTree {
     /// function declaration (or one in strict mode code) declared: Annex
     /// B.3.2.4 allows a duplicate only between plain function
     /// declarations of sloppy mode code.
-    special_block_functions: std::collections::HashSet<BindingId>,
+    special_block_functions: swb_hash::HashSet<BindingId>,
     /// The pools of [`Scope::bindings`] and [`Scope::functions`].
     scope_bindings: Vec<BindingId>,
     scope_functions: Vec<FunctionId>,
     /// The catch scopes whose parameter is a pattern: a `var` of one of
     /// its names in the block is an early error (Annex B.3.4 allows it
     /// only for a single identifier).
-    pattern_catch_scopes: std::collections::HashSet<ScopeId>,
+    pattern_catch_scopes: swb_hash::HashSet<ScopeId>,
     /// The dynamic environments.
     dynamic_envs: Vec<DynamicEnv>,
     /// The dynamic lookups of references, sorted by reference.
@@ -839,8 +840,8 @@ impl ScopeTree {
         self.open_lexical = IdMap::default();
         self.last_var_scope = IdMap::default();
         self.open_lexical_log = Vec::new();
-        self.special_block_functions = std::collections::HashSet::default();
-        self.pattern_catch_scopes = std::collections::HashSet::default();
+        self.special_block_functions = swb_hash::HashSet::default();
+        self.pattern_catch_scopes = swb_hash::HashSet::default();
         self.function_decls = Vec::new();
         self.declared.shrink_to_fit();
         self.scopes.shrink_to_fit();

@@ -5,9 +5,8 @@
 //! alignment of a box in a scrollport for "scroll into view". The viewport
 //! is scrolled by `DocumentState` (`document/queries.rs`). Design: ADR 0019.
 
-use std::collections::{HashMap, HashSet};
-
 use swb_dom::{Document, NodeId};
+use swb_hash::{HashMap, HashSet};
 use swb_layout::{
     FragmentRef, FragmentTree, Point, Rect, Size, SnapContainer, clamp_scroll_offset,
     is_fixed_containing_block, is_snap_container, snap_containers,
@@ -94,14 +93,14 @@ pub(crate) struct WheelNotches {
 impl Default for Scrollers {
     fn default() -> Self {
         Self {
-            offsets: HashMap::new(),
-            boxes: HashMap::new(),
-            transformed: HashSet::new(),
+            offsets: HashMap::default(),
+            boxes: HashMap::default(),
+            transformed: HashSet::default(),
             scale: 1.0,
-            snap: HashMap::new(),
+            snap: HashMap::default(),
             snap_order: Vec::new(),
-            snapped: HashMap::new(),
-            wheel_notches: HashMap::new(),
+            snapped: HashMap::default(),
+            wheel_notches: HashMap::default(),
         }
     }
 }
@@ -381,7 +380,7 @@ impl Scrollers {
         nodes: &[NodeId],
         scroll: Point,
     ) -> HashMap<NodeId, Rect> {
-        let mut ports = HashMap::new();
+        let mut ports = HashMap::default();
         if nodes.is_empty() {
             return ports;
         }
@@ -762,7 +761,7 @@ mod tests {
         let (doc, styles, tree, scrollers) = laid_out(NESTED);
         let plain = tree.element_boxes();
         for &scroller in scrollers.boxes.keys() {
-            let offsets = HashMap::from([(scroller, Point::new(0.0, 1.0))]);
+            let offsets = HashMap::from_iter([(scroller, Point::new(0.0, 1.0))]);
             let scrolled = tree.element_boxes_scrolled(&offsets, Point::default());
             for (node, rect) in &plain {
                 let moved = scrolled[node].y != rect.y;

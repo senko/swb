@@ -5,10 +5,10 @@
 //! ([`crate::DocumentState::sync_media_images`]); the display list does not
 //! change when a frame does.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_paint::Pixmap;
 
 use super::backend::Fetch;

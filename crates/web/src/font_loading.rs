@@ -26,11 +26,11 @@
 //!
 //! [`EngineHost::font_face_info`]: crate::EngineHost::font_face_info
 
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use swb_canvas::FontSpec;
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_js::{Gc, Object, Runtime, Tracer, Value, VmResult};
 
 use crate::bindings::{self as b, Cx, Exception, Platform};
@@ -286,7 +286,7 @@ enum Verdict {
 /// Settles the `load()` calls whose faces are done and returns the others
 /// (in order). One look at the engine serves all lists.
 fn settle_loads(rt: &mut Runtime, loads: Vec<PendingLoad>) -> VmResult<Vec<PendingLoad>> {
-    let mut lists: HashMap<*const u8, &FaceList> = HashMap::new();
+    let mut lists: HashMap<*const u8, &FaceList> = HashMap::default();
     for load in &loads {
         lists
             .entry(Rc::as_ptr(&load.faces).cast())

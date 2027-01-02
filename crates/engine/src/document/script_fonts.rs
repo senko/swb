@@ -7,9 +7,9 @@
 //! limits. The JavaScript object holds a [`ScriptFontFace::token`]: a face
 //! that is not in `document.fonts` goes when its object went.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
+use swb_hash::HashMap;
 use swb_style::FontFace;
 use swb_text::{FontContext, WebFaceId};
 use swb_web::{FontFaceError, FontFaceStatus, ScriptFontFace};

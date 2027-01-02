@@ -147,7 +147,7 @@ impl FontContext {
         if !self.shaped.accepts(&key) {
             return Arc::new(self.shape_uncached(font, size, text, &options));
         }
-        let hash = self.shaped.0.hash(&key);
+        let hash = swb_hash::fingerprint(&key);
         if let Some(run) = self.shaped.get(hash, &key) {
             if cfg!(debug_assertions) {
                 let fresh = self.shape_uncached(font, size, text, &options);

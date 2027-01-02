@@ -8,9 +8,8 @@
 //! its algorithms need from the document (the DOM, the base URL, the media
 //! environment, the loader, the origin, the user activation).
 
-use std::collections::HashMap;
-
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_layout::{Point, Rect, Size};
 use swb_web::{MediaCommand, MediaInfo, PlayStart};
 
@@ -256,7 +255,7 @@ impl DocumentState {
         let all = self.media.take_resync_all() || poll_at_us.is_some();
         let mut layout = false;
         if all {
-            let mut live = std::collections::HashSet::new();
+            let mut live = swb_hash::HashSet::default();
             for (node, view) in self.media.video_views() {
                 layout |= self.set_video_image(node, view);
                 live.insert(node);
@@ -337,12 +336,12 @@ impl DocumentState {
             return;
         }
         self.media_visibility = Some(key);
-        let mut painted = std::collections::HashSet::new();
+        let mut painted = swb_hash::HashSet::default();
         // The videos that have a painted box anywhere (the budget of
         // retained frames drops the frames of the others first, and keeps
         // the frames of the others at the size of their box; M14 feature
         // 10a). Unknown while the document is not shown.
-        let mut boxed: HashMap<NodeId, Option<(f32, f32)>> = HashMap::new();
+        let mut boxed: HashMap<NodeId, Option<(f32, f32)>> = HashMap::default();
         let scale = self.view.scale;
         if shown {
             self.walk_painted_boxes(tree, |b, rect, in_window| {

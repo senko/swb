@@ -20,11 +20,11 @@
 //! maps reach their limit, such entries go (the wrappers stay alive while
 //! scripts hold them); the next limit is twice the entries that stay.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use swb_css::{ImportLayer, MediaQueryList};
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_js::{Gc, GenericData, HostData, Object, Runtime, Tracer, Value, VmError};
 use swb_style::cssom::sheet::{
     self as model, RuleError, RuleKind, RuleRef, SheetRef, StyleMemory, StyleSheet,

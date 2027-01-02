@@ -13,9 +13,8 @@
 //! that the subtree stays in while it rotates about its `transform-origin`
 //! (ADR 0044 section 22).
 
-use std::collections::{HashMap, HashSet};
-
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_layout::{FragmentRef, FragmentTree, Matrix, Point, Rect, ScrollOffsets};
 use swb_style::ComputedStyle;
 
@@ -77,15 +76,15 @@ pub struct AnimationBounds {
 /// border box (the clip of a scroll container). A key without fragments is
 /// not in the result. The [`Pivot`] of each node of `pivots` that has a
 /// box fragment is in the result too.
-pub fn animation_bounds<S: std::hash::BuildHasher>(
+pub fn animation_bounds(
     tree: &FragmentTree,
     offsets: &dyn ScrollOffsets,
     scroll: Point,
-    pivots: &HashSet<NodeId, S>,
+    pivots: &HashSet<NodeId>,
     keys: &mut dyn FnMut(FragmentRef<'_>, &mut Keys),
 ) -> AnimationBounds {
-    let mut bounds: HashMap<NodeId, Rect> = HashMap::new();
-    let mut found_pivots: HashMap<NodeId, Option<Pivot>> = HashMap::new();
+    let mut bounds: HashMap<NodeId, Rect> = HashMap::default();
+    let mut found_pivots: HashMap<NodeId, Option<Pivot>> = HashMap::default();
     let mut found = Vec::new();
     tree.walk_painted(offsets, scroll, |fragment, rect, matrix| {
         if let FragmentRef::Box(b) = fragment

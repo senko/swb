@@ -27,10 +27,10 @@
 //! them to the script runtime as tasks. These requests do not delay the
 //! `load` event: they are not in [`crate::resources::Requests`].
 
-use std::collections::HashMap;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
+use swb_hash::HashMap;
 use swb_net::{Late, NetError, Request, RequestId, Reservation, Response, ResponseKind, Timing};
 use swb_web::WaitedFetch;
 
@@ -79,7 +79,7 @@ impl Default for ApiFetches {
         ApiFetches {
             last_id: 0,
             queue: RequestQueue::new(DOCUMENT_LIMITS),
-            running: HashMap::new(),
+            running: HashMap::default(),
             arrived: Vec::new(),
         }
     }

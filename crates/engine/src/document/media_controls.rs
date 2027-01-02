@@ -30,7 +30,7 @@ impl DocumentState {
             .offsets()
             .iter()
             .fold(0u64, |acc, (node, p)| {
-                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                let mut hasher = swb_hash::Keyed::default();
                 std::hash::Hash::hash(&(node, p.x.to_bits(), p.y.to_bits()), &mut hasher);
                 acc ^ std::hash::Hasher::finish(&hasher)
             });

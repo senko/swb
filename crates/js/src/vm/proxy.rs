@@ -30,9 +30,7 @@
 //! Nothing that a script can observe happens between that point and the
 //! throw of the specification.
 
-use std::collections::HashSet;
-
-use swb_js_text::hash::BuildKeyedHasher;
+use swb_hash::HashSet;
 
 use crate::heap::Gc;
 use crate::host::hooks::{Refusal, SetAnswer};
@@ -1112,7 +1110,7 @@ impl Runtime {
             };
             let array = rt.call(trap, handler.into(), &[target.into()])?;
             let keys = rt.list_of_keys(array)?;
-            let mut unchecked: HashSet<PropertyKey, BuildKeyedHasher> = HashSet::default();
+            let mut unchecked: HashSet<PropertyKey> = HashSet::default();
             rt.heap
                 .check_room(keys.len().saturating_mul(KEY_ENTRY_BYTES))?;
             unchecked

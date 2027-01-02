@@ -13,11 +13,11 @@
 //! bound vertex array, and stays in a vertex array that is not bound (its
 //! state lives on until no vertex array uses it, `context.rs`).
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use swb_glsl::Program;
 use swb_gpu_ipc::{AttribType, Command, ErrorCode, Vec4Value};
+use swb_hash::HashMap;
 
 use super::context::{Context, ObjectKind, ObjectRef, Param};
 use super::uniforms::ValueClass;
@@ -125,7 +125,7 @@ impl VertexArrays {
     pub(super) fn new(count: usize) -> VertexArrays {
         VertexArrays {
             default: VertexArrayState::new(count),
-            arrays: HashMap::new(),
+            arrays: HashMap::default(),
             bound: None,
             values: vec![Vec4Value::Float([0.0, 0.0, 0.0, 1.0]); count],
         }

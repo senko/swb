@@ -23,8 +23,7 @@
 //! the call; such a result does not depend on the set and equals the
 //! answer of a call with an empty set.
 
-use std::collections::{HashMap, HashSet};
-
+use swb_hash::{HashMap, HashSet};
 use swb_js_syntax::CaptureSource;
 
 use crate::error::ThrowKind;
@@ -479,7 +478,7 @@ impl Runtime {
         if let Some(&cached) = self.record(module)?.resolved.get(&name) {
             return Ok(cached);
         }
-        let mut set: HashMap<(Gc<Generic>, Gc<JsString>), usize> = HashMap::new();
+        let mut set: HashMap<(Gc<Generic>, Gc<JsString>), usize> = HashMap::default();
         set.insert((module, name), 0);
         let mut calls = vec![ResolveCall::new(module, name, 0)];
         // The result of the last call that ended, for the call below it.
@@ -605,8 +604,8 @@ impl Runtime {
     pub(crate) fn exported_names(&mut self, module: Gc<Generic>) -> VmResult<Vec<Gc<JsString>>> {
         let default = self.vm.atoms.default;
         let mut names = Vec::new();
-        let mut seen = HashSet::new();
-        let mut visited = HashSet::new();
+        let mut seen = HashSet::default();
+        let mut visited = HashSet::default();
         let mut work = vec![(module, true)];
         while let Some((current, root)) = work.pop() {
             self.tick()?;

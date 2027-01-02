@@ -393,7 +393,7 @@ impl Page {
 
     /// The look of [`Page::update_frames_shown`].
     fn look_at_frames_shown(&mut self, order: &[FrameId]) {
-        let mut needed: std::collections::HashSet<FrameId> = std::collections::HashSet::new();
+        let mut needed: swb_hash::HashSet<FrameId> = swb_hash::HashSet::default();
         for &id in order.iter().skip(1) {
             let has_media = self
                 .frames

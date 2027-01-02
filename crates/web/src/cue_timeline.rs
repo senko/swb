@@ -49,7 +49,9 @@
 //! leaves them off, and the first [`TrackCues::catch_up`] sets them.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
+
+use swb_hash::{HashMap, HashSet};
 
 /// The id of a cue: its creation number, the last key of the cue order.
 pub(crate) type CueId = u64;
@@ -264,7 +266,7 @@ impl<T: Clone> TrackCues<T> {
     /// No cues, not enabled.
     pub(crate) fn new() -> TrackCues<T> {
         TrackCues {
-            entries: HashMap::new(),
+            entries: HashMap::default(),
             order: Seq::new(),
             starts: BTreeSet::new(),
             ends: BTreeSet::new(),

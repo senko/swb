@@ -16,10 +16,10 @@
 //!
 //! <https://www.w3.org/TR/css-properties-values-api-1/#dependency-cycles>
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use swb_css::ComponentValue;
+use swb_hash::HashMap;
 
 use crate::custom::CustomProperties;
 use crate::properties::CustomDeclaration;
@@ -76,7 +76,7 @@ pub(crate) fn cycle_names(
     // The graph of the declared properties that the tokens reach: indexes
     // into `nodes`, and for each node the nodes that reference it.
     let mut nodes: Vec<&str> = Vec::new();
-    let mut index: HashMap<&str, usize> = HashMap::new();
+    let mut index: HashMap<&str, usize> = HashMap::default();
     let mut referenced_by: Vec<Vec<usize>> = Vec::new();
     let mut queue: Vec<String> = roots;
     let mut next = 0;

@@ -124,6 +124,36 @@ fn wait_outdated(page: &mut Page, what: &str) {
     assert!(!page.frame_outdated(), "{what}: outdated after a render");
 }
 
+/// Runs the page's event loop until the image `id` is there, which makes the frame outdated.
+/// The frame can get outdated before for another reason.
+fn wait_image(page: &mut Page, id: &str) {
+    let started = Instant::now();
+    loop {
+        page.process_network();
+        page.pump();
+        let mut outdated = page.frame_outdated();
+        let width = value(
+            page,
+            &format!("document.getElementById('{id}').naturalWidth"),
+        );
+        // (The evaluation can take the image too.)
+        outdated |= page.frame_outdated();
+        if outdated {
+            draw(page);
+        }
+        if width != "0" {
+            assert!(outdated, "the image {id} did not show");
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the image {id} did not arrive"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert!(!page.frame_outdated(), "{id}: outdated after a render");
+}
+
 /// Pumps the event loop for `duration`.
 fn run(page: &mut Page, duration: Duration) {
     let started = Instant::now();
@@ -519,7 +549,7 @@ fn png() -> Vec<u8> {
 fn images_and_lazy_images_arrive_later() {
     on_page_thread(|| {
         let mut site = site(
-            "<!DOCTYPE html><style>body{margin:0} #sp{height:800px}</style>\
+            "<!DOCTYPE html><style>body{margin:0} #sp{height:5000px}</style>\
              <img id=a src='a.png' width=20 height=20>\
              <div id=sp></div><img id=z loading=lazy src='z.png' width=20 height=20>",
         );
@@ -528,17 +558,20 @@ fn images_and_lazy_images_arrive_later() {
                 .insert(format!("https://site.test/{name}"), ("image/png", png()));
         }
         let mut page = new_page(Arc::new(site) as Arc<dyn Fetcher>, 2, VIEW);
+        // (Without JavaScript a lazy image loads at once.)
+        page.set_javascript(true);
         page.navigate(Url::parse(URL).unwrap());
-        // The image has a fixed size: layout is complete before it arrives.
-        page.update_layout();
         draw(&mut page);
         assert!(!page.frame_outdated());
-        wait_outdated(&mut page, "the image arrives");
-        // The lazy image loads when it nears the viewport.
+        // The image has a fixed size: the layout is complete before it arrives.
+        wait_outdated(&mut page, "the document arrives");
+        wait_image(&mut page, "a");
+        // The lazy image loads when it comes within 3,000 px of the viewport, not before.
+        run(&mut page, Duration::from_millis(200));
         changes(&mut page, "scroll to the lazy image", |p| {
-            p.scroll_to(Point::new(0.0, 600.0));
+            p.scroll_to(Point::new(0.0, 4900.0));
         });
-        wait_outdated(&mut page, "the lazy image arrives");
+        wait_image(&mut page, "z");
         run(&mut page, Duration::from_millis(50));
         assert!(!page.frame_outdated());
     });

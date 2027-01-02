@@ -87,7 +87,7 @@ pub(super) fn to_text(rt: &mut Runtime, value: Value) -> VmResult<String> {
 /// `CanonicalizeLocaleList` (§9.2.1): the canonical tags, each once.
 pub(super) fn canonicalize_locale_list(rt: &mut Runtime, locales: Value) -> VmResult<Vec<String>> {
     let mut seen: Vec<String> = Vec::new();
-    let mut known: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut known: swb_hash::HashSet<String> = swb_hash::HashSet::default();
     let mut add = |tag: &str| -> VmResult<()> {
         let canonical = locale::canonicalize(tag).map_err(|invalid| {
             let shown = if invalid.lowercase {

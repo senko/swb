@@ -42,9 +42,9 @@
 //! frame first; `scroll.rs` has what differs then ([`scroll_damage`],
 //! [`merge_scroll_damage`]).
 
-use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
+use swb_hash::Keyed;
 use swb_layout::{GroupTransform, Matrix, Point, Rect, StickyCache};
 
 use crate::border_image::BorderImageSource;
@@ -136,7 +136,7 @@ pub(crate) fn item_media_key(item: &DisplayItem, images: &dyn ImageSource) -> Op
             ]
         })),
         DisplayItem::PushMask { layers, .. } => {
-            let mut hasher = DefaultHasher::new();
+            let mut hasher = Keyed::default();
             let mut any = false;
             for layer in layers.iter() {
                 if let MaskLayerImage::Image { image, .. } = &layer.image {

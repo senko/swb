@@ -17,9 +17,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use swb_css::{BucketKey, DependencyKey, ElementState, Selector, StateReach};
 use swb_dom::{Document, ElementData, NodeId};
+use swb_hash::{HashMap, HashSet};
 
 use crate::element::{CONTROL_STATES, ElementStates};
-use crate::hash::{HashMap, HashSet};
 
 mod keys;
 
@@ -548,8 +548,8 @@ fn focus_hosts(doc: &Document, focus: Option<NodeId>) -> HashSet<NodeId> {
 
 /// The control states that differ between two maps, per element.
 fn control_flips(
-    a: &std::collections::HashMap<NodeId, ElementState>,
-    b: &std::collections::HashMap<NodeId, ElementState>,
+    a: &HashMap<NodeId, ElementState>,
+    b: &HashMap<NodeId, ElementState>,
     add: &mut dyn FnMut(NodeId, ElementState),
 ) {
     for (&node, &state) in a {

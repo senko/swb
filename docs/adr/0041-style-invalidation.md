@@ -774,7 +774,8 @@ again only if it was set.
 keys, custom properties, node sets, the sharing cache) use the hasher of
 `crates/style/src/hash.rs` in place of SipHash, which was a third of the
 instructions of a restyle. Its keys are random per process, and class names reach
-it only through these keys.
+it only through these keys. (M30 step 8c: it is the hash of all crates now,
+`swb-hash`, ADR 0083.)
 
 Tests: `restyle_scope_tests.rs` (the numbers of restyled elements for each kind of
 change, `passes_same_longhands` against `inherit_from`), `targeted_tests.rs`

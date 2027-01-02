@@ -6,6 +6,7 @@
 use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 
+use swb_hash::HashMap;
 use swb_js_syntax::CaptureSource;
 use swb_js_text::String16;
 
@@ -13,7 +14,7 @@ use super::{
     CodeKind, Constant, EvalInfo, GlobalDecl, Handler, Insn, PrivateKind, PrivateNameSpec,
     PrivateNames, RegExpLiteral, Source, TemplatePart, ThisMode,
 };
-use crate::heap::{Gc, Generic, GenericData, HandleMap, Tracer};
+use crate::heap::{Gc, Generic, GenericData, Tracer};
 use crate::object::{Object, SiteCache};
 use crate::string::{JsString, PropertyKey};
 use crate::value::Value;
@@ -429,7 +430,7 @@ impl FunctionCode {
 pub(crate) struct CodeObject {
     pub(crate) code: Rc<FunctionCode>,
     /// The template objects by (constant index, realm).
-    pub(crate) templates: RefCell<HandleMap<(u32, u32), Gc<Object>>>,
+    pub(crate) templates: RefCell<HashMap<(u32, u32), Gc<Object>>>,
     /// The Script or Module Record of the code (set after the compile).
     pub(crate) referrer: Cell<ScriptOrModule>,
 }
@@ -461,7 +462,7 @@ impl CodeObject {
     pub(crate) fn new(code: Rc<FunctionCode>) -> Self {
         CodeObject {
             code,
-            templates: RefCell::new(HandleMap::default()),
+            templates: RefCell::new(HashMap::default()),
             referrer: Cell::new(ScriptOrModule::None),
         }
     }

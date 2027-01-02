@@ -24,13 +24,12 @@
 //! Eval code that calls `eval` itself captures every name of its caller,
 //! so that its own description can hand them on.
 
-use std::collections::{HashMap, HashSet};
-
+use swb_hash::{HashMap, HashSet};
 use swb_js_syntax::{
     BindingId, BindingKind, CaptureSource, FunctionId, FunctionKind, Ident, RefId, Resolution,
     ScopeId, ScopeKind, Script, Storage, names,
 };
-use swb_js_text::{KeyedMap, Str16, String16};
+use swb_js_text::{Str16, String16};
 
 use super::dynamic::{Dynamic, EnvSource, count_operand};
 use super::function::FunctionCompiler;
@@ -127,7 +126,7 @@ impl CallerPlan {
         let mut plan = CallerPlan {
             input,
             extra: vec![Vec::new(); script.ast.function_count()],
-            index: HashMap::new(),
+            index: HashMap::default(),
             total: 0,
             overflow: false,
         };
@@ -349,8 +348,8 @@ pub(super) fn materialize_eval(heap: &mut Heap, spec: EvalSpec) -> Result<EvalIn
 
 impl Session {
     /// The scopes of each function with a direct `eval`, in tree order.
-    pub(super) fn eval_scopes(script: &Script) -> KeyedMap<FunctionId, Vec<ScopeId>> {
-        let mut map: KeyedMap<FunctionId, Vec<ScopeId>> = KeyedMap::default();
+    pub(super) fn eval_scopes(script: &Script) -> HashMap<FunctionId, Vec<ScopeId>> {
+        let mut map: HashMap<FunctionId, Vec<ScopeId>> = HashMap::default();
         let tree = &script.scopes;
         if !script
             .ast
@@ -682,7 +681,7 @@ impl FunctionCompiler<'_> {
     /// references of the analysis that found a capture; for eval code (and
     /// functions in it), the names of the caller.
     fn outer_names(&self, spec: &mut EvalSpec) {
-        let mut seen: HashSet<String16> = HashSet::new();
+        let mut seen: HashSet<String16> = HashSet::default();
         for &id in self.scopes.eval_outer_references(self.id) {
             let reference = self.reference(id);
             let text = self.name_text(reference.name);

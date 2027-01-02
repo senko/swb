@@ -517,7 +517,7 @@ pub(crate) fn move_targets(
     if from.explicit_targets.is_empty() {
         return;
     }
-    let new_ids: std::collections::HashMap<NodeId, NodeId> = pairs.iter().copied().collect();
+    let new_ids: swb_hash::HashMap<NodeId, NodeId> = pairs.iter().copied().collect();
     from.explicit_targets.retain(|(invoker, by), target| {
         match (new_ids.get(invoker), new_ids.get(target)) {
             (Some(&invoker), Some(&target)) => {

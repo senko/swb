@@ -31,9 +31,10 @@
 //! reported but have no effect (`isVisible` is false); `clip-path` and masks
 //! do not clip; the root of an element root is never narrowed by a scrollbar.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_js::{
     Gc, GenericData, HostData, Object, Runtime, ScriptError, Tracer, Value, VmError, VmResult,
 };
@@ -429,7 +430,7 @@ impl g::intersection_observer::IntersectionObserverImpl for WebState {
                     object: this.object,
                     config,
                     targets: BTreeMap::new(),
-                    index: HashMap::new(),
+                    index: HashMap::default(),
                     next_seq: 0,
                     queue: Vec::new(),
                 },
@@ -795,7 +796,7 @@ pub(crate) fn update(rt: &mut Runtime, time: f64) -> Result<(), ScriptError> {
     let mut update = Update {
         time,
         viewport,
-        ancestors: HashMap::new(),
+        ancestors: HashMap::default(),
     };
     let mut queued = false;
     for id in ids {

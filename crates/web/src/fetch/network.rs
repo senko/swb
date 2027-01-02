@@ -28,9 +28,10 @@
 //!   later one in a task of its own, so that two runs give the same order of
 //!   tasks.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 
+use swb_hash::HashMap;
 use swb_js::{Gc, Object, Runtime, Tracer, VmResult};
 use swb_net::{BodyEnd, Incoming, Reservation, Taken};
 
@@ -356,6 +357,8 @@ pub(crate) fn poll(rt: &mut Runtime) -> VmResult<()> {
             !(entry.waiters.is_empty() && !entry.queued && entry.incoming.is_done())
         });
     }
+    // (Not in the order of the table, which a script could see.)
+    due.sort_unstable();
     for tag in due {
         queue_task(rt, tag)?;
     }

@@ -1,10 +1,10 @@
 //! Tests of frames in the rasterizer (ADR 0031 section 4). The engine tests
 //! (`crates/engine/tests/frames/paint.rs`) compare whole pages with Chromium.
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 
 use super::*;
 use crate::group_bounds::transform_ends;

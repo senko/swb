@@ -12,11 +12,12 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use swb_hash::HashMap;
 use swb_js_syntax::{
     BindingId, BindingKind, ExprKind, FunctionId, FunctionKind, LazyFunction, OuterBinding,
     ScopeKind, Script, Storage,
 };
-use swb_js_text::{KeyedMap, RecursionBudget, String16};
+use swb_js_text::{RecursionBudget, String16};
 
 use super::{CResult, CompileError, ParsedScript, ScriptFacts, Session};
 use crate::bytecode::{FunctionCode, LazyCode, OuterEntry, PrivateKind};
@@ -127,7 +128,7 @@ pub(crate) struct StubSpec {
 #[derive(Default)]
 pub(crate) struct LazyOuter {
     pub(crate) entries: Vec<OuterSpec>,
-    pub(crate) by_binding: KeyedMap<BindingId, usize>,
+    pub(crate) by_binding: HashMap<BindingId, usize>,
 }
 
 /// The functions of a compile whose code starts at `root`, in the order of their ids. With `lazy`
@@ -310,8 +311,8 @@ fn in_with_body(script: &Script, scope: swb_js_syntax::ScopeId) -> bool {
 }
 
 /// The private name bindings that the code of each function uses, without the functions inside it.
-pub(crate) fn private_uses(script: &Script) -> KeyedMap<FunctionId, Vec<BindingId>> {
-    let mut uses: KeyedMap<FunctionId, Vec<BindingId>> = KeyedMap::default();
+pub(crate) fn private_uses(script: &Script) -> HashMap<FunctionId, Vec<BindingId>> {
+    let mut uses: HashMap<FunctionId, Vec<BindingId>> = HashMap::default();
     for &(reference, binding) in script.scopes.private_references() {
         let scope = script.scopes.reference(reference).scope;
         uses.entry(script.scopes.scope(scope).function)

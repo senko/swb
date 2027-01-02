@@ -21,6 +21,7 @@ swb-gl-ffi = { path = "crates/gl-ffi" }
 swb-glsl = { path = "crates/glsl" }
 swb-gpu = { path = "crates/gpu" }
 swb-gpu-ipc = { path = "crates/gpu-ipc" }
+swb-hash = { path = "crates/hash" }
 swb-js = { path = "crates/js" }
 swb-js-regexp = { path = "crates/js-regexp" }
 swb-js-syntax = { path = "crates/js-syntax" }
@@ -169,6 +170,8 @@ cast_possible_wrap = "allow"
 similar_names = "allow"
 float_cmp = "allow"
 struct_excessive_bools = "allow"
+# The tables have one hash (`swb-hash`, ADR 0083): a function need not take others.
+implicit_hasher = "allow"
 # Restriction lints we want: content from the network must not cause panics.
 unwrap_used = "warn"
 dbg_macro = "warn"

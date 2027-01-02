@@ -31,11 +31,11 @@
 //! box tree.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
 use swb_dom::{Document, NodeData, NodeId, local_name, ns};
+use swb_hash::{HashMap, HashSet};
 use swb_style::{
     ComputedStyle, ContainerType, Display, LengthPercentageOrAuto, Overflow, PseudoKind, StyleMap,
     TextTransform,
@@ -634,7 +634,7 @@ fn build_top_layer(ctx: &BuildContext<'_>, state: &mut BuildState) -> Vec<Indepe
     };
     let position: HashMap<NodeId, usize> = layer.iter().enumerate().map(|(i, &n)| (n, i)).collect();
     let mut built: Vec<(usize, Vec<IndependentBox>)> = Vec::new();
-    let mut done: HashSet<NodeId> = HashSet::new();
+    let mut done: HashSet<NodeId> = HashSet::default();
     let mut work: Vec<NodeId> = ctx.reached.take();
     while let Some(node) = work.pop() {
         if !done.insert(node) {

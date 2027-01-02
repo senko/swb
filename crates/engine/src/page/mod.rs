@@ -485,7 +485,7 @@ pub struct Page {
     lent_fonts: Rc<crate::frames::registry::LentFonts>,
     /// The frames that the last task made, until the page has processed
     /// their attributes.
-    made_in_task: std::collections::HashSet<FrameId>,
+    made_in_task: swb_hash::HashSet<FrameId>,
     /// Frames whose navigation commits without a request (`about:blank`,
     /// `about:srcdoc`), in the order of the navigations; stale ids are
     /// skipped.
@@ -504,7 +504,7 @@ pub struct Page {
     active_frame: FrameId,
     /// The pointer and keyboard state of each frame document, by frame
     /// (`frame_input.rs`).
-    frame_inputs: std::collections::HashMap<FrameId, input::InputState>,
+    frame_inputs: swb_hash::HashMap<FrameId, input::InputState>,
     /// The navigations that the input in a frame document asked for; the
     /// page acts on them when the frame's document is back in its place.
     deferred_navigations: Vec<frame_navigate::FrameNavigation>,
@@ -622,13 +622,13 @@ impl Page {
             registry,
             maker,
             lent_fonts,
-            made_in_task: std::collections::HashSet::new(),
+            made_in_task: swb_hash::HashSet::default(),
             frame_navigations: Vec::new(),
             frame_destroyed: false,
             held: completions::HeldCompletions::default(),
             late: late::LateCompletions::default(),
             active_frame: FrameId::TOP,
-            frame_inputs: std::collections::HashMap::new(),
+            frame_inputs: swb_hash::HashMap::default(),
             deferred_navigations: Vec::new(),
             frame_user_activated: false,
             exchange: None,

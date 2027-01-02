@@ -23,9 +23,9 @@
 //! `append-events`: `byteLength` is unchanged after `appendBuffer`).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
+use swb_hash::HashMap;
 use swb_js::{Gc, HostData, Object, Runtime, Tracer, VmResult};
 
 use crate::bindings::{self as b, Cx, Exception, Platform};

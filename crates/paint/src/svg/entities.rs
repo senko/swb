@@ -14,7 +14,7 @@
 //! The bound over-counts: declarations and references count wherever they
 //! appear in the source, also in comments and inside the DTD.
 
-use std::collections::HashMap;
+use swb_hash::HashMap;
 
 /// The maximum nesting depth of entity references, as in roxmltree.
 const MAX_DEPTH: usize = 10;
@@ -32,7 +32,7 @@ pub(super) fn check(text: &str, limit: usize) -> Option<&'static str> {
     if declarations.is_empty() {
         return None;
     }
-    let mut sizes = HashMap::new();
+    let mut sizes = HashMap::default();
     let mut total = 0usize;
     for name in references(text) {
         total = total.saturating_add(expanded_size(name, &declarations, &mut sizes, 0, limit));
@@ -48,7 +48,7 @@ pub(super) fn check(text: &str, limit: usize) -> Option<&'static str> {
 /// name declared twice keeps the longer value.
 fn declarations(text: &str) -> (HashMap<&str, &str>, usize) {
     const START: &str = "<!ENTITY";
-    let mut declarations: HashMap<&str, &str> = HashMap::new();
+    let mut declarations: HashMap<&str, &str> = HashMap::default();
     let mut count = 0;
     let mut rest = text;
     while let Some(at) = rest.find(START) {

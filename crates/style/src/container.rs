@@ -33,10 +33,10 @@ use std::sync::Arc;
 
 use swb_css::{ComponentValue, ContainerCondition, ContainerSize, MediaEnvironment};
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 
 use crate::ComputedStyle;
 use crate::font_units::FontUnits;
-use crate::hash::{HashMap, HashSet};
 use crate::style_map::StyleMap;
 use crate::values::ContainerBasis;
 

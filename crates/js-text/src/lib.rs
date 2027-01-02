@@ -9,7 +9,7 @@
 //! that the lexer needs ([`unicode`]), the conversions between numbers
 //! and text ([`number`]: exact in all radixes, with multi-precision
 //! integers where doubles do not suffice), the integers of `BigInt`
-//! ([`bigint`]) and a keyed hasher ([`hash`]). It
+//! ([`bigint`]) and the hash of string contents ([`hash`]). It
 //! also has the engine's shared [`RecursionBudget`], because every
 //! engine crate depends on this one.
 
@@ -21,7 +21,6 @@ mod string16;
 pub mod unicode;
 
 pub use budget::{BudgetExhausted, RecursionBudget};
-pub use hash::{KeyedMap, TextMap};
 pub use number::RadixAccumulator;
 pub use string16::{
     CodePoints, CodeUnit, Str16, String16, Units, combine_surrogates, is_lead_surrogate,

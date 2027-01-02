@@ -42,9 +42,9 @@
 
 use std::borrow::Cow;
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
 
 use swb_dom::{Document, NodeId, QualName, local_name, ns};
+use swb_hash::{HashMap, HashSet};
 use swb_js::{
     EventHandler, Gc, Generic, Object, Runtime, ScriptError, Tracer, Value, VmError, VmResult,
 };

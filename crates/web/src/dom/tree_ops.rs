@@ -14,9 +14,8 @@
 //! `adopt.rs`): the checks read both arenas, and only then the node moves here
 //! (ADR 0031 "Done (feature 12b2)").
 
-use std::collections::HashSet;
-
 use swb_dom::{Document, NodeData, NodeId};
+use swb_hash::HashSet;
 
 use super::{adopt, dom_result, node_name_in};
 use crate::bindings::{self as b, Cx, Exception, NodeRef};

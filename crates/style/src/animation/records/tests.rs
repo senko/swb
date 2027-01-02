@@ -585,14 +585,14 @@ fn invisible_owners_need_only_their_event_times() {
     );
     // Checked and not visible: the iteration end only.
     let checked: HashSet<NodeId> = [NodeId::DOCUMENT].into_iter().collect();
-    animations.set_visible(checked.clone(), HashSet::new());
+    animations.set_visible(checked.clone(), HashSet::default());
     assert_eq!(animations.next_time(true), Some(1000.0));
     // Visible: the next frame.
     animations.set_visible(checked, [NodeId::DOCUMENT].into_iter().collect());
     let next = animations.next_time(true).expect("a frame");
     assert!((next - FRAME_MS).abs() < 1e-9);
     // Not checked (it started to run after the test): visible.
-    animations.set_visible(HashSet::new(), HashSet::new());
+    animations.set_visible(HashSet::default(), HashSet::default());
     let next = animations.next_time(true).expect("a frame");
     assert!((next - FRAME_MS).abs() < 1e-9);
 }
@@ -604,7 +604,7 @@ fn the_state_epoch_changes_with_the_play_state_only() {
     // Updates of a running animation change no state.
     animations.update(16.0);
     animations.update(32.0);
-    animations.set_visible([NodeId::DOCUMENT].into_iter().collect(), HashSet::new());
+    animations.set_visible([NodeId::DOCUMENT].into_iter().collect(), HashSet::default());
     assert_eq!(animations.state_epoch(), epoch);
     // A command changes it.
     animations.pause(id).expect("pauses");

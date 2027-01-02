@@ -14,8 +14,9 @@
 //! lock. The methods of [`BlobUrlStore`] keep the lock for themselves, and the entries
 //! that they remove are dropped after it. A poisoned lock is used as it is.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use swb_hash::HashMap;
 
 use super::{BlobBytes, MAX_BLOB_URL_BYTES, MAX_BLOB_URLS};
 use crate::page_budget::{ByteCount, ByteShare};

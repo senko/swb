@@ -32,9 +32,7 @@
 //! the chain endless ends at the deadline; the list grows with a heap
 //! check at each doubling.
 
-use std::collections::HashSet;
-
-use swb_js_text::hash::BuildKeyedHasher;
+use swb_hash::HashSet;
 
 use crate::heap::Gc;
 use crate::object::{ForInIterator, Object, ObjectKind};
@@ -177,7 +175,7 @@ impl Runtime {
     /// while the walk runs, because a trap can delete them.
     fn for_in_iterator_generic(&mut self, object: Gc<Object>) -> VmResult<Value> {
         let mut keys: Vec<PropertyKey> = Vec::new();
-        let mut visited: HashSet<PropertyKey, BuildKeyedHasher> = HashSet::default();
+        let mut visited: HashSet<PropertyKey> = HashSet::default();
         let mut current = Some(object);
         while let Some(o) = current {
             self.tick()?;
@@ -286,7 +284,7 @@ impl Runtime {
         let mut keys = Vec::new();
         keys.try_reserve(counts.keys)
             .map_err(|_| crate::vm::VmError::from(crate::error::Termination::HeapLimit))?;
-        let mut hidden: HashSet<PropertyKey, BuildKeyedHasher> = HashSet::default();
+        let mut hidden: HashSet<PropertyKey> = HashSet::default();
         hidden
             .try_reserve(counts.hiding)
             .map_err(|_| crate::vm::VmError::from(crate::error::Termination::HeapLimit))?;

@@ -32,10 +32,9 @@
 //! nothing can set a marker property inside a marker. The bounds
 //! over-count; they must never under-count what usvg does.
 
-use std::collections::{HashMap, HashSet};
-
 use roxmltree::{Document, Node, NodeId};
 use svgtypes::PathSegment;
+use swb_hash::{HashMap, HashSet};
 
 use super::css::{self, Css, LINK_PROPERTIES};
 use super::{DEFAULT_OBJECT_SIZE, SVG_NAMESPACE, length_px};
@@ -106,10 +105,10 @@ pub(super) fn measure(xml: &Document<'_>, limits: &Limits) -> Result<Usage, &'st
     }
     let mut counter = Counter {
         analysis: &analysis,
-        counts: HashMap::new(),
+        counts: HashMap::default(),
         path: Vec::new(),
-        active: HashSet::new(),
-        shared: HashSet::new(),
+        active: HashSet::default(),
+        shared: HashSet::default(),
         shared_total: Count::default(),
         max_depth: limits.depth,
     };
@@ -142,8 +141,8 @@ struct Analysis<'a, 'input> {
 
 impl<'a, 'input> Analysis<'a, 'input> {
     fn new(xml: &'a Document<'input>) -> Self {
-        let mut use_ids = HashMap::new();
-        let mut link_ids = HashMap::new();
+        let mut use_ids = HashMap::default();
+        let mut link_ids = HashMap::default();
         let mut markers = Vec::new();
         let mut viewport = DEFAULT_OBJECT_SIZE.0.max(DEFAULT_OBJECT_SIZE.1);
         let mut sets_font_size = false;
@@ -177,8 +176,8 @@ impl<'a, 'input> Analysis<'a, 'input> {
     /// The number of elements and the depth of usvg's tree: the document
     /// with `<use>` copies (style sheets apply to it).
     fn tree_size(&self, xml: &Document<'_>, max_depth: f64) -> Count {
-        let mut sizes = HashMap::new();
-        let mut active = HashSet::new();
+        let mut sizes = HashMap::default();
+        let mut active = HashSet::default();
         self.tree_count(xml.root_element(), 0.0, max_depth, &mut sizes, &mut active)
     }
 

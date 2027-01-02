@@ -4,12 +4,11 @@
 //! display list; [`DocumentState::paint_pending`] tells whether the next
 //! render would change the pipeline's state.
 
-use std::collections::HashMap;
-use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use swb_dom::NodeId;
+use swb_hash::{HashMap, Keyed};
 use swb_layout::Point;
 
 use super::{DocumentState, View};
@@ -62,7 +61,7 @@ impl DocumentState {
     /// numbers. For the media key of the document's frame in the damage of
     /// its parent (ADR 0044 section 18).
     pub(crate) fn paint_generation(&self) -> u64 {
-        let mut hasher = DefaultHasher::new();
+        let mut hasher = Keyed::default();
         let stamp = self.paint_stamp();
         stamp.list.hash(&mut hasher);
         stamp.scroll.x.to_bits().hash(&mut hasher);

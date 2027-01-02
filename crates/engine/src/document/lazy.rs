@@ -37,9 +37,8 @@
 //! of all fragments for an image that never comes near. It never forces a
 //! layout in a script task. See ADR 0032.
 
-use std::collections::{HashMap, HashSet};
-
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_layout::{FragmentRef, Point, Rect, Size};
 use swb_net::Url;
 use swb_text::FontContext;

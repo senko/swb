@@ -12,8 +12,7 @@
 //! is an over-approximation: a type stays after its last listener goes, and
 //! a runtime that adds more than [`MAX_KINDS`] types says yes to all.
 
-use std::collections::HashSet;
-
+use swb_hash::HashSet;
 use swb_js::{Runtime, VmResult};
 
 use super::handler_names::NAMES;
@@ -39,7 +38,7 @@ impl Listened {
         }
         if self.kinds.len() >= MAX_KINDS {
             self.overflow = true;
-            self.kinds = HashSet::new();
+            self.kinds = HashSet::default();
             return;
         }
         self.kinds.insert(kind.to_owned());

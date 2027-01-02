@@ -41,8 +41,10 @@ use std::time::Instant;
 
 use std::collections::VecDeque;
 
+use swb_hash::HashMap;
+
 use crate::heap::arena::{Arena, MarkBits};
-use crate::heap::{Arenas, Gc, GcStats, Generic, GenericData, HandleMap, Heap, RootSource};
+use crate::heap::{Arenas, Gc, GcStats, Generic, GenericData, Heap, RootSource};
 use crate::object::{
     Elements, KeyList, Object, ObjectKind, Property, Registry, Shape, ShapeKind, WeakKey,
 };
@@ -168,7 +170,7 @@ struct Ephemerons {
     /// The live `WeakRef` and `FinalizationRegistry` objects.
     holders: Vec<u32>,
     /// Key → the first node of its list of waiting values.
-    waiting: HandleMap<WeakKey, u32>,
+    waiting: HashMap<WeakKey, u32>,
     /// The nodes: a value and the next node of its list.
     nodes: Vec<(Value, u32)>,
     /// One bit per object or symbol slot: the key has waiting values.

@@ -31,7 +31,6 @@ mod styles;
 mod text_members;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -41,6 +40,7 @@ use swb_canvas::{
     TextRendering,
 };
 use swb_dom::{NodeId, QualName, ns};
+use swb_hash::HashMap;
 use swb_js::{Gc, GenericData, NativeCall, NativeReturn, Object, Runtime, Tracer, Value, VmResult};
 use swb_style::Color;
 
@@ -191,12 +191,12 @@ pub(crate) fn new_context(
         element,
         offscreen,
         settings,
-        colors: HashMap::new(),
-        fonts: HashMap::new(),
+        colors: HashMap::default(),
+        fonts: HashMap::default(),
         relative_font: None,
-        gradients: HashMap::new(),
+        gradients: HashMap::default(),
         gradients_limit: GRADIENTS_PRUNE,
-        patterns: HashMap::new(),
+        patterns: HashMap::default(),
         patterns_limit: GRADIENTS_PRUNE,
     };
     let data = cx.rt.alloc_host_data(data)?;

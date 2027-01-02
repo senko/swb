@@ -41,13 +41,13 @@ mod weak_roots;
 use std::any::Any;
 use std::time::Duration;
 
+use swb_hash::HashMap;
+use swb_js_text::hash::text_hash;
 use swb_js_text::{Str16, String16};
 
 pub use arena::Gc;
 pub(crate) use arena::{Arena, MarkBits};
 pub use gc::Tracer;
-/// A map for handle keys (a keyed hasher; see `swb_js_text::hash`).
-pub(crate) type HandleMap<K, V> = swb_js_text::hash::KeyedMap<K, V>;
 pub use roots::{HandleScope, NoRoots, Persistent, Root, RootSource};
 
 use crate::error::{Error, Result, Termination};
@@ -149,7 +149,7 @@ pub struct Heap {
     marks: gc::Marks,
     pub(crate) atoms: AtomTable,
     /// Prototype → its root shape (weak in both).
-    pub(crate) root_shapes: HandleMap<Option<Gc<Object>>, Gc<Shape>>,
+    pub(crate) root_shapes: HashMap<Option<Gc<Object>>, Gc<Shape>>,
     /// Recent entries of `root_shapes`, by the slot index of the
     /// prototype modulo [`ROOT_MEMO_SIZE`]: new objects come mostly from
     /// a few prototypes, and the table's hash costs more than the object
@@ -160,7 +160,7 @@ pub struct Heap {
     /// ([`Heap::function_prototype`]).
     pub(crate) prototype_memo: [Option<(Gc<Shape>, u32)>; PROTOTYPE_MEMO_SIZE],
     /// (parent shape, key, attributes) → child shape (weak).
-    pub(crate) transitions: HandleMap<Transition, Gc<Shape>>,
+    pub(crate) transitions: HashMap<Transition, Gc<Shape>>,
     roots: roots::HeapRoots,
     /// The kept set of the `WeakRef` targets and the cleanup queue of the
     /// finalization registries (both roots).
@@ -223,7 +223,7 @@ impl Heap {
         let length = strings
             .insert(length)
             .expect("an empty arena has room for the first atom");
-        atoms.insert(atoms.hash(Str16::Latin1(b"length")), length);
+        atoms.insert(text_hash(Str16::Latin1(b"length")), length);
         let mut heap = Heap {
             arenas: Arenas {
                 objects: Arena::new("object"),
@@ -237,10 +237,10 @@ impl Heap {
             },
             marks: gc::Marks::default(),
             atoms,
-            root_shapes: HandleMap::default(),
+            root_shapes: HashMap::default(),
             root_memo: [None; ROOT_MEMO_SIZE],
             prototype_memo: [None; PROTOTYPE_MEMO_SIZE],
-            transitions: HandleMap::default(),
+            transitions: HashMap::default(),
             roots: roots::HeapRoots::default(),
             weak_roots: weak_roots::WeakRoots::default(),
             names: Names {
@@ -614,7 +614,7 @@ impl Heap {
 
     /// The atom with the content `text`, created if needed.
     pub fn intern(&mut self, text: Str16<'_>) -> Result<Gc<JsString>> {
-        let hash = self.atoms.hash(text);
+        let hash = text_hash(text);
         if let Some(atom) = self.atoms.find(hash, text, &self.arenas.strings) {
             return Ok(atom);
         }
@@ -641,8 +641,8 @@ impl Heap {
         }
         self.flatten(string)?;
         let hash = self
-            .atoms
-            .hash_of(self.string(string)?)
+            .string(string)?
+            .key_hash()
             .ok_or(Error::invariant("a rope after its flatten"))?;
         let text = self.text(string)?;
         if let Some(atom) = self.atoms.find(hash, text, &self.arenas.strings) {

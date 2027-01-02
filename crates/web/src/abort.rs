@@ -219,7 +219,7 @@ fn any_of(rt: &mut Runtime, realm: u32, inputs: &[Gc<Object>]) -> VmResult<Gc<Ob
     let mut sources: Vec<Gc<Object>> = Vec::new();
     // `contains` on the list would make this quadratic (up to 65,536
     // sources).
-    let mut seen: std::collections::HashSet<Gc<Object>> = std::collections::HashSet::new();
+    let mut seen: swb_hash::HashSet<Gc<Object>> = swb_hash::HashSet::default();
     for input in inputs {
         let own = signal_state(rt, *input)?.sources.clone();
         let list = if own.is_empty() { vec![*input] } else { own };

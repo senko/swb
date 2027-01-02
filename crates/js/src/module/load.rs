@@ -11,7 +11,7 @@
 //! (module, next request), so a chain of modules costs no Rust stack; the
 //! hook is called in the order of the specification's recursion.
 
-use std::collections::{HashMap, HashSet};
+use swb_hash::{HashMap, HashSet};
 
 use crate::heap::{Gc, Generic, Root, Tracer};
 use crate::object::Object;
@@ -295,7 +295,7 @@ impl Runtime {
                 loading: true,
                 pending: 1,
                 visited: Vec::new(),
-                visited_set: HashSet::new(),
+                visited_set: HashSet::default(),
                 tokens: 0,
             });
             rt.walk_loading(index, module.0)?;
@@ -488,7 +488,7 @@ impl Runtime {
         load.loading = false;
         let promise = load.promise;
         let visited = std::mem::take(&mut load.visited);
-        load.visited_set = HashSet::new();
+        load.visited_set = HashSet::default();
         for module in visited {
             let record = self.record_mut(module)?;
             if record.status == Status::New {

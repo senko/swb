@@ -35,10 +35,10 @@
 //! (the first piece's font gives the baseline of the whole text), color
 //! glyphs, and the text API of `SVGTextContentElement`.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use swb_dom::{ElementData, NodeId, ns};
+use swb_hash::HashMap;
 use swb_style::{ComputedStyle, DominantBaseline, LengthPercentage, SpaceCollapse, TextAnchor};
 use swb_text::{FontContext, FontId, GlyphId, OutlineSegment, ShapeOptions};
 
@@ -144,7 +144,7 @@ impl TextBlock {
     /// Shapes the pieces with `fonts`. `segments` is the budget of outline
     /// segments, which the pieces use up.
     pub(super) fn shape(&mut self, fonts: &mut FontContext, segments: &mut usize) {
-        let mut cache = OutlineCache::new();
+        let mut cache = OutlineCache::default();
         self.shaped = self
             .pieces
             .iter()

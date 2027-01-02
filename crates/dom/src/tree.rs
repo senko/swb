@@ -6,12 +6,12 @@
 //! `NodeId` stays valid for the lifetime of the document.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::fmt;
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use html5ever::{LocalName, QualName, local_name, ns};
+use swb_hash::HashMap;
 
 use crate::classes::{is_class, value_bits};
 use crate::custom::CustomElementState;
@@ -676,7 +676,7 @@ pub struct Document {
     /// The XML documents of the arena (`xml.rs`).
     pub(crate) xml_documents: HashMap<NodeId, crate::xml::XmlDocument>,
     /// The text nodes that are `CDATASection` nodes (`xml.rs`).
-    pub(crate) cdata_sections: std::collections::HashSet<NodeId>,
+    pub(crate) cdata_sections: swb_hash::HashSet<NodeId>,
     /// The XML declarations that differ from the default (`xml.rs`).
     pub(crate) xml_declarations: HashMap<NodeId, crate::xml::XmlDeclaration>,
     /// An empty detached fragment that the markup setters give back for the
@@ -693,7 +693,7 @@ pub struct Document {
     /// element state `undefined` (`custom.rs`).
     /// `None` until the first one: a fragment parse makes a new arena, and
     /// an empty set costs at its creation and drop.
-    pub(crate) custom_names: Option<std::collections::HashSet<LocalName>>,
+    pub(crate) custom_names: Option<swb_hash::HashSet<LocalName>>,
     /// A connected element became defined or undefined since the last
     /// [`Document::take_defined_changed`] (`:defined` may match differently;
     /// ADR 0035 "4a implementation notes").
@@ -734,7 +734,7 @@ pub struct Document {
     pub(crate) early_activation: bool,
     /// The names of the attributes that begin with `on` that an element of
     /// the arena ever had (`handler_attrs.rs`); `None` until the first.
-    pub(crate) on_attrs: Option<std::collections::HashSet<Box<str>>>,
+    pub(crate) on_attrs: Option<swb_hash::HashSet<Box<str>>>,
     /// The versions of the documents for the iterators of `XPath` results
     /// (`xpath/version.rs`).
     pub(crate) tree_versions: crate::xpath::TreeVersions,
@@ -784,12 +784,12 @@ impl Document {
             parser_forms: false,
             subtrees_taken: false,
             mutation_sink: None,
-            template_owners: HashMap::new(),
-            template_hosts: HashMap::new(),
-            other_quirks: HashMap::new(),
-            xml_documents: HashMap::new(),
-            cdata_sections: std::collections::HashSet::new(),
-            xml_declarations: HashMap::new(),
+            template_owners: HashMap::default(),
+            template_hosts: HashMap::default(),
+            other_quirks: HashMap::default(),
+            xml_documents: HashMap::default(),
+            cdata_sections: swb_hash::HashSet::default(),
+            xml_declarations: HashMap::default(),
             scratch_fragment: None,
             scratch_body: None,
             iterators: crate::iterator::NodeIterators::default(),
@@ -1292,7 +1292,7 @@ impl Document {
     /// The first element with each `id` attribute value, in one pass
     /// ([`IdLookups`](crate::IdLookups) answers a few lookups without it).
     pub fn element_ids(&self) -> HashMap<&str, NodeId> {
-        let mut ids = HashMap::new();
+        let mut ids = HashMap::default();
         for node in self.descendants(NodeId::DOCUMENT) {
             if let Some(id) = self.element(node).and_then(ElementData::id) {
                 ids.entry(id).or_insert(node);

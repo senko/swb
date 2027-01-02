@@ -19,8 +19,7 @@
 //! source order is the early error (`AllPrivateIdentifiersValid`,
 //! §15.7.7).
 
-use std::collections::HashMap;
-
+use swb_hash::HashMap;
 use swb_js_text::{CodeUnit, String16};
 
 use super::functions::FunctionHead;

@@ -16,7 +16,7 @@
 //! counterpart. The walks are iterative.
 //! <https://drafts.csswg.org/css-scoping/#flattening>
 
-use std::collections::HashMap;
+use swb_hash::HashMap;
 
 use crate::tree::{Children, Document, NodeData, NodeId};
 

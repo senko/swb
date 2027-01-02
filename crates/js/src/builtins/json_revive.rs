@@ -14,7 +14,7 @@
 //! ([`Records`]) give each value its source text while it is still the
 //! value that the parser made (`SameValue` with the current property).
 
-use std::collections::HashMap;
+use swb_hash::HashMap;
 
 use super::json_parse::{RecKind, Records};
 use crate::heap::{Gc, HandleScope};
@@ -305,7 +305,7 @@ fn member_index(records: &Records, parent: Option<u32>) -> Option<HashMap<Proper
     if children.len() <= LINEAR_MEMBERS {
         return None;
     }
-    let mut index = HashMap::with_capacity(children.len());
+    let mut index = swb_hash::map_with_capacity(children.len());
     for &id in children {
         if let Some(key) = records.node(id).and_then(|node| node.key) {
             index.insert(key, id);

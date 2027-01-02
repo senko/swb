@@ -27,11 +27,12 @@
 //! of a record in flight must bring its ports to one of these ends: see
 //! [`super::OwnedRecord`].
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::fmt;
-use std::hash::{BuildHasherDefault, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+
+use swb_hash::{HashMap, HashSet};
 
 use super::channels::{Broadcast, ChannelKey, Channels};
 use crate::page_budget::{ByteCount, take};
@@ -59,29 +60,6 @@ pub(super) const COLLECT_EVERY: usize = 1024;
 
 /// The tag of a runtime in its page's hub. It means nothing outside the hub.
 pub(crate) type RuntimeTag = u32;
-
-/// A hasher for the ids of ports, which are consecutive numbers: one multiplication
-/// that spreads them over the bits that the table looks at.
-#[derive(Debug, Default)]
-pub(crate) struct IdHasher(u64);
-
-impl Hasher for IdHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            self.0 = (self.0 ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
-        }
-    }
-
-    fn write_u64(&mut self, value: u64) {
-        self.0 = value.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    }
-}
-
-pub(super) type IdBuild = BuildHasherDefault<IdHasher>;
 
 // ----- The budget -----
 
@@ -388,16 +366,16 @@ impl Entry {
 /// The ports of a page.
 #[derive(Debug, Default)]
 pub(super) struct Registry {
-    pub(super) entries: HashMap<u64, Entry, IdBuild>,
+    pub(super) entries: HashMap<u64, Entry>,
     /// The `BroadcastChannel`s among the entries, by key and name.
     pub(super) channels: Channels,
     next_id: u64,
     /// The ports in the records of the window messages that wait (roots of
     /// [`Registry::sweep`]).
-    window_ports: HashSet<u64, IdBuild>,
+    window_ports: HashSet<u64>,
     /// The ports that have neither a home nor a place in a queue (roots of
     /// [`Registry::sweep`]; module comment, "Ports in flight"). Each has an entry.
-    in_flight: HashSet<u64, IdBuild>,
+    in_flight: HashSet<u64>,
     /// Entries removed (closed or collected) since the last sweep.
     pub(super) churn: usize,
     /// The number of the task that started last, on whatever thread, when the lock was
@@ -445,7 +423,7 @@ impl Registry {
     /// in a record in the queue of a reachable entry. One pass with a worklist.
     pub(super) fn sweep(&mut self) {
         self.churn = 0;
-        let mut reached: HashSet<u64, IdBuild> = HashSet::default();
+        let mut reached: HashSet<u64> = HashSet::default();
         let mut work: Vec<u64> = self
             .entries
             .iter()

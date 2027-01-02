@@ -27,9 +27,10 @@
 //! are outside it.
 
 use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use swb_hash::HashMap;
 use swb_net::{Completion, Late, Loader, LoaderHandle, Request, RequestId};
 use swb_web::{FetchedScript, PageClock};
 
@@ -77,7 +78,7 @@ impl WorkerRequests {
         Arc::new(WorkerRequests {
             state: Mutex::new(State {
                 queue: RequestQueue::new(WORKER_LIMITS),
-                running: HashMap::new(),
+                running: HashMap::default(),
             }),
         })
     }
@@ -283,7 +284,7 @@ impl Network {
             loader: Arc::new(handle),
             asked: BTreeSet::new(),
             late: Vec::new(),
-            modules: HashMap::new(),
+            modules: HashMap::default(),
             locals: VecDeque::new(),
         }
     }

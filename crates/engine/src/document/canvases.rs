@@ -14,11 +14,11 @@
 //! the images, waits for them and reads them into the bitmaps.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use swb_canvas::{Canvas, DocumentCanvasState};
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 
 use super::DocumentState;
 

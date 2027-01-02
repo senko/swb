@@ -22,10 +22,10 @@
 //! compute.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
 use std::sync::{Arc, LazyLock};
 
 use swb_css::{ColorScheme, ComponentValue};
+use swb_hash::HashSet;
 
 use super::{
     AnimationId, AnimationOwner, AnimationPlayState, AnimationRecord, CompletedSet,
@@ -379,7 +379,7 @@ fn changed_customs(
         return Vec::new();
     }
     let mut out: Vec<Arc<str>> = Vec::new();
-    let mut seen: HashSet<&str> = HashSet::new();
+    let mut seen: HashSet<&str> = HashSet::default();
     for name in list.properties.iter() {
         let TransitionName::Name(name) = name else {
             continue;
@@ -484,7 +484,7 @@ impl DocumentAnimations {
                 completed.push((target, value));
             }
         }
-        let mut handled: HashSet<TransitionTarget> = HashSet::new();
+        let mut handled: HashSet<TransitionTarget> = HashSet::default();
         let mut generation = None;
         if self.transitions.contains_key(&owner) {
             let running = self.transition_ids_of(owner).to_vec();

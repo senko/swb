@@ -12,8 +12,9 @@
 //!   the cache is cleared first. A page normally uses far fewer glyphs than
 //!   the limits allow, so clearing is rare.
 
-use std::collections::HashMap;
 use std::sync::Arc;
+
+use swb_hash::HashMap;
 
 use crate::raster::GlyphMask;
 use crate::{FontId, GlyphId};
@@ -55,7 +56,7 @@ impl MaskCache {
     /// An empty cache that keeps at most `budget` bytes of mask data.
     pub(crate) fn new(budget: usize) -> Self {
         MaskCache {
-            entries: HashMap::new(),
+            entries: HashMap::default(),
             bytes: 0,
             budget,
         }

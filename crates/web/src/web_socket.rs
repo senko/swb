@@ -142,7 +142,7 @@ fn shown_protocol(text: &str) -> String {
 
 /// Checks the subprotocols: tokens, each once (upper and lower case differ).
 fn check_protocols(protocols: &[String]) -> b::Result<()> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = swb_hash::HashSet::default();
     for protocol in protocols {
         if !swb_net::is_token(protocol) {
             return Err(syntax_error(format!(

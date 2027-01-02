@@ -27,6 +27,8 @@ use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use swb_hash::Keyed;
+
 use crate::filter::Op;
 
 /// The memory limit of the results: 48 MiB.
@@ -184,7 +186,7 @@ impl FilterCache {
         let hash = hash_pixels(data, self.seed);
         // The steps go into the fingerprint as their text (a few bytes):
         // the same pixels with other steps are another result.
-        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let mut h = Keyed::default();
         h.write_u64(hash[0]);
         h.write(format!("{ops:?}").as_bytes());
         Some(FilterKey {

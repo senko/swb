@@ -20,10 +20,11 @@
 //!   fewer than [`QueueLimits::own_waiting`] can still add one, and an urgent one always waits
 //!   (a thread waits for one at a time): so one client cannot fill the queue for the others.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::ops::Bound;
 use std::sync::Arc;
 
+use swb_hash::HashMap;
 use swb_net::{API_WORKERS, ByteBudget, Request, Reservation, Url};
 use thiserror::Error;
 
@@ -148,7 +149,7 @@ impl<T> RequestQueue<T> {
             limits,
             budget: ByteBudget::new(API_BUDGET),
             places: 0,
-            places_by_host: HashMap::new(),
+            places_by_host: HashMap::default(),
             lanes: BTreeMap::new(),
             waiting: 0,
             last_client: 0,

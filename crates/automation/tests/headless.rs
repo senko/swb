@@ -808,8 +808,14 @@ fn timers_run_in_the_server_loop_and_wait_for_idle_and_promises() {
 
 /// A page with a frame `f` (named `inner`) that has a frame `deep`, and a
 /// hidden frame; opened in a headless browser.
-fn frames_site() -> (Client, JoinHandle<()>) {
-    let dir = std::env::temp_dir().join(format!("swb-automation-frames-{}", std::process::id()));
+///
+/// Each test has a folder of its own (`name`): the tests run side by side, and a write empties
+/// a file that another test could load at that moment.
+fn frames_site(name: &str) -> (Client, JoinHandle<()>) {
+    let dir = std::env::temp_dir().join(format!(
+        "swb-automation-frames-{}-{name}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("parent.html"),
@@ -836,7 +842,7 @@ fn frames_site() -> (Client, JoinHandle<()>) {
 /// `page.frames` (ADR 0031 section 10).
 #[test]
 fn page_frames_lists_the_frame_tree() {
-    let (mut client, thread) = frames_site();
+    let (mut client, thread) = frames_site("tree");
     let frames = client.call("page.frames", Value::Null).unwrap()["frames"].clone();
     let frames = frames.as_array().unwrap();
     assert_eq!(frames.len(), 4);
@@ -920,7 +926,7 @@ fn evaluate_and_console_take_a_frame_id() {
 /// `page.consoleMessages`.
 #[test]
 fn methods_take_a_frame_id() {
-    let (mut client, thread) = frames_site();
+    let (mut client, thread) = frames_site("ids");
     let frames = client.call("page.frames", Value::Null).unwrap()["frames"].clone();
     let (f, deep) = (frames[1]["frameId"].clone(), frames[2]["frameId"].clone());
     let in_frame = |client: &mut Client, selector: &str, frame: &Value| {

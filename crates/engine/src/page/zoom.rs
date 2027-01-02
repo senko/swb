@@ -10,8 +10,7 @@
 //! keeps its meaning (the viewport and scale at zoom 1); the zoom changes
 //! the viewport and scale that the document sees.
 
-use std::collections::HashMap;
-
+use swb_hash::HashMap;
 use swb_layout::{Point, Size};
 use swb_net::Url;
 
@@ -141,7 +140,7 @@ impl ZoomState {
             base_viewport: viewport,
             base_scale: scale,
             zoom: 1.0,
-            hosts: HashMap::new(),
+            hosts: HashMap::default(),
             host: None,
             wheel: 0.0,
         }

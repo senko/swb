@@ -32,9 +32,9 @@
 //! `tools/probes/workers-thread.json`). Everything else is a `DataCloneError`. `transfer` moves
 //! `ArrayBuffer`s.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
+use swb_hash::HashMap;
 use swb_js::{
     Gc, GenericData, JsString, Object, Property, PropertyDescriptor, PropertyKey, Runtime, Slots,
     ThrowKind,
@@ -743,7 +743,7 @@ fn serialize_with(
         .collect();
     let mut serializer = Serializer {
         items: Vec::new(),
-        memory: HashMap::new(),
+        memory: HashMap::default(),
         stack: Vec::new(),
         bytes: 0,
         slots: 0,

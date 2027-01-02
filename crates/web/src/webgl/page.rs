@@ -7,13 +7,14 @@
 //! driver errors, rejected programs).
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use swb_canvas::Canvas;
 use swb_dom::NodeId;
 use swb_gpu_ipc::{ErrorCode, Event, QueryResult};
+use swb_hash::HashMap;
 
 use super::sink::{GpuSink, HostBudget};
 use crate::state::DocKey;
@@ -550,7 +551,7 @@ impl PageGl {
     }
 
     fn end(&self, context: &ContextShared) {
-        *context.copies.borrow_mut() = HashMap::new();
+        *context.copies.borrow_mut() = HashMap::default();
         self.refund(context, context.page_bytes.get(), context.host_bytes.get());
         self.release_retained(context, context.retained.get());
         self.contexts.borrow_mut().retain(|c| c.key != context.key);

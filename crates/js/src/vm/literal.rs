@@ -4,11 +4,10 @@
 //! `CopyDataProperties`) and the template objects of tagged templates
 //! (§13.2.8.4 `GetTemplateObject`).
 
-use std::collections::HashSet;
 use std::rc::Rc;
 
+use swb_hash::HashSet;
 use swb_js_text::String16;
-use swb_js_text::hash::BuildKeyedHasher;
 
 use crate::bytecode::{
     CodeObject, Constant, FunctionCode, NAME_PREFIX_GET, NAME_PREFIX_SET, TEMPLATE_ENTRY_BYTES,
@@ -103,7 +102,7 @@ impl Runtime {
         &mut self,
         target: Gc<Object>,
         source: Value,
-        excluded: &HashSet<PropertyKey, BuildKeyedHasher>,
+        excluded: &HashSet<PropertyKey>,
     ) -> VmResult<()> {
         if source.is_nullish() {
             return Ok(());

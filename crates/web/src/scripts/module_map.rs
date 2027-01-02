@@ -26,10 +26,10 @@
 //! through the document's state ([`ModuleMap::trace`]); they die with the
 //! document's state.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_js::{Gc, Module, Object, PreparedScript, Runtime, ScriptError, SourceLocation};
 use swb_js::{ThrowKind, Tracer, Value, VmError, VmResult};
 

@@ -51,10 +51,10 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_style::{
     Alignment, ComputedStyle, FlexWrap, LengthPercentageOrAuto, Matrix4, Position, PseudoKind,
     Size as StyleSize, TransformFunction,
@@ -584,7 +584,7 @@ fn has_placeholder(b: &BoxFragment) -> bool {
 
 /// The absolutely positioned boxes of a box tree, by box number.
 fn out_of_flow_boxes<'t>(root: Part<'t>) -> HashMap<usize, &'t IndependentBox> {
-    let mut boxes = HashMap::new();
+    let mut boxes = HashMap::default();
     let mut each = |ib: &'t IndependentBox, ()| {
         if ib.base.style.is_absolutely_positioned() {
             boxes.insert(ib.base.id, ib);

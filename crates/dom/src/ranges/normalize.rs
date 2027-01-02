@@ -10,7 +10,7 @@
 //! so the order of the steps cannot be seen.
 //! <https://dom.spec.whatwg.org/#dom-node-normalize>
 
-use std::collections::HashMap;
+use swb_hash::HashMap;
 
 use super::{Boundary, index_counted};
 use crate::tree::{Document, NodeId};

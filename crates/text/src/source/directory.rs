@@ -1,11 +1,11 @@
 //! A font source with the fonts of one directory and an explicit family map.
 //! It does not use fontconfig, so results do not depend on the machine.
 
-use std::collections::HashMap;
 use std::path::Path;
 
 use skrifa::FontRef;
 use skrifa::charmap::MappingIndex;
+use swb_hash::HashMap;
 
 use crate::error::TextError;
 use crate::face::{self, FaceDesc, FamilyDesc};
@@ -65,7 +65,7 @@ impl DirectorySource {
 
         let mut source = DirectorySource {
             faces: Vec::new(),
-            families: HashMap::new(),
+            families: HashMap::default(),
             map,
         };
         for path in paths {

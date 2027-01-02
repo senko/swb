@@ -7,9 +7,9 @@
 //! `toString`), so nothing here holds a state of the document while it reads.
 //! The order of the reads and the messages are those of Chromium 148.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
+use swb_hash::HashMap;
 use swb_js::{Gc, Object, Property, PropertyKey, Runtime, Value};
 use swb_style::animation::{
     Composition, Easing, KeyframeSet, ScriptKeyframe, composition_of, composition_text,
@@ -333,7 +333,7 @@ pub(super) fn objects(
 ) -> b::Result<Vec<Gc<Object>>> {
     let mut out = Vec::with_capacity(frames.len());
     // Many keyframes have the same easing and values: one string for each.
-    let mut texts: HashMap<&str, Value> = HashMap::new();
+    let mut texts: HashMap<&str, Value> = HashMap::default();
     for frame in frames {
         let object = rt.new_plain_object(realm)?;
         b::keep(rt, Value::Object(object));

@@ -15,9 +15,9 @@
 //! The search for these images costs a pass over the images of the document. It runs when the
 //! images that came since the last one have [`SWEEP_PIXELS`] or are [`SWEEP_IMAGES`].
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use swb_hash::{HashMap, HashSet};
 use swb_net::{Response, Url};
 
 use crate::resources::{ImageState, Images};
@@ -185,8 +185,8 @@ impl Images {
         for key in unused {
             self.drop_blob(&key);
         }
-        // The last used first.
-        detached.sort_unstable_by_key(|(used, _)| std::cmp::Reverse(*used));
+        // The last used first; those without a use in the same order in every run.
+        detached.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         let (mut pixels, mut files) = (0_usize, 0_usize);
         for (used, key) in detached {
             let file = self.blobs.images.get(&key).and_then(|i| i.file.as_ref());
@@ -284,8 +284,8 @@ mod tests {
         }
         assert_eq!(budget.used(), 5 * PIXELS);
         let named = NamedImages {
-            shown: [shown.clone()].into(),
-            detached: [old.clone(), new.clone()].into(),
+            shown: HashSet::from_iter([shown.clone()]),
+            detached: HashSet::from_iter([old.clone(), new.clone()]),
         };
         images.sweep_blobs_to(&named, PIXELS, 10 * file);
         let states =
@@ -337,7 +337,7 @@ mod tests {
         let (first, second) = (key("first"), key("second"));
         load(&mut images, &first);
         let named = NamedImages {
-            detached: [first.clone(), second.clone()].into(),
+            detached: HashSet::from_iter([first.clone(), second.clone()]),
             ..NamedImages::default()
         };
         images.sweep_blobs(&named, true);

@@ -58,7 +58,6 @@ mod font_cycle;
 mod font_face;
 mod font_settings;
 mod font_units;
-mod hash;
 mod hints;
 mod invalidation;
 mod layers;

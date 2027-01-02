@@ -48,10 +48,10 @@
 mod clock;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
 use swb_dom::{Attribute, ElementData, LocalName, NodeData, NodeId, QualName, ns};
+use swb_hash::{HashMap, HashSet};
 use swb_js::{Gc, Object, Runtime, Tracer, Value, VmResult};
 
 use crate::bindings::{self as b, Cx, Exception, Platform};

@@ -9,10 +9,9 @@
 //! and it matches descendant combinators by backtracking: a selector with
 //! `k` descendant combinators can try every choice of `k` ancestors.
 
-use std::collections::HashMap;
-
 use roxmltree::{Document, Node, NodeId};
 use simplecss::{AttributeOperator, PseudoClass, SelectorToken, SelectorTokenizer, StyleSheet};
+use swb_hash::HashMap;
 
 use super::expansion::url_ids;
 
@@ -99,7 +98,7 @@ pub(super) fn analyze<'a>(
             (!ids.is_empty()).then_some((rule, ids))
         })
         .collect();
-    let mut references: HashMap<NodeId, Vec<&'a str>> = HashMap::new();
+    let mut references: HashMap<NodeId, Vec<&'a str>> = HashMap::default();
     for node in xml.descendants().filter(Node::is_element) {
         for (rule, ids) in &linking {
             if rule.selector.matches(&XmlElement(node)) {

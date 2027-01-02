@@ -37,10 +37,11 @@
 //! ([`take_overdue`]).
 
 use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use swb_dom::{ArenaWork, DeadIds, NodeData, NodeId, Spot, WORK_PER_CHECK};
+use swb_hash::HashMap;
 use swb_js::{Gc, GenericData, Object, Runtime, Tracer, Value, VmResult};
 
 use crate::bindings::convert::{self, IntMode};

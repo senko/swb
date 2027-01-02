@@ -5,10 +5,10 @@
 //! `define` follows HTML's steps with Chromium's messages and order of reads
 //! (measured, cases `define-errors` and `define-read-order`).
 
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use swb_dom::{LocalName, is_valid_custom_element_name};
+use swb_hash::HashSet;
 use swb_js::{Gc, Object, Runtime, Value};
 
 use super::{

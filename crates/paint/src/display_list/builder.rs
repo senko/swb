@@ -4,10 +4,10 @@
 //! `items.rs`. The paint order and its simplifications are in the module
 //! documentation of `display_list`.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_layout::svg::{ClipPath, SvgPath};
 use swb_layout::{
     Ancestry, BoxContent, BoxFragment, CollapsedEdge, Fragment, FragmentTree, GroupTransform,
@@ -226,7 +226,7 @@ fn positioned_tree_order<'a>(
             }
         }
     }
-    let mut order = HashMap::new();
+    let mut order = HashMap::default();
     let mut next = 0;
     for root in roots {
         visit(root, &mut next, &mut order);
@@ -253,7 +253,7 @@ fn backdrop_roots(tree: &FragmentTree) -> HashSet<*const BoxFragment> {
         }
         below || b.style.has_backdrop_filter()
     }
-    let mut roots = HashSet::new();
+    let mut roots = HashSet::default();
     for root in tree.roots() {
         visit(root, &mut roots);
     }
@@ -288,7 +288,7 @@ fn blend_contexts(tree: &FragmentTree) -> HashSet<*const BoxFragment> {
             below || b.style.has_blend_mode()
         }
     }
-    let mut found = HashSet::new();
+    let mut found = HashSet::default();
     for root in tree.roots() {
         visit(root, true, &mut found);
     }

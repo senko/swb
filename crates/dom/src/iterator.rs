@@ -38,7 +38,9 @@
 //! The entries of iterators that the collector freed go on a list that the
 //! arenas share ([`crate::DeadIds`]); a removal drops them first.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
+
+use swb_hash::HashMap;
 
 use crate::subtree_search::{self, SCAN_BELOW};
 use crate::tree::{Document, Node, NodeId};

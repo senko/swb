@@ -30,7 +30,6 @@
 
 use std::borrow::Cow;
 use std::cell::{Cell, Ref, RefCell};
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::LazyLock;
 
@@ -38,6 +37,7 @@ use html5ever::tendril::StrTendril;
 use html5ever::tokenizer::BufferQueue;
 use html5ever::tree_builder::{ElementFlags, NodeOrText, QuirksMode as HtmlQuirksMode, TreeSink};
 use html5ever::{QualName, local_name, ns};
+use swb_hash::{HashMap, HashSet};
 
 use super::MAX_TREE_DEPTH;
 use super::token_sink::PAUSE_CUSTOM;

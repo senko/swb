@@ -2984,6 +2984,7 @@ dependencies = [
  "bitflags 2.13.2",
  "log",
  "smallvec",
+ "swb-hash",
  "thiserror 2.0.21",
 ]
 
@@ -2994,6 +2995,7 @@ dependencies = [
  "encoding_rs",
  "html5ever",
  "log",
+ "swb-hash",
  "thiserror 2.0.21",
 ]
 
@@ -3010,6 +3012,7 @@ dependencies = [
  "swb-css",
  "swb-dom",
  "swb-gpu-ipc",
+ "swb-hash",
  "swb-js-regexp",
  "swb-js-text",
  "swb-layout",
@@ -3062,12 +3065,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "swb-hash"
+version = "0.1.0"
+
+[[package]]
 name = "swb-js"
 version = "0.1.0"
 dependencies = [
  "jiff",
  "log",
  "serde_json",
+ "swb-hash",
  "swb-js-regexp",
  "swb-js-syntax",
  "swb-js-text",
@@ -3081,6 +3089,7 @@ version = "0.1.0"
 dependencies = [
  "log",
  "serde_json",
+ "swb-hash",
  "swb-js-text",
  "thiserror 2.0.21",
 ]
@@ -3089,6 +3098,7 @@ dependencies = [
 name = "swb-js-syntax"
 version = "0.1.0"
 dependencies = [
+ "swb-hash",
  "swb-js-regexp",
  "swb-js-text",
  "thiserror 2.0.21",
@@ -3097,6 +3107,9 @@ dependencies = [
 [[package]]
 name = "swb-js-text"
 version = "0.1.0"
+dependencies = [
+ "swb-hash",
+]
 
 [[package]]
 name = "swb-layout"
@@ -3106,6 +3119,7 @@ dependencies = [
  "svgtypes",
  "swb-css",
  "swb-dom",
+ "swb-hash",
  "swb-style",
  "swb-text",
  "unicode-segmentation",
@@ -3170,6 +3184,7 @@ dependencies = [
  "svgtypes",
  "swb-css",
  "swb-dom",
+ "swb-hash",
  "swb-layout",
  "swb-style",
  "swb-text",
@@ -3189,6 +3204,7 @@ dependencies = [
  "svgtypes",
  "swb-css",
  "swb-dom",
+ "swb-hash",
  "url",
 ]
 
@@ -3202,6 +3218,7 @@ dependencies = [
  "harfrust",
  "log",
  "skrifa",
+ "swb-hash",
  "thiserror 2.0.21",
  "tiny-skia 0.12.0",
  "unicode-linebreak",
@@ -3231,6 +3248,7 @@ dependencies = [
  "swb-dom",
  "swb-glsl",
  "swb-gpu-ipc",
+ "swb-hash",
  "swb-js",
  "swb-js-text",
  "swb-net",

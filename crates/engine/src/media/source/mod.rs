@@ -61,10 +61,11 @@ mod commands;
 mod element;
 mod tasks;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_media::mse::{self, AppendMode, ByteLease, ParseError, SourceBufferCore, TrackKind};
 use swb_web::{
     EndOfStreamKind, MediaTask, MseError, MseId, MseTarget, SourceBufferInfo, SourceInfo,

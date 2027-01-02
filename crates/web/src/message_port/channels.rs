@@ -6,10 +6,11 @@
 //! that the queues of all receivers share; each receiver's place in the budget of the sender
 //! counts it whole, because each deserializes it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use swb_hash::HashMap;
 use swb_js::{Gc, Generic, Object, Runtime, VmResult};
 
 use super::hub::{Content, Entry, Message, PortPlace, Pump, Registry, RuntimeTag};

@@ -32,9 +32,9 @@
 //! small layout keep none, and the others only those of their last sizes.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::sync::Arc;
 
+use swb_hash::HashMap;
 use swb_style::{ComputedStyle, Display, WhiteSpace};
 
 use crate::LayoutContext;
@@ -530,7 +530,7 @@ impl DerivedStyles {
     pub(crate) fn finish(self) -> Self {
         DerivedStyles {
             last: self.now,
-            now: HashMap::new(),
+            now: HashMap::default(),
         }
     }
 }

@@ -13,8 +13,7 @@
 //! through a set, and the exported local names are checked once at the
 //! end, so a module with many imports and exports parses in linear time.
 
-use std::collections::{HashMap, HashSet};
-
+use swb_hash::{HashMap, HashSet};
 use swb_js_text::{CodeUnit, String16};
 
 use super::{IdentUse, PResult, Parser, StmtContext};
@@ -254,7 +253,7 @@ impl<U: CodeUnit> Parser<'_, '_, U> {
         self.advance()?;
         self.expect(TokenKind::LBrace)?;
         let mut entries: Vec<(String16, ImportAttribute)> = Vec::new();
-        let mut keys: HashSet<String16> = HashSet::new();
+        let mut keys: HashSet<String16> = HashSet::default();
         while !self.at(TokenKind::RBrace) {
             let key_offset = self.token.start;
             let key = self.attribute_key()?;

@@ -8,8 +8,9 @@
 //! The values are parsed with swb's own property parsers (by name), so a
 //! property exists here only if swb parses it.
 
-use std::collections::HashMap;
 use std::sync::LazyLock;
+
+use swb_hash::HashMap;
 
 use crate::properties::{LonghandId, is_known_property};
 

@@ -13,9 +13,9 @@
 //! convert unpaired surrogates to U+FFFD (ADR 0028 section 3; a deviation
 //! for `DOMString`).
 
-use std::collections::HashMap;
 use std::hash::Hash;
 
+use swb_hash::HashMap;
 use swb_js::{Gc, Object, Property, PropertyKey, Runtime, Value, VmError};
 
 use super::{Exception, NodeId, Platform, Result, node_here, node_of};
@@ -513,7 +513,7 @@ pub fn record<K: Eq + Hash + Clone, V>(
     };
     let keys = rt.own_keys_of(object)?;
     let mut entries: Vec<(K, V)> = Vec::new();
-    let mut positions: HashMap<K, usize> = HashMap::new();
+    let mut positions: HashMap<K, usize> = HashMap::default();
     for key in keys {
         let enumerable = match rt.own_property_of(object, key)? {
             Some(Property::Data { enumerable, .. } | Property::Accessor { enumerable, .. }) => {

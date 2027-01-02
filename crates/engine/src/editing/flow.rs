@@ -16,10 +16,10 @@
 //! is at the end of the first ([`Paragraph::boundary`]).
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::ops::Range;
 
 use swb_dom::{Boundary, Document, ElementData, NodeData, NodeId};
+use swb_hash::HashMap;
 use swb_style::{ComputedStyle, Display, StyleMap};
 use unicode_segmentation::UnicodeSegmentation;
 

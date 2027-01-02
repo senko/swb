@@ -15,11 +15,12 @@
 //! `test/language/`, `test/built-ins/` and `test/annexB/`, with its own
 //! scores file.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+use swb_hash::HashMap;
 
 use crate::shell::STACK_SIZE;
 
@@ -285,7 +286,7 @@ impl Harness {
         Harness {
             dir: PathBuf::new(),
             base: String::new(),
-            included: Mutex::new(HashMap::new()),
+            included: Mutex::new(HashMap::default()),
         }
     }
 
@@ -295,7 +296,7 @@ impl Harness {
         Some(Harness {
             dir: dir.to_owned(),
             base: format!("{sta}\n{assert}"),
-            included: Mutex::new(HashMap::new()),
+            included: Mutex::new(HashMap::default()),
         })
     }
 

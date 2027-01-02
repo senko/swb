@@ -18,6 +18,7 @@ re_rav1d.workspace = true
 resvg.workspace = true
 roxmltree.workspace = true
 swb-dom.workspace = true
+swb-hash.workspace = true
 swb-layout.workspace = true
 swb-style.workspace = true
 swb-text.workspace = true

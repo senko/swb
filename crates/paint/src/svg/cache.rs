@@ -1,10 +1,10 @@
 //! Renderings of SVG images at the sizes they are drawn at, with a memory
 //! budget, and the rendering budget of one frame.
 
-use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use swb_hash::{HashMap, HashSet};
 use tiny_skia::{IntSize, Pixmap};
 
 use super::{MAX_FRAME_WORK, SvgImage};
@@ -276,7 +276,7 @@ impl VectorCache {
     fn with_limits(budget_bytes: usize, max_entries: usize) -> Self {
         VectorCache {
             state: Arc::new(Mutex::new(State {
-                entries: HashMap::new(),
+                entries: HashMap::default(),
                 bytes: 0,
                 clock: 0,
                 budget_bytes,
@@ -399,9 +399,9 @@ impl VectorCache {
             .entry(Arc::as_ptr(&self.state) as usize)
             .or_insert_with(|| Staged {
                 cache: Arc::clone(&self.state),
-                made: HashMap::new(),
+                made: HashMap::default(),
                 bytes: 0,
-                used: HashSet::new(),
+                used: HashSet::default(),
             })
     }
 

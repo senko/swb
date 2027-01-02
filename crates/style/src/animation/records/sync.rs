@@ -7,8 +7,9 @@
 //! ([`RoomShare`], ADR 0044 section 11) and the CSS events of a phase
 //! change ([`push_phase_events`]).
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+
+use swb_hash::{HashMap, HashSet};
 
 use super::{
     AnimationId, AnimationOwner, AnimationRecord, DocumentAnimations, Pending, RecordRoom,
@@ -45,7 +46,7 @@ impl DocumentAnimations {
             let hidden = style.display == Display::None;
             let list = AnimationStyle::of(style);
             let mut previous = self.identities(&old);
-            let mut seen: HashMap<&str, usize> = HashMap::new();
+            let mut seen: HashMap<&str, usize> = HashMap::default();
             for i in 0..list.len() {
                 let Some(entry) = list.entry(i) else {
                     continue;

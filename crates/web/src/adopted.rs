@@ -26,9 +26,8 @@
 //! root that moves to another document (but its template contents owner)
 //! loses its sheets ([`swb_dom::ShadowRootData::adoptions`]).
 
-use std::collections::HashMap;
-
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_js::{
     ClassId, ClassSpec, Gc, HostData, NativeCall, NativeReturn, Object, PropertyKey, Runtime,
     Tracer, Value, VmError, VmResult,

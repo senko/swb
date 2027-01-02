@@ -4,10 +4,10 @@
 //! ` />`, other empty HTML elements have an end tag, and text that is not
 //! well-formed is no error. The walk is iterative.
 
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use html5ever::{QualName, ns};
+use swb_hash::{HashMap, HashSet};
 
 use crate::serialize::is_void;
 use crate::tree::{Attribute, Document, ElementData, NodeData, NodeId};
@@ -232,7 +232,7 @@ impl Writer<'_> {
     ) {
         let mark = self.scopes.log.len();
         let mut tag = Tag {
-            own: HashSet::new(),
+            own: HashSet::default(),
             generated: 0,
             text: String::new(),
         };

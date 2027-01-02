@@ -105,6 +105,7 @@ use std::sync::Arc;
 
 use swb_css::{MatchingContext, MediaEnvironment, parse_style_attribute};
 use swb_dom::{Document, ElementData, FlatScopes, NodeId};
+use swb_hash::{HashMap, HashSet};
 use url::Url;
 
 use crate::ComputedStyle;
@@ -117,7 +118,6 @@ use crate::custom::{
 };
 use crate::element::{DomElement, ElementStates, StateSet};
 use crate::font_cycle::{Property as FontProperty, cycle_names};
-use crate::hash::{HashMap, HashSet};
 use crate::hints::{HintContext, collect_hints};
 use crate::parse::ParserContext;
 use crate::properties::compute::{ComputeContext, apply, is_monospace};

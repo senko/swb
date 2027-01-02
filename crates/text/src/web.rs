@@ -25,10 +25,11 @@
 //!
 //! Variation axes and synthesis for web faces: see [`web_instance`].
 
-use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use swb_hash::{HashMap, HashSet};
 
 use crate::FontId;
 use crate::cache::QueryCache;
@@ -132,7 +133,7 @@ impl Default for WebFontFace {
 
 /// A web font face, stable across [`FontContext::set_web_fonts`] calls
 /// for the same face.
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
+#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct WebFaceId(u32);
 
 impl WebFaceId {
@@ -331,7 +332,7 @@ impl FontContext {
         if current.map(|face| &face.desc).eq(&faces) {
             return;
         }
-        let mut old: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut old: HashMap<usize, Vec<usize>> = HashMap::default();
         let (old_faces, scripts): (Vec<_>, Vec<_>) = std::mem::take(&mut self.web.faces)
             .into_iter()
             .partition(|face| !face.script);
@@ -389,7 +390,7 @@ impl FontContext {
 
     /// Computes the families of the faces that take part in the matching.
     fn index_web_families(&mut self) {
-        let mut families: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut families: HashMap<String, Vec<usize>> = HashMap::default();
         let mut truncated = false;
         for i in self.web.in_order() {
             let members = families
@@ -719,7 +720,7 @@ impl FontContext {
         if !self.web.queries.accepts(query) {
             return self.family_slots_uncached(query).into();
         }
-        let hash = self.web.queries.hash(query);
+        let hash = QueryCache::hash(query);
         let known = self
             .web
             .queries
@@ -751,7 +752,7 @@ impl FontContext {
             }
         }
         // Keep each font once (a family can be listed twice).
-        let mut seen = HashSet::with_capacity(slots.len());
+        let mut seen = swb_hash::set_with_capacity(slots.len());
         slots.retain(|slot| seen.insert(*slot));
         slots
     }
@@ -1000,8 +1001,8 @@ fn same_descriptors(a: &WebFontFace, b: &WebFontFace) -> bool {
 
 /// A hash of the descriptors of a face, to find equal faces quickly.
 fn desc_hash(desc: &WebFontFace) -> usize {
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    let mut h = DefaultHasher::new();
+    use std::hash::{Hash, Hasher};
+    let mut h = swb_hash::Keyed::default();
     desc.family.hash(&mut h);
     desc.sources.hash(&mut h);
     desc.unicode_range.hash(&mut h);

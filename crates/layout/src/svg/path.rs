@@ -12,10 +12,10 @@
 //! Basic shapes: <https://svgwg.org/svg2-draft/shapes.html>. Ellipses and
 //! rounded corners are drawn with one cubic Bézier per quarter.
 
-use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use svgtypes::{PathParser, PathSegment as Token, PointsParser};
+use swb_hash::HashMap;
 
 use crate::bezier;
 use crate::geom::{KAPPA, Matrix, Point, Rect};

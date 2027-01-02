@@ -13,7 +13,7 @@
 //! and `shadowrootreferencetarget` mean nothing, and an `attachShadow()` that
 //! uses a declarative root again keeps the flags of the template.
 
-use std::collections::HashSet;
+use swb_hash::HashSet;
 
 use super::{AttachError, ShadowRootInit};
 use crate::mutation::DomError;
@@ -66,7 +66,7 @@ impl Document {
         // The first template of each host, an outer one before those in
         // its contents.
         let mut found = Vec::new();
-        let mut hosts = HashSet::new();
+        let mut hosts = HashSet::default();
         let mut trees = vec![top];
         while let Some(tree) = trees.pop() {
             for node in self.descendants(tree) {
@@ -156,6 +156,8 @@ impl Document {
 
 #[cfg(test)]
 mod tests {
+    use swb_hash::HashSet;
+
     use super::{AttachError, ShadowRootInit};
     use crate::tree::{ShadowRootMode, SlotAssignment};
     use crate::{Document, NodeId, ShadowOptions, html_with_roots, parse_document, parse_html};
@@ -306,7 +308,7 @@ mod tests {
         assert_eq!(html_with_roots(&doc, h, &serializable), want);
         let named = ShadowOptions {
             serializable: false,
-            roots: [root].into(),
+            roots: HashSet::from_iter([root]),
         };
         assert_eq!(html_with_roots(&doc, h, &named), want);
         // The children of a root: its own root is not written.

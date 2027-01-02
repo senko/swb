@@ -15,6 +15,7 @@ workspace = true
 log.workspace = true
 svgtypes.workspace = true
 swb-dom.workspace = true
+swb-hash.workspace = true
 swb-style.workspace = true
 swb-text.workspace = true
 unicode-segmentation.workspace = true

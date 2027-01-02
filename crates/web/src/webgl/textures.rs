@@ -11,9 +11,8 @@
 //! <https://registry.khronos.org/webgl/specs/latest/2.0/#5.14.8>,
 //! <https://registry.khronos.org/OpenGL/specs/es/3.0/es_spec_3.0.pdf>
 
-use std::collections::HashMap;
-
 use swb_gpu_ipc::{Command, ErrorCode, PixelStore, SizedFormat, TextureParameter, TextureTarget};
+use swb_hash::HashMap;
 
 use super::context::{Context, ObjectKind, ObjectRef, Param};
 use super::formats::TexFormat;
@@ -275,7 +274,7 @@ impl TextureUnits {
     /// No textures and `units` empty units.
     pub(crate) fn new(units: u32) -> TextureUnits {
         TextureUnits {
-            textures: HashMap::new(),
+            textures: HashMap::default(),
             units: vec![[None; 4]; units as usize],
             active: 0,
             store: PixelStoreState::default(),

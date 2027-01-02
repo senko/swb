@@ -31,7 +31,6 @@
 //! - Character coverage is read from the font's own `cmap` table, not from
 //!   fontconfig's character set.
 
-use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::path::{Path, PathBuf};
 
@@ -40,6 +39,7 @@ use fontconfig::{
     FC_SLANT_OBLIQUE, FC_SLANT_ROMAN, FC_WEIGHT, FC_WEIGHT_REGULAR, FC_WIDTH, FC_WIDTH_NORMAL,
     FontFormat, Fontconfig, ObjectSet, Pattern, UnicodeCoverage,
 };
+use swb_hash::HashMap;
 
 use crate::face::{self, FaceDesc, FamilyDesc};
 use crate::matching::FaceStyle;
@@ -181,8 +181,8 @@ impl FontconfigSource {
     pub(crate) fn new() -> Option<Self> {
         Some(FontconfigSource {
             fc: Fontconfig::new()?,
-            fallback_lists: HashMap::new(),
-            cmaps: HashMap::new(),
+            fallback_lists: HashMap::default(),
+            cmaps: HashMap::default(),
             local_faces: None,
         })
     }

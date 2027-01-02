@@ -24,8 +24,9 @@
 //! properties with those of the last element ([`set_font`]).
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use swb_hash::{HashMap, HashSet};
 
 use crate::ComputedStyle;
 use crate::values::{FontFamily, FontStyle};
@@ -103,8 +104,9 @@ impl FontUnitRatios {
 struct Inner {
     /// The measured fonts.
     measured: HashMap<FontUnitKey, FontUnitRatios>,
-    /// The fonts that styles used since the table was made.
-    used: HashSet<FontUnitKey>,
+    /// The fonts that styles used since the table was made, with the number of
+    /// fonts before each.
+    used: HashMap<FontUnitKey, usize>,
     /// The used fonts that the engine has to measure.
     pending: Vec<FontUnitKey>,
     /// The faces of web fonts changed since the engine measured: every used
@@ -152,8 +154,9 @@ impl FontUnits {
     fn ratios(&self, key: &FontUnitKey) -> FontUnitRatios {
         let mut inner = self.lock();
         let found = inner.measured.get(key).copied();
-        if !inner.used.contains(key) {
-            inner.used.insert(key.clone());
+        if !inner.used.contains_key(key) {
+            let number = inner.used.len();
+            inner.used.insert(key.clone(), number);
             if found.is_none() {
                 inner.pending.push(key.clone());
             }
@@ -168,8 +171,13 @@ impl FontUnits {
         let mut inner = self.lock();
         let mut out = std::mem::take(&mut inner.pending);
         if std::mem::take(&mut inner.stale) {
-            let seen: HashSet<FontUnitKey> = out.iter().cloned().collect();
-            out.extend(inner.used.iter().filter(|k| !seen.contains(*k)).cloned());
+            let seen: HashSet<&FontUnitKey> = out.iter().collect();
+            let mut used: Vec<_> = inner.used.iter().collect();
+            used.retain(|(key, _)| !seen.contains(*key));
+            // In the order of their first use: the measure can ask for files.
+            used.sort_unstable_by_key(|&(_, number)| *number);
+            let used: Vec<FontUnitKey> = used.into_iter().map(|(key, _)| key.clone()).collect();
+            out.extend(used);
         }
         out
     }

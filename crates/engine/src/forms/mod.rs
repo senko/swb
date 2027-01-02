@@ -30,10 +30,9 @@ mod validity;
 mod values;
 mod view;
 
-use std::collections::{HashMap, HashSet};
-
 use swb_css::ElementState;
 use swb_dom::{Document, ElementData, IdLookups, NodeId, local_name, parse_non_negative_u32};
+use swb_hash::{HashMap, HashSet};
 use swb_layout::Point;
 use swb_style::DisabledElements;
 
@@ -481,6 +480,12 @@ impl Forms {
                 restamp.push(*node);
             }
         }
+        if restamp.len() > 1 {
+            // In tree order, as when they are inserted one after the other.
+            let found: HashSet<NodeId> = restamp.into_iter().collect();
+            let tree = doc.shadow_including_descendants(NodeId::DOCUMENT);
+            restamp = tree.filter(|n| found.contains(n)).collect();
+        }
         for node in restamp {
             let stamp = forms.next_stamp();
             if let Some(state) = forms.get_mut(node) {
@@ -526,7 +531,7 @@ impl Forms {
     /// tree order) except the last one of each group: setting a radio
     /// button's checkedness unchecks the others of its group.
     fn keep_last_checked(&mut self, doc: &Document, checked: &[NodeId]) {
-        let mut last: HashMap<RadioKey<'_>, NodeId> = HashMap::new();
+        let mut last: HashMap<RadioKey<'_>, NodeId> = HashMap::default();
         for &node in checked {
             if let Some(key) = self.radio_key(doc, node) {
                 let at = |n: NodeId| self.get(n).map_or(0, |s| s.checked_at);
@@ -744,7 +749,7 @@ impl Forms {
         indeterminate: &HashSet<NodeId>,
         cx: &ValidityCx,
     ) -> HashMap<NodeId, ElementState> {
-        let mut out = HashMap::with_capacity(self.controls.len() + self.containers.len());
+        let mut out = swb_hash::map_with_capacity(self.controls.len() + self.containers.len());
         let groups = self.radio_groups(doc);
         let mut invalid = Vec::new();
         cx.begin_pass();
@@ -826,10 +831,10 @@ impl Forms {
         invalid: &[NodeId],
         out: &mut HashMap<NodeId, ElementState>,
     ) {
-        let mut marked: HashSet<NodeId> = HashSet::new();
+        let mut marked: HashSet<NodeId> = HashSet::default();
         // The ancestors that an earlier control walked: everything above
         // them is marked, so each node is visited once.
-        let mut visited: HashSet<NodeId> = HashSet::new();
+        let mut visited: HashSet<NodeId> = HashSet::default();
         for &node in invalid {
             let owner = self.owner(node);
             if let Some(form) = owner.or_else(|| *self.custom.owners.get(&node)?) {
@@ -1611,7 +1616,7 @@ mod tests {
         );
         let mut forms = Forms::new(&doc);
         let cx = ValidityCx::default();
-        let states = forms.element_states(&doc, &HashSet::new(), &cx);
+        let states = forms.element_states(&doc, &HashSet::default(), &cx);
         let (p, r, c) = (id(&doc, "p"), id(&doc, "r"), id(&doc, "c"));
         assert!(states[&p].contains(ElementState::PLACEHOLDER_SHOWN));
         assert!(states[&r].contains(ElementState::VALID));
@@ -1625,7 +1630,7 @@ mod tests {
         forms.get_mut(r).expect("r").edit.select_all();
         forms.get_mut(r).expect("r").edit.delete_selection();
         forms.set_checked(&doc, c, true);
-        let states = forms.element_states(&doc, &HashSet::new(), &cx);
+        let states = forms.element_states(&doc, &HashSet::default(), &cx);
         assert!(!states[&p].contains(ElementState::PLACEHOLDER_SHOWN));
         assert!(states[&r].contains(ElementState::INVALID));
         assert!(states[&c].contains(ElementState::CHECKED));

@@ -8,7 +8,7 @@
 //! A change on a connected element sets the flag of
 //! [`Document::take_defined_changed`], so that the engine restyles.
 
-use std::collections::HashMap;
+use swb_hash::HashMap;
 
 use crate::tree::{Document, ElementData, NodeId, flags};
 

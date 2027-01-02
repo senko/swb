@@ -26,8 +26,9 @@
 //! runs the loop again at the handler. Terminations and internal errors
 //! skip the search.
 
-use std::collections::HashSet;
 use std::rc::Rc;
+
+use swb_hash::HashSet;
 
 use crate::bytecode::{
     ARRAY_PATTERN, COMPLETION_NORMAL, COMPLETION_RETURN, COMPLETION_THROW, Constant, FunctionCode,

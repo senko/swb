@@ -41,12 +41,12 @@
 //! (`crate::frames::registry`); the page does what is left after the task
 //! ([`Page::run_task_in`]).
 
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use swb_css::ColorScheme;
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_layout::Size;
 use swb_net::{Destination, Origin, Request, RequestId, Url};
 use swb_web::ScriptRuntime;
@@ -232,7 +232,7 @@ impl Page {
                 self.destroy_frame(child);
             }
         }
-        let mut made = HashSet::new();
+        let mut made = HashSet::default();
         for node in changes.inserted {
             if self.frames.by_container(frame, node).is_none()
                 && self.in_frame_tree(frame, node)
@@ -787,7 +787,7 @@ impl Page {
         if self.lent || self.frames.count() == 0 {
             return;
         }
-        let mut boxes: HashMap<FrameId, HashMap<NodeId, Size>> = HashMap::new();
+        let mut boxes: HashMap<FrameId, HashMap<NodeId, Size>> = HashMap::default();
         for id in self.frames.tree_order().into_iter().skip(1) {
             self.layout_frame(id, &mut boxes);
         }
@@ -799,7 +799,7 @@ impl Page {
         if self.lent {
             return;
         }
-        self.layout_frame(id, &mut HashMap::new());
+        self.layout_frame(id, &mut HashMap::default());
     }
 
     /// Lays out frame `id` in its viewport (see [`Page::layout_frames`]);

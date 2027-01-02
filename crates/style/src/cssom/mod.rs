@@ -35,12 +35,12 @@ pub mod sheet;
 mod shorthand;
 mod value;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use swb_css::{
     ComponentValue, Declaration, SupportsCondition, parse_component_values, trim_whitespace,
 };
+use swb_hash::HashMap;
 
 use crate::parse::{ParserContext, is_custom_property_name};
 use crate::properties::rare::LegacyBreak;
@@ -230,7 +230,7 @@ impl StyleDeclarations {
         let mut parsed: Vec<(Entry, usize)> = Vec::new();
         // The index in `parsed` of each property (a block of many custom
         // properties stays linear).
-        let mut index: HashMap<Name, usize> = HashMap::new();
+        let mut index: HashMap<Name, usize> = HashMap::default();
         for (position, declaration) in declarations.iter().enumerate() {
             let (values, via) = self.expand(&declaration.name, &declaration.value);
             let value_bytes = memory::values_bytes(&declaration.value);

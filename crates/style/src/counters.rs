@@ -95,13 +95,13 @@
 //! the limit, counters are removed without text. The directive cache has
 //! at most 1024 entries.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use log::warn;
 use swb_dom::{Document, ElementData, NodeId, local_name, parse_integer};
+use swb_hash::HashMap;
 
 use crate::ComputedStyle;
 use crate::counter_style::counter_text;
@@ -486,12 +486,12 @@ struct CachedDirectives {
 impl Counters {
     fn new() -> Self {
         let mut counters = Counters {
-            names: HashMap::new(),
+            names: HashMap::default(),
             stacks: Vec::new(),
             scopes: Vec::new(),
             scratch: Vec::new(),
             slots: Vec::new(),
-            cache: HashMap::new(),
+            cache: HashMap::default(),
             text_left: MAX_COUNTER_TEXT,
             wrote_text: false,
             quotes: 0,
@@ -871,7 +871,7 @@ impl Lists {
 /// post-order walk over the document, so the cost is linear also when
 /// `display: contents` lists, which are not list owners, are nested.
 fn reversed_list_counts(doc: &Document, map: &StyleMap) -> HashMap<NodeId, i64> {
-    let mut counts = HashMap::new();
+    let mut counts = HashMap::default();
     let Some(root) = doc.document_element() else {
         return counts;
     };

@@ -30,11 +30,12 @@
 //! not run; the `charset` attribute is ignored (the engine decodes with the
 //! response's charset, else the document's encoding).
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Instant;
 
 use swb_dom::{Document, NodeData, NodeId, TextPosition, local_name};
+use swb_hash::{HashMap, HashSet};
 use swb_js::{Module, PreparedScript, Runtime, ScriptError, Tracer, Value, VmError, VmResult};
 
 use crate::background::{Pending, Taken};
@@ -406,11 +407,11 @@ pub(crate) struct Scripts {
 impl Default for Scripts {
     fn default() -> Scripts {
         Scripts {
-            elements: HashMap::new(),
+            elements: HashMap::default(),
             pending_parsing_blocking: None,
             deferred: VecDeque::new(),
             in_order: VecDeque::new(),
-            asap: HashSet::new(),
+            asap: HashSet::default(),
             modules: module_map::ModuleMap::default(),
             module_ready_queue: Vec::new(),
             in_parse_step: false,

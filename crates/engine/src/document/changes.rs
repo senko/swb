@@ -32,11 +32,12 @@
 //! (`shadow_styles.rs` builds their scoped stylists).
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::BTreeSet;
 
 use swb_dom::{
     Change, Document, ElementData, Journal, NodeId, QualName, is_html_whitespace, local_name, ns,
 };
+use swb_hash::{HashMap, HashSet};
 use swb_net::Url;
 
 use super::DocumentState;
@@ -146,7 +147,8 @@ struct Batch {
     attr_images: HashSet<NodeId>,
     /// The `img` elements whose `loading` changed: a deferred lazy load of
     /// one that is not lazy any more starts.
-    loading_images: HashSet<NodeId>,
+    /// (Sorted: loads start in this order.)
+    loading_images: BTreeSet<NodeId>,
     /// The `iframe` elements that were inserted, removed or changed.
     frames: FrameChanges,
     /// The sets of `src` or `srcdoc` of each `iframe` whose flags are not known
@@ -417,8 +419,8 @@ impl DocumentState {
             forms: FormsChanges::new(self.forms.value()),
             ..Batch::default()
         };
-        let mut visited = HashSet::new();
-        let mut removed_visited = HashSet::new();
+        let mut visited = HashSet::default();
+        let mut removed_visited = HashSet::default();
         let mut connected = Connected::new(&self.dom);
         // The changes that a targeted restyle needs (ADR 0042 section 3),
         // while there are styles to keep.
@@ -691,7 +693,7 @@ impl DocumentState {
         // rules that a script inserted are gone); a `link` keeps its sheet
         // and loads nothing again.
         let moved: HashSet<NodeId> = if batch.removed.is_empty() {
-            HashSet::new()
+            HashSet::default()
         } else {
             batch.removed.iter().copied().collect()
         };
@@ -1047,7 +1049,7 @@ impl<'a> Connected<'a> {
     fn new(dom: &'a Document) -> Self {
         Connected {
             dom,
-            known: HashMap::new(),
+            known: HashMap::default(),
             path: Vec::new(),
         }
     }

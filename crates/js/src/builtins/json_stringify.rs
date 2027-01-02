@@ -36,9 +36,9 @@
 //! `@@toStringTag`, else `Object`. V8 uses the function that created the
 //! object; swb does not record it.
 
-use std::collections::HashSet;
 use std::rc::Rc;
 
+use swb_hash::HashSet;
 use swb_js_text::{Str16, String16};
 
 use crate::heap::{Gc, HandleScope};
@@ -303,7 +303,7 @@ pub(super) fn stringify(rt: &mut Runtime, call: &NativeCall) -> VmResult<NativeR
         indent: Vec::new(),
         out: Output::new(),
         stack: Vec::new(),
-        open: HashSet::new(),
+        open: HashSet::default(),
         to_json,
         raw_json,
         key_cache: (0..KEY_CACHE_SIZE).map(|_| None).collect(),
@@ -331,7 +331,7 @@ fn read_replacer(rt: &mut Runtime, replacer: Value) -> VmResult<(Option<Value>, 
     }
     let length = rt.length_of_array_like(object)?;
     let mut keys: Vec<PropertyKey> = Vec::new();
-    let mut seen: HashSet<PropertyKey> = HashSet::new();
+    let mut seen: HashSet<PropertyKey> = HashSet::default();
     let mut index = 0.0;
     while index < length {
         rt.tick()?;

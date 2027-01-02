@@ -342,7 +342,7 @@ fn shadow_disabled_failure(rt: &mut Runtime, place: Place, number: u32) -> VmRes
 fn observed_attributes(
     data: &swb_dom::ElementData,
     has_callback: bool,
-    observed: &std::collections::HashSet<LocalName>,
+    observed: &swb_hash::HashSet<LocalName>,
 ) -> Vec<Args> {
     if !has_callback {
         return Vec::new();
@@ -361,7 +361,7 @@ fn observed_attributes(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
+    use swb_hash::HashSet;
 
     use swb_dom::{Attribute, ElementData, QualName};
 

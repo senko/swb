@@ -4,6 +4,20 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-02: M30 step 8c, part B: one hash for all tables
+
+- The new crate `swb-hash` has the hash tables of the engine with one fast hash that has random secrets for
+  each process (ADR 0083). It replaces four hashes of our own, three that passed a number through, and
+  `SipHash` in 12 crates. Nobody has to decide any more whether a page can choose a key.
+- Loads execute 1 to 3 % fewer instructions; the times are about 1 % lower, which is near the noise.
+- A table needs its own start value: with the same one for all, a copy of 300,000 numbers in the order of
+  another table took 19 ms, now 5 ms.
+- The change was the occasion to read each place that iterates a table. Nine gave an unstable order, or a
+  choice at a limit, to a result, and are repaired.
+- Two tests failed falsely in the parallel run and are repaired. `methods_take_a_frame_id` shared its files with
+  another test. `images_and_lazy_images_arrive_later` had JavaScript off, so its lazy image loaded at once: it
+  never tested lazy images, and it failed in 35 of 60 runs under load (now 0 of 60).
+
 ## 2027-01-02: M30 step 8c, part A: work that a load repeats
 
 - The style of one element below `display: none` starts at the nearest ancestor with a known style. On Ars

@@ -14,9 +14,8 @@
 //! position in `animation-name`. The animations of scripts come after them,
 //! in the order of their creation.
 
-use std::collections::{HashMap, HashSet};
-
 use swb_dom::{Document, NodeId};
+use swb_hash::{HashMap, HashSet};
 use swb_layout::FragmentRef;
 use swb_style::animation::{
     AnimationOwner, AnimationRecord, PendingAnimationEvent, Reach, member_of_property,
@@ -298,7 +297,7 @@ fn rotation_squares(
     owners: &HashSet<NodeId>,
     parent_of: &HashMap<NodeId, NodeId>,
 ) -> HashMap<NodeId, Option<swb_layout::Rect>> {
-    let mut children: HashMap<NodeId, usize> = HashMap::new();
+    let mut children: HashMap<NodeId, usize> = HashMap::default();
     for &parent in parent_of.values() {
         *children.entry(parent).or_default() += 1;
     }
@@ -308,13 +307,13 @@ fn rotation_squares(
         .iter()
         .filter_map(|&n| Some((n, *bounds.rects.get(&n)?)))
         .collect();
-    let mut unknown: HashSet<NodeId> = HashSet::new();
+    let mut unknown: HashSet<NodeId> = HashSet::default();
     let mut ready: Vec<NodeId> = owners
         .iter()
         .copied()
         .filter(|n| !children.contains_key(n))
         .collect();
-    let mut squares = HashMap::with_capacity(owners.len());
+    let mut squares = swb_hash::map_with_capacity(owners.len());
     while let Some(node) = ready.pop() {
         let found = if unknown.contains(&node) {
             None
@@ -556,7 +555,7 @@ impl DocumentState {
     /// decide, owners with a clipping ancestor, and rotations without one.
     fn sort_requests(&self, styles: &StyleMap, requests: &[(NodeId, Reach)]) -> SortedRequests {
         let mut sorted = SortedRequests::default();
-        let mut chains = HashMap::new();
+        let mut chains = HashMap::default();
         for &(node, reach) in requests {
             match reach {
                 Reach::Subtree => {
@@ -599,8 +598,8 @@ impl DocumentState {
             return Some(visible);
         }
         let clips: HashSet<NodeId> = clip_of.values().copied().collect();
-        let mut owner_of: HashMap<NodeId, Option<NodeId>> = HashMap::new();
-        let mut rotation_of: HashMap<NodeId, Option<NodeId>> = HashMap::new();
+        let mut owner_of: HashMap<NodeId, Option<NodeId>> = HashMap::default();
+        let mut rotation_of: HashMap<NodeId, Option<NodeId>> = HashMap::default();
         let dom = &self.dom;
         let bounds = swb_paint::animation_bounds(
             fragments,
@@ -717,7 +716,7 @@ impl DocumentState {
         // up stops at a node that an earlier walk added (its ancestors are
         // in the set already), so the cost is the size of the union, not
         // owners x depth.
-        let mut candidates: HashSet<NodeId> = HashSet::new();
+        let mut candidates: HashSet<NodeId> = HashSet::default();
         for &n in missing {
             let mut current = self.dom.flat_parent(n);
             while let Some(a) = current {
@@ -731,7 +730,7 @@ impl DocumentState {
             fragments,
             self.scrollers.offsets(),
             self.scroll,
-            &HashSet::new(),
+            &HashSet::default(),
             &mut |fragment, out| {
                 let node = match fragment {
                     FragmentRef::Box(b) => b.node,
@@ -745,7 +744,7 @@ impl DocumentState {
             },
         )
         .rects;
-        let mut memo = HashMap::new();
+        let mut memo = HashMap::default();
         missing
             .iter()
             .copied()

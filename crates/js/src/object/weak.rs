@@ -30,8 +30,10 @@
 
 use std::collections::VecDeque;
 
+use swb_hash::HashMap;
+
 use crate::error::{Error, Result, Termination};
-use crate::heap::{Gc, HandleMap, Heap, Tracer};
+use crate::heap::{Gc, Heap, Tracer};
 use crate::object::{Object, ObjectKind, Table};
 use crate::value::{Symbol, Value};
 
@@ -122,7 +124,7 @@ pub struct Registry {
     pending: VecDeque<CellRef>,
     /// Unregister token → its cells (some may be stale; a list is pruned
     /// when it doubles).
-    tokens: HandleMap<WeakKey, Vec<CellRef>>,
+    tokens: HashMap<WeakKey, Vec<CellRef>>,
     /// Whether the registry is in the heap's cleanup queue.
     pub(crate) queued: bool,
 }
@@ -139,7 +141,7 @@ impl Registry {
             cells: Vec::new(),
             free: Vec::new(),
             pending: VecDeque::new(),
-            tokens: HandleMap::default(),
+            tokens: HashMap::default(),
             queued: false,
         }
     }

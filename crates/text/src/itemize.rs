@@ -22,9 +22,9 @@
 //! Whitespace, control characters and default-ignorable characters stay in
 //! the current run if its font covers them.
 
-use std::collections::HashMap;
 use std::ops::Range;
 
+use swb_hash::HashMap;
 use unicode_normalization::{UnicodeNormalization, is_nfc, is_nfd};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -93,7 +93,7 @@ impl FontContext {
         // text with many faces and many equal clusters would repeat the
         // walk over all faces. The cache lives for one call, so a face that
         // loads later is seen by the next layout.
-        let mut slot_cache: HashMap<&str, Option<FontId>> = HashMap::new();
+        let mut slot_cache: HashMap<&str, Option<FontId>> = HashMap::default();
         for (start, cluster) in text.grapheme_indices(true) {
             let previous = runs.last().map(|run| run.font);
             let font = match previous {

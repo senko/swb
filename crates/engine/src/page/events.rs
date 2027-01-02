@@ -20,9 +20,8 @@
 //! `tools/probes/web-input-real.json` (Playwright's mouse and keyboard
 //! against the same steps through the automation API in swb).
 
-use std::collections::HashMap;
-
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_layout::Point;
 use swb_web::{DispatchTarget, EventInterface, TrustedEvent, UserEvent, UserKind, modifiers};
 

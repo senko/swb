@@ -10,9 +10,8 @@
 //! tell that a script changed the place since: such an op is left out
 //! ([`Edits::revert`], [`Edits::replay`]).
 
-use std::collections::HashMap;
-
 use swb_dom::{Attribute, Document, LocalName, NodeId, QualName, ns};
+use swb_hash::HashMap;
 
 /// One recorded change.
 #[derive(Clone, Debug)]
@@ -74,7 +73,7 @@ impl<'a> Edits<'a> {
         Edits {
             dom,
             ops: Vec::new(),
-            copies: HashMap::new(),
+            copies: HashMap::default(),
         }
     }
 

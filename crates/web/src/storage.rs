@@ -52,9 +52,9 @@
 //! (`storage_events.rs`).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
+use swb_hash::HashMap;
 use swb_js::{Gc, GenericData, HostData, Object, Runtime, Tracer, VmError};
 
 use crate::bindings::{self as b, Cx, Exception, Platform};

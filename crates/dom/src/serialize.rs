@@ -12,9 +12,8 @@
 //! instruction ends with `?>` (the algorithm has `>`). The walk is
 //! iterative, so a tree of any depth serializes.
 
-use std::collections::HashSet;
-
 use html5ever::{LocalName, local_name, ns};
+use swb_hash::HashSet;
 
 use crate::tree::{Document, ElementData, NodeData, NodeId, ShadowRootData, ShadowRootMode};
 

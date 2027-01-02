@@ -42,9 +42,8 @@
 //! the fragment tree; the blocks carry
 //! [`BoxFragment::in_positioned_inline`] instead.
 
-use std::collections::HashMap;
-
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_style::{ComputedStyle, Position, WhiteSpace};
 
 use crate::block::{ContainingBlock, margin_or_zero, relative_offset};
@@ -72,7 +71,7 @@ impl ScrollOffsets for NoScroll {
     }
 }
 
-impl<S: std::hash::BuildHasher> ScrollOffsets for HashMap<NodeId, Point, S> {
+impl ScrollOffsets for HashMap<NodeId, Point> {
     fn scroll_offset(&self, node: NodeId) -> Point {
         self.get(&node).copied().unwrap_or_default()
     }
@@ -1015,7 +1014,7 @@ mod tests {
              <div style='position:relative'>\
              <div id=inner style='position:absolute;width:10px;height:10px'></div></div></div>",
         ));
-        let mut offsets = HashMap::new();
+        let mut offsets = HashMap::default();
         offsets.insert(l.node("s"), Point::new(0.0, 50.0));
         let scrolled = l.tree.element_boxes_scrolled(&offsets, Point::default());
         let plain = l.tree.element_boxes();
@@ -1033,7 +1032,7 @@ mod tests {
             "<div id=s style='overflow:auto;width:100px;height:100px'>\
              <div id=in style='height:300px'></div></div>",
         ));
-        let mut offsets = HashMap::new();
+        let mut offsets = HashMap::default();
         offsets.insert(l.node("s"), Point::new(500.0, 500.0));
         let scrolled = l.tree.element_boxes_scrolled(&offsets, Point::default());
         assert_eq!(scrolled[&l.node("in")].y, -200.0);

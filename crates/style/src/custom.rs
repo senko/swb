@@ -20,12 +20,12 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher};
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use swb_css::{ComponentValue, Function, SimpleBlock, trim_whitespace};
+use swb_hash::{HashMap, Keyed};
 
-use crate::hash::HashMap;
 use crate::properties::{CssWideKeyword, CustomDeclaration};
 use crate::registered::{Registration, Registry};
 use crate::values::LengthContext;
@@ -90,7 +90,7 @@ const HASHED_BYTES: usize = 64;
 
 /// Hashes the length and at most the first [`HASHED_BYTES`] bytes of a
 /// string.
-fn hash_text(s: &str, h: &mut DefaultHasher) {
+fn hash_text(s: &str, h: &mut Keyed) {
     s.len().hash(h);
     s.as_bytes()
         .get(..HASHED_BYTES)
@@ -102,7 +102,7 @@ fn hash_text(s: &str, h: &mut DefaultHasher) {
 /// (the `-0` of a number hashes as `0`), at most `budget` values in all
 /// (nested ones counted). The recursion is bounded by the budget and by
 /// [`MAX_NESTING`].
-fn hash_values(values: &[ComponentValue], h: &mut DefaultHasher, budget: &mut usize) {
+fn hash_values(values: &[ComponentValue], h: &mut Keyed, budget: &mut usize) {
     values.len().hash(h);
     for v in values {
         let Some(left) = budget.checked_sub(1) else {
@@ -142,7 +142,7 @@ fn hash_values(values: &[ComponentValue], h: &mut DefaultHasher, budget: &mut us
     }
 }
 
-fn hash_number(n: &swb_css::Number, h: &mut DefaultHasher) {
+fn hash_number(n: &swb_css::Number, h: &mut Keyed) {
     // `+ 0.0` turns -0 into 0: they are equal.
     (n.value + 0.0).to_bits().hash(h);
     (n.value_f64 + 0.0).to_bits().hash(h);
@@ -152,7 +152,7 @@ fn hash_number(n: &swb_css::Number, h: &mut DefaultHasher) {
 
 /// The hash of one entry of a map, in bounded time.
 fn entry_hash(name: &str, value: &[ComponentValue]) -> u64 {
-    let mut h = DefaultHasher::new();
+    let mut h = Keyed::default();
     hash_text(name, &mut h);
     let mut budget = HASHED_VALUES;
     hash_values(value, &mut h, &mut budget);
@@ -231,7 +231,7 @@ struct MemoQuery<'a> {
 impl MemoQuery<'_> {
     /// A hash of the addresses.
     fn hash(&self) -> u64 {
-        let mut h = crate::hash::BuildKeyed::default().build_hasher();
+        let mut h = Keyed::default();
         h.write_usize(self.parent.map_or(0, |p| Arc::as_ptr(p).addr()));
         for (_, value) in self.declared {
             h.write_usize(match value {
@@ -842,7 +842,9 @@ pub(crate) fn compute_custom_properties(
         }
     }
     if !states.is_empty() {
-        let names: Vec<Arc<str>> = states.keys().cloned().collect();
+        // In the order of the declarations: the budget can end before the last.
+        let names = declared.iter().map(|&(name, _)| name);
+        let names: Vec<Arc<str>> = names.filter(|n| states.contains_key(*n)).cloned().collect();
         let mut resolver = Resolver {
             registered,
             working,

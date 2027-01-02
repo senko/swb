@@ -92,8 +92,7 @@ pub(crate) struct WorkerScope {
     pub(crate) module: bool,
     /// The texts of module fetches that arrived, by the module map's fetch id, until their
     /// tasks run.
-    pub(crate) module_texts:
-        std::collections::HashMap<u64, crate::scripts::worker_module::ModuleText>,
+    pub(crate) module_texts: swb_hash::HashMap<u64, crate::scripts::worker_module::ModuleText>,
 }
 
 impl WorkerScope {

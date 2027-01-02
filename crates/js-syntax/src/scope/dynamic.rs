@@ -133,7 +133,7 @@ pub(super) fn add_eval_outer_references(
         let scope = ast.function(function).scope;
         let start = tree.scope(scope).start;
         let first = tree.eval_outer_refs.len() as u32;
-        let mut seen: std::collections::HashSet<NameId> = std::collections::HashSet::new();
+        let mut seen: swb_hash::HashSet<NameId> = swb_hash::HashSet::default();
         let mut names = vec![names::DYNAMIC_ENV];
         let mut current = tree.scope(scope).parent;
         while let Some(outer) = current {

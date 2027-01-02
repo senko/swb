@@ -26,11 +26,12 @@
 //! borrow, and only then allocates or calls script.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use swb_dom::{Document, NodeData, NodeId, ns};
+use swb_hash::HashMap;
 use swb_js::{ClassId, Gc, HostData, HostState, Object, Runtime, Tracer, Value, VmError, VmResult};
 
 use crate::bindings::{self as b, Cx, GlueState};
@@ -305,9 +306,9 @@ pub(crate) struct DocState {
     pub(crate) token_cache: (u64, TokenCache),
     /// The documents that `DOMParser` made (they have the URL of the
     /// window's document).
-    pub(crate) parsed_documents: std::collections::HashSet<NodeId>,
+    pub(crate) parsed_documents: swb_hash::HashSet<NodeId>,
     /// The `input` elements whose `indeterminate` is true.
-    pub(crate) indeterminate: std::collections::HashSet<NodeId>,
+    pub(crate) indeterminate: swb_hash::HashSet<NodeId>,
     /// The `output` elements whose value mode flag is "value" (a script
     /// wrote `value`), with their default value override
     /// (<https://html.spec.whatwg.org/multipage/form-elements.html#the-output-element>).
@@ -426,7 +427,7 @@ pub(crate) struct DocState {
     /// The `fetch()` calls in flight (`fetch/`).
     pub(crate) fetches: crate::fetch::Fetches,
     /// The forms whose entry list is being constructed (`file_api/form_data.rs`).
-    pub(crate) constructing_forms: std::collections::HashSet<NodeId>,
+    pub(crate) constructing_forms: swb_hash::HashSet<NodeId>,
     /// The `FileReader` objects that read, by id (`file_api/reader.rs`).
     pub(crate) readers: HashMap<u64, Gc<Object>>,
     pub(crate) next_reader: u64,

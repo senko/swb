@@ -7,10 +7,10 @@
 //! Not supported: `subgrid` and `masonry` (the declarations are invalid,
 //! so `@supports` reports them as unsupported).
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use swb_css::{BlockKind, ParseError, Parser};
+use swb_hash::HashMap;
 
 use super::length::{LengthOptions, parse_length_percentage};
 use super::{ParseResult, parse_integer};
@@ -453,7 +453,7 @@ pub(crate) fn areas_from_rows(rows: &[&str]) -> ParseResult<GridTemplateAreas> {
         order: usize,
     }
     let mut columns = None;
-    let mut extents: HashMap<&str, Extent> = HashMap::new();
+    let mut extents: HashMap<&str, Extent> = HashMap::default();
     for (r, row) in rows.iter().enumerate() {
         let tokens = cell_tokens(row)?;
         if tokens.is_empty() || columns.is_some_and(|c| c != tokens.len()) {

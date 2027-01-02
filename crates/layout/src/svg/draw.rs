@@ -28,10 +28,10 @@
 //! a path without data and an empty group do not; a path of one point and a
 //! `line` do (also of length zero).
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_style::{
     ComputedStyle, FillRule, LengthPercentage, MixBlendMode, PointerEvents, Rgba, ShapeRendering,
     StrokeLinecap, StrokeLinejoin, SvgPaint, VectorEffect, Visibility,
@@ -479,7 +479,7 @@ impl SvgContent {
     pub fn script_geometry(&self, size: Size) -> HashMap<Option<NodeId>, (Rect, f32)> {
         let space = self.space(size);
         let resolved = self.resolve(&space);
-        let mut all = HashMap::new();
+        let mut all = HashMap::default();
         // The union of the top-level boxes.
         let mut depth = 0_usize;
         let mut union_box: Option<Rect> = None;

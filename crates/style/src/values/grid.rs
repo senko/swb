@@ -5,8 +5,9 @@
 //! Track sizes are generic over the length type `L`: the parser stores
 //! specified lengths, the computed style stores [`LengthPercentage`].
 
-use std::collections::HashMap;
 use std::sync::Arc;
+
+use swb_hash::HashMap;
 
 use super::{LengthPercentage, SpecifiedLengthPercentage};
 
@@ -193,7 +194,7 @@ impl<L> Default for GenericTrackList<L> {
 impl<L> GenericTrackList<L> {
     /// A track list with these entries and trailing names.
     pub fn new(entries: Arc<[GenericTrackListEntry<L>]>, trailing_names: LineNames) -> Self {
-        let mut by_name: HashMap<LineName, Vec<NamePosition>> = HashMap::new();
+        let mut by_name: HashMap<LineName, Vec<NamePosition>> = HashMap::default();
         let mut add = |names: &LineNames, position: NamePosition| {
             for name in names.iter() {
                 // A name written twice for the same line (`[a a]`) is one

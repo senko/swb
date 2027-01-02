@@ -4,10 +4,10 @@
 //! their part of constraint validation. The validity flags and the message
 //! are in the DOM (`swb_dom::ElementInternals`).
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use swb_dom::{Document, NodeId};
+use swb_hash::HashMap;
 use swb_web::{FormDataEntry, SubmissionValue};
 
 use super::encode::Entry;

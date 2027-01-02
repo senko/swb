@@ -2,12 +2,11 @@
 //! the paint crate the resources of a document, with the display lists of
 //! its frames, without engine types in that crate.
 
-use std::collections::HashMap;
-use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use swb_dom::NodeId;
+use swb_hash::{HashMap, Keyed};
 use swb_layout::Point;
 use swb_paint::{DecodedImage, DisplayList, FrameContent, ImageRef, ImageSource, VectorCache};
 use swb_style::Rgba;
@@ -69,7 +68,7 @@ impl ImageSource for FrameSource<'_> {
     }
 
     fn shared(&self) -> Option<Box<dyn ImageSource + Sync + '_>> {
-        let mut contents = HashMap::new();
+        let mut contents = HashMap::default();
         for id in self.frames.descendants_post_order(self.frame) {
             let Some(record) = self.frames.get(id) else {
                 continue;
@@ -171,7 +170,7 @@ impl ImageSource for SharedFrameSource<'_> {
 /// draws changes: the paint stamps of their documents, their viewports and
 /// canvases (ADR 0044 section 18).
 fn subtree_generation(frames: &Frames, frame: FrameId) -> u64 {
-    let mut hasher = DefaultHasher::new();
+    let mut hasher = Keyed::default();
     let mut ids = frames.descendants_post_order(frame);
     ids.push(frame);
     for id in ids {

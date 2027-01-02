@@ -1,9 +1,8 @@
 //! The lines of a paragraph in the layout: where the caret is, the place on a
 //! line at a horizontal position, the ends of a line.
 
-use std::collections::{HashMap, HashSet};
-
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_layout::{FragmentRef, FragmentTree, Rect, ScrollOffsets, TextFragment};
 
 use super::flow::{Kind, Paragraph, Place, View};
@@ -62,7 +61,7 @@ struct Offsets<'a> {
 
 impl Offsets<'_> {
     fn new(paragraph: &Paragraph) -> Offsets<'_> {
-        let mut runs: HashMap<NodeId, (usize, usize)> = HashMap::new();
+        let mut runs: HashMap<NodeId, (usize, usize)> = HashMap::default();
         for (i, piece) in paragraph.pieces.iter().enumerate() {
             runs.entry(piece.node)
                 .and_modify(|r| r.1 = i + 1)

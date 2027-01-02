@@ -18,9 +18,9 @@
 //!   callback (`CleanupFinalizationRegistry` is optional for an
 //!   implementation, §9.13; a dead registry has no observer).
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 
-use swb_js_text::hash::BuildKeyedHasher;
+use swb_hash::HashSet;
 
 use crate::error::Result;
 use crate::heap::{Gc, Heap, Tracer};
@@ -29,7 +29,7 @@ use crate::object::{Object, WeakKey};
 /// The kept set (a root) and the cleanup queue (weak).
 #[derive(Default)]
 pub(crate) struct WeakRoots {
-    kept: HashSet<WeakKey, BuildKeyedHasher>,
+    kept: HashSet<WeakKey>,
     pub(crate) cleanup: VecDeque<Gc<Object>>,
 }
 

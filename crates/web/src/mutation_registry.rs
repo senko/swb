@@ -29,10 +29,11 @@
 use crate::page_budget::{ByteCount, ByteShare};
 use crate::state::Place;
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use swb_dom::{Change, Document, MutationSink, NodeId, QualName};
+use swb_hash::{HashMap, HashSet};
 
 /// The most records that wait for delivery, over all observers. The
 /// delivery of a full queue makes the JavaScript objects of every record
@@ -302,7 +303,7 @@ impl Registry {
             return;
         };
         let transient_nodes = std::mem::take(&mut entry.transient_nodes);
-        let mut kept = HashSet::new();
+        let mut kept = HashSet::default();
         for transient in transient_nodes {
             let Some(list) = self.nodes.get_mut(&transient) else {
                 continue;
@@ -469,7 +470,7 @@ impl Registry {
             return false;
         }
         let mut any = false;
-        let mut sources: HashMap<(u32, Place), Place> = HashMap::new();
+        let mut sources: HashMap<(u32, Place), Place> = HashMap::default();
         for &(old, new) in pairs {
             let (before, after) = (Place::new(from, old), Place::new(to, new));
             let Some(list) = self.nodes.remove(&before) else {

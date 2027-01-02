@@ -31,10 +31,9 @@
 //! `:is(:is(:is(.x *) *) *) *` can otherwise take exponential time. When
 //! the budget runs out, the selector does not match.
 
-use std::collections::HashMap;
-
 use bitflags::bitflags;
 use log::debug;
+use swb_hash::HashMap;
 
 use super::{
     AttrCase, AttrOperator, AttributeSelector, Combinator, Component, Direction, Nth, PseudoClass,

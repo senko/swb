@@ -3,12 +3,12 @@
 //! ([`Highlights`]), the natural image sizes ([`ImageSizes`]) and the scroll
 //! offsets ([`Scrolling`]). The builder is in `builder.rs`.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::border_image::BorderImage;
 use crate::hit_path::HitWork;
 use swb_dom::NodeId;
+use swb_hash::HashSet;
 use swb_layout::svg::{ClipPath, StrokeStyle, SvgPath};
 use swb_layout::{
     GroupTransform, Matrix, NaturalSize, NoScroll, Point, PositionedGlyph, Rect, ScrollOffsets,

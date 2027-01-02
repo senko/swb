@@ -99,7 +99,7 @@ pub(crate) fn canonicalize(tag: &str) -> Result<String, InvalidTag> {
         out.push(region.to_ascii_uppercase());
         index += 1;
     }
-    let mut variants: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut variants: swb_hash::HashSet<String> = swb_hash::HashSet::default();
     while let Some(variant) = parts.get(index).filter(|s| {
         alnum(s) && (matches!(s.len(), 5..=8) || (s.len() == 4 && s.as_bytes()[0].is_ascii_digit()))
     }) {

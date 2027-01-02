@@ -13,10 +13,11 @@
 //! another object counts as a change: paint finds the fragments of a style by
 //! the object (`paint_restyle.rs`).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_style::{ComputedStyle, PseudoKind};
 
 use crate::box_tree::{
@@ -63,7 +64,7 @@ pub(crate) fn inherit_list<T: Inherit>(new: &mut [T], old: &mut [T]) -> bool {
     if new.is_empty() || old.is_empty() {
         return same;
     }
-    let mut places: HashMap<Identity, VecDeque<usize>> = HashMap::new();
+    let mut places: HashMap<Identity, VecDeque<usize>> = HashMap::default();
     for (index, old) in old.iter().enumerate() {
         places.entry(old.identity()).or_default().push_back(index);
     }

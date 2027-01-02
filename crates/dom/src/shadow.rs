@@ -16,10 +16,10 @@
 mod declarative;
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use html5ever::{local_name, ns};
+use swb_hash::{HashMap, HashSet};
 
 use crate::mutation::DomError;
 use crate::tree::{

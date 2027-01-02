@@ -20,9 +20,8 @@
 //!
 //! <https://registry.khronos.org/webgl/specs/latest/2.0/#5.14.12>
 
-use std::collections::HashMap;
-
 use swb_gpu_ipc::{Command, ErrorCode, QueryResult, QueryTarget};
+use swb_hash::HashMap;
 
 use super::context::{Context, ObjectKind, ObjectRef, Param};
 

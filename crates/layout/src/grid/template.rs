@@ -11,8 +11,7 @@
 //! of the names come from the track list's shared name table and the
 //! named areas' index, so a grid does no work per name it does not use.
 
-use std::collections::HashMap;
-
+use swb_hash::HashMap;
 use swb_style::{
     GridTemplateAreas, NamePosition, RepeatCount, TrackBreadth, TrackList, TrackListValue,
     TrackSize,
@@ -216,7 +215,7 @@ impl<'s> LineNameIndex<'s> {
             list,
             template,
             areas,
-            expanded: HashMap::new(),
+            expanded: HashMap::default(),
             budget: NAMED_LINE_BUDGET,
             exhausted: false,
         }

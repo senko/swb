@@ -110,8 +110,8 @@ mod tests {
     /// queue nothing that nobody invokes (as `Drop for Agent`).
     #[test]
     fn stopping_the_scripts_closes_the_reactions() {
-        use std::collections::HashSet;
         use std::rc::Rc;
+        use swb_hash::HashSet;
 
         use swb_dom::LocalName;
 
@@ -121,7 +121,7 @@ mod tests {
         let reactions = Rc::clone(&state(&runtime.rt).unwrap().custom.reactions);
         let info = DefInfo {
             callbacks: 0,
-            observed: Rc::new(HashSet::new()),
+            observed: Rc::new(HashSet::default()),
         };
         reactions
             .borrow_mut()

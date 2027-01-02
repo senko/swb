@@ -33,9 +33,9 @@
 //! of a page together; one more ends the task (the timers live outside the
 //! JavaScript heap, ADR 0028 section 16, ADR 0057 section 9).
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
+use swb_hash::HashMap;
 use swb_js::{Gc, Object, Runtime, ScriptError, Tracer, Value, VmError, VmResult};
 
 use crate::bindings::{self as b, Cx, Platform};

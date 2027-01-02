@@ -25,9 +25,10 @@
 
 use std::cell::Cell;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use swb_hash::HashMap;
 use swb_js::{Gc, Object, Runtime, ScriptError, Tracer, Value, VmError, VmResult};
 
 use crate::generated::types::BlobCallback;
@@ -501,7 +502,7 @@ pub(crate) fn queue_finalization_cleanup(rt: &mut Runtime) -> VmResult<()> {
 /// `errors-promises-grouped`). The windows come in the order of their first
 /// rejection; their order in Chromium varies from run to run.
 fn group_by_window(list: &mut [(Value, u32)]) {
-    let mut rank: HashMap<u32, usize> = HashMap::new();
+    let mut rank: HashMap<u32, usize> = HashMap::default();
     for &(_, realm) in list.iter() {
         let next = rank.len();
         rank.entry(realm).or_insert(next);

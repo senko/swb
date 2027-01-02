@@ -5,11 +5,11 @@
 //! declarative refresh of a frame document (`<meta http-equiv=refresh>`).
 //! The page keeps the frame tree (`crate::frames`) and acts on these.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use swb_css::ColorScheme;
 use swb_dom::{Document, NodeId, is_html_whitespace, local_name};
+use swb_hash::HashMap;
 use swb_layout::{BoxContent, FragmentRef, Size};
 use swb_net::{Request, RequestId, Reservation, Url};
 
@@ -147,7 +147,7 @@ impl DocumentState {
     /// layout (the viewports of their frames; ADR 0031 section 4). Empty
     /// without a layout.
     pub(crate) fn frame_boxes(&self) -> HashMap<NodeId, Size> {
-        let mut boxes = HashMap::new();
+        let mut boxes = HashMap::default();
         let Some(fragments) = &self.fragments else {
             return boxes;
         };

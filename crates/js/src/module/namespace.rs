@@ -22,7 +22,7 @@
 //! cell, and a work list makes the missing objects, so cycles of `export *
 //! as` need no recursion.
 
-use std::collections::HashMap;
+use swb_hash::HashMap;
 
 use crate::heap::{Gc, Generic, Tracer};
 use crate::host::{HostHooks, Refusal, SetAnswer};

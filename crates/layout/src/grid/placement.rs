@@ -16,8 +16,7 @@
 //! ([`PLACEMENT_WORK`]); when it runs out, the remaining items are placed
 //! after all placed items (they never overlap, but are not packed).
 
-use std::collections::HashMap;
-
+use swb_hash::HashMap;
 use swb_style::{ComputedStyle, GridAutoFlow, GridLine};
 
 use super::MAX_LINE;
@@ -481,7 +480,7 @@ impl AutoPlacer {
             }
         }
         // Step 2: items locked to a major track.
-        let mut cursors: HashMap<i32, i32> = HashMap::new();
+        let mut cursors: HashMap<i32, i32> = HashMap::default();
         for (i, &(major, minor)) in items.iter().enumerate() {
             let (Position::Definite(a, b), Position::Auto(span)) = (major, minor) else {
                 continue;
@@ -874,7 +873,7 @@ mod tests {
             3,
         );
         // No two items overlap.
-        let mut cells = std::collections::HashSet::new();
+        let mut cells = swb_hash::HashSet::default();
         for a in &p.areas {
             for r in a.rows.0..a.rows.1 {
                 for c in a.columns.0..a.columns.1 {

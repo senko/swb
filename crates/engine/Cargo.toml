@@ -29,6 +29,7 @@ swb-canvas.workspace = true
 swb-css.workspace = true
 swb-dom.workspace = true
 swb-gpu-ipc = { workspace = true, optional = true }
+swb-hash.workspace = true
 swb-js-regexp.workspace = true
 swb-js-text.workspace = true
 swb-layout.workspace = true

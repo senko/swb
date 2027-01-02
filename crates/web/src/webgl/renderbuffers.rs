@@ -12,9 +12,8 @@
 //!
 //! <https://registry.khronos.org/webgl/specs/latest/2.0/#5.14.7>
 
-use std::collections::HashMap;
-
 use swb_gpu_ipc::{Command, ErrorCode, RenderbufferFormat, SizedFormat};
+use swb_hash::HashMap;
 
 use super::context::{Context, ObjectKind, ObjectRef, Param};
 use super::framebuffers::{Attached, ImageFacts, stencil_index8_info};

@@ -15,10 +15,10 @@
 //! `tools/probes/web-dom-mutation.json`). The list has no supported tokens
 //! (`classList.supports` throws), as the list of `class`.
 
-use std::collections::HashSet;
 use std::rc::Rc;
 
 use swb_dom::{LocalName, NodeId, QualName, is_html_whitespace, ns};
+use swb_hash::HashSet;
 use swb_js::{Gc, GenericData, HostData, Object, Runtime, Tracer, VmError, VmResult};
 
 use super::attrs;
@@ -93,7 +93,7 @@ fn raw_value(rt: &Runtime, element: NodeId, attribute: &LocalName) -> VmResult<O
 /// DOM "ordered set parser": the unique tokens of `input`, in order.
 /// <https://dom.spec.whatwg.org/#concept-ordered-set-parser>
 fn parse(input: &str) -> Vec<String> {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut tokens = Vec::new();
     for token in input.split(is_html_whitespace).filter(|t| !t.is_empty()) {
         if seen.insert(token) {

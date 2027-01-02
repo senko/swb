@@ -139,3 +139,39 @@ fn probe_cases() {
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     });
 }
+
+/// What a change of several controls at once does is in tree order, and not in
+/// the order of a hash table, which differs from run to run.
+#[test]
+fn several_controls_at_once_are_in_tree_order() {
+    on_page_thread(|| {
+        let site = Site::new("tree-order");
+        let outputs = [0, 1, 2, 3, 4, 5, 6, 7]
+            .map(|i| format!("<output id=o{i}>{i}</output>"))
+            .concat();
+        let forms = [0, 1, 2, 3, 4, 5, 6, 7]
+            .map(|i| format!("<form><input type=radio name=r id=r{i} checked></form>"))
+            .concat();
+        let mut page = open(
+            &site,
+            &format!("<form id=f>{outputs}</form>{forms}<form id=g></form>"),
+        );
+        let reset = "(async () => {
+            const outputs = [...document.querySelectorAll('output')];
+            for (const o of outputs.toReversed()) o.value = 'changed';
+            const seen = [];
+            new MutationObserver(records => seen.push(...records.map(r => r.target.id)))
+                .observe(f, { childList: true, subtree: true });
+            f.reset();
+            await null;
+            return [...new Set(seen)].join() + ' ' + outputs.map(o => o.value).join('');
+        })()";
+        assert_eq!(value(&mut page, reset), "o0,o1,o2,o3,o4,o5,o6,o7 01234567");
+        let moved = "(() => {
+            const radios = [...document.querySelectorAll('input')];
+            g.append(...radios);
+            return radios.filter(r => r.checked).map(r => r.id).join();
+        })()";
+        assert_eq!(value(&mut page, moved), "r7");
+    });
+}

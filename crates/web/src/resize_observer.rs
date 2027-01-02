@@ -25,9 +25,10 @@
 //! arrays of an entry are new at each read (Chromium keeps one); `zoom` is not
 //! undone; an SVG element without a CSS box reports its bounding box.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_js::{
     Gc, GenericData, HostData, Object, Runtime, ScriptError, Tracer, Value, VmError, VmResult,
 };
@@ -261,7 +262,7 @@ impl g::resize_observer::ResizeObserverImpl for WebState {
         let observer = ro.observers.entry(id).or_insert_with(|| Observer {
             object: this.object,
             targets: BTreeMap::new(),
-            index: HashMap::new(),
+            index: HashMap::default(),
             next_seq: 0,
         });
         // A second observation of a target replaces the first.

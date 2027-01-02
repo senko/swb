@@ -13,11 +13,11 @@
 //! that name a form that came or went with their `form` attribute before them,
 //! after `attributeChangedCallback`, and the form before the disabled state.
 
-use std::collections::hash_map::{DefaultHasher, Entry};
-use std::collections::{BTreeSet, HashMap, HashSet};
-use std::hash::{Hash, Hasher};
+use std::collections::BTreeSet;
+use std::collections::hash_map::Entry;
 
 use swb_dom::{CustomElementState, Document, NodeId, QualName, ns};
+use swb_hash::{HashMap, HashSet, fingerprint};
 use swb_js::{Runtime, VmResult};
 
 use super::Callback;
@@ -74,17 +74,11 @@ fn is_control(doc: &Document, node: NodeId) -> bool {
     })
 }
 
-fn hash(value: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    value.hash(&mut hasher);
-    hasher.finish()
-}
-
 impl DocumentForms {
     /// Follows the `form` attribute of `node` and whether it is connected.
     fn index(&mut self, doc: &Document, node: NodeId) {
         let value = doc.element(node).and_then(|e| e.attr("form"));
-        let name = value.filter(|_| doc.is_connected(node)).map(hash);
+        let name = value.filter(|_| doc.is_connected(node)).map(fingerprint);
         self.set_name(node, name);
     }
 
@@ -112,7 +106,7 @@ impl DocumentForms {
     /// The elements whose `form` attribute is `id`, in the order of their
     /// creation.
     fn named(&self, id: &str) -> impl Iterator<Item = NodeId> {
-        let nodes = (!self.named.is_empty()).then(|| self.named.get(&hash(id)));
+        let nodes = (!self.named.is_empty()).then(|| self.named.get(&fingerprint(id)));
         nodes.flatten().into_iter().flatten().copied()
     }
 }

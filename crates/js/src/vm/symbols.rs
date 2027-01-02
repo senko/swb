@@ -8,8 +8,10 @@
 //! never removes an entry). Each registration costs a symbol slot, an atom
 //! and an entry, all counted against the heap limit.
 
+use swb_hash::HashMap;
+
 use crate::error::Error;
-use crate::heap::{Gc, HandleMap, Heap, Tracer};
+use crate::heap::{Gc, Heap, Tracer};
 use crate::runtime::Runtime;
 use crate::string::{JsString, PropertyKey};
 use crate::value::Symbol;
@@ -70,7 +72,7 @@ pub(crate) struct Symbols {
     well_known: [Gc<Symbol>; 13],
     /// The `GlobalSymbolRegistry`: atom of the key to symbol. A handle-keyed
     /// map: the keys are atoms, whose handles a script cannot choose.
-    registry: HandleMap<Gc<JsString>, Gc<Symbol>>,
+    registry: HashMap<Gc<JsString>, Gc<Symbol>>,
 }
 
 impl Symbols {
@@ -87,7 +89,7 @@ impl Symbols {
             .map_err(|_| Error::Internal(crate::error::InternalError::Invariant("symbol count")))?;
         Ok(Symbols {
             well_known,
-            registry: HandleMap::default(),
+            registry: HashMap::default(),
         })
     }
 

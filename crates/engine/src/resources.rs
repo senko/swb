@@ -5,12 +5,13 @@
 //! keeps its source until the newly selected one has loaded
 //! ([`Images::reselect`]).
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use swb_css::MediaQueryList;
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_layout::NaturalSize;
 use swb_net::{ByteBudget, NetError, Origin, RequestId, Reservation, Response, ResponseKind, Url};
 use swb_paint::{
@@ -743,7 +744,7 @@ impl Images {
 
     /// The URLs of the animated images that the elements and backgrounds in `refs` show.
     pub(crate) fn animated_urls(&self, refs: &[ImageRef]) -> HashSet<Url> {
-        let mut urls = HashSet::new();
+        let mut urls = HashSet::default();
         for image in refs {
             match image {
                 ImageRef::Node(node) => {
@@ -803,12 +804,14 @@ impl Images {
         self.budget = Some(budget);
         self.vector_cache = vectors;
         self.raster_cache = raster;
-        let loaded: Vec<Url> = self
+        let mut loaded: Vec<Url> = self
             .by_url
             .iter()
             .filter(|(_, state)| matches!(state, ImageState::Loaded(_)))
             .map(|(url, _)| url.clone())
             .collect();
+        // The budget can be too small for all: the same ones go in every run.
+        loaded.sort_unstable();
         for url in loaded {
             self.admit(&url, 0);
         }
@@ -1663,7 +1666,7 @@ mod tests {
         images.by_node.insert(other, b.clone());
         assert!(!images.reselect(node, b.clone()));
         // The request for `b` was cancelled.
-        images.forget_cancelled(&HashSet::new());
+        images.forget_cancelled(&HashSet::default());
         assert!(images.pending.is_empty() && images.waiting.is_empty());
         assert!(images.by_url.contains_key(&a.url));
         assert!(images.reselect(node, b.clone()));

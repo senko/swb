@@ -28,9 +28,8 @@
 //! error, as far as the probe cases of `tools/probes/dom-xml-parser.json`
 //! measure them. The messages are swb's own.
 
-use std::collections::{HashMap, HashSet};
-
 use html5ever::{LocalName, Namespace, Prefix, QualName};
+use swb_hash::{HashMap, HashSet};
 
 use crate::mutation::{attribute_bytes, name_bytes};
 use crate::parser::MAX_TREE_DEPTH;
@@ -1149,7 +1148,7 @@ fn expanded_twice(attrs: &[Attribute]) -> Option<&QualName> {
             .find(|&pair| twice(pair))
             .map(|(_, a)| &a.name);
     }
-    let mut seen = HashSet::with_capacity(attrs.len());
+    let mut seen = swb_hash::set_with_capacity(attrs.len());
     let twice = attrs
         .iter()
         .find(|a| !seen.insert((&a.name.ns, &a.name.local)));

@@ -11,9 +11,8 @@
 //! value. Departure: only the window's document has positions (the document
 //! of a frame, as `elementFromPoint()` of a frame, has no layout here).
 
-use std::collections::HashSet;
-
 use swb_dom::{Boundary, LiveRange, NodeId};
+use swb_hash::HashSet;
 use swb_js::{Gc, GenericData, Object, Tracer};
 
 use crate::bindings::{self as b, Cx, Exception, Platform};
@@ -131,7 +130,7 @@ pub(crate) fn range_from_point(
     x: i32,
     y: i32,
 ) -> b::Result<Option<Gc<Object>>> {
-    let none = HashSet::new();
+    let none = HashSet::default();
     let Some(hit) = caret_at(cx, document, f64::from(x), f64::from(y), &none)? else {
         return Ok(None);
     };

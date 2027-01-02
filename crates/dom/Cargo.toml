@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+swb-hash.workspace = true
 encoding_rs.workspace = true
 html5ever.workspace = true
 log.workspace = true

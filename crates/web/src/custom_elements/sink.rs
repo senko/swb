@@ -23,10 +23,10 @@
 //! (`Document::has_custom_names`) is skipped. The nodes that the walks visit
 //! count as work for the time limit of the task.
 
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use swb_dom::{CustomElementState, Document, LocalName, NodeId, QualName, ns};
+use swb_hash::{HashMap, HashSet};
 
 use super::Callback;
 use super::reactions::{Args, Enqueued, Origin, Reaction, Reactions};

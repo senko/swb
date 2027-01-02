@@ -36,10 +36,11 @@ mod promises;
 mod reach;
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_js::{Gc, GenericData, HostData, Object, Runtime, Tracer, Value, VmError, VmResult};
 use swb_style::animation::{AnimationError, AnimationPlayState, ReplaceState};
 
@@ -295,7 +296,7 @@ pub(crate) fn begin_events(rt: &mut Runtime, epoch: u64) -> VmResult<()> {
 /// The end of the step: the events are dispatched. The animations that
 /// nothing can observe any more go, if there can be many.
 pub(crate) fn end_events(rt: &mut Runtime) -> VmResult<()> {
-    state_mut(rt)?.doc.animations.dispatching = HashMap::new();
+    state_mut(rt)?.doc.animations.dispatching = HashMap::default();
     reach::free_unreachable(rt)
 }
 

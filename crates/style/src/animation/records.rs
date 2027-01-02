@@ -35,11 +35,12 @@
 //! above the others in the effect stack.
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 
 use super::easing::Easing;
 use super::events::{
@@ -892,7 +893,7 @@ impl DocumentAnimations {
     /// each once with the widest [`Reach`] of its animations: the engine
     /// finds their painted bounds for [`DocumentAnimations::set_visible`].
     pub fn bounds_requests(&self) -> Vec<(NodeId, Reach)> {
-        let mut out: HashMap<NodeId, Reach> = HashMap::new();
+        let mut out: HashMap<NodeId, Reach> = HashMap::default();
         for record in self.records.values() {
             let runs = record.pending == Some(Pending::Play)
                 || (record.start_time.is_some() && record.hold_time.is_none());

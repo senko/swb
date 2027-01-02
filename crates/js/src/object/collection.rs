@@ -4,9 +4,9 @@
 //! of a Map Iterator or Set Iterator. The table itself is in `table.rs`
 //! (ECMA-262 §24.1, §24.2; ADR 0026 section 15).
 
-use std::hash::{BuildHasher, Hasher};
+use std::hash::Hasher;
 
-use swb_js_text::hash::BuildKeyedHasher;
+use swb_hash::Keyed;
 
 use crate::error::{Error, Result};
 use crate::heap::{Arena, Gc, Heap};
@@ -43,7 +43,7 @@ impl Heap {
     /// The keyed hash of a normalized key (`SameValueZero` equal keys
     /// have equal hashes). A string must be flat.
     pub(crate) fn key_hash(&self, key: Value) -> Result<u64> {
-        let mut hasher = BuildKeyedHasher::default().build_hasher();
+        let mut hasher = Keyed::default();
         match key {
             Value::Undefined => hasher.write_u8(1),
             Value::Null => hasher.write_u8(2),
@@ -65,8 +65,8 @@ impl Heap {
                 // (the same handle) is not hashed again. It has 32 bits
                 // (the table needs the low bits of the hash).
                 let hash = self
-                    .atoms
-                    .hash_of(self.string(string)?)
+                    .string(string)?
+                    .key_hash()
                     .ok_or(Error::invariant("a collection key that is a rope"))?;
                 return Ok(u64::from(hash));
             }

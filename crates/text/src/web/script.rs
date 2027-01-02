@@ -7,9 +7,10 @@
 //! of the attachments, so a face that was added later wins over an equal
 //! one. A face that is not attached can load too.
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+
+use swb_hash::HashMap;
 
 use super::{WebFace, WebFaceId, WebFaceStatus, WebFontFace, WebState};
 use crate::context::{FaceState, FontContext};

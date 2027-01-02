@@ -12,11 +12,11 @@
 //! layout at the first query that needs it, so reading the width of every
 //! element costs one walk of the fragment tree.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_layout::{BoxFragment, Fragment, FragmentTree, Rect, Size};
 use swb_style::cssom::resolved::{self, BoxKind, PseudoElement, Resolver, UsedBox};
 use swb_style::{ComputedStyle, Display, Position, PseudoKind};
@@ -360,7 +360,7 @@ fn inset(rect: Rect, [top, right, bottom, left]: [f32; 4]) -> Rect {
 /// The used boxes of all elements and pseudo-elements of a layout (the
 /// first fragment of each), the boxes of the top layer included.
 fn index_boxes(tree: &FragmentTree, viewport: Size) -> BoxIndex {
-    let mut index = BoxIndex::new();
+    let mut index = BoxIndex::default();
     let mut stack = Vec::new();
     for root in tree.roots() {
         visit(root, 0.0, 0.0, viewport, tree.scale, &mut stack, &mut index);

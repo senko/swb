@@ -60,9 +60,8 @@ mod statements;
 #[cfg(test)]
 mod tests;
 
+use swb_hash::{HashMap, HashSet};
 use swb_js_text::{CodeUnit, RecursionBudget, Str16};
-
-use std::collections::{HashMap, HashSet};
 
 use crate::ast::{
     Ast, Declarator, ExprId, FunctionId, FunctionKind, Ident, List, PatternId, PatternProperty,
@@ -709,10 +708,10 @@ impl<'a, 'b, U: CodeUnit> Parser<'a, 'b, U> {
             recorded: Vec::new(),
             scope_base: 0,
             cover_error: None,
-            trailing_comma_after_spread: HashSet::new(),
-            async_heads: HashMap::new(),
+            trailing_comma_after_spread: HashSet::default(),
+            async_heads: HashMap::default(),
             classes: Vec::new(),
-            private_ids: HashMap::new(),
+            private_ids: HashMap::default(),
             module: module.then(Box::default),
             module_code: module,
             module_await: false,

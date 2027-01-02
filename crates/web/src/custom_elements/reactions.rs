@@ -20,10 +20,11 @@
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::collections::hash_map::{Entry, HashMap};
+use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
 use swb_dom::{LocalName, NodeId};
+use swb_hash::HashMap;
 use swb_js::{NativeCall, NativeReturn, Runtime, ScriptError, Value, VmError, VmResult};
 
 use super::Callback;

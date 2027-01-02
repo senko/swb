@@ -20,9 +20,8 @@
 //! something needs them (painting in the GUI, a query of a script, a
 //! screenshot), which no script can tell apart (ADR 0028 section 9).
 
-use std::collections::{HashMap, HashSet};
-
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_layout::Point;
 use swb_web::{DispatchTarget, ScriptRuntime, TrustedEvent};
 

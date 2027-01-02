@@ -18,6 +18,7 @@ use std::sync::Arc;
 
 use swb_css::MediaEnvironment;
 use swb_dom::{Document, FlatScopes, NodeId};
+use swb_hash::{HashMap, HashSet};
 use url::Url;
 
 use super::Styler;
@@ -29,7 +30,6 @@ use crate::container::{ContainerLog, ContainerSizes};
 use crate::custom::CustomProperties;
 use crate::dom_changes::{DomChanges, plan_dom};
 use crate::element::{DomElement, ElementStates, StateSet};
-use crate::hash::{HashMap, HashSet};
 use crate::invalidation::{KeySet, Plan, Planner, TARGETED_STATES, flipped};
 use crate::node_set::NodeSet;
 use crate::paint::{PaintDelta, paint_change};

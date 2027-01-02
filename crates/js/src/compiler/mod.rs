@@ -48,12 +48,12 @@ mod statement;
 mod support;
 
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use swb_hash::HashMap;
 use swb_js_syntax::{BindingId, CaptureSource, ClassId, FunctionId, Script};
-use swb_js_text::{KeyedMap, RecursionBudget, Str16, String16};
+use swb_js_text::{RecursionBudget, Str16, String16};
 
 use crate::bytecode::{
     CodeKind, CodeObject, Constant, EntryNeeds, FunctionCode, GlobalDecl, Insn, PrivateKind,
@@ -180,24 +180,24 @@ pub(crate) struct Builder {
 #[derive(Debug, Default)]
 pub(crate) struct ScriptFacts {
     /// The class of each constructor and field initializer function.
-    pub(crate) function_classes: KeyedMap<FunctionId, ClassId>,
+    pub(crate) function_classes: HashMap<FunctionId, ClassId>,
     /// The kind of each private name binding (for Chromium's positions).
-    pub(crate) private_kinds: KeyedMap<BindingId, PrivateKind>,
+    pub(crate) private_kinds: HashMap<BindingId, PrivateKind>,
     /// The private name bindings that an expression uses (`o.#x`,
     /// `#x in o`), for V8's name of an anonymous class.
-    pub(crate) used_private_names: std::collections::HashSet<BindingId>,
+    pub(crate) used_private_names: swb_hash::HashSet<BindingId>,
     /// The scopes of each function with a direct `eval`.
-    pub(crate) eval_scopes: KeyedMap<FunctionId, Vec<swb_js_syntax::ScopeId>>,
+    pub(crate) eval_scopes: HashMap<FunctionId, Vec<swb_js_syntax::ScopeId>>,
     /// Module code: the index in the module's environment of each
     /// exported binding ([`module_environment`]).
-    pub(crate) module_cells: KeyedMap<BindingId, u32>,
+    pub(crate) module_cells: HashMap<BindingId, u32>,
     /// The functions directly inside each function.
     pub(crate) children: lazy::Children,
     /// Per function: whether the rules 6 and 7 of ADR 0054 section 1 compile it with its parent.
     /// Empty for a compile without stubs.
     pub(crate) forced: Vec<bool>,
     /// The private names that the code of each function uses, without the functions inside it.
-    pub(crate) private_uses: KeyedMap<FunctionId, Vec<BindingId>>,
+    pub(crate) private_uses: HashMap<FunctionId, Vec<BindingId>>,
 }
 
 impl ScriptFacts {
@@ -275,16 +275,16 @@ impl ParsedScript {
 #[derive(Default)]
 pub(crate) struct Session {
     pub(crate) facts: Arc<ScriptFacts>,
-    pub(crate) inferred_names: KeyedMap<FunctionId, String16>,
+    pub(crate) inferred_names: HashMap<FunctionId, String16>,
     /// The names that Chromium shows in stack traces for anonymous
     /// functions assigned to members (`a.b = function () {}` gives
     /// `a.b`); they do not change the `name` property.
-    pub(crate) debug_names: KeyedMap<FunctionId, String16>,
+    pub(crate) debug_names: HashMap<FunctionId, String16>,
     /// The names that `NamedEvaluation` gives anonymous classes.
-    pub(crate) class_names: KeyedMap<ClassId, String16>,
+    pub(crate) class_names: HashMap<ClassId, String16>,
     /// The code of the default constructors (classes without a
     /// `constructor` method).
-    pub(crate) default_constructors: KeyedMap<ClassId, Builder>,
+    pub(crate) default_constructors: HashMap<ClassId, Builder>,
     /// Eval code: the captures of the caller's cells.
     pub(crate) caller: Option<eval::CallerPlan>,
     /// The compile of a stub at its first call from its text: its outer
@@ -308,9 +308,9 @@ impl Session {
 pub(crate) struct Compiled {
     /// Each function with its depth below the compile's root, in the order of the ids.
     functions: Vec<(FunctionId, u32, Builder)>,
-    defaults: KeyedMap<ClassId, Builder>,
-    inferred_names: KeyedMap<FunctionId, String16>,
-    debug_names: KeyedMap<FunctionId, String16>,
+    defaults: HashMap<ClassId, Builder>,
+    inferred_names: HashMap<FunctionId, String16>,
+    debug_names: HashMap<FunctionId, String16>,
 }
 
 impl Compiled {
@@ -347,7 +347,7 @@ pub(crate) fn module_environment(script: &Script) -> Vec<BindingId> {
         .iter()
         .map(|&binding| (script.scopes.binding(binding).name, binding))
         .collect();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = swb_hash::HashSet::default();
     let mut cells = Vec::new();
     for entry in &record.local_exports {
         let Some(&binding) = entry.local_name.and_then(|name| by_name.get(&name)) else {
@@ -645,8 +645,8 @@ pub(crate) fn compile_stub_functions(
 /// The code objects made so far: by function, and the default
 /// constructors by class.
 struct Done {
-    functions: KeyedMap<FunctionId, (Gc<Generic>, Rc<FunctionCode>)>,
-    defaults: KeyedMap<ClassId, (Gc<Generic>, Rc<FunctionCode>)>,
+    functions: HashMap<FunctionId, (Gc<Generic>, Rc<FunctionCode>)>,
+    defaults: HashMap<ClassId, (Gc<Generic>, Rc<FunctionCode>)>,
 }
 
 /// Creates the code objects in the heap, innermost functions first, in a
@@ -685,8 +685,8 @@ fn finish_all(
     let saved = heap.no_gc_depth();
     heap.enter_no_gc();
     let mut done = Done {
-        functions: KeyedMap::default(),
-        defaults: KeyedMap::default(),
+        functions: HashMap::default(),
+        defaults: HashMap::default(),
     };
     done.functions.reserve(functions.len());
     let result = (|| {

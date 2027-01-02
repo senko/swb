@@ -12,11 +12,11 @@
 //! that moved to another document since (and maybe back) has no adopted
 //! sheets, as the bindings' array, which they empty at its next use.
 
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use swb_css::MediaEnvironment;
 use swb_dom::{Document, NodeId};
+use swb_hash::{HashMap, HashSet};
 use swb_style::cssom::sheet::SheetRef;
 
 /// The adopted sheets of a document's scopes.
@@ -145,7 +145,7 @@ fn current(dom: &Document, root: NodeId, adoptions: u32) -> bool {
 /// The sheets of `list` that apply in `env` (not disabled, their media
 /// match), each once at its last place, in the order of the list.
 fn applying(list: &[SheetRef], env: &MediaEnvironment) -> Vec<SheetRef> {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut sheets: Vec<SheetRef> = list
         .iter()
         .rev()

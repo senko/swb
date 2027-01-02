@@ -45,11 +45,11 @@ pub(crate) mod network;
 pub(crate) mod request;
 pub(crate) mod response;
 
-use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 pub(crate) use body::utf8_text;
 
+use swb_hash::HashMap;
 use swb_js::{Gc, Object, Runtime, ThrowKind, Tracer, Value, VmResult};
 
 use crate::bindings::{self as b, Cx, Exception};

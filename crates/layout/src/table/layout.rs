@@ -23,9 +23,9 @@
 //! `table_layout_algorithm_types.cc` and `.h`; Copyright The Chromium
 //! Authors, BSD-3-Clause); see `THIRD_PARTY_NOTICES.md`.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
+use swb_hash::HashMap;
 use swb_style::{BorderCollapse, BoxSizing, ComputedStyle, LengthPercentage, Size, TableLayout};
 
 use super::TableBox;

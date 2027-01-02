@@ -256,7 +256,7 @@ fn test_pages() -> Vec<PathBuf> {
 fn check_journal(doc: &Document) {
     let journal = doc.journal();
     assert!(!journal.incomplete());
-    let mut parents = std::collections::HashMap::<NodeId, NodeId>::new();
+    let mut parents = swb_hash::HashMap::<NodeId, NodeId>::default();
     for change in journal.iter() {
         match change {
             Change::Children {

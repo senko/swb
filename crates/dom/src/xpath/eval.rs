@@ -1,9 +1,8 @@
 //! The evaluation of `XPath` expressions (`XPath` 1.0 sections 2 to 5), with the
 //! conversions of [`Value`] and the document order of [`NodeSet`].
 
-use std::collections::{HashMap, HashSet};
-
 use html5ever::ns;
+use swb_hash::{HashMap, HashSet};
 
 use super::{
     Axis, Comparison, Error, Expr, Function, NodeSet, Operator, Path, Start, Step, Test, Value,
@@ -459,7 +458,7 @@ impl<'a> Evaluation<'a> {
 
     fn union(&mut self, list: &[Expr], cx: Context) -> Result<Value, Error> {
         let mut nodes = Vec::new();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let held = self.held;
         for part in list {
             let set = self.nodes(part, cx)?;
@@ -560,7 +559,7 @@ impl<'a> Evaluation<'a> {
         if !matches!(comparison, Comparison::Equal | Comparison::NotEqual) {
             return self.compare_set_numbers(comparison, a, b);
         }
-        let mut right = HashSet::new();
+        let mut right = HashSet::default();
         for &node in &b.nodes {
             let held = self.held;
             if !right.insert(self.text_of(node)?) {
@@ -663,7 +662,7 @@ impl<'a> Evaluation<'a> {
         // Only these axes give each node for one context node at most.
         let distinct = matches!(step.axis, Axis::Child | Axis::Attribute | Axis::Itself);
         let single = from.nodes.len() < 2;
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut nodes = Vec::new();
         let held = self.held;
         for &context in &from.nodes {
@@ -769,7 +768,7 @@ impl<'a> Evaluation<'a> {
             Axis::Preceding => {
                 // Document order up to the node, without its ancestors.
                 let root = self.root(node)?;
-                let mut ancestors = HashSet::new();
+                let mut ancestors = HashSet::default();
                 for ancestor in doc.ancestors(node) {
                     self.charge(HASH_WORK)?;
                     ancestors.insert(ancestor);
@@ -1026,7 +1025,7 @@ impl<'a> Evaluation<'a> {
                 Value::String(out)
             }
             Function::Translate => {
-                let mut map: HashMap<char, Option<char>> = HashMap::new();
+                let mut map: HashMap<char, Option<char>> = HashMap::default();
                 let mut to = text(2).chars();
                 for from in b.chars() {
                     let into = to.next();
@@ -1069,8 +1068,8 @@ impl<'a> Evaluation<'a> {
             self.doc.node_document(node)
         };
         self.charge(ids.len() / 4)?;
-        let mut asked = HashSet::new();
-        let mut seen = HashSet::new();
+        let mut asked = HashSet::default();
+        let mut seen = HashSet::default();
         let mut nodes = Vec::new();
         for id in ids
             .split([' ', '\t', '\r', '\n'])

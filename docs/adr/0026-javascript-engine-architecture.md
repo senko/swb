@@ -1629,9 +1629,9 @@ where the first plan did not work:
   are equal), strings by content (both flat), symbols, objects and
   `BigInt`s by handle (objects do not move) or limbs. The hash of a
   number is the keyed hash of the bits of its `f64` value, of a symbol or
-  object the keyed hash of its handle (`swb_js_text::hash`, a key per
+  object the keyed hash of its handle (`swb_hash`, ADR 0083, a key per
   process), of a string the keyed hash of its code units (`SipHash`
-  until M30 step 4, section 20; `AtomTable::hash`, a key per heap; both widths agree), so content from
+  until M30 step 4, section 20; `swb_js_text::hash::text_hash`; both widths agree), so content from
   the network cannot choose collisions. `Heap::key_hash` is the function
   that `WeakMap` and `WeakSet` (feature 9) reuse. Measured, a lookup costs
   about 30 ns for an integer key and about 100 ns for a string key. Since
@@ -3320,9 +3320,9 @@ where the first plan did not work:
   - `Map` and `Set` string keys: `JsString::key_hash`, a `Cell<u32>` in
     the padding of the record (`size_of::<JsString>()` stays 40, the slot
     48; a test checks it), set at the first `Heap::key_hash` of the
-    string. It is a 32-bit part of the keyed hash of `AtomTable::hash`
-    (the per-process key and the SipHash stay (until section 20), so a page cannot choose
-    collisions); the table needs only the low bits and compares the key
+    string. It is a 32-bit part of the keyed hash of the content
+    (`SipHash` until section 20; now `text_hash`, with a per-process key, so a page cannot
+    choose collisions); the table needs only the low bits and compares the key
     after the hash. A flatten keeps the content, so the hash stays valid.
     Alternative measured on paper and not built: a side table keyed by
     handle (a lookup as costly as the hash for short keys).
@@ -3889,7 +3889,9 @@ no holes, and for the assignment no element on a prototype.
   per heap. The result is never visible to a script, and a page does not know
   the factor, so it cannot compute strings that collide. This hash has no
   proof like that of `SipHash`; the tables compare the content after the hash, so
-  a collision costs time only, and the time limit of a script bounds it. A
+  a collision costs time only, and the time limit of a script bounds it.
+  (Since M30 step 8c it is the hash of all crates, `swb-hash`, sixteen bytes at a
+  time, and the key is random per process: ADR 0083.) A
   string keeps its hash: it becomes a key without a second computation.
 - A concatenation of two short flat strings copies both at once. The text
   of a small integer is made without the general number formatter.
@@ -3999,6 +4001,7 @@ The lexer and the compiler, measured with the scripts of the fixtures:
   table now (`js-text/src/hash.rs`: `TextMap` for texts, `KeyedMap` for
   numbers). The key is random for each process, so a script cannot choose
   names that collide. This is 8.5 % of the instructions of a compile.
+  (Since M30 step 8c both are `swb_hash::HashMap`, ADR 0083.)
 - The text of a script becomes code units in blocks of 64 bytes when they are
   ASCII (`js-text/src/string16.rs`), another 1 %.
 

@@ -6,10 +6,10 @@
 //! is a valid custom element name (`swb_dom::is_valid_custom_element_name`),
 //! else `HTMLUnknownElement` (DOM "create an element" step 7).
 
-use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use swb_dom::LocalName;
+use swb_hash::HashMap;
 use swb_js::ClassId;
 
 use crate::generated as g;
@@ -150,7 +150,7 @@ fn table() -> &'static HashMap<LocalName, ClassId> {
                 g::HTML_ELEMENT,
             ),
         ];
-        let mut table = HashMap::new();
+        let mut table = HashMap::default();
         for (names, class) in entries {
             for name in *names {
                 table.insert(LocalName::from(*name), *class);

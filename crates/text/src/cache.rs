@@ -55,11 +55,12 @@
 //! In builds with debug assertions (all tests), every hit is compared with
 //! a fresh computation.
 
-use std::collections::hash_map::RandomState;
-use std::collections::{HashMap, VecDeque};
-use std::hash::{BuildHasher, BuildHasherDefault, Hash, Hasher};
+use std::collections::VecDeque;
+use std::hash::{Hash, Hasher};
 use std::mem::size_of;
 use std::sync::Arc;
+
+use swb_hash::{HashMap, fingerprint};
 
 use crate::FontId;
 use crate::query::{FamilyName, FontQuery, FontStyle, GenericFamily};
@@ -81,77 +82,6 @@ pub(crate) const MAX_CACHED_METRICS: usize = 4096;
 /// The allocator's overhead for one allocation, for the byte counts.
 const ALLOCATION: usize = 16;
 
-/// A fast hasher for the borrowed keys (the multiply and rotate step of the
-/// Firefox hash, then the finalizer of `splitmix64`), started at a random
-/// value per cache. It need not resist a determined attacker: a table keeps
-/// one entry per hash, so keys that collide cost a computation and no more.
-/// The standard hasher took about 1,000 instructions for the families of one
-/// query.
-struct KeyHasher(u64);
-
-impl KeyHasher {
-    fn add(&mut self, word: u64) {
-        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
-    }
-}
-
-impl Hasher for KeyHasher {
-    fn finish(&self) -> u64 {
-        let mut x = self.0;
-        x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        x ^ (x >> 31)
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        let (words, rest) = bytes.as_chunks::<8>();
-        for &word in words {
-            self.add(u64::from_le_bytes(word));
-        }
-        if !rest.is_empty() {
-            let mut w = [0; 8];
-            w[..rest.len()].copy_from_slice(rest);
-            self.add(u64::from_le_bytes(w));
-        }
-    }
-
-    fn write_u8(&mut self, value: u8) {
-        self.add(u64::from(value));
-    }
-
-    fn write_u32(&mut self, value: u32) {
-        self.add(u64::from(value));
-    }
-
-    fn write_u64(&mut self, value: u64) {
-        self.add(value);
-    }
-
-    fn write_usize(&mut self, value: usize) {
-        self.add(value as u64);
-    }
-}
-
-/// A hasher for keys that are hashes already.
-#[derive(Default)]
-pub(crate) struct Prehashed(u64);
-
-impl Hasher for Prehashed {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.0 = self.0.rotate_left(8) ^ u64::from(b);
-        }
-    }
-
-    fn write_u64(&mut self, value: u64) {
-        self.0 = value;
-    }
-}
-
 struct Slot<E> {
     entry: E,
     /// The bytes that the entry counts for, its places in the table and in
@@ -161,14 +91,12 @@ struct Slot<E> {
     used: bool,
 }
 
-type Table<E> = HashMap<u64, Slot<E>, BuildHasherDefault<Prehashed>>;
+type Table<E> = HashMap<u64, Slot<E>>;
 
-/// A cache of entries by a 64-bit hash of their key, bounded in bytes. The
-/// caller compares the key on a hit; an entry with an equal hash and another
-/// key replaces the old one.
+/// A cache of entries by a 64-bit hash of their key ([`fingerprint`]), bounded in
+/// bytes. The caller compares the key on a hit; an entry with an equal hash and
+/// another key replaces the old one.
 pub(crate) struct Bounded<E> {
-    /// The start value of [`KeyHasher`].
-    seed: u64,
     table: Table<E>,
     /// The hashes of `table`, each once, the next to leave first.
     queue: VecDeque<u64>,
@@ -179,20 +107,11 @@ pub(crate) struct Bounded<E> {
 impl<E> Bounded<E> {
     pub(crate) fn new(budget: usize) -> Self {
         Bounded {
-            seed: RandomState::new().hash_one(0_u8),
             table: Table::default(),
             queue: VecDeque::new(),
             bytes: 0,
             budget,
         }
-    }
-
-    /// The hash of a borrowed key. Random per cache, so that content from
-    /// the network cannot make many keys collide.
-    pub(crate) fn hash(&self, key: &impl Hash) -> u64 {
-        let mut hasher = KeyHasher(self.seed);
-        key.hash(&mut hasher);
-        hasher.finish()
     }
 
     /// The largest entry (its own bytes) that the cache keeps.
@@ -455,7 +374,7 @@ impl QueryCache {
         query_bytes(query) <= self.0.max_entry() / 2
     }
 
-    pub(crate) fn hash(&self, query: &FontQuery<'_>) -> u64 {
+    pub(crate) fn hash(query: &FontQuery<'_>) -> u64 {
         struct Borrowed<'a>(&'a FontQuery<'a>);
         impl Hash for Borrowed<'_> {
             fn hash<H: Hasher>(&self, state: &mut H) {
@@ -472,7 +391,7 @@ impl QueryCache {
                 query.language.hash(state);
             }
         }
-        self.0.hash(&Borrowed(query))
+        fingerprint(&Borrowed(query))
     }
 
     pub(crate) fn get(&mut self, hash: u64, query: &FontQuery<'_>) -> Option<&QueryEntry> {
@@ -529,7 +448,7 @@ mod tests {
     fn the_bytes_stay_within_the_budget() {
         let mut cache: Bounded<u32> = Bounded::new(64 << 10);
         for i in 0..10_000_u32 {
-            let hash = cache.hash(&i);
+            let hash = fingerprint(&i);
             cache.insert(hash, i, 500);
             // Used entries get another turn, which must end.
             cache.get(hash, |_| true);
@@ -544,12 +463,12 @@ mod tests {
     #[test]
     fn used_entries_stay_and_unused_ones_go() {
         let mut cache: Bounded<u32> = Bounded::new(64 << 10);
-        let hot = cache.hash(&"hot");
-        let cold = cache.hash(&"cold");
+        let hot = fingerprint(&"hot");
+        let cold = fingerprint(&"cold");
         cache.insert(hot, 1, 100);
         cache.insert(cold, 2, 100);
         for i in 0..1000_u32 {
-            let hash = cache.hash(&i);
+            let hash = fingerprint(&i);
             cache.insert(hash, i, 900);
             assert_eq!(cache.get(hot, |_| true), Some(&1), "at {i}");
         }

@@ -23,10 +23,10 @@ use swb_css::{
     ComponentValue, Declaration, Parser, PropertyRule, parse_component_values,
     serialize_component_values, serialize_string, split_on_commas, trim_whitespace,
 };
+use swb_hash::HashMap;
 
 use crate::cssom::format_number;
 use crate::cssom::resolved::length_percentage_text;
-use crate::hash::HashMap;
 use crate::parse::color::parse_color;
 use crate::parse::length::{LengthOptions, parse_length_percentage};
 use crate::parse::{ParseResult, parse_angle, parse_integer, parse_number};

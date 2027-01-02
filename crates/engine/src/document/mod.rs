@@ -322,7 +322,7 @@ pub struct DocumentState {
     /// See [`DocumentInit::node_room`].
     node_room: Option<Rc<Cell<usize>>>,
     /// The content box of each `iframe` element at a layout serial.
-    frame_box_cache: Option<(u64, std::collections::HashMap<NodeId, Size>)>,
+    frame_box_cache: Option<(u64, swb_hash::HashMap<NodeId, Size>)>,
     /// The `iframe` elements that the drain saw change, for the page.
     pub(crate) frame_changes: frames::FrameChanges,
     /// The page's Web Storage (`localStorage`, `sessionStorage`).
@@ -398,7 +398,7 @@ pub struct DocumentState {
     /// areas (in the states and in the seeds); a budget of the document.
     pub(crate) control_bytes: usize,
     /// The inputs whose `indeterminate` property a script set to true.
-    pub(crate) indeterminate: std::collections::HashSet<NodeId>,
+    pub(crate) indeterminate: swb_hash::HashSet<NodeId>,
     /// The tree order of the nodes, for the selection; built when needed.
     tree_order: Derived<TreeOrder>,
     /// The author stylesheets, in tree order of their owner elements.
@@ -501,7 +501,7 @@ pub struct DocumentState {
     /// The owners of the composited groups of the display list (ADR 0044
     /// section 19): the running animations of `transform` and `opacity`
     /// when the list was built. A change drops the list.
-    pub(crate) list_composited: std::collections::HashSet<swb_style::animation::AnimationOwner>,
+    pub(crate) list_composited: swb_hash::HashSet<swb_style::animation::AnimationOwner>,
     pub(crate) styles: Option<StyleMap>,
     /// The styles before the DOM changes in `dom_changes`, kept from the
     /// drain that made `styles` dirty until the next style computation
@@ -581,18 +581,18 @@ pub struct DocumentState {
     /// computed because `styles` has none: after a change, or for an element
     /// below `display: none` (ADR 0028 section 9). Dropped with the styles and
     /// at each change of the element states.
-    pub(crate) element_styles: std::collections::HashMap<NodeId, Arc<swb_style::ComputedStyle>>,
+    pub(crate) element_styles: swb_hash::HashMap<NodeId, Arc<swb_style::ComputedStyle>>,
     /// The styles of elements that the queries of scripts computed since
     /// the last style pass (their chains, without the part below a
     /// `display: none` element): the before-change styles of the next style
     /// change event for CSS transitions (ADR 0044 section 3). Unlike
     /// `element_styles`, they stay across DOM changes until a style pass
     /// takes them.
-    pub(crate) queried_styles: std::collections::HashMap<NodeId, Arc<swb_style::ComputedStyle>>,
+    pub(crate) queried_styles: swb_hash::HashMap<NodeId, Arc<swb_style::ComputedStyle>>,
     /// The styles of pseudo-elements that `getComputedStyle` asked for
     /// (also those without a box); dropped with `element_styles`.
     pub(crate) pseudo_styles:
-        std::collections::HashMap<(NodeId, swb_style::PseudoKind), Arc<swb_style::ComputedStyle>>,
+        swb_hash::HashMap<(NodeId, swb_style::PseudoKind), Arc<swb_style::ComputedStyle>>,
     /// The used boxes of the layout with the serial, built at the first
     /// query of a resolved value that needs them (`resolved.rs`).
     pub(crate) used_boxes: Option<(u64, resolved::BoxIndex)>,
@@ -694,7 +694,7 @@ impl DocumentState {
             validity: crate::forms::ValidityCx::default(),
             controls_stale: false,
             control_bytes: 0,
-            indeterminate: std::collections::HashSet::new(),
+            indeterminate: swb_hash::HashSet::default(),
             tree_order: Derived::new(TreeOrder::default()),
             sheets: Sheets::default(),
             style_memory: swb_style::cssom::sheet::StyleMemory::default(),
@@ -729,7 +729,7 @@ impl DocumentState {
             media_visibility: None,
             media_shown: true,
             media_window_walks: Cell::new(0),
-            list_composited: std::collections::HashSet::new(),
+            list_composited: swb_hash::HashSet::default(),
             styles: None,
             stale_styles: None,
             owed_marks: std::collections::BTreeSet::new(),
@@ -760,9 +760,9 @@ impl DocumentState {
             },
             flushes: FlushCounters::default(),
             in_query: false,
-            element_styles: std::collections::HashMap::new(),
-            queried_styles: std::collections::HashMap::new(),
-            pseudo_styles: std::collections::HashMap::new(),
+            element_styles: swb_hash::HashMap::default(),
+            queried_styles: swb_hash::HashMap::default(),
+            pseudo_styles: swb_hash::HashMap::default(),
             used_boxes: None,
             geometry: None,
             client_rects: None,

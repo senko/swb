@@ -40,9 +40,9 @@
 //! release builds. The weights of paths are in `crate::path_cost`, which the
 //! rasterizer of inline SVG uses too (`raster/path.rs`).
 
-use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
+use swb_hash::HashMap;
 use usvg::{self, Group, Node, NonZeroRect, Paint, filter};
 
 use crate::path_cost::edges::{Draw, EdgeSweep, Edges, SWEEP_SEGMENT, Segment, Window, Work};
@@ -300,7 +300,7 @@ fn estimate_counting(tree: &usvg::Tree, count_left: &mut f64) -> Cost {
     let canvas = f64::from(tree.size().width()) * f64::from(tree.size().height());
     let mut estimator = Estimator {
         canvas,
-        referenced: HashMap::new(),
+        referenced: HashMap::default(),
         #[cfg(test)]
         no_edges: false,
         count_left: *count_left,
@@ -756,7 +756,7 @@ mod tests {
         let canvas = f64::from(tree.size().width()) * f64::from(tree.size().height());
         let mut estimator = Estimator {
             canvas,
-            referenced: HashMap::new(),
+            referenced: HashMap::default(),
             no_edges: true,
             count_left: MAX_COUNT_WORK,
         };

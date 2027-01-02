@@ -16,7 +16,7 @@
 //! scripts therefore pays nothing for it, and the engine's few lookups
 //! (the URL fragment, `label for`) cost one walk, as before the index.
 
-use std::collections::{HashMap, HashSet};
+use swb_hash::{HashMap, HashSet};
 
 use crate::tree::{Document, ElementData, NodeData, NodeId};
 
@@ -64,7 +64,7 @@ impl IdIndex {
             self.remove(id, *element);
             return;
         }
-        let mut by_id: HashMap<&str, HashSet<NodeId>> = HashMap::new();
+        let mut by_id: HashMap<&str, HashSet<NodeId>> = HashMap::default();
         for (id, element) in pairs {
             by_id.entry(id.as_str()).or_default().insert(*element);
         }

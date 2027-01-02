@@ -40,9 +40,8 @@
 //! thousands of elements does not count all of them after each unit of
 //! media work.
 
-use std::collections::HashMap;
-
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 
 use super::Media;
 
@@ -166,7 +165,7 @@ impl Media {
             .iter()
             .map(|(&n, &(_, s))| (n, s))
             .collect();
-        let mut entries = HashMap::new();
+        let mut entries = HashMap::default();
         let mut total = 0u64;
         for (&node, element) in &self.elements {
             let bytes = element

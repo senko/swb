@@ -33,7 +33,7 @@
 //! `AsyncModuleExecutionFulfilled` was running with the gathered modules
 //! that had not run yet.
 
-use std::collections::HashSet;
+use swb_hash::HashSet;
 
 use crate::error::Termination;
 use crate::heap::{Gc, Generic, Root};
@@ -429,7 +429,7 @@ impl Runtime {
         module: Gc<Generic>,
         ready: &mut Vec<Gc<Generic>>,
     ) -> VmResult<()> {
-        let mut listed = HashSet::new();
+        let mut listed = HashSet::default();
         let mut work = vec![module];
         while let Some(child) = work.pop() {
             let mut next = 0;

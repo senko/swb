@@ -19,9 +19,9 @@
 mod class;
 mod cursor;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
+use swb_hash::HashMap;
 use swb_js_text::Str16;
 use swb_js_text::unicode::property::{self, Property};
 use swb_js_text::unicode::{self, property_sets};
@@ -210,14 +210,14 @@ impl<'a> Parser<'a> {
             ast: Ast::default(),
             total_groups: scan.groups,
             frames: Vec::new(),
-            names: HashMap::new(),
-            references: HashMap::new(),
+            names: HashMap::default(),
+            references: HashMap::default(),
             duplicate_name: false,
-            set_nodes: HashMap::new(),
+            set_nodes: HashMap::default(),
             cached_ranges: 0,
-            property_sets: HashMap::new(),
-            property_string_lists: HashMap::new(),
-            property_nodes: HashMap::new(),
+            property_sets: HashMap::default(),
+            property_string_lists: HashMap::default(),
+            property_nodes: HashMap::default(),
             validate,
         }
     }

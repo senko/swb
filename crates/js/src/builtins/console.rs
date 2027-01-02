@@ -50,8 +50,9 @@
 //! `console.log` charges them to the time countdown after the call, so a
 //! loop of calls reaches the time check.
 
-use std::collections::HashMap;
 use std::fmt::Write;
+
+use swb_hash::HashMap;
 
 use crate::heap::Gc;
 use crate::object::{Object, ObjectKind, Property, RawValue};

@@ -351,7 +351,7 @@ mod tests {
     #[test]
     fn deep_nesting_is_linear() {
         let mut dom = Document::new();
-        let mut roles = std::collections::HashMap::new();
+        let mut roles = swb_hash::HashMap::default();
         let mut make = |dom: &mut Document, name: &str, role: ClickRole, parent: NodeId| {
             let qual = QualName::new(None, ns!(html), name.into());
             let node = dom.create_element(qual, Vec::new()).unwrap();
@@ -395,7 +395,7 @@ mod tests {
             };
             let button = make(&mut dom, "button", NodeId::DOCUMENT);
             let mut parent = button;
-            let mut labels = std::collections::HashSet::new();
+            let mut labels = swb_hash::HashSet::default();
             for _ in 0..20_000 {
                 parent = make(&mut dom, "label", parent);
                 labels.insert(parent);

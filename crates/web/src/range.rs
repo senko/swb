@@ -28,10 +28,10 @@
 
 use std::cell::Cell;
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use swb_dom::{ArenaWork, Boundary, DeadIds, LiveRange, NodeData, NodeId, WORK_PER_CHECK};
+use swb_hash::HashMap;
 use swb_js::{Gc, GenericData, Object, Runtime, Tracer, VmResult};
 
 use crate::bindings::{self as b, Cx, Exception, NodeRef, Platform};

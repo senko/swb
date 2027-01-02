@@ -12,13 +12,13 @@
 //! The objects of the page are plain ids here ([`ObjectRef`]); the
 //! bindings (`bindings.rs`) keep the script objects.
 
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use swb_gpu_ipc::{
     BlendFactor, BufferSource, BufferTarget, BufferUsage, CLEAR_BITS, Capability, Command, Data,
     ErrorCode, INLINE_DATA_MAX,
 };
+use swb_hash::{HashMap, HashSet};
 
 use super::drawing::{Attributes, SAMPLES};
 use super::errors::ErrorFlags;
@@ -148,7 +148,7 @@ impl Shadow {
             copy_read: None,
             copy_write: None,
             vertex: super::vertex::VertexArrays::new(attribs as usize),
-            buffers: HashMap::new(),
+            buffers: HashMap::default(),
             programs: super::programs::ShaderPrograms::default(),
             textures: super::textures::TextureUnits::new(units),
             framebuffers: super::framebuffers::FramebufferBindings::default(),
@@ -257,8 +257,8 @@ impl Context {
             size,
             errors: ErrorFlags::default(),
             seen_loss: false,
-            next_id: HashMap::new(),
-            warned: HashSet::new(),
+            next_id: HashMap::default(),
+            warned: HashSet::default(),
         }
     }
 

@@ -123,7 +123,7 @@ impl ResourceTimings {
 /// The loads that have no entry yet.
 #[derive(Default)]
 pub(crate) struct ResourceTimings {
-    started: std::collections::HashMap<RequestId, ResourceLoad>,
+    started: swb_hash::HashMap<RequestId, ResourceLoad>,
     ready: Vec<ResourceLoad>,
     has_unreadable_sheet: bool,
 }

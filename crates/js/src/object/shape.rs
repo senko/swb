@@ -26,8 +26,10 @@
 
 use std::cell::{Cell, OnceCell};
 
+use swb_hash::HashMap;
+
 use crate::error::{Error, Result};
-use crate::heap::{Arena, Gc, HandleMap, Heap, ROOT_MEMO_SIZE};
+use crate::heap::{Arena, Gc, Heap, ROOT_MEMO_SIZE};
 use crate::object::Object;
 use crate::object::property::Flags;
 use crate::string::PropertyKey;
@@ -69,7 +71,7 @@ pub(crate) struct KeyList {
     /// Key → entry position, for all entries; built on the list's second
     /// lookup through any of its large shapes. Boxed, so that most lists
     /// stay small.
-    index: OnceCell<Box<HandleMap<PropertyKey, u32>>>,
+    index: OnceCell<Box<HashMap<PropertyKey, u32>>>,
     /// Lookups through large shapes of this list before the index exists
     /// (one counter for all shapes of the list).
     lookups: Cell<u8>,
@@ -122,7 +124,7 @@ impl KeyList {
 
     /// The index, built now if this is the list's second lookup that
     /// wants one.
-    fn index_for_lookup(&self) -> Option<&HandleMap<PropertyKey, u32>> {
+    fn index_for_lookup(&self) -> Option<&HashMap<PropertyKey, u32>> {
         if let Some(index) = self.index.get() {
             return Some(index);
         }
@@ -196,7 +198,7 @@ pub(crate) struct Dictionary {
     /// Entries in insertion order; removed ones are tombstones.
     pub(crate) entries: Vec<ShapeEntry>,
     /// Key → position in `entries`, for live entries.
-    pub(crate) index: HandleMap<PropertyKey, u32>,
+    pub(crate) index: HashMap<PropertyKey, u32>,
     /// The number of tombstones in `entries`.
     pub(crate) deleted: u32,
     /// The number of object slots that no entry uses.
@@ -469,7 +471,7 @@ impl Heap {
         let shared = shape.entries(&self.arenas.key_lists)?;
         entries.try_reserve_exact(shared.len())?;
         entries.extend_from_slice(shared);
-        let mut index = HandleMap::default();
+        let mut index = HashMap::default();
         index.try_reserve(entries.len())?;
         for (position, entry) in entries.iter().enumerate() {
             index.insert(entry.key, position as u32);
@@ -537,7 +539,7 @@ impl Heap {
             proto: None,
             kind: ShapeKind::Dictionary(Box::new(Dictionary {
                 entries: Vec::new(),
-                index: HandleMap::default(),
+                index: HashMap::default(),
                 deleted: 0,
                 dead_slots: 0,
                 cached: Cell::new(0),

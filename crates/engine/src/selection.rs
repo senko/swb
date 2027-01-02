@@ -10,9 +10,8 @@
 //! 3)`). They compare boundary points through keys over the tree order
 //! ([`TreeOrder::key`]).
 
-use std::collections::{HashMap, HashSet};
-
 use swb_dom::{Boundary, Document, NodeData, NodeId, is_html_whitespace, local_name};
+use swb_hash::{HashMap, HashSet};
 use swb_layout::{
     BoxContent, BoxFragment, Fragment, FragmentRef, FragmentTree, NoScroll, Point, Rect,
     ScrollOffsets, ScrollState, TextFragment, clip_property_area, forms_stacking_context,
@@ -675,7 +674,7 @@ pub(crate) fn control_offset_at(
 /// The first and last selectable offsets of each text node that has
 /// fragments (also where clipping boxes hide them).
 pub(crate) fn text_extents(tree: &FragmentTree) -> HashMap<NodeId, (u32, u32)> {
-    let mut extents: HashMap<NodeId, (u32, u32)> = HashMap::new();
+    let mut extents: HashMap<NodeId, (u32, u32)> = HashMap::default();
     for root in tree.roots() {
         walk_text(root, Place::ROOT, &NoScroll, &mut |t, _, _| {
             if let Some((start, end)) = t.node_range() {

@@ -93,11 +93,11 @@
 //! level's messages go on.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use swb_hash::HashMap;
 use swb_js::{Gc, GenericData, HostData, Object, Runtime, Tracer, Value, VmResult};
 
 use crate::bindings::{self as b, Cx, Exception, Platform};
@@ -115,7 +115,7 @@ mod hub;
 mod thread_tests;
 pub(crate) mod worker_ends;
 
-use hub::{COLLECT_EVERY, Content, IdBuild, MAX_PORTS, MAX_WAITING, Message, PortPlace, Pump};
+use hub::{COLLECT_EVERY, Content, MAX_PORTS, MAX_WAITING, Message, PortPlace, Pump};
 pub(crate) use hub::{Charge, MessageBudget, PortHub, RuntimeTag, WorkerReport};
 pub use hub::{PortMail, PortMailbox};
 use worker_ends::Role;
@@ -159,7 +159,7 @@ pub(crate) struct Ports {
     tag: RuntimeTag,
     /// The objects of the ports whose home is this runtime, with their realms. The only
     /// way from an id to an object. An object that the collector frees leaves it.
-    objects: RefCell<HashMap<u64, PortObject, IdBuild>>,
+    objects: RefCell<HashMap<u64, PortObject>>,
     budget: Arc<MessageBudget>,
     /// The queue of the page's mails; `None` in a runtime on a thread of its own.
     page_mail: Option<Rc<PageMail>>,

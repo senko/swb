@@ -95,7 +95,7 @@ pub(super) fn outer_html(cx: &mut Cx<'_>, this: NodeId) -> b::Result<String> {
 fn namespace_scope(dom: &swb_dom::Document, context: NodeId) -> Vec<(String, String)> {
     const MAX_PREFIXES: usize = 256;
     let mut scope: Vec<(String, String)> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = swb_hash::HashSet::default();
     let mut node = Some(context);
     while let Some(current) = node.filter(|_| scope.len() < MAX_PREFIXES) {
         if let Some(element) = dom.element(current) {

@@ -7,8 +7,9 @@
 //! The boxes count for the height of balanced columns, so layout measures them
 //! before the cuts (`positioned::measure_in_columns`).
 
-use std::collections::HashMap;
 use std::sync::Arc;
+
+use swb_hash::HashMap;
 
 use crate::LayoutContext;
 use crate::fragment::{BoxFragment, Fragment, Marks};
@@ -263,7 +264,7 @@ impl Moved {
     /// Puts the fragments `moved` in the pieces of their containing blocks in
     /// the tree of `root`.
     pub(crate) fn insert(moved: Vec<Moved>, root: &mut BoxFragment) {
-        let mut by_piece = MovedByPiece::new();
+        let mut by_piece = MovedByPiece::default();
         for m in moved {
             let key = (Arc::as_ptr(&m.pieces).cast(), m.index);
             by_piece.entry(key).or_default().push(m);

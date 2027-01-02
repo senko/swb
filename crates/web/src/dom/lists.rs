@@ -29,9 +29,8 @@
 //! `name` of each HTML element), because every property read on the object
 //! asks whether the key is one of them.
 
-use std::collections::{HashMap, HashSet};
-
 use swb_dom::{Document, ElementData, NodeId, QuirksMode, local_name, ns};
+use swb_hash::{HashMap, HashSet};
 use swb_js::{Gc, Generic, GenericData, HostData, Object, Runtime, Tracer, VmError, VmResult};
 
 use super::element_lists::{self, ElementList};
@@ -646,9 +645,9 @@ fn ensure_names(cx: &mut Cx<'_>, data: Gc<Generic>) -> b::Result<()> {
     let mut names = Names {
         generation,
         list: Vec::new(),
-        set: HashSet::new(),
-        by_id: HashMap::new(),
-        by_name: HashMap::new(),
+        set: HashSet::default(),
+        by_id: HashMap::default(),
+        by_name: HashMap::default(),
     };
     {
         let dom = dom(cx.rt)?;

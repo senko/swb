@@ -8,10 +8,10 @@
 //! decoded once, also when several faces use it (a variable font for
 //! many `font-weight` rules).
 
-use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::document::ScriptFaces;
+use swb_hash::{HashMap, HashSet};
 use swb_net::{ByteBudget, Reservation, Url};
 use swb_style::{FontFace, FontFaceSource, FontFaceStyle};
 use swb_text::{Feature, WebFaceId, WebFontFace, WebFontSet, WebFontStyle};
@@ -245,7 +245,7 @@ impl WebFonts {
     }
 
     /// Forgets files whose fetch was cancelled (by `stop` or a
-    /// navigation): their faces fail.
+    /// navigation): their faces fail, in the order of their making.
     pub(crate) fn forget_loading(&mut self) -> Vec<WebFaceId> {
         let mut waiting = Vec::new();
         self.files.retain(|_, file| match file {
@@ -255,6 +255,7 @@ impl WebFonts {
             }
             _ => true,
         });
+        waiting.sort_unstable();
         waiting
     }
 }
@@ -262,6 +263,19 @@ impl WebFonts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The list becomes `FontFaceSetLoadEvent.fontfaces`, so it does not have the order
+    /// of the table of the files.
+    #[test]
+    fn stopped_faces_come_in_the_order_of_their_making() {
+        let mut fonts = WebFonts::default();
+        let ids: Vec<WebFaceId> = (0..50).map(WebFaceId::for_tests).collect();
+        for (i, &id) in ids.iter().enumerate() {
+            let url = Url::parse(&format!("https://example.com/{i}.woff2")).unwrap();
+            fonts.files.insert(url, FontFile::Loading(vec![(id, 0)]));
+        }
+        assert_eq!(fonts.forget_loading(), ids);
+    }
 
     #[test]
     fn the_fonts_of_frame_documents_share_a_budget() {

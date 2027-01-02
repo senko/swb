@@ -16,9 +16,9 @@
 //! - The keyframes stay as the script gave them: two with one offset are not
 //!   merged, as those of an `@keyframes` rule are.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
+use swb_hash::HashMap;
 use url::Url;
 
 use super::easing::Easing;
@@ -103,12 +103,12 @@ pub fn parse_script_keyframes(
 ) -> ParsedKeyframes {
     let cx = ParserContext::author(base_url.cloned(), quirks);
     let mut properties: Vec<PropertyKeyframes> = Vec::new();
-    let mut index: HashMap<AnimatedProperty, usize> = HashMap::new();
+    let mut index: HashMap<AnimatedProperty, usize> = HashMap::default();
     let mut values = Vec::with_capacity(keyframes.len());
     for keyframe in keyframes {
         let mut texts = Vec::with_capacity(keyframe.values.len());
         let mut winners: Vec<(AnimatedProperty, PropertyDeclaration, Arc<str>)> = Vec::new();
-        let mut places: HashMap<AnimatedProperty, usize> = HashMap::new();
+        let mut places: HashMap<AnimatedProperty, usize> = HashMap::default();
         for (name, value) in ordered(&keyframe.values) {
             let Some((parsed, text)) = parse_value(name, value, &cx) else {
                 continue;

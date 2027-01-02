@@ -32,9 +32,10 @@
 //! Chromium after a microtask); a change of the viewport that selects
 //! another source does not fire `load` again.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 
 use swb_dom::NodeId;
+use swb_hash::HashMap;
 use swb_net::Url;
 use swb_paint::ImageRef;
 use swb_paint::ImageSizes;
@@ -91,8 +92,8 @@ pub(crate) struct ElementEvents {
 impl Default for ElementEvents {
     fn default() -> Self {
         ElementEvents {
-            watches: HashMap::new(),
-            waiting: HashMap::new(),
+            watches: HashMap::default(),
+            waiting: HashMap::default(),
             next_token: 0,
             queue: VecDeque::new(),
             warned: false,

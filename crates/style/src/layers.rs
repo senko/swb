@@ -28,10 +28,10 @@
 //! tree keeps the last result, keyed by the values of the `@media` chains
 //! that hold declarations (usually none).
 
-use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use swb_css::LayerName;
+use swb_hash::{HashMap, HashSet};
 
 /// The node of the unlayered rules.
 pub(crate) const UNLAYERED: u32 = 0;
@@ -70,10 +70,10 @@ impl Default for LayerTree {
     fn default() -> Self {
         LayerTree {
             parents: vec![UNLAYERED],
-            named: HashMap::new(),
+            named: HashMap::default(),
             events: Vec::new(),
             chains: Vec::new(),
-            chain_set: HashSet::new(),
+            chain_set: HashSet::default(),
             cache: Mutex::new(None),
             warned: false,
         }

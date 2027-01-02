@@ -23,11 +23,11 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use swb_dom::{NodeId, ns};
+use swb_hash::{HashMap, HashSet};
 
 use super::Styler;
 use crate::ComputedStyle;
 use crate::element::DomElement;
-use crate::hash::{HashMap, HashSet};
 use crate::style_map::{InstanceId, StyleMap, UseInstance};
 use crate::values::Display;
 

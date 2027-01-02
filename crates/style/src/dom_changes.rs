@@ -13,10 +13,10 @@
 use std::sync::Arc;
 
 use swb_dom::{Change, Document, ElementData, LocalName, NodeId, local_name};
+use swb_hash::{HashMap, HashSet};
 
 use crate::cascade::targeted::FullReason;
 use crate::element::ElementStates;
-use crate::hash::{HashMap, HashSet};
 use crate::invalidation::{
     At, AttributeKeys, CHAIN_STATES, DOM_STATES, ElementKeys, InvalidationIndex, Key, KeySet,
     Planner,

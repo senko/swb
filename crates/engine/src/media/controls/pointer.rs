@@ -383,14 +383,14 @@ pub(crate) struct PointerState {
     /// offsets of the scroll containers and the viewport's scroll offset.
     pub(crate) boxes_key: Option<(u64, u64, Point)>,
     /// The media boxes with controls (one walk of the fragment tree for all).
-    pub(crate) boxes: std::collections::HashMap<NodeId, ControlsBox>,
+    pub(crate) boxes: swb_hash::HashMap<NodeId, ControlsBox>,
 }
 
 /// Shaped time labels, cached by their text: the controls shape two labels a
 /// second and the same labels come back.
 #[derive(Default)]
 pub(crate) struct LabelCache {
-    labels: std::collections::HashMap<String, (MediaText, f32)>,
+    labels: swb_hash::HashMap<String, (MediaText, f32)>,
 }
 
 impl LabelCache {

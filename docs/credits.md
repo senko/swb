@@ -579,15 +579,14 @@ Format: source, license (for code), what it influenced.
 - Donald E. Knuth, The Art of Computer Programming, vol. 3, §6.4
   (multiplicative hashing with the golden ratio) — the name cache of
   `js-syntax/src/interner.rs`.
-- The hash of `style/src/hash.rs`: folded multiplication (the two halves of
+- The hash of `crates/hash` (until M30 step 8c `style/src/hash.rs`): folded multiplication (the two halves of
   a 128-bit product combined), the idea of wyhash (Wang Yi, public domain)
   and its relatives; our own code from the idea, no code read or copied.
-- The handle hash of `js-text/src/hash.rs`: the multiply-rotate step of
-  the FxHash scheme (Firefox, rustc; MIT/Apache-2.0) and the 64-bit
-  finalizer of MurmurHash3 (Austin Appleby, public domain), written from
-  their published descriptions; no code copied. The hash of the text caches
-  (`text/src/cache.rs`) is the same step with the finalizer of splitmix64
-  (Sebastiano Vigna, public domain).
+- Until M30 step 8c, the handle hash of `js-text/src/hash.rs` was the
+  multiply-rotate step of the FxHash scheme (Firefox, rustc; MIT/Apache-2.0)
+  with the 64-bit finalizer of MurmurHash3 (Austin Appleby, public domain), and
+  the hash of the text caches the same step with the finalizer of splitmix64
+  (Sebastiano Vigna, public domain); written from their published descriptions.
 - The order in which entries leave the text caches: the "clock" (second
   chance) rule of page replacement, known from operating system textbooks
   (F. J. Corbató, "A Paging Experiment with the Multics System", 1968).
@@ -733,11 +732,10 @@ Format: source, license (for code), what it influenced.
   set union algorithms", Journal of the ACM 31(2), 1984). The compaction
   that corrects the positions of live iterators, the list of cursors
   with its pruning and the epoch of `clear` are swb's own. The hash of numbers and handles is
-  the keyed hasher of `js-text`; the hash of strings is the keyed hash of
-  the atom table. Until M30 step 4 this was `SipHash` (J.-P. Aumasson and
+  that of `swb-hash`, the hash of strings too (`text_hash` in `js-text`). Until M30 step 4 this was `SipHash` (J.-P. Aumasson and
   D. J. Bernstein, "SipHash: a fast short-input PRF", 2012, through Rust's
   standard library, which still makes the random keys); now it is a folded
-  multiplication by a secret factor (`js-text/src/hash.rs`), a widely
+  multiplication by a secret factor (`crates/hash`), a widely
   known method, written for swb without reading an implementation. The set methods follow ECMA-262 §24.2.4; the messages, the key
   order and the limit of 2^24 entries were measured in Chromium 148
   (`just probe` `tools/probes/js-collections.json`).

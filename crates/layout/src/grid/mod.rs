@@ -44,9 +44,9 @@ mod sizing;
 mod template;
 mod tracks;
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
+use swb_hash::HashMap;
 use swb_style::{
     Alignment, BoxSizing, ComputedStyle, Gap, LengthPercentage, MaxSize, RepeatCount, Size,
     TrackBreadth, TrackList, TrackListValue, TrackSize,
@@ -1344,7 +1344,7 @@ fn align_baselines(
     placed: &mut [(usize, BoxFragment, f32, Edge)],
 ) -> HashMap<usize, f32> {
     let baseline = |f: &BoxFragment| f.first_baseline.unwrap_or(f.border_rect.height);
-    let mut shared: HashMap<usize, f32> = HashMap::new();
+    let mut shared: HashMap<usize, f32> = HashMap::default();
     for (i, f, margin, edge) in placed.iter() {
         if *edge == Edge::Baseline {
             let b = margin + baseline(f);

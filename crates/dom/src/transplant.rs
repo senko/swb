@@ -12,9 +12,8 @@
 //! clonable ones in a copy: DOM "clone a node"), and the arena that gets them
 //! assigns their slots again (ADR 0036 section 1).
 
-use std::collections::HashMap;
-
 use html5ever::{LocalName, local_name};
+use swb_hash::HashMap;
 
 use crate::mutation::{DomError, data_bytes};
 use crate::tree::{Document, NodeData, NodeId, ShadowRootData};
@@ -257,7 +256,7 @@ impl Document {
         )?;
         let owner = self.node_document(document);
         let return_values = subtree.return_values;
-        let mut map: HashMap<NodeId, NodeId> = HashMap::with_capacity(subtree.nodes.len());
+        let mut map: HashMap<NodeId, NodeId> = swb_hash::map_with_capacity(subtree.nodes.len());
         let mut pairs = Vec::with_capacity(subtree.nodes.len());
         let mut root = None;
         let mut shadow_roots = Vec::new();

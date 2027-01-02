@@ -6,9 +6,9 @@
 //! at a rendering update, the frame grid time at or before now for a paint, so that headless
 //! runs under virtual time show one defined frame at a given time.
 
-use std::collections::HashSet;
 use std::rc::Rc;
 
+use swb_hash::HashSet;
 use swb_layout::Rect;
 use swb_net::Url;
 

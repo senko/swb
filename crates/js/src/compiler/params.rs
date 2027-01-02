@@ -19,8 +19,7 @@
 //! parameter expressions, a `var` with the name of a parameter starts
 //! with its value), then the function declarations.
 
-use std::collections::HashMap;
-
+use swb_hash::HashMap;
 use swb_js_syntax::{BindingId, BindingKind, PatternKind, Reference, ScopeId, Storage};
 
 use super::CResult;

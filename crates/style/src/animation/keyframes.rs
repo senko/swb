@@ -28,10 +28,10 @@
 //! The declarations stay as specified (with `var()`), so they are computed
 //! with the element's context at each use (ADR 0044 section 3).
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use swb_css::{KeyframesRule, Parser};
+use swb_hash::HashMap;
 
 use super::easing::{Easing, parse_easing};
 use super::properties::Composition;
@@ -150,7 +150,7 @@ impl KeyframeSet {
         // Each property's keyframes, and the index of each (offset, easing
         // text) among them, so that merging is O(1) per declaration.
         let mut properties: Vec<(PropertyKeyframes, HashMap<MergeKey, usize>)> = Vec::new();
-        let mut index: HashMap<AnimatedProperty, usize> = HashMap::new();
+        let mut index: HashMap<AnimatedProperty, usize> = HashMap::default();
         for keyframe in &rule.keyframes {
             let (easing, declarations) = keyframe_declarations(&keyframe.declarations, cx);
             let easing_text: Option<Arc<str>> =
@@ -171,7 +171,7 @@ impl KeyframeSet {
                     };
                     let slot = *index.entry(property.clone()).or_insert_with(|| {
                         let list = PropertyKeyframes::new(property, properties.len());
-                        properties.push((list, HashMap::new()));
+                        properties.push((list, HashMap::default()));
                         properties.len() - 1
                     });
                     let Some((list, merge)) = properties.get_mut(slot) else {

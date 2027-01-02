@@ -8,9 +8,8 @@
 //! (ADR 0036 section 8). Deliberate simplification: iframes are not scope
 //! owners (ADR 0031).
 
-use std::collections::{HashMap, HashSet};
-
 use swb_dom::{Document, ElementData, NodeId, local_name, parse_integer};
+use swb_hash::{HashMap, HashSet};
 use swb_style::{DisabledElements, is_actually_disabled};
 
 /// The `tabindex` of an element: the attribute if it is a valid integer,
@@ -298,8 +297,8 @@ impl<'a> Climbs<'a> {
         Climbs {
             doc,
             popovers: popovers.collect(),
-            near: HashMap::new(),
-            connected: HashMap::new(),
+            near: HashMap::default(),
+            connected: HashMap::default(),
             intervals: None,
         }
     }
@@ -366,7 +365,7 @@ impl<'a> Climbs<'a> {
     fn intervals(&mut self) -> &HashMap<NodeId, (usize, usize)> {
         if self.intervals.is_none() {
             let popovers: Vec<NodeId> = self.popovers.iter().copied().collect();
-            let mut children: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
+            let mut children: HashMap<NodeId, Vec<NodeId>> = HashMap::default();
             let mut roots = Vec::new();
             for popover in popovers {
                 match self.nearest(popover) {
@@ -376,7 +375,7 @@ impl<'a> Climbs<'a> {
             }
             self.intervals = Some(number(&roots, &children));
         }
-        self.intervals.get_or_insert_with(HashMap::new)
+        self.intervals.get_or_insert_with(HashMap::default)
     }
 }
 
@@ -386,8 +385,8 @@ fn number(
     roots: &[NodeId],
     children: &HashMap<NodeId, Vec<NodeId>>,
 ) -> HashMap<NodeId, (usize, usize)> {
-    let mut intervals = HashMap::new();
-    let mut first = HashMap::new();
+    let mut intervals = HashMap::default();
+    let mut first = HashMap::default();
     let mut counter = 0;
     // (node, true) enters it; (node, false) leaves it.
     let mut stack: Vec<(NodeId, bool)> = roots.iter().rev().map(|&r| (r, true)).collect();
@@ -524,10 +523,10 @@ fn flattened_order(
 ) -> Vec<NodeId> {
     let disabled = DisabledElements::new(doc);
     let mut order = Vec::new();
-    let mut reached = HashSet::new();
+    let mut reached = HashSet::default();
     // Popovers that the last pass pushed (one that its entry drops, a negative
     // `tabindex`, must not be pushed again).
-    let mut tried = HashSet::new();
+    let mut tried = HashSet::default();
     let mut stack = vec![scope_entries(doc, &disabled, popovers, NodeId::DOCUMENT).into_iter()];
     loop {
         while let Some(frame) = stack.last_mut() {
@@ -608,7 +607,7 @@ fn next_in_scopes(
             order.get(at + 1).copied()
         };
     }
-    let mut position = HashMap::new();
+    let mut position = HashMap::default();
     let mut stack = vec![NodeId::DOCUMENT];
     while let Some(node) = stack.pop() {
         position.insert(node, position.len());

@@ -77,13 +77,13 @@ mod table;
 #[cfg(test)]
 mod top_layer_tests;
 
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use swb_dom::{Document, NodeId, local_name};
+use swb_hash::HashMap;
 use swb_style::{ComputedStyle, Overflow, StyleMap};
 use swb_text::FontContext;
 
@@ -228,7 +228,7 @@ impl<'a> LayoutContext<'a> {
             scale: 1.0,
             quirks: false,
             line_height_quirks: false,
-            shaped: HashMap::new(),
+            shaped: HashMap::default(),
             meter: Meter::default(),
             uncached_layouts: 0,
             layout_units: 0,

@@ -70,13 +70,12 @@
 //! 148 (the specification skips `auto`). `auto` in the `sizes` of a
 //! `<source>` is not supported: it gives `100vw`.
 
-use std::collections::HashMap;
-
 use swb_css::{MediaEnvironment, MediaQueryList, allows_auto, source_size};
 use swb_dom::{
     Document, ElementData, NodeId, is_html_whitespace, is_valid_float,
     is_valid_non_negative_integer, local_name,
 };
+use swb_hash::HashMap;
 use swb_net::Url;
 
 /// The image chosen for an `<img>` element.
@@ -119,7 +118,7 @@ pub(crate) fn select_images(
     env: &MediaEnvironment,
     nodes: impl IntoIterator<Item = NodeId>,
 ) -> Vec<(NodeId, Selection)> {
-    let mut pictures: HashMap<NodeId, PictureScan<'_>> = HashMap::new();
+    let mut pictures: HashMap<NodeId, PictureScan<'_>> = HashMap::default();
     let mut out = Vec::new();
     for node in nodes {
         if !doc.is_html_element(node, &local_name!("img")) {

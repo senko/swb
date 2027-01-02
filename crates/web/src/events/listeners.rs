@@ -11,9 +11,9 @@
 //! leaves a hole that a later compaction fills.
 
 use std::cell::Cell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
+use swb_hash::HashMap;
 use swb_js::{Gc, Object, Tracer};
 
 /// An event listener (DOM §2.7): the callback and its flags. The type is
@@ -86,7 +86,7 @@ impl TypeListeners {
     /// Builds the index from the slots, or drops it for a short list.
     fn reindex(&mut self) {
         if self.slots.len() < INDEXED {
-            self.index = HashMap::new();
+            self.index = HashMap::default();
             return;
         }
         self.index.clear();

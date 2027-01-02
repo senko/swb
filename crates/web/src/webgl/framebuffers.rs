@@ -15,12 +15,11 @@
 //!
 //! <https://registry.khronos.org/OpenGL/specs/es/3.0/es_spec_3.0.pdf>
 
-use std::collections::HashMap;
-
 use swb_gpu_ipc::{
     Attachment, ColorBuffer, Command, ErrorCode, FramebufferTarget, ImageTarget,
     TextureImageTarget, TextureTarget,
 };
+use swb_hash::HashMap;
 
 use super::context::{Context, ObjectKind, ObjectRef, Param};
 use super::formats::Kind;
@@ -249,7 +248,7 @@ pub(crate) struct FramebufferBindings {
 impl Default for FramebufferBindings {
     fn default() -> FramebufferBindings {
         FramebufferBindings {
-            framebuffers: HashMap::new(),
+            framebuffers: HashMap::default(),
             draw: None,
             read: None,
             default_draw: ColorBuffer::Back,

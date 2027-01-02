@@ -6,9 +6,8 @@
 //!
 //! <https://registry.khronos.org/webgl/specs/latest/2.0/#5.14.14>
 
-use std::collections::HashMap;
-
 use swb_gpu_ipc::{Command, ErrorCode, TextureParameter};
+use swb_hash::HashMap;
 
 use super::context::{Context, ObjectKind, ObjectRef, Param};
 use super::limits::MAX_COMBINED_TEXTURE_IMAGE_UNITS;
@@ -28,7 +27,7 @@ impl Samplers {
     /// No samplers and `units` units.
     pub(crate) fn new(units: u32) -> Samplers {
         Samplers {
-            objects: HashMap::new(),
+            objects: HashMap::default(),
             units: vec![None; units as usize],
         }
     }

@@ -42,10 +42,10 @@ pub(crate) mod sink;
 pub(crate) mod upgrade;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use swb_dom::{LocalName, NodeId};
+use swb_hash::{HashMap, HashSet};
 use swb_js::{Gc, Object, Runtime, Tracer, VmError, VmResult};
 
 use crate::state::{DocKey, Place, state, state_mut};

@@ -5,12 +5,13 @@
 //! a test makes thousands of steps in a short time. The registry checks itself
 //! ([`Registry::check`]) while other threads are between any two steps.
 
-use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::Duration;
+
+use swb_hash::HashMap;
 
 use super::hub::{Content, Message, MessageBudget, PortHub, Registry};
 use super::{OwnedRecord, PortMail, PortMailbox, RuntimeTag};
@@ -199,7 +200,7 @@ fn posts_of_many_threads_arrive_in_the_order_of_each_sender() {
     let bytes = ByteCount::default();
     let home = Side::new(&hub, &bytes);
     let start = Barrier::new(SENDERS);
-    let mut next: HashMap<u64, u32> = HashMap::new();
+    let mut next: HashMap<u64, u32> = HashMap::default();
     thread::scope(|scope| {
         for _ in 0..SENDERS {
             let side = Side::new(&hub, &bytes);

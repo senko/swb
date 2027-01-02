@@ -7,9 +7,8 @@
 //! content gets it back, and each run of selected siblings gets one new
 //! element.
 
-use std::collections::{HashMap, HashSet};
-
 use swb_dom::NodeId;
+use swb_hash::{HashMap, HashSet};
 use swb_style::cssom::StyleDeclarations;
 use swb_style::{ComputedStyle, FontFamily, FontStyle, TextDecorationLine, VerticalAlign};
 
@@ -342,7 +341,7 @@ impl Cx<'_> {
             // Transparent is no style.
             prop.off().clone_into(&mut wanted);
         }
-        let mut changed = HashSet::new();
+        let mut changed = HashSet::default();
         for owner in self.owners(&chosen, |cx, e| {
             cx.own_value(e, prop)
                 .is_some_and(|value| value != wanted || prop == Prop::Link)
@@ -363,7 +362,7 @@ impl Cx<'_> {
             self.select_leaves(&chosen);
             return;
         }
-        let mut done: HashSet<NodeId> = HashSet::new();
+        let mut done: HashSet<NodeId> = HashSet::default();
         for &leaf in &chosen.leaves {
             if done.contains(&leaf) {
                 continue;
@@ -476,9 +475,9 @@ impl Cx<'_> {
             self.selection.0 = Spot::Text(rest, 0);
             leaves[0] = rest;
         }
-        let mut touched: HashSet<NodeId> = HashSet::new();
+        let mut touched: HashSet<NodeId> = HashSet::default();
         let mut elements: Vec<(usize, NodeId)> = Vec::new();
-        let mut depths: HashMap<NodeId, usize> = HashMap::new();
+        let mut depths: HashMap<NodeId, usize> = HashMap::default();
         for &leaf in &leaves {
             touched.insert(leaf);
             let mut chain = Vec::new();
@@ -599,7 +598,7 @@ impl Cx<'_> {
     /// outer one before those in it.
     fn owners(&self, chosen: &Chosen, test: impl Fn(&Self, NodeId) -> bool) -> Vec<NodeId> {
         let view = self.view();
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut owners = Vec::new();
         for &leaf in &chosen.leaves {
             let mut chain = Vec::new();
@@ -1043,7 +1042,7 @@ impl Cx<'_> {
             }
         }
         match self.style_leaf() {
-            Some(leaf) => self.effective(leaf, prop, &HashSet::new()),
+            Some(leaf) => self.effective(leaf, prop, &HashSet::default()),
             // No text: the style of the host.
             None => self
                 .styles
@@ -1060,7 +1059,7 @@ impl Cx<'_> {
         if self.is_collapsed() || leaves.is_empty() {
             return (self.current_value(prop) == on, false);
         }
-        let none = HashSet::new();
+        let none = HashSet::default();
         let (mut yes, mut no) = (false, false);
         for leaf in leaves {
             if self.effective(leaf, prop, &none) == on {

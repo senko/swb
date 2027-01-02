@@ -17,9 +17,9 @@
 //! the creation of the bindings, so the compile can sit in between and use
 //! the decisions of Annex B.3.2.3.
 
-use std::collections::HashSet;
 use std::rc::Rc;
 
+use swb_hash::HashSet;
 use swb_js_syntax::{BindingId, BindingKind, EvalContext, ParseError, Resolution, Script, Storage};
 use swb_js_text::{RecursionBudget, Str16, String16};
 
@@ -329,7 +329,7 @@ impl Runtime {
         }
         // The distinct cells: the names, their var records, the caller's
         // record and its variable environment.
-        let mut cells = HashSet::new();
+        let mut cells = HashSet::default();
         for entry in &caller.entries {
             cells.insert(entry.slot);
             cells.extend(entry.walk.var_slot);
@@ -468,7 +468,7 @@ impl Runtime {
         if calls_eval {
             atoms = all_names(info, site);
         } else {
-            let mut seen = HashSet::new();
+            let mut seen = HashSet::default();
             let mut texts: Vec<String16> = Vec::new();
             for id in tree.reference_ids() {
                 let reference = tree.reference(id);
@@ -572,7 +572,7 @@ impl Runtime {
         }
         // Annex B.3.2.3: the vars of block functions.
         let mut hoisted = Vec::new();
-        let mut decided = HashSet::new();
+        let mut decided = HashSet::default();
         for function in script.ast.function_ids() {
             let Some(target) = tree.function(function).block_function_var else {
                 continue;
@@ -843,7 +843,7 @@ fn eval_walk(info: &EvalInfo, site: &EvalSite, name: Gc<JsString>) -> EvalWalk {
 /// Every name that a call can see, each once (for eval code that calls
 /// `eval` itself).
 fn all_names(info: &EvalInfo, site: &EvalSite) -> Vec<Gc<JsString>> {
-    let mut seen = HashSet::new();
+    let mut seen = HashSet::default();
     let mut names = Vec::new();
     let _ = for_each_scope(info, site, |scope| {
         for entry in &scope.names {

@@ -38,9 +38,8 @@
 //! bubbles, can be canceled and is not composed; `input` is an `Event`
 //! (bubbles, composed), `change` an `Event` (bubbles).
 
-use std::collections::HashSet;
-
 use swb_dom::{ClickRole, Document, LabelMemo, NodeId, QualName, local_name, ns};
+use swb_hash::HashSet;
 use swb_js::{Runtime, ScriptError, VmError, VmResult};
 
 use super::{form_owner, labeled_control};
@@ -899,10 +898,16 @@ fn reset_outputs(rt: &mut Runtime, form: NodeId) -> VmResult<()> {
     }
     let keys: Vec<NodeId> = state_mut(rt)?.doc.output_defaults.keys().copied().collect();
     let document = dom(rt)?;
-    let owned: Vec<NodeId> = keys
+    let mut owned: Vec<NodeId> = keys
         .into_iter()
         .filter(|&n| form_owner(document, n) == Some(form))
         .collect();
+    if owned.len() > 1 {
+        // In tree order: mutation observers see it.
+        let found: HashSet<NodeId> = owned.iter().copied().collect();
+        let tree = document.descendants(document.root(form));
+        owned = tree.filter(|n| found.contains(n)).collect();
+    }
     for output in owned {
         if let Some(default) = state_mut(rt)?.doc.output_defaults.remove(&output) {
             // Only a failure of the DOM could fail; the output keeps its text.

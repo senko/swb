@@ -12,9 +12,8 @@
 //! again keeps what it holds (the dirty value flag and the dirty
 //! checkedness flag of HTML are properties of the element).
 
-use std::collections::HashMap;
-
 use swb_dom::{Document, NodeId};
+use swb_hash::HashMap;
 
 use super::select::{detached_options, settle};
 use super::{ControlState, ControlType, Forms, InputType, in_window_document};
@@ -335,7 +334,7 @@ impl Forms {
     /// that were outside it (stamp 0) come after them, in tree order, as
     /// when a script inserts them one after the other.
     fn stamp_seeded_radios(&mut self, doc: &Document, mut radios: Vec<(u64, NodeId)>) {
-        let mut rank: HashMap<NodeId, usize> = HashMap::new();
+        let mut rank: HashMap<NodeId, usize> = HashMap::default();
         if radios.iter().any(|&(stamp, _)| stamp == 0) {
             rank = doc
                 .shadow_including_descendants(NodeId::DOCUMENT)

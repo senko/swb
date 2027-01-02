@@ -27,9 +27,9 @@
 //! not count.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
 
 use swb_dom::{Document, NodeId};
+use swb_hash::{HashMap, HashSet};
 use swb_js::{Gc, Object, Runtime, Tracer, VmResult};
 
 use crate::AnimationCommand;
@@ -90,12 +90,12 @@ impl Search {
         let held = Held::new(state, dom);
         let mut search = Search {
             key: doc.key,
-            tree_of: HashMap::new(),
+            tree_of: HashMap::default(),
             trees: Vec::new(),
             progress: RefCell::default(),
         };
         // The nodes of the trees that count as reachable.
-        let mut reachable = HashSet::new();
+        let mut reachable = HashSet::default();
         for &(id, target) in candidates {
             let Some(&wrapper) = doc.animations.wrappers.get(&id) else {
                 continue;

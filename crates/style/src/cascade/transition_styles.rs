@@ -5,10 +5,10 @@
 //! ([`compute_with_animations`], ADR 0044 sections 3 and 20).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use swb_dom::{ElementData, NodeId};
+use swb_hash::HashMap;
 
 use super::{
     CascadeContext, ContainerBasis, ImportantPhase, Winners, animated, compute, drop_font_cycles,

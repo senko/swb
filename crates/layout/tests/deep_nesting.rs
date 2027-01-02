@@ -85,7 +85,7 @@ fn layout_on_small_stack(names: &'static [&'static str], style: &'static str) ->
             assert!(tree.scroll_size.height.is_finite());
             // The painted walk (paint, element boxes) keeps the ancestry of
             // transforms, sticky and scroll containers per level.
-            let offsets = std::collections::HashMap::new();
+            let offsets = swb_hash::HashMap::default();
             let boxes = tree.element_boxes_scrolled(&offsets, swb_layout::Point::new(0.0, 100.0));
             assert!(
                 boxes

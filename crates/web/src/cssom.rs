@@ -34,9 +34,8 @@
 //! is not in the document has no values (empty strings, `length` 0), as in
 //! Chromium.
 
-use std::collections::HashMap;
-
 use swb_dom::{LocalName, NodeId, QualName, QuirksMode, ns};
+use swb_hash::HashMap;
 use swb_js::{
     Attributes, Gc, GenericData, HostData, NativeCall, NativeReturn, Object, Runtime, Tracer,
     Value, VmError, VmResult,

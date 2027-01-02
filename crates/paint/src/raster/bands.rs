@@ -21,11 +21,12 @@
 //! - Small and cheap rasters, and those that threads do not make clearly
 //!   faster, stay on one thread (`gain.rs`).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
+use swb_hash::HashMap;
 use swb_layout::Rect;
 use swb_style::Rgba;
 use swb_text::FontContext;
@@ -204,9 +205,9 @@ fn sum(a: Totals, b: Totals) -> Totals {
 /// What the whole raster charged, each item once: the most that one band
 /// charged for it.
 fn whole_charges(ledgers: &[&Ledger]) -> Totals {
-    let mut most: HashMap<usize, Totals> = HashMap::new();
+    let mut most: HashMap<usize, Totals> = HashMap::default();
     for ledger in ledgers {
-        let mut band: HashMap<usize, Totals> = HashMap::new();
+        let mut band: HashMap<usize, Totals> = HashMap::default();
         for (key, own) in &ledger.entries {
             let entry = band.entry(*key).or_default();
             *entry = sum(*entry, *own);
