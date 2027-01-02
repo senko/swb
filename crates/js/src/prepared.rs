@@ -21,10 +21,7 @@ use crate::error::ThrowKind;
 use crate::runtime::Goal;
 use crate::source_text::SourceText;
 use crate::vm::REENTRY_WEIGHT;
-
-/// The most bytes of trees that a runtime keeps for the first calls of functions
-/// (`vm/kept_trees.rs`), and the largest tree that a prepared script brings along.
-pub(crate) const MAX_KEPT_TREES: usize = 12 << 20;
+use crate::vm::kept_trees::MAX_KEPT_TREES;
 
 /// What the compile of a script depends on besides its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -204,13 +201,12 @@ impl PreparedScript {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::runtime::{Runtime, RuntimeConfig};
-    use crate::vm::kept_trees::{KeptTrees, TreeBudget};
 
     /// Runs `test` on a thread with the stack of a page.
-    fn on_page_stack(test: impl FnOnce() + Send + 'static) {
+    pub(crate) fn on_page_stack(test: impl FnOnce() + Send + 'static) {
         std::thread::Builder::new()
             .stack_size(16 << 20)
             .spawn(test)
@@ -219,7 +215,8 @@ mod tests {
             .expect("no panic");
     }
 
-    fn runtime() -> Runtime {
+    /// A runtime as that of a page.
+    pub(crate) fn runtime() -> Runtime {
         let mut rt = Runtime::new(RuntimeConfig::default()).expect("a runtime");
         // As with the module hooks of a page.
         rt.force_imports = true;
@@ -323,71 +320,6 @@ mod tests {
                 let ready = format!("{:?}", parse(Some(prepared)));
                 assert_eq!(ready, format!("{:?}", parse(None)), "{source}");
             }
-        });
-    }
-
-    #[test]
-    fn the_kept_trees_have_a_bound_and_an_end() {
-        on_page_stack(|| {
-            static BUDGET: TreeBudget = TreeBudget::new(MAX_KEPT_TREES + 1);
-            let mut rt = runtime();
-            rt.vm.kept_trees = KeptTrees::with_budget(&BUDGET);
-            let body = "x + y * z / (x - y);".repeat(6_000);
-            let source = format!("var f = function (x, y, z) {{ {body} return 5; }};");
-            let size = PreparedScript::new(&source, PrepareSettings::script()).byte_size();
-            let scripts = MAX_KEPT_TREES / size + 3;
-            for index in 0..scripts {
-                let source = source.replace("var f", &format!("var f{index}"));
-                rt.eval(&source).expect("the script runs");
-                assert!(rt.kept_tree_bytes() <= MAX_KEPT_TREES);
-            }
-            assert!(rt.kept_tree_bytes() > MAX_KEPT_TREES / 2);
-            // The first function has lost its tree, the last one has it.
-            let last = format!("f0(1, 2, 3) + f{}(1, 2, 3)", scripts - 1);
-            let sum = rt.eval(&last).expect("the functions run");
-            assert_eq!(rt.display(sum), "10");
-            let now = Instant::now();
-            assert!(rt.drop_old_trees(now).is_some_and(|due| due > now));
-            assert!(rt.kept_tree_bytes() > 0);
-            assert_eq!(rt.drop_old_trees(now + Duration::from_secs(60)), None);
-            assert_eq!(rt.kept_tree_bytes(), 0);
-            let sum = rt.eval("f1(1, 2, 3)").expect("the function runs");
-            assert_eq!(rt.display(sum), "5");
-        });
-    }
-
-    #[test]
-    fn the_runtimes_share_a_bound_of_trees() {
-        on_page_stack(|| {
-            static BUDGET: TreeBudget = TreeBudget::new(1_000_000);
-            let new = || {
-                let mut rt = runtime();
-                rt.vm.kept_trees = KeptTrees::with_budget(&BUDGET);
-                rt
-            };
-            let body = "x + y * z / (x - y);".repeat(300);
-            let source = format!("var f = function (x, y, z) {{ {body} return 5; }};");
-            let (mut first, mut second) = (new(), new());
-            while first.kept_tree_bytes() < 500_000 {
-                first.eval(&source).expect("the script runs");
-            }
-            second.eval(&source).expect("the script runs");
-            let one = second.kept_tree_bytes();
-            assert!(one > 0);
-            for _ in 0..50 {
-                first.eval(&source).expect("the script runs");
-                assert!(first.kept_tree_bytes() + one <= 1_000_000);
-            }
-            // A runtime without trees of its own finds no room, and its functions still run.
-            let mut third = new();
-            third.eval(&source).expect("the script runs");
-            assert_eq!(third.kept_tree_bytes(), 0);
-            let sum = third.eval("f(1, 2, 3)").expect("the function runs");
-            assert_eq!(third.display(sum), "5");
-            // The end of a runtime gives its bytes back.
-            drop(first);
-            third.eval(&source).expect("the script runs");
-            assert!(third.kept_tree_bytes() > 0);
         });
     }
 }

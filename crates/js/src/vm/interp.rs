@@ -4,8 +4,16 @@
 //! The loop is in `fast_loop.rs`, with the frequent cases of the frequent
 //! instructions; `simple.rs` has the instructions that are frequent but too
 //! long for the loop. What they do not finish goes to
-//! [`Runtime::run_instruction`] here: one `match` with an arm for each
-//! instruction. The arm writes the pc to the frame record before an
+//! [`Runtime::run_instruction`] here: one `match` over the instructions.
+//!
+//! Some cases are only in `simple.rs`, and `run_instruction` never gets
+//! them: `NewCell`, `MakeCell`, `Closure`, `NewLiteral`, `NewArray`, `Push`,
+//! `In` and `InstanceOf` (their arms here are internal errors); the array
+//! pattern records of `GetIterator`, `IteratorCall` and `IteratorClose`; a
+//! step of `IteratorCall` for a record that is done or has a built-in
+//! iterator; and `IteratorClose` of a record that is done.
+//!
+//! An arm writes the pc to the frame record before an
 //! operation that can call out (calls, accessors, conversions that run
 //! script code) or throw. Register access is bounds-checked; a failed
 //! check is an internal error, never a panic.
@@ -36,16 +44,15 @@ use crate::bytecode::{
     Insn, OperandKind, RESUME_NEXT, RESUME_RETURN, RESUME_THROW,
 };
 use crate::heap::Gc;
-use crate::object::{GetResult, Object, SetPlan, SiteCache};
+use crate::object::{GetResult, SetPlan, SiteCache};
 use crate::runtime::Runtime;
 use crate::string::PropertyKey;
 use crate::value::Value;
 use crate::vm::bigint::UnaryOp;
 use crate::vm::call::{CallSite, Step};
 use crate::vm::class::{DERIVED_RESULT, MemberKind, SUPER_DELETE, SUPER_TWICE, THIS_BEFORE_SUPER};
-use crate::vm::fast_loop::{Flow, QuickWrite};
+use crate::vm::fast_loop::Flow;
 use crate::vm::function::ClosureParts;
-use crate::vm::native_call::NativeStep;
 use crate::vm::private::PrivateFunction;
 use crate::vm::property::{Lookup, SetOutcome};
 use crate::vm::{Intrinsic, ReturnTo, VmError, VmResult};
@@ -211,123 +218,10 @@ impl Runtime {
         Ok(())
     }
 
-    /// Calls an accessor for the top frame, whose registers start at `base`
-    /// and whose pc is saved. Returns whether a frame for it is on top now;
-    /// else the result is in its register.
-    pub(super) fn call_accessor(
-        &mut self,
-        code: &FunctionCode,
-        base: usize,
-        (callee, this, args): (Value, Value, &[Value]),
-        ret: ReturnTo,
-    ) -> VmResult<bool> {
-        let restore_top = base + code.register_count as usize;
-        match self.call_accessor_quick((callee, this, args), ret, restore_top)? {
-            NativeStep::Done => return Ok(false),
-            NativeStep::Entered => return Ok(true),
-            NativeStep::General => {}
-        }
-        let window = self.push_window(callee, this, args)?;
-        let site = CallSite {
-            window,
-            argc: args.len(),
-            ret,
-            restore_top,
-            construct: false,
-            new_target: None,
-        };
-        match self.invoke(site)? {
-            Step::Value(value) => {
-                self.vm.stack.truncate(restore_top);
-                if let ReturnTo::Register(register) = ret {
-                    let slot = self.vm.stack.get_mut(base + usize::from(register));
-                    *slot.ok_or(VmError::invariant("a register outside the stack"))? = value;
-                }
-                Ok(false)
-            }
-            Step::Entered => Ok(true),
-            Step::NotCallable => Err(VmError::invariant("an accessor that is not callable")),
-        }
-    }
-
-    /// Reads a property with a getter for the top frame, as
-    /// [`Runtime::call_accessor`].
-    #[inline(never)]
-    pub(super) fn call_getter(
-        &mut self,
-        code: &FunctionCode,
-        base: usize,
-        (getter, receiver): (Value, Value),
-        dst: u16,
-    ) -> VmResult<bool> {
-        self.call_accessor(code, base, (getter, receiver, &[]), ReturnTo::Register(dst))
-    }
-
-    /// The write of a named property through a cache entry that adds the
-    /// property, writes to the target of a `WindowProxy` or has a setter
-    /// with the common kind of call. The frame record has the position after
-    /// the instruction.
-    #[inline(never)]
-    pub(super) fn set_named_quick(
-        &mut self,
-        code: &FunctionCode,
-        object: Gc<Object>,
-        entry: SiteCache,
-        value: Value,
-    ) -> VmResult<QuickWrite> {
-        let done = match self.heap.cached_set(object, entry) {
-            Ok(Some(SetPlan::Setter(setter))) => {
-                let base = self.vm.frames.last().map_or(0, |frame| frame.base as usize);
-                let restore_top = base + code.register_count as usize;
-                let call = (setter, object.into(), &[value][..]);
-                match self.call_accessor_quick(call, ReturnTo::Discard, restore_top)? {
-                    NativeStep::Done => return Ok(QuickWrite::Done),
-                    NativeStep::Entered => return Ok(QuickWrite::Entered),
-                    NativeStep::General => false,
-                }
-            }
-            Ok(Some(SetPlan::Add)) => match entry {
-                SiteCache::Add { to, .. } => {
-                    self.heap
-                        .add_by_transition(object, to, value, Value::Undefined, &self.vm)?
-                }
-                _ => false,
-            },
-            Ok(Some(SetPlan::TargetSlot { target, slot })) => {
-                self.heap.write_target_slot(target, slot, value)?
-            }
-            _ => false,
-        };
-        Ok(if done {
-            QuickWrite::Done
-        } else {
-            QuickWrite::No
-        })
-    }
-
-    /// The value of a property of a primitive through a cache entry: the
-    /// length of a string, a data property of the prototype object.
-    #[inline(never)]
-    pub(super) fn cached_primitive_value(
-        &self,
-        target: Value,
-        entry: SiteCache,
-    ) -> VmResult<Option<Value>> {
-        if let (SiteCache::StringLength, Value::String(string)) = (entry, target) {
-            let length = self.heap.string(string)?.len();
-            return Ok(Some(Value::number(length as f64)));
-        }
-        if let SiteCache::PrimitiveOwn { .. } = entry
-            && let Some(proto) = self.primitive_proto(target)
-        {
-            return Ok(self.heap.cached_primitive_get(proto, entry)?);
-        }
-        Ok(None)
-    }
-
-    /// Runs one instruction with all its cases: every instruction that the
-    /// loop does not have, and the ones that left it (`fast_loop.rs`). `pc`
-    /// is the position after the instruction.
+    /// Runs one instruction in its general form: every instruction that the
+    /// loop does not have, and the ones that left it (`fast_loop.rs`), except
+    /// for the cases that only `simple.rs` has (see the module comment).
+    /// `pc` is the position after the instruction.
     #[allow(clippy::too_many_lines)]
     #[inline(never)]
     pub(super) fn run_instruction(
@@ -952,13 +846,6 @@ impl Runtime {
                 }));
                 put!(dst, Value::Bool(result));
             }
-            Insn::In { dst, key, obj } => {
-                let key_value = get!(key);
-                let target = get!(obj);
-                save!();
-                let result = tri!(self.with_scope(|rt| rt.has_property_op(key_value, target)));
-                put!(dst, Value::Bool(result));
-            }
             Insn::ToKey { dst, src } => {
                 let value = get!(src);
                 save!();
@@ -1239,13 +1126,6 @@ impl Runtime {
                 let result = greater_equal!(a, b);
                 put!(dst, Value::Bool(result));
             }
-            Insn::InstanceOf { dst, a, b } => {
-                let x = get!(a);
-                let y = get!(b);
-                save!();
-                let result = tri!(self.with_scope(|rt| rt.instance_of(x, y)));
-                put!(dst, Value::Bool(result));
-            }
 
             // --- Unary ---
             Insn::Neg { dst, src } => {
@@ -1400,7 +1280,9 @@ impl Runtime {
             | Insn::Closure { .. }
             | Insn::NewLiteral { .. }
             | Insn::NewArray { .. }
-            | Insn::Push { .. } => {
+            | Insn::Push { .. }
+            | Insn::In { .. }
+            | Insn::InstanceOf { .. } => {
                 return Err(VmError::invariant("an instruction of `run_simple`"));
             }
             Insn::IteratorCall { dst, rec } => {

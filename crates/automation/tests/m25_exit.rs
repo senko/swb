@@ -24,7 +24,7 @@
 //! | 3. Script interfaces | met with departures: steps 3a and 3b; `script_interfaces.rs`, `streams.rs`, `resource_timing_probe.rs` and the departures of their tables (5, none, 10) |
 //! | 4. The JavaScript fast path | met: step 3a; `fast_paths.rs`, `fast_paths_hostile.rs`; `vm_bench` at a load of 3 to 8: typed array read-modify-write 458 to 363 ms and 461 to 381 ms, 4 x 4 matrix products 552 to 463 ms, array read-modify-write 277 to 241 ms, plain array reads 35.8 to 36.8 ms |
 //! | 5. Style and images | met with departures: step 4; the six probe files and their tests; rule lookup 1.27 s to 7 ms; the two measure-first items are on for all platforms; the initial-value table accepted at the M25 review, with the set values in M26 step 1 |
-//! | 6. Raster | met: step 5; the pixels of one thread; the snapshots byte equal; at the exit, quiet machine: the scaled canvas 10.0 to 10.5 ms on one core, 2.7 to 3.1 ms on all; image bands off on all platforms (ADR 0068) |
+//! | 6. Raster | met: step 5; the pixels of one thread; the snapshots byte equal; at the exit, quiet machine: the scaled canvas 10.0 to 10.5 ms on one core, 2.7 to 3.1 ms on all; image bands off on all platforms (ADR 0068; their code removed in the M30 cleanup) |
 //! | 7. Media | met: step 5; `crates/media/tests/pipeline.rs`, the test of a video that becomes painted before its frame is taken |
 //! | 8. Exit | met: measured at `0774ce63` (`out/m25/exit/`): page fixtures 14 of 14 at least the base, github-swb pixels 0.9992 to 0.9994 (the `<img>` clip); JavaScript fixtures: js-senko-rts pixels 0.7505 to 0.9981, js-github-swb 0.9988 to 0.9991, js-ars-technica 0.9980 in the first run and 0.9990 (the base) in three reruns, js-super-on-and-off-road within its spread (base 0.9854 to 0.9868, mean 0.9861, 8 runs; final code 0.9852 to 0.9862, mean 0.9857, 10 runs; the differences only in the animated scene), git-kernel-org-challenge and sunvale without a JavaScript reference (as at the base); hostile set: default build 888 cases, 844 ok, the known failure `nest-div-100000`, 43 skipped (33 need media, 10 need WebGL), media build 42 of 42, WebGL build 10 of 10; the checks of each step's commit and of the maintenance commit |
 //!
@@ -707,24 +707,24 @@ mod item6_raster {
     //!
     //! The tests (the pixels are those of one thread): `composite.rs` (`threads_give_the_bytes_of_one_thread`
     //! with a hook that forces 4 threads, so that the comparison also runs on one core),
-    //! `parallel.rs` (every row is visited once; bands equal one fill), `image_fast.rs` (random
-    //! images, images on large targets, extreme scales and video frames equal the general path)
-    //! and `region_cull.rs` (a large image in parts equals the full raster, with the bands too:
-    //! `a_large_image_in_parts_equals_the_full_raster_with_bands`, the test switch).
+    //! `parallel.rs` (every row is visited once), `image_fast.rs` (random images, images on large
+    //! targets, extreme scales and video frames equal the general path) and `region_cull.rs` (a
+    //! large image in parts equals the full raster). The M30 cleanup removed the image bands and
+    //! their two tests (`bands_equal_one_fill`,
+    //! `a_large_image_in_parts_equals_the_full_raster_with_bands`).
     //!
     //! The tool runs: step 5 and the exit. `just snapshot` base against the threads: 418 files
     //! byte equal. Image bands: 3.5 to 4.3 times faster for a full-window image (9.8 to 2.8 ms at
     //! scale 1, 39.8 to 9.3 ms at scale 2) but one level different in `page-bbc` (7,123 and 884
-    //! px) with the same score; so bands are off on all platforms (ADR 0068), and a backlog item
-    //! asks for bands with the pixels of one pass. Timing of `time_of_a_scaled_canvas` (a canvas
+    //! px) with the same score; so bands were off on all platforms (ADR 0068; the M30 cleanup removed
+    //! them and the backlog item for bands with the pixels of one pass). Timing of `time_of_a_scaled_canvas` (a canvas
     //! of 1024 x 1024 scaled to 2560 x 1636): in step 5 under load 10.4 to 11.0 ms on one core and
     //! 3.1 ms on the threads; at the exit, quiet machine: 10.0 to 10.5 ms on one core and 2.7 to
     //! 3.1 ms on all. Hostile: `raster_threads.py`, the cases `many_large_layers_on_threads` and
     //! `huge_image_pixel_for_pixel` (item 7 has the third case).
     //!
-    //! Departure: none in pixels. Backlog "Image bands that give the bytes of one pass (M25 step 5,
-    //! ADR 0068)". What no test checks: the timings (the ignored tests `time_of_a_scaled_canvas`
-    //! and `time_of_bands` print them; a time depends on the machine), the other cores of a
+    //! Departure: none in pixels. What no test checks: the timings (the ignored test
+    //! `time_of_a_scaled_canvas` prints them; a time depends on the machine), the other cores of a
     //! machine (the hook forces 4 threads on one core).
 
     use super::{COMPOSITE, IMAGE_FAST, Named, PARALLEL, RASTER_PY, REGION_CULL};
@@ -733,16 +733,11 @@ mod item6_raster {
         (COMPOSITE, "threads_give_the_bytes_of_one_thread"),
         (COMPOSITE, "blend_equals_draw_pixmap"),
         (PARALLEL, "every_row_is_visited_once"),
-        (PARALLEL, "bands_equal_one_fill"),
         (IMAGE_FAST, "random_images_equal_the_general_path"),
         (IMAGE_FAST, "images_on_large_targets_equal_the_general_path"),
         (IMAGE_FAST, "extreme_scales_equal_the_general_path"),
         (IMAGE_FAST, "video_frames_equal_the_general_path"),
         (REGION_CULL, "a_large_image_in_parts_equals_the_full_raster"),
-        (
-            REGION_CULL,
-            "a_large_image_in_parts_equals_the_full_raster_with_bands",
-        ),
     ];
 
     /// Hostile: two of the three cases of `raster_threads.py`.
@@ -1128,11 +1123,6 @@ const BACKLOG: &[(&str, &str, &str)] = &[
         "Gradients: the linear gradient ignores transition hints",
         "currentcolor",
     ),
-    (
-        "item 6",
-        "Image bands that give the bytes of one pass (M25 step 5, ADR 0068)",
-        "",
-    ),
 ];
 
 // ----- The guards -----
@@ -1140,6 +1130,7 @@ const BACKLOG: &[(&str, &str, &str)] = &[
 mod guards {
     //! The guards of the file (the module docs of the file).
 
+    use crate::common::exit_guards::assert_score_rows;
     use std::collections::BTreeSet;
 
     use serde_json::Value;
@@ -1363,11 +1354,10 @@ mod guards {
     #[test]
     fn the_scores_of_the_fixtures_are_at_least_the_ones_of_item_8() {
         let scores: Value = serde_json::from_str(&read("fixtures/scores.json")).unwrap();
-        assert_eq!(
-            scores.as_object().map(serde_json::Map::len),
-            // M30 step 1 added the row of `rts-astra` (target 17).
-            Some(i8::SCORES.len() + 1),
-            "fixtures/scores.json has other rows: update item 8"
+        assert_score_rows(
+            &scores,
+            i8::SCORES.len(),
+            "fixtures/scores.json has other rows: update item 8",
         );
         let mut problems = Vec::new();
         for (name, geometry, pixels) in i8::SCORES {

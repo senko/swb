@@ -4,7 +4,7 @@
 //!
 //! Each property site of a code object has one entry, a [`SiteCache`]: a
 //! small `Copy` value that the code object keeps in a `Cell`
-//! (`bytecode.rs`). This module holds the entries' meaning: the checks of
+//! (`bytecode/code.rs`). This module holds the entries' meaning: the checks of
 //! a hit, and the walks that compute an entry on a miss together with
 //! the result of the access.
 //!

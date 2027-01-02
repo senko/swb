@@ -1,11 +1,12 @@
 //! Leaf natives (ADR 0026 sections 19 and 21): the frequent cases of built-in
-//! functions that compute one value and do nothing else.
+//! functions that run no script code, make no error and create no new object
+//! or string. Some change their object (`push`, `pop`, the writes of `Map` and
+//! `Set`).
 //!
 //! A leaf ([`Leaf`]) is a second, short form of a native function. It gets
 //! `this` and the arguments and gives the result, or `None` for each case
-//! that it does not have; then the native function itself runs. A leaf runs
-//! no script code, makes no error, creates no object and no string (so it
-//! never collects and depends on no realm), and a `None` has no effect. So
+//! that it does not have; then the native function itself runs. A leaf never
+//! collects and depends on no realm, and a `None` has no effect. So
 //! its call needs no handle scope, no [`crate::vm::NativeCall`] and no
 //! change of the realm: [`Runtime::call_leaf`].
 //!
@@ -94,7 +95,8 @@ const fn counted(holder: &'static str, name: &'static str, leaf: Leaf) -> Entry 
 }
 
 /// The number of `Function.prototype.call`, which is no leaf: the
-/// interpreter calls its receiver directly (`vm/call.rs`).
+/// interpreter calls its receiver directly (`vm/call.rs`, and
+/// `call_through` in `vm/native_call.rs`).
 pub(crate) const CALL: u8 = u8::MAX;
 
 /// The name of the prototype of an object in [`Entry::holder`].

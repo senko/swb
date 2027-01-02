@@ -8,12 +8,13 @@
 //! Calls, getters and returns are here too, because they are frequent.
 //! When an arm does not finish its instruction, it must not have had an
 //! effect: the loop then gives the same instruction to
-//! [`Runtime::run_instruction`] (`interp.rs`), which has all its cases.
+//! [`Runtime::run_instruction`] (`interp.rs`), which has the general form.
 //! So this file can leave out every case that is rare. Some frequent
 //! instructions are too long for the loop: [`Runtime::run_simple`]
-//! (`simple.rs`) runs them. The split keeps the frame of the
-//! machine code of the loop small, and the values that every instruction
-//! needs stay in processor registers.
+//! (`simple.rs`) runs them, and some cases exist only there (`interp.rs`
+//! says which). The split keeps the frame of the machine code of the loop
+//! small, and the values that every instruction needs stay in processor
+//! registers.
 //!
 //! The locals of the loop:
 //!
@@ -70,16 +71,6 @@ pub(super) enum QuickWrite {
 #[inline(always)]
 fn instructions(code: &FunctionCode, pc: usize) -> std::slice::Iter<'_, Insn> {
     code.insns.get(pc..).unwrap_or_default().iter()
-}
-
-/// The Number that a value is.
-#[inline(always)]
-fn number(value: &Value) -> Option<f64> {
-    match *value {
-        Value::Double(double) => Some(double),
-        Value::Int(int) => Some(f64::from(int)),
-        _ => None,
-    }
 }
 
 impl Runtime {
@@ -203,7 +194,7 @@ impl Runtime {
             ($a:expr, $b:expr, $int:expr, $double:expr) => {
                 match (reg!($a), operand!($b)) {
                     (Some(&Value::Int(x)), Some(&Value::Int(y))) => Some($int(&x, &y)),
-                    (Some(x), Some(y)) => match (number(x), number(y)) {
+                    (Some(x), Some(y)) => match (x.as_number(), y.as_number()) {
                         (Some(x), Some(y)) => Some($double(&x, &y)),
                         _ => None,
                     },
@@ -880,7 +871,7 @@ fn strictly_equal(heap: &Heap, x: &Value, y: &Value) -> Option<bool> {
             _,
         )
         | (_, Value::Undefined | Value::Null | Value::Bool(_) | Value::String(_)) => Some(false),
-        (x, y) => Some(number(x)? == number(y)?),
+        (x, y) => Some(x.as_number()? == y.as_number()?),
     }
 }
 
@@ -896,6 +887,6 @@ fn loosely_equal(heap: &Heap, x: &Value, y: &Value) -> Option<bool> {
         (Value::String(_), Value::String(_)) | (Value::Object(_), Value::Object(_)) => {
             strictly_equal(heap, x, y)
         }
-        (x, y) => Some(number(x)? == number(y)?),
+        (x, y) => Some(x.as_number()? == y.as_number()?),
     }
 }

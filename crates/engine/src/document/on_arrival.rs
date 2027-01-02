@@ -4,7 +4,7 @@
 //! parse for the threads of [`Background`] ([`OnArrival`]). So the parse goes on while the page is
 //! in a long task, or waits for the scripts before this one. The page gets the completion as
 //! always, makes the same checks of the status and the MIME type, and finds the text here
-//! ([`Early`]). It asks for the result of the parse only at the place where it would parse the text
+//! ([`Arrived`]). It asks for the result of the parse only at the place where it would parse the text
 //! itself.
 //!
 //! The network thread does nothing for a response that the page will refuse, and for a request
@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use encoding_rs::Encoding;
 use swb_css::Stylesheet;
 use swb_net::{OnArrival, Response};
-use swb_web::{Background, Pending, PrepareSettings, PreparedScript};
+use swb_web::{Background, BackgroundResult, PrepareSettings, PreparedScript};
 
 /// The bytes of text below which the page parses itself: the parse takes less than a
 /// millisecond, and the start of a thread and its memory cost about as much.
@@ -31,23 +31,23 @@ const SCRIPT_BYTES: usize = 20;
 
 /// The decoded text of a response and the parse of it, if that was started.
 #[derive(Debug)]
-pub(crate) struct Early<T: Send + 'static> {
+pub(crate) struct Arrived<T: Send + 'static> {
     pub(crate) text: Arc<String>,
     /// The bytes of the body of the response.
     pub(crate) body: usize,
-    pub(crate) parsed: Option<Pending<T>>,
+    pub(crate) parsed: Option<BackgroundResult<T>>,
 }
 
-/// Where the network thread puts the [`Early`] for the page.
+/// Where the network thread puts the [`Arrived`] for the page.
 #[derive(Debug)]
-pub(crate) struct EarlySlot<T: Send + 'static>(Arc<Mutex<Option<Early<T>>>>);
+pub(crate) struct ArrivedSlot<T: Send + 'static>(Arc<Mutex<Option<Arrived<T>>>>);
 
-impl<T: Send + 'static> EarlySlot<T> {
+impl<T: Send + 'static> ArrivedSlot<T> {
     fn new() -> Self {
-        EarlySlot(Arc::new(Mutex::new(None)))
+        ArrivedSlot(Arc::new(Mutex::new(None)))
     }
 
-    fn take(&self) -> Option<Early<T>> {
+    fn take(&self) -> Option<Arrived<T>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
@@ -56,12 +56,13 @@ impl<T: Send + 'static> EarlySlot<T> {
         slot: Option<Self>,
         response: &Response,
         decode: impl FnOnce() -> String,
-    ) -> Early<T> {
-        slot.and_then(|slot| slot.take()).unwrap_or_else(|| Early {
-            text: Arc::new(decode()),
-            body: response.body.len(),
-            parsed: None,
-        })
+    ) -> Arrived<T> {
+        slot.and_then(|slot| slot.take())
+            .unwrap_or_else(|| Arrived {
+                text: Arc::new(decode()),
+                body: response.body.len(),
+                parsed: None,
+            })
     }
 }
 
@@ -76,21 +77,21 @@ pub(crate) struct ParsedSheet {
 /// What `make` gives for the responses of a request, unless the page has no background threads.
 fn on_arrival<T: Send + 'static>(
     background: &Background,
-    make: impl Fn(&Background, &mut Response) -> Option<Early<T>> + Send + Sync + 'static,
-) -> Option<(OnArrival, EarlySlot<T>)> {
+    make: impl Fn(&Background, &mut Response) -> Option<Arrived<T>> + Send + Sync + 'static,
+) -> Option<(OnArrival, ArrivedSlot<T>)> {
     if background.is_off() {
         return None;
     }
-    let slot = EarlySlot::new();
-    let weak: Weak<Mutex<Option<Early<T>>>> = Arc::downgrade(&slot.0);
+    let slot = ArrivedSlot::new();
+    let weak: Weak<Mutex<Option<Arrived<T>>>> = Arc::downgrade(&slot.0);
     let background = background.clone();
     let function = OnArrival::new(move |response| {
         // Without the slot the document does not wait for the response any more.
         if let Some(slot) = weak.upgrade()
             && response.is_success()
         {
-            let early = make(&background, response);
-            *slot.lock().unwrap_or_else(PoisonError::into_inner) = early;
+            let arrived = make(&background, response);
+            *slot.lock().unwrap_or_else(PoisonError::into_inner) = arrived;
         }
     });
     Some((function, slot))
@@ -102,7 +103,7 @@ pub(crate) fn script(
     background: &Background,
     module: bool,
     fallback: &'static Encoding,
-) -> Option<(OnArrival, EarlySlot<PreparedScript>)> {
+) -> Option<(OnArrival, ArrivedSlot<PreparedScript>)> {
     on_arrival(background, move |background, response| {
         if !super::scripts::runs_any_type(response, module)
             && super::scripts::refused_script_type(response, module).is_some()
@@ -125,7 +126,7 @@ pub(crate) fn script(
                 move || PreparedScript::new(&text, settings),
             )
         });
-        Some(Early {
+        Some(Arrived {
             text,
             body: body.len(),
             parsed: parsed.flatten(),
@@ -135,7 +136,9 @@ pub(crate) fn script(
 
 /// The handler of the request of a style sheet, which the document uses (its media match): the page
 /// does not parse another one before a script reads it.
-pub(crate) fn style_sheet(background: &Background) -> Option<(OnArrival, EarlySlot<ParsedSheet>)> {
+pub(crate) fn style_sheet(
+    background: &Background,
+) -> Option<(OnArrival, ArrivedSlot<ParsedSheet>)> {
     on_arrival(background, |background, response| {
         let charset = response.content_type().and_then(|c| c.charset);
         let body = std::mem::take(&mut response.body);
@@ -152,7 +155,7 @@ pub(crate) fn style_sheet(background: &Background) -> Option<(OnArrival, EarlySl
                 },
             )
         });
-        Some(Early {
+        Some(Arrived {
             text,
             body: body.len(),
             parsed: parsed.flatten(),

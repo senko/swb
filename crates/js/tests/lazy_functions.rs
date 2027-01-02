@@ -260,7 +260,7 @@ fn a_first_call_deep_in_native_reentry_can_run_out_of_recursion_budget() {
             });
             run_in_named(&mut rt, &declarations, "t.js");
             if !keep {
-                rt.drop_kept_trees();
+                rt.drop_kept_syntax_trees();
             }
             run_in_named(&mut rt, calls, "t.js")
         });
@@ -292,7 +292,7 @@ fn a_first_call_near_the_heap_limit_ends_the_same_way_with_and_without_the_tree(
             rt.eval("var b = 1, a;").expect("the variables");
             rt.eval(&declaration).expect("the declaration runs");
             if !keep {
-                rt.drop_kept_trees();
+                rt.drop_kept_syntax_trees();
             }
             let fill = format!("var o = []; for (let i = 0; i < {fill}; i++) o.push({{ i }});");
             if rt.eval(&fill).is_err() {

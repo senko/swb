@@ -271,6 +271,8 @@ impl Runtime {
             return QuickEntry::Other;
         };
         // The record is free, so a return of false after this is no effect.
+        // `Runtime::enter_function` (`call.rs`) binds `this` in the general
+        // entry.
         frame.this = match (closure.this_mode, this) {
             (ThisMode::Lexical, _) => Value::Undefined,
             // §10.2.1.2: an object stays, `undefined` and `null` become the

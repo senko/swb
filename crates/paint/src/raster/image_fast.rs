@@ -38,7 +38,7 @@ use super::{REGION_SLACK, Rasterizer, composite, parallel};
 #[cfg(test)]
 thread_local! {
     /// Tests: draw every image with the general path.
-    pub(super) static GENERAL_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(super) static GENERAL_IMAGES_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Tests: the draws of each fast path (1:1, bilinear) so far.
     pub(super) static FAST_DRAWS: std::cell::Cell<(u32, u32)> = const { std::cell::Cell::new((0, 0)) };
 }
@@ -76,9 +76,7 @@ impl FastImage {
         (sx, sy): (f32, f32),
     ) -> Option<FastImage> {
         #[cfg(test)]
-        if GENERAL_ONLY.with(std::cell::Cell::get)
-            || parallel::TEST_BANDS.with(std::cell::Cell::get)
-        {
+        if GENERAL_IMAGES_ONLY.with(std::cell::Cell::get) {
             return None;
         }
         whole(tile)?;
@@ -263,7 +261,7 @@ fn bilinear(
         return;
     };
     let pixels = shown.len() * rows.len();
-    parallel::for_bands(lines, dst_width, pixels, |band, lines| {
+    parallel::for_row_chunks(lines, dst_width, pixels, |band, lines| {
         let mut pair = RowPair::new(first as usize..=last as usize);
         let rows = rows.get(band..).unwrap_or_default();
         for (line, row) in lines.chunks_mut(dst_width).zip(rows) {

@@ -716,7 +716,7 @@ impl Runtime {
         self.vm.lazy_functions = lazy;
         let (_, code) = result?;
         if !keep_tree {
-            self.drop_kept_trees();
+            self.drop_kept_syntax_trees();
         }
         let lazy_bytes = CompileStats::of(&code).bytes;
         let started = std::time::Instant::now();

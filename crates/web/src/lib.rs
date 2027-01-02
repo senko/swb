@@ -201,7 +201,7 @@ mod workers;
 mod xhr;
 mod xpath;
 
-pub use background::{Background, Pending, Stage, Taken};
+pub use background::{Background, BackgroundResult, Stage, Taken};
 pub use clock::{ClockMode, ClockSeed, PageClock};
 pub use cssom_view::inner_height;
 pub use editing::data_transfer::TransferItems;

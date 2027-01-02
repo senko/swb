@@ -10,15 +10,22 @@
 //! directly to the register.
 //!
 //! [`Runtime::call_native_quick`] is for calls, [`Runtime::read_getter_quick`] and
-//! [`Runtime::call_accessor_quick`] are for accessors.
+//! [`Runtime::call_accessor_quick`] are for accessors. The loop and
+//! `interp.rs` use them through [`Runtime::call_accessor`],
+//! [`Runtime::call_getter`] and [`Runtime::set_named_quick`] at the end of the
+//! file.
 
 // The parts of the two functions must be a part of their machine code.
 #![allow(clippy::inline_always)]
 
 use crate::builtins::CALL;
+use crate::bytecode::FunctionCode;
+use crate::heap::Gc;
+use crate::object::{Object, SetPlan, SiteCache};
 use crate::runtime::Runtime;
 use crate::value::Value;
 use crate::vm::call::{CallSite, Step};
+use crate::vm::fast_loop::QuickWrite;
 use crate::vm::frames::{NativeCallee, QuickCall, QuickEntry};
 use crate::vm::{NativeCall, NativeReturn, ReturnTo, VmError, VmResult};
 
@@ -171,15 +178,7 @@ impl Runtime {
         if !in_order {
             return Err(VmError::invariant("handle scopes closed out of order"));
         }
-        let site = CallSite {
-            window: call.window,
-            argc: call.argc,
-            ret: call.ret,
-            restore_top: call.restore_top,
-            construct: false,
-            new_target: None,
-        };
-        match self.native_request(request, site)? {
+        match self.native_request(request, CallSite::from(call))? {
             Step::Value(value) => {
                 if let Some(slot) = dst.and_then(|dst| self.vm.stack.get_mut(dst)) {
                     *slot = value;
@@ -283,5 +282,102 @@ impl Runtime {
             }
             QuickEntry::Other => Ok(NativeStep::General),
         }
+    }
+}
+
+// The quick paths of the interpreter loop for accessors and cached writes.
+impl Runtime {
+    /// Calls an accessor for the top frame, whose registers start at `base`
+    /// and whose pc is saved. Returns whether a frame for it is on top now;
+    /// else the result is in its register.
+    pub(super) fn call_accessor(
+        &mut self,
+        code: &FunctionCode,
+        base: usize,
+        (callee, this, args): (Value, Value, &[Value]),
+        ret: ReturnTo,
+    ) -> VmResult<bool> {
+        let restore_top = base + code.register_count as usize;
+        match self.call_accessor_quick((callee, this, args), ret, restore_top)? {
+            NativeStep::Done => return Ok(false),
+            NativeStep::Entered => return Ok(true),
+            NativeStep::General => {}
+        }
+        let window = self.push_window(callee, this, args)?;
+        let site = CallSite {
+            window,
+            argc: args.len(),
+            ret,
+            restore_top,
+            construct: false,
+            new_target: None,
+        };
+        match self.invoke(site)? {
+            Step::Value(value) => {
+                self.vm.stack.truncate(restore_top);
+                if let ReturnTo::Register(register) = ret {
+                    let slot = self.vm.stack.get_mut(base + usize::from(register));
+                    *slot.ok_or(VmError::invariant("a register outside the stack"))? = value;
+                }
+                Ok(false)
+            }
+            Step::Entered => Ok(true),
+            Step::NotCallable => Err(VmError::invariant("an accessor that is not callable")),
+        }
+    }
+
+    /// Reads a property with a getter for the top frame, as
+    /// [`Runtime::call_accessor`].
+    #[inline(never)]
+    pub(super) fn call_getter(
+        &mut self,
+        code: &FunctionCode,
+        base: usize,
+        (getter, receiver): (Value, Value),
+        dst: u16,
+    ) -> VmResult<bool> {
+        self.call_accessor(code, base, (getter, receiver, &[]), ReturnTo::Register(dst))
+    }
+
+    /// The write of a named property through a cache entry that adds the
+    /// property, writes to the target of a `WindowProxy` or has a setter
+    /// with the common kind of call. The frame record has the position after
+    /// the instruction.
+    #[inline(never)]
+    pub(super) fn set_named_quick(
+        &mut self,
+        code: &FunctionCode,
+        object: Gc<Object>,
+        entry: SiteCache,
+        value: Value,
+    ) -> VmResult<QuickWrite> {
+        let done = match self.heap.cached_set(object, entry) {
+            Ok(Some(SetPlan::Setter(setter))) => {
+                let base = self.vm.frames.last().map_or(0, |frame| frame.base as usize);
+                let restore_top = base + code.register_count as usize;
+                let call = (setter, object.into(), &[value][..]);
+                match self.call_accessor_quick(call, ReturnTo::Discard, restore_top)? {
+                    NativeStep::Done => return Ok(QuickWrite::Done),
+                    NativeStep::Entered => return Ok(QuickWrite::Entered),
+                    NativeStep::General => false,
+                }
+            }
+            Ok(Some(SetPlan::Add)) => match entry {
+                SiteCache::Add { to, .. } => {
+                    self.heap
+                        .add_by_transition(object, to, value, Value::Undefined, &self.vm)?
+                }
+                _ => false,
+            },
+            Ok(Some(SetPlan::TargetSlot { target, slot })) => {
+                self.heap.write_target_slot(target, slot, value)?
+            }
+            _ => false,
+        };
+        Ok(if done {
+            QuickWrite::Done
+        } else {
+            QuickWrite::No
+        })
     }
 }

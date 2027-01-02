@@ -4,6 +4,34 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-02: M30 maintenance, the exit test and the exit measurements; M30 done
+
+- The exit measurements (slow cores, against the base of M30; `docs/performance.md`, "M30: the exit"): the
+  five goal pages load 1.63 times faster on one core and 1.74 times on four (goal 1.4), `vm_bench` runs 1.63
+  times faster (goal 1.5). Ars Technica scrolls with 28 frames a second (8 before), BBC with 33 (16), YouTube
+  with 10 (6). No script reaches a limit; target 17 starts in 4.4 s on a fast core, 8.2 s on a slow one.
+- Two goals are missed by a little: Ars Technica gives 28.4 frames and not 30, as on fast cores, because the
+  page asks for no more; Wikipedia needs 11 % more memory (limit 10 %) on a single core. From two cores
+  on every page needs less memory than before.
+- 14 page fixtures, the JavaScript fixtures, the widths of Wikipedia and test262 give the results of the
+  M29 exit; all hostile sets pass (the known failure `nest-div-100000`). `compare --js senko-rts` has its
+  two known modes (0.75 and 0.998) in the base too.
+- Two read-only reviews gave 42 items. The cleanup changes no rendering (`just snapshot`: 424 files equal):
+  the image bands of M25 that were never on are gone; `targeted.rs`, `invalidation.rs`, `cascade.rs`,
+  `custom.rs`, `bands.rs`, `pipeline.rs`, `runtime.rs` and `svg/cache.rs` are split; the exit tests and the
+  oracles share their helpers. Two large splits (`run_instruction`, `raster.rs`) are in the backlog.
+- `m30_exit.rs`: the verdicts of the 10 works items and ten guards (the named tests, 24 hostile cases, 21
+  limits in docs and code, the backlog lines, the scores).
+- The disk was full for ten minutes during a check: the new crate `swb-hash` gave every crate a new identity,
+  and the old build output stayed beside the new one (300 GB in one target directory). Clean the
+  debug builds after such a change.
+- For the owner's review:
+  1. A script may now hold the window for up to 30 s. Pages on a thread of their own would end that; it is
+     the candidate for the next milestone.
+  2. YouTube is better but not smooth on slow cores. The next gains there: a preload scanner (its main
+     script is requested late) and a collector that works in small steps (a pause takes 150 ms).
+  3. Both missed goals stay as they are.
+
 ## 2027-01-02: M30 step 8c, part B: one hash for all tables
 
 - The new crate `swb-hash` has the hash tables of the engine with one fast hash that has random secrets for

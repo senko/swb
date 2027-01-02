@@ -11,13 +11,11 @@
 // Test helpers outside `#[test]` functions unwrap too.
 #![allow(clippy::unwrap_used)]
 
-use std::sync::Arc;
-use std::time::Duration;
-
-use swb_engine::{Key, Modifiers, MouseButton, Page, Size, Url};
+use swb_engine::{Key, Modifiers, MouseButton, Page, Size};
 
 mod common;
-use common::{CASE_PAGE, OnePage, new_page, on_page_threads, render_viewport, value};
+use common::oracle::seeded_session;
+use common::{on_page_threads, value};
 
 const VIEW: Size = Size::new(900.0, 700.0);
 
@@ -52,10 +50,7 @@ body { margin: 4px; font: 14px sans-serif }
 <div class="n" id=host><span slot=s>slotted</span><p>default</p></div>
 <div class="n" id=host2><span>light</span></div>
 </div><script>
-let seed = 1;
-const below = n => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) % n; };
-const pick = list => list[below(list.length)];
-const root = document.getElementById('root');
+//RANDOM
 const byId = id => document.getElementById(id);
 document.getElementById('host').attachShadow({mode: 'open'}).innerHTML =
   '<style>.f{display:flex}::slotted(span){padding:3px}</style><div class=f><slot name=s></slot><div><slot></slot></div></div>';
@@ -98,18 +93,7 @@ function change(s) { seed = s; const n = 1 + below(3); for (let i = 0; i < n; i+
 
 /// Loads the page and makes `steps` changes; each one is followed by a frame.
 fn session(seed: u32, steps: u32) -> u32 {
-    let mut page = new_page(Arc::new(OnePage::new(PAGE)), 1, VIEW);
-    page.set_javascript(true);
-    page.navigate(Url::parse(CASE_PAGE).unwrap());
-    assert!(page.wait_until_loaded(Duration::from_secs(10)));
-    render_viewport(&mut page);
-    for step in 0..steps {
-        let number = seed * 7919 + step * 104_729 + 1;
-        eprintln!("seed {seed} step {step}");
-        value(&mut page, &format!("change({number})"));
-        from_the_browser(&mut page, number);
-        render_viewport(&mut page);
-    }
+    let page = seeded_session(PAGE, VIEW, (seed, steps), from_the_browser);
     page.flush_counters().layout_runs
 }
 

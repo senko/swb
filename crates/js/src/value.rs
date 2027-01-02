@@ -73,6 +73,8 @@ impl Value {
     }
 
     /// The Number value as a double, if this is a Number.
+    #[allow(clippy::inline_always)]
+    #[inline(always)] // The interpreter loop uses it.
     pub fn as_number(self) -> Option<f64> {
         match self {
             Value::Int(int) => Some(f64::from(int)),

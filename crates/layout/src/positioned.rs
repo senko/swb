@@ -12,8 +12,8 @@
 //! 1. Block, inline and flex layout put a *placeholder* (a fragment of size
 //!    0) where the box would have been: its static position. The
 //!    placeholder moves with its parent like any other fragment, also
-//!    when the layout cache of flex items and table cells reuses a
-//!    fragment.
+//!    when layout reuses a fragment from the results of a box
+//!    (`store.rs`).
 //! 2. After the whole document is laid out, [`place_out_of_flow`] walks
 //!    the fragment tree once, top-down. It keeps the containing block of
 //!    absolutely positioned descendants (the padding box of the nearest

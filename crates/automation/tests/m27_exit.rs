@@ -1000,6 +1000,7 @@ const BACKLOG: &[(&str, &str, &str)] = &[
 mod guards {
     //! The guards of the file (the module docs of the file).
 
+    use crate::common::exit_guards::assert_score_rows;
     use std::collections::BTreeSet;
 
     use serde_json::Value;
@@ -1221,11 +1222,10 @@ mod guards {
     #[test]
     fn the_scores_of_the_fixtures_are_at_least_the_ones_of_item_7() {
         let scores: Value = serde_json::from_str(&read("fixtures/scores.json")).unwrap();
-        assert_eq!(
-            scores.as_object().map(serde_json::Map::len),
-            // M30 step 1 added the row of `rts-astra` (target 17).
-            Some(i7::SCORES.len() + 1),
-            "fixtures/scores.json has other rows: update item 7"
+        assert_score_rows(
+            &scores,
+            i7::SCORES.len(),
+            "fixtures/scores.json has other rows: update item 7",
         );
         let mut problems = Vec::new();
         for (name, geometry, pixels) in i7::SCORES {

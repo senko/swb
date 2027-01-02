@@ -51,6 +51,7 @@ mod rendering;
 mod shared;
 
 pub(crate) use budget::FRAME_EXEMPTION;
+use budget::FrameTime;
 pub use budget::{LongTaskBudget, SCRIPT_BUDGET, TASK_ALLOWANCE};
 pub use console::ConsoleMessage;
 pub(crate) use console::{ConsoleBuffer, short_url};
@@ -239,17 +240,6 @@ pub struct ScriptRuntime {
     frame_exemption: Duration,
     /// Set while the animation frame callbacks of one frame run.
     frame: Option<FrameTime>,
-}
-
-/// The time of the animation frame callbacks of one frame (ADR 0028 section 16): they run
-/// without input or rendering between them, and a rendering update follows them, so that they
-/// do not fill the budget while they stay short together.
-#[derive(Clone, Copy, Default)]
-struct FrameTime {
-    /// What the callbacks of the frame took so far.
-    spent: Duration,
-    /// What of `spent` the budgets have.
-    charged: Duration,
 }
 
 impl Drop for ScriptRuntime {
@@ -1231,13 +1221,13 @@ impl ScriptRuntime {
     /// Drops the trees of scripts that the first calls of functions use (ADR
     /// 0081) when no script has come for a while. Returns when to call it
     /// again, if there are trees.
-    pub fn drop_old_trees(&mut self, now: Instant) -> Option<Instant> {
-        self.rt.drop_old_trees(now)
+    pub fn drop_old_syntax_trees(&mut self, now: Instant) -> Option<Instant> {
+        self.rt.drop_old_syntax_trees(now)
     }
 
     /// Drops all of them.
-    pub fn drop_kept_trees(&mut self) {
-        self.rt.drop_kept_trees();
+    pub fn drop_kept_syntax_trees(&mut self) {
+        self.rt.drop_kept_syntax_trees();
     }
 
     /// The bytes that the heap uses (for tests and measurements).
@@ -1438,101 +1428,6 @@ impl ScriptRuntime {
         }
     }
 
-    /// The time that the task that starts at `now` may take: the time limit, or less when a
-    /// budget is almost full. A callback of a frame that has not passed the exemption has
-    /// the rest of the exemption on top. `None` without a time limit (a worker).
-    fn allowed_time(&self, now: Instant) -> Option<Allowed> {
-        let limit = self.time_limit?;
-        let mut allowed = Allowed {
-            time: limit,
-            budget: None,
-        };
-        let own = self.budget.remaining_at(now);
-        let shared = self
-            .shared_budget
-            .as_ref()
-            .map(|s| s.get().remaining_at(now));
-        let (remaining, which) = match shared {
-            Some(shared) if shared < own => (shared, Bound::Shared),
-            _ => (own, Bound::Own),
-        };
-        let free = self.frame.map_or(Duration::ZERO, |f| {
-            self.frame_exemption.saturating_sub(f.spent)
-        });
-        let rest = remaining
-            .saturating_add(self.task_allowance)
-            .saturating_add(free);
-        if rest < limit {
-            allowed = Allowed {
-                time: rest,
-                budget: Some(which),
-            };
-        }
-        Some(allowed)
-    }
-
-    /// Fills the budgets with the long part of a task that took `elapsed` and ended at
-    /// `now`; stops the scripts when a budget is full.
-    fn charge(&mut self, now: Instant, elapsed: Duration, allowed: Option<Allowed>) {
-        let Some(allowed) = allowed else {
-            return;
-        };
-        let amount = self.fill_amount(elapsed);
-        // The task used all that was left of a budget: it is full, also when the drain
-        // during the task would leave the level just below.
-        let cut = allowed.budget.filter(|_| elapsed >= allowed.time);
-        if amount.is_zero() && cut.is_none() {
-            return;
-        }
-        self.budget.add(now, amount);
-        if cut == Some(Bound::Own) {
-            self.budget.fill_up(now);
-        }
-        let mut full = self.budget.is_full_at(now).then_some(self.budget);
-        if let Some(shared) = &self.shared_budget {
-            let mut value = shared.get();
-            value.add(now, amount);
-            if cut == Some(Bound::Shared) {
-                value.fill_up(now);
-            }
-            shared.set(value);
-            full = full.or_else(|| value.is_full_at(now).then_some(value));
-        }
-        log::debug!(
-            target: "task-time",
-            "  the long-task budget: level {:.3} s of {} s",
-            self.budget.level_at(now).as_secs_f64(),
-            self.budget.capacity().as_secs_f64()
-        );
-        if let Some(budget) = full
-            && !self.stopped
-        {
-            log::warn!(
-                "the scripts of the document stop: the level of its long-task budget is {:.1} s of {} s",
-                budget.level_at(now).as_secs_f64(),
-                budget.capacity().as_secs_f64()
-            );
-            self.stop();
-        }
-    }
-
-    /// What a task that took `elapsed` adds to the budgets: the part above the allowance.
-    /// The callbacks of a frame add nothing while they stay below the exemption together;
-    /// then they count as one long task.
-    fn fill_amount(&mut self, elapsed: Duration) -> Duration {
-        let Some(frame) = &mut self.frame else {
-            return elapsed.saturating_sub(self.task_allowance);
-        };
-        frame.spent = frame.spent.saturating_add(elapsed);
-        if frame.spent < self.frame_exemption {
-            return Duration::ZERO;
-        }
-        let due = frame.spent.saturating_sub(self.task_allowance);
-        let amount = due.saturating_sub(frame.charged);
-        frame.charged = due;
-        amount
-    }
-
     /// Counts a task that reached a limit; stops the document's scripts
     /// after the third time limit or the first heap limit.
     fn count_termination(&mut self, error: &ScriptError) {
@@ -1585,20 +1480,6 @@ impl ScriptRuntime {
 /// terminated.
 pub(crate) fn is_ended(rt: &Runtime) -> bool {
     rt.ends_always()
-}
-
-/// The time limit of the task that runs, and the budget that lowered it.
-#[derive(Clone, Copy)]
-struct Allowed {
-    time: Duration,
-    budget: Option<Bound>,
-}
-
-/// One of the budgets of long tasks of a runtime.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Bound {
-    Own,
-    Shared,
 }
 
 /// The time from which a task is logged at level `debug` (below it: `trace`)

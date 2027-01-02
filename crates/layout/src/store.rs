@@ -37,13 +37,13 @@ use std::sync::Arc;
 use swb_hash::HashMap;
 use swb_style::{ComputedStyle, Display, WhiteSpace};
 
-use crate::LayoutContext;
 use crate::block::ContainingBlock;
 use crate::box_tree::{BoxTree, IndependentBox, Part, walk};
 use crate::fragment::BoxFragment;
 use crate::geom::Edges;
 use crate::intrinsic::ContentSizes;
 use crate::svg::ParsedPaths;
+use crate::{LayoutContext, floats};
 
 /// The most layouts of one box that stay for the next pass: a flex or grid
 /// item has up to three (its content height, its final size, the other one of
@@ -532,5 +532,48 @@ impl DerivedStyles {
             last: self.now,
             now: HashMap::default(),
         }
+    }
+}
+
+// The budgets of a pass: a new limit goes into [`Work`] and these three.
+impl LayoutContext<'_> {
+    /// The work of this pass so far.
+    pub(crate) fn spent(&self) -> Work {
+        let floats = match self.bfc_depth.checked_sub(1) {
+            Some(innermost) => self.bfcs[innermost].budget,
+            None => self.float_budget,
+        };
+        let (fragments, steps) = self.column_budget.used();
+        Work {
+            floats: floats::WORK_BUDGET - floats,
+            units: self.layout_units,
+            fragments,
+            steps,
+            spans: self.grids.spans_used(),
+            edges: self.tables.collapsed_edges.used(),
+        }
+    }
+
+    /// Takes the work of a result of an earlier pass from the budgets.
+    pub(crate) fn charge(&mut self, work: Work) {
+        let floats = match self.bfc_depth.checked_sub(1) {
+            Some(innermost) => &mut self.bfcs[innermost].budget,
+            None => &mut self.float_budget,
+        };
+        *floats = floats.saturating_sub(work.floats);
+        self.layout_units = self.layout_units.saturating_add(work.units);
+        self.column_budget.charge(work.fragments, work.steps);
+        self.grids.charge(work.spans);
+        self.tables.collapsed_edges.charge(work.edges);
+    }
+
+    /// True if the pass reached one of the limits of [`Work`], so that its
+    /// result can depend on the order of the work.
+    pub(crate) fn is_limited(&self) -> bool {
+        self.float_budget == 0
+            || self.float_budget_spent
+            || self.column_budget.is_spent()
+            || self.grids.is_limited()
+            || self.tables.collapsed_edges.is_limited()
     }
 }

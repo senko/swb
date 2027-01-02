@@ -23,7 +23,7 @@ use swb_style::cssom::sheet::{SheetRef, StyleMemory, StyleSheet};
 use swb_web::Taken;
 
 use crate::blob_images::BlobImages;
-use crate::document::early::{Early, EarlySlot, ParsedSheet};
+use crate::document::on_arrival::{Arrived, ArrivedSlot, ParsedSheet};
 use crate::image_animations::ImageAnimations;
 use crate::image_source::SelectedImage;
 use crate::media::controls::ControlsKey;
@@ -37,7 +37,7 @@ pub(crate) enum Pending {
     Stylesheet {
         owner: NodeId,
         serial: u64,
-        early: Option<EarlySlot<ParsedSheet>>,
+        arrived: Option<ArrivedSlot<ParsedSheet>>,
     },
     /// An image.
     Image { url: Url },
@@ -48,7 +48,7 @@ pub(crate) enum Pending {
     Script {
         target: ScriptTarget,
         mode: swb_web::ScriptFetchMode,
-        early: Option<EarlySlot<swb_web::PreparedScript>>,
+        arrived: Option<ArrivedSlot<swb_web::PreparedScript>>,
     },
 }
 
@@ -107,7 +107,7 @@ pub(crate) struct SheetSlot {
     css: Option<Arc<String>>,
     /// The parse of `css` on another thread (ADR 0081), until the sheet is
     /// made.
-    parsed: Option<swb_web::Pending<ParsedSheet>>,
+    parsed: Option<swb_web::BackgroundResult<ParsedSheet>>,
     /// The CSSOM sheet of `css` (an empty one after a failed load), made at
     /// its first use: a stylist build or a script.
     sheet: Option<SheetRef>,
@@ -199,10 +199,10 @@ impl SheetSlot {
 
     /// Sets the CSS text of a response with its parse, as
     /// [`SheetSlot::set_css`].
-    pub(crate) fn set_fetched(&mut self, early: Early<ParsedSheet>) {
+    pub(crate) fn set_fetched(&mut self, arrived: Arrived<ParsedSheet>) {
         self.set_css(None, false);
-        self.css = Some(early.text);
-        self.parsed = early.parsed;
+        self.css = Some(arrived.text);
+        self.parsed = arrived.parsed;
     }
 
     /// True if the CSSOM sheet was made.
@@ -239,7 +239,7 @@ impl SheetSlot {
         // like those that scripts made (ADR 0036 section 12): a page can
         // make one per shadow root.
         let counted = self.script_made || self.scope != NodeId::DOCUMENT;
-        let parsed = match self.parsed.take().map(swb_web::Pending::take) {
+        let parsed = match self.parsed.take().map(swb_web::BackgroundResult::take) {
             Some(Taken::Ready(parsed)) => Some(parsed.sheet),
             None | Some(Taken::NotStarted) => None,
             Some(Taken::Failed) => {

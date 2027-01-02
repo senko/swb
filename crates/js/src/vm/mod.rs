@@ -24,6 +24,15 @@
 //! async functions that wait at an `await` (`async_function.rs`) and of
 //! async generators with their queues of requests (`async_generator.rs`).
 //!
+//! Names of the short paths. "Fast" is the interpreter loop
+//! (`fast_loop.rs`): the frequent cases that end without an error and
+//! without a call of script code. "Simple" (`simple.rs`, `run_simple`) is
+//! for the frequent instructions that are too long for the loop's machine
+//! code; they are not simpler than others. "Quick" is a call of a function
+//! without the general call sequence (`QuickCall`, `enter_quick`,
+//! `set_named_quick`). The "short way" (`native_call.rs`) is the quick call
+//! of a native function.
+//!
 //! Exceptions (ADR 0026 section 5): an instruction that fails leaves the
 //! loop with the error; [`Runtime::run_frames`] searches the handler
 //! tables of the frames from the top down and continues at the handler,

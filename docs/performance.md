@@ -3635,11 +3635,10 @@ machine with 20 cores and a load average of 2 to 3 (nothing else ran;
   path, the first of five runs left out): 10.0 to 10.5 ms on one core, 2.7
   to 3.1 ms on all (3.4 times); the general path takes 39.2 to 40.4 ms in
   both. Step 5's own runs at a load of 8 to 80 gave the same numbers.
-- `cargo test --release -p swb-paint --lib
-  parallel::tests::time_of_bands -- --ignored --nocapture`: the general path
-  in one pass against bands, 1280 x 818 px: 9.9 ms and 2.8 ms; 2560 x 1636 px:
-  39.5 ms and 9.3 ms (the second and third of three runs). The bands are off
-  (the pixels differ by one level).
+- The general path in one pass against bands, 1280 x 818 px: 9.9 ms and
+  2.8 ms; 2560 x 1636 px: 39.5 ms and 9.3 ms (the second and third of three
+  runs). The bands were off (the pixels differ by one level), and the M30
+  cleanup removed them and their measurement.
 - `swbtools perf --swb BINARY --runs 5 bbc ars-technica youtube-watch`,
   the binary of step 4 (9a7415f8) against that of step 5, two rounds: the
   raster stage (1280 x 800 px) of bbc 1.51 and 1.50 ms against 1.40 and
@@ -4600,3 +4599,60 @@ a fast core and of 4 on a slow one, without media and WebGL:
   10 % are collections, which the base had put off (step 4), 5 % the two levels of the interpreter
   loop; the rest is the placement.
 
+
+## M30: the exit (2027-01-02)
+
+The code of f5dbfd1e (all features of M30) against the base of M30 (5f0413a8), release builds
+without media and WebGL, the two binaries in turn. Slow cores are the efficiency cores of the
+development machine (CPUs 12 to 19), fast ones CPUs 0 to 11. A cleanup without a change of behaviour
+was built on the machine at the same time.
+
+**Loads**, the least wall time of 5 runs (`--replay`, test fonts, no page time after the load), and the
+largest peak memory of the 5:
+
+| Page | One slow core | | Memory, MB | Four slow cores | | Memory, MB |
+|------|-----:|-----:|-----:|-----:|-----:|-----:|
+| youtube-watch | 12.40 to 7.68 s | 1.62x | 717 to 688 | 12.33 to 7.61 s | 1.62x | 790 to 695 |
+| bbc | 5.49 to 3.30 | 1.66 | 526 to 342 | 5.44 to 3.16 | 1.72 | 584 to 346 |
+| craigslist-posting | 5.03 to 3.00 | 1.67 | 350 to 150 | 4.99 to 2.96 | 1.69 | 378 to 149 |
+| github-swb | 1.77 to 1.27 | 1.39 | 286 to 287 | 1.77 to 1.08 | 1.64 | 346 to 293 |
+| ars-technica | 1.63 to 0.89 | 1.83 | 181 to 192 | 1.65 to 0.79 | 2.09 | 241 to 190 |
+| **Geometric mean of these five** | | **1.63** | | | **1.74** | |
+| wikipedia-web-browser | 0.53 to 0.34 | 1.56 | 106 to 117 | 0.53 to 0.32 | 1.68 | 164 to 115 |
+| osm-zagreb | 0.35 to 0.30 | 1.15 | 126 to 125 | 0.31 to 0.29 | 1.06 | 191 to 129 |
+| craigslist-search | 0.05 to 0.04 | 1.07 | 62 to 62 | 0.05 to 0.04 | 1.23 | 90 to 60 |
+
+On one core Wikipedia needs 11 % more memory (median of 21 runs: 103 to 114 MB), Ars Technica 6 %
+(181 to 192). On two cores both need less than the base (130 to 114, 206 to 192), because the
+threads share one arena of the allocator (ADR 0081).
+
+**`vm_bench`** (119 programs, the best of 5 rounds of 5): geometric mean 0.614 of the time of the base on a
+slow core (1.63x) and 0.753 on a fast one (1.33x). Slower by more than 5 % on the slow core:
+`indexOf` over a large `Int32Array` (1.25), `indexOf` on an array (1.19), BigInt steps (1.12), a
+global `replace` with `$1` (1.08); on the fast core `split` into 1M pieces (1.20), BigInt steps
+(1.16), a regular expression literal evaluated 300,000 times (1.12), a default sort of random doubles and
+the `replace` (1.05).
+
+**Scrolling after the load**: `tmp/wheel.sh`, that is `swbtools gui-latency PAGE --js --settle 12 --trace
+wheel-burst --window 1280x840` on Xvfb, two slow cores (CPUs 16 and 17), the median of 5 runs. The trace
+turns the wheel 20 times a second for 2.5 s:
+
+| Page | Frames a second | Render of a frame, ms | Layouts, ms in all | CPU, % of a core |
+|------|-----:|-----:|-----:|-----:|
+| ars-technica | 8.0 to 28.4 | 20.2 to 6.2 | 720 to 115 | 50 to 38 |
+| bbc | 15.6 to 32.8 | 15.3 to 11.3 | 848 to 172 | 80 to 73 |
+| youtube-watch | 6.0 to 10.0 | 36.7 to 27.3 | 353 to 54 | 100 to 61 |
+| github-swb | 18.8 to 19.6 | 6.8 to 5.4 | none | 20 to 16 |
+
+Ars Technica gives 28.4 to 28.8 frames on fast cores too: the page asks for no more. On GitHub each
+wheel event has its frame (20 a second).
+
+**Long scripts**: `swbtools load-times`, the longest task in s, fast core and slow core:
+
+| Page | Base | Now |
+|------|-----:|-----:|
+| rts-astra (draws its map before the first frame) | 5.0 and 5.0, ended by the limit | 4.4 and 8.2 |
+| senko-rts | 3.7 and 5.0 (limit) | 2.0 and 3.9 |
+| super-on-and-off-road | 2.2 and 5.0 (limit) | 1.2 and 2.6 |
+
+No script of the 20 JavaScript fixtures reaches a limit on a slow core (sunvale without WebGL).

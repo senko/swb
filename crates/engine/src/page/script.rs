@@ -531,7 +531,7 @@ impl Page {
             self.workers.catch_up(self.clock.now());
         }
         let top = agent == self.agents.top;
-        self.set_limits_for_task(agent);
+        self.set_heap_limit_for_task(agent);
         let state = self.take_document_state()?;
         if top {
             if let Some(script) = self.script.as_mut() {
@@ -1021,13 +1021,13 @@ impl Page {
     /// the next ones are due, in real time: a loop that would wait longer
     /// calls it then. It is not in [`Pump::next`]: nothing of the page
     /// happens then.
-    pub fn drop_old_trees(&mut self) -> Option<Instant> {
+    pub fn drop_old_syntax_trees(&mut self) -> Option<Instant> {
         if self.lent {
             return None;
         }
         let now = Instant::now();
         self.all_runtimes_mut()
-            .filter_map(|runtime| runtime.drop_old_trees(now))
+            .filter_map(|runtime| runtime.drop_old_syntax_trees(now))
             .min()
     }
 

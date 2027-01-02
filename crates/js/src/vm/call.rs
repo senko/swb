@@ -89,6 +89,20 @@ pub(crate) struct CallSite {
     pub(crate) new_target: Option<Gc<Object>>,
 }
 
+impl From<QuickCall> for CallSite {
+    /// A `[[Call]]` at the place of `call`.
+    fn from(call: QuickCall) -> Self {
+        CallSite {
+            window: call.window,
+            argc: call.argc,
+            ret: call.ret,
+            restore_top: call.restore_top,
+            construct: false,
+            new_target: None,
+        }
+    }
+}
+
 /// What the frame of a closure needs from the function object, read in one
 /// lookup.
 struct Callee {
@@ -584,6 +598,8 @@ impl Runtime {
             realm,
         } = callee;
         let params = compiled.param_count as usize;
+        // The general entry binds `this`; `Runtime::enter_call` (`frames.rs`)
+        // binds it for the cases of the short entry.
         let this = match this_mode {
             ThisMode::Lexical => Value::Undefined,
             ThisMode::Strict => self.stack_value(window - 1)?,

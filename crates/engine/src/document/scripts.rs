@@ -32,7 +32,7 @@ use swb_net::{CredentialsMode, Destination, NetError, Request, RequestMode, Resp
 use swb_web::{ModuleFetch, PreparedScript, ScriptFetchMode};
 
 use super::DocumentState;
-use super::early::EarlySlot;
+use super::on_arrival::ArrivedSlot;
 use crate::resources::{MAX_SCRIPT_FETCHES, Pending, ScriptTarget};
 
 /// True if a response may not run as a script because of its MIME type
@@ -202,8 +202,9 @@ impl DocumentState {
                 if self.is_in_head(node)
                     && self.dom.element(node).is_some_and(|e| e.attr("async").is_none() && e.attr("defer").is_none()));
         let module = matches!(mode, ScriptFetchMode::Module { .. });
-        let early = super::early::script(&self.background, module, self.script_encoding(module));
-        let early = early.map(|(function, slot)| {
+        let arrived =
+            super::on_arrival::script(&self.background, module, self.script_encoding(module));
+        let arrived = arrived.map(|(function, slot)| {
             request.on_arrival = Some(function);
             slot
         });
@@ -211,7 +212,7 @@ impl DocumentState {
         let pending = Pending::Script {
             target,
             mode,
-            early,
+            arrived,
         };
         self.requests.pending.insert(id, pending);
         self.script_fetches.in_flight += 1;
@@ -226,7 +227,7 @@ impl DocumentState {
         &mut self,
         target: ScriptTarget,
         mode: ScriptFetchMode,
-        early: Option<EarlySlot<PreparedScript>>,
+        arrived: Option<ArrivedSlot<PreparedScript>>,
         result: Result<Response, NetError>,
     ) {
         let fetches = &mut self.script_fetches;
@@ -235,7 +236,7 @@ impl DocumentState {
             fetches.quiet_in_flight = fetches.quiet_in_flight.saturating_sub(1);
         }
         let script = match result {
-            Ok(response) => self.script_of(&response, mode, early),
+            Ok(response) => self.script_of(&response, mode, arrived),
             Err(error) => {
                 log::warn!("script failed: {error}");
                 None
@@ -257,7 +258,7 @@ impl DocumentState {
         &self,
         response: &Response,
         mode: ScriptFetchMode,
-        early: Option<EarlySlot<PreparedScript>>,
+        arrived: Option<ArrivedSlot<PreparedScript>>,
     ) -> Option<swb_web::FetchedScript> {
         if !response.is_success() {
             log::warn!("script {} failed: HTTP {}", response.url, response.status);
@@ -267,7 +268,7 @@ impl DocumentState {
         if !runs_any_type(response, module) && script_type_is_refused(response, module) {
             return None;
         }
-        let early = EarlySlot::text_or(early, response, || {
+        let arrived = ArrivedSlot::text_or(arrived, response, || {
             let charset = response.content_type().and_then(|c| c.charset);
             decode_script(
                 &response.body,
@@ -276,9 +277,9 @@ impl DocumentState {
             )
         });
         Some(swb_web::FetchedScript {
-            source: early.text,
+            source: arrived.text,
             url: response.url.to_string(),
-            prepared: early.parsed,
+            prepared: arrived.parsed,
         })
     }
 

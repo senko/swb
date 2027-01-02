@@ -80,7 +80,7 @@ impl HeadlessBrowser {
             let next = [
                 self.automation.next_deadline(),
                 self.page.next_task_instant(),
-                self.page.drop_old_trees(),
+                self.page.drop_old_syntax_trees(),
             ]
             .into_iter()
             .flatten()

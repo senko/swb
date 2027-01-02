@@ -9,6 +9,23 @@ use serde_json::Value;
 
 use crate::common::repo_root;
 
+/// The rows of `fixtures/scores.json` that came after the exit tests of M24 to M29:
+/// `rts-astra` (M30 step 1, target 17).
+const ROWS_ADDED_SINCE_M29: &[&str] = &["rts-astra"];
+
+/// Asserts that `scores` (`fixtures/scores.json`) has the `known` rows of an exit test's
+/// map and those of [`ROWS_ADDED_SINCE_M29`], and no others.
+pub(crate) fn assert_score_rows(scores: &Value, known: usize, message: &str) {
+    assert_eq!(
+        scores.as_object().map(serde_json::Map::len),
+        Some(known + ROWS_ADDED_SINCE_M29.len()),
+        "{message}"
+    );
+    for name in ROWS_ADDED_SINCE_M29 {
+        assert!(scores.get(name).is_some(), "{message}: no row {name}");
+    }
+}
+
 /// The text of the file `path` (relative to the repository root).
 pub(crate) fn read(path: &str) -> String {
     std::fs::read_to_string(repo_root().join(path)).unwrap_or_else(|e| panic!("{path}: {e}"))

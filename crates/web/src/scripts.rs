@@ -38,7 +38,7 @@ use swb_dom::{Document, NodeData, NodeId, TextPosition, local_name};
 use swb_hash::{HashMap, HashSet};
 use swb_js::{Module, PreparedScript, Runtime, ScriptError, Tracer, Value, VmError, VmResult};
 
-use crate::background::{Pending, Taken};
+use crate::background::{BackgroundResult, Taken};
 use crate::bindings::{self as b, Cx};
 use crate::event_loop::{Task, queue_task};
 use crate::events::{DispatchTarget, TrustedEvent};
@@ -100,7 +100,7 @@ pub struct FetchedScript {
     pub url: String,
     /// The parse and compile of the text on another thread (ADR 0081).
     /// `None`: the runtime does both when it needs the script.
-    pub prepared: Option<Pending<PreparedScript>>,
+    pub prepared: Option<BackgroundResult<PreparedScript>>,
 }
 
 impl FetchedScript {
@@ -118,7 +118,7 @@ impl FetchedScript {
 /// runtime parses the script itself. The error: the parse panicked (a bug),
 /// and the script fails.
 fn take_prepared(
-    prepared: Option<Pending<PreparedScript>>,
+    prepared: Option<BackgroundResult<PreparedScript>>,
     url: &str,
 ) -> Result<Option<PreparedScript>, ParsePanicked> {
     let Some(prepared) = prepared else {
@@ -171,7 +171,7 @@ pub enum ScriptFetchMode {
 pub(crate) struct ClassicScript {
     pub(crate) source: Arc<String>,
     /// See [`FetchedScript::prepared`].
-    prepared: Option<Pending<PreparedScript>>,
+    prepared: Option<BackgroundResult<PreparedScript>>,
     /// The name in errors and stack traces: the script's URL, or the
     /// document's for an inline script.
     pub(crate) url: String,

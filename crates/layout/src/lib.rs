@@ -120,7 +120,7 @@ pub use store::{LayoutStore, StoreStats};
 
 use block::ContainingBlock;
 use box_tree::{BoxTree, BuildContext, BuildState, InlineFormattingContext};
-use store::{Derived, Globals, Meter, Work};
+use store::{Derived, Globals, Meter};
 
 /// Natural sizes of replaced elements (images, video posters), supplied by
 /// the engine.
@@ -243,46 +243,6 @@ impl<'a> LayoutContext<'a> {
             skip_spanners: false,
             column_budget: columns::ColumnBudget::default(),
         }
-    }
-
-    /// The work of this pass so far.
-    pub(crate) fn spent(&self) -> Work {
-        let floats = match self.bfc_depth.checked_sub(1) {
-            Some(innermost) => self.bfcs[innermost].budget,
-            None => self.float_budget,
-        };
-        let (fragments, steps) = self.column_budget.used();
-        Work {
-            floats: floats::WORK_BUDGET - floats,
-            units: self.layout_units,
-            fragments,
-            steps,
-            spans: self.grids.spans_used(),
-            edges: self.tables.collapsed_edges.used(),
-        }
-    }
-
-    /// Takes the work of a result of an earlier pass from the budgets.
-    pub(crate) fn charge(&mut self, work: Work) {
-        let floats = match self.bfc_depth.checked_sub(1) {
-            Some(innermost) => &mut self.bfcs[innermost].budget,
-            None => &mut self.float_budget,
-        };
-        *floats = floats.saturating_sub(work.floats);
-        self.layout_units = self.layout_units.saturating_add(work.units);
-        self.column_budget.charge(work.fragments, work.steps);
-        self.grids.charge(work.spans);
-        self.tables.collapsed_edges.charge(work.edges);
-    }
-
-    /// True if the pass reached one of the limits of [`Work`], so that its
-    /// result can depend on the order of the work.
-    fn is_limited(&self) -> bool {
-        self.float_budget == 0
-            || self.float_budget_spent
-            || self.column_budget.is_spent()
-            || self.grids.is_limited()
-            || self.tables.collapsed_edges.is_limited()
     }
 
     /// The innermost block formatting context.

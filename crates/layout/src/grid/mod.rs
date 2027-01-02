@@ -13,8 +13,9 @@
 //! Chromium's grid layout
 //! (`third_party/blink/renderer/core/layout/grid/`) is the reference
 //! where the specification leaves room; see
-//! ADR 0017. Grid items are laid out through the layout cache of flex
-//! items ([`block::layout_flex_item`]), and the placement and the
+//! ADR 0017. Grid items are laid out as flex items are
+//! ([`block::layout_flex_item`]), with the results of each box in
+//! `store.rs`, and the placement and the
 //! intrinsic sizes of each grid are cached per layout pass, so nested
 //! grids do not take exponential time.
 //!
@@ -1231,7 +1232,7 @@ fn layout_item(
 
 /// Lays out an item with a content-box `width` and `height` (if
 /// stretched) in its area. The layout that measured the item's block
-/// size is reused (from the layout cache) when the result cannot differ:
+/// size is reused (from the results of the box, `store.rs`) when the result cannot differ:
 /// the item has no percentage heights (which depend on the area's
 /// height), and it is not stretched, or stretched to the height that it
 /// measured while nothing depends on that height becoming definite (see

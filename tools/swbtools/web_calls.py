@@ -11,7 +11,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -63,7 +62,7 @@ def table(names: list[str], results: list[dict[str, float]]) -> str:
 def run_page(binary: Path, cores: str | None) -> dict[str, float]:
     """One load of the page in `binary`; empty when it gave no result."""
     command = [
-        *(["taskset", "-c", cores] if cores else []),
+        *swb.pin_command(cores),
         str(binary),
         "--headless",
         "--js",
@@ -93,8 +92,7 @@ def run_page(binary: Path, cores: str | None) -> dict[str, float]:
 
 def web_calls(binaries: list[Path], cores: str | None, runs: int) -> int:
     """Measures every binary `runs` times, in turns, and prints the table."""
-    if cores and shutil.which("taskset") is None:
-        log.error("--cores needs taskset")
+    if not swb.can_pin(cores):
         return 1
     given = [swb.find_swb(binary) for binary in binaries or [None]]
     found = [binary for binary in given if binary is not None]

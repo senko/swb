@@ -7,16 +7,16 @@
 //! equal at the origin of the surface.
 
 use super::*;
-use crate::raster::image_fast::{FAST_DRAWS, GENERAL_ONLY};
+use crate::raster::image_fast::{FAST_DRAWS, GENERAL_IMAGES_ONLY};
 
 /// The rasters of `run` with the fast paths and with the general path only.
 fn both<T>(mut run: impl FnMut() -> T) -> (T, T) {
     let fast = run();
     // The switch is one of this thread.
     on_threads::CHECK.with(|c| c.set(false));
-    GENERAL_ONLY.with(|g| g.set(true));
+    GENERAL_IMAGES_ONLY.with(|g| g.set(true));
     let general = run();
-    GENERAL_ONLY.with(|g| g.set(false));
+    GENERAL_IMAGES_ONLY.with(|g| g.set(false));
     on_threads::CHECK.with(|c| c.set(true));
     (fast, general)
 }

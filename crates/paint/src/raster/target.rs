@@ -18,7 +18,7 @@ use tiny_skia::{Pixmap, PixmapMut};
 
 use super::PixelRect;
 use super::geometry::snap_out;
-use super::strips::{copy_rows, pixel_part};
+use super::pixels::{copy_rows, pixel_part};
 
 /// How often a thread of a raster waits for the common canvas before it takes
 /// one of its own.

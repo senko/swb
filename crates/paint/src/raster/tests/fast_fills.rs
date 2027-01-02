@@ -5,7 +5,7 @@
 //! (M30 step 8a). The cases `FAST_FILL_CASES` and `FAST_FILL_SEED` run more.
 
 use super::*;
-use crate::raster::solid::GENERAL_ONLY;
+use crate::raster::solid::GENERAL_FILLS_ONLY;
 use swb_style::BorderStyle;
 
 struct Dice(u64);
@@ -190,10 +190,10 @@ fn random_fills_equal_tiny_skias() {
         }
         let mut fonts = FontContext::for_tests();
         let mut draw = |general: bool| {
-            GENERAL_ONLY.with(|g| g.set(general));
+            GENERAL_FILLS_ONLY.with(|g| g.set(general));
             let mut target = backdrop.clone();
             rasterize(&list, &mut target, params, &mut fonts, &NoImages);
-            GENERAL_ONLY.with(|g| g.set(false));
+            GENERAL_FILLS_ONLY.with(|g| g.set(false));
             target
         };
         let (fast, general) = (draw(false), draw(true));

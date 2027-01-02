@@ -35,7 +35,7 @@ use swb_js::{ThrowKind, Tracer, Value, VmError, VmResult};
 
 use super::import_map::ImportMap;
 use super::{FetchedScript, MAX_HELD_SCRIPT_BYTES, WhenReady, scripts, scripts_mut};
-use crate::background::Pending;
+use crate::background::BackgroundResult;
 use crate::event_loop::{Task, queue_task};
 use crate::state::engine_mut;
 
@@ -91,7 +91,7 @@ pub(crate) enum EntryState {
 pub(crate) struct FetchedText {
     source: Arc<String>,
     /// See [`FetchedScript::prepared`].
-    prepared: Option<Pending<PreparedScript>>,
+    prepared: Option<BackgroundResult<PreparedScript>>,
     /// The URL of the response.
     url: String,
     /// The bytes that count against the held script text.
@@ -673,7 +673,7 @@ fn module_url(key: &str, response: &str) -> String {
 fn parse(
     rt: &mut Runtime,
     key: &str,
-    (source, prepared, response_url): (&str, Option<Pending<PreparedScript>>, &str),
+    (source, prepared, response_url): (&str, Option<BackgroundResult<PreparedScript>>, &str),
     options: Options,
 ) -> VmResult<EntryState> {
     let url = module_url(key, response_url);

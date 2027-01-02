@@ -1434,7 +1434,7 @@ impl ApplicationHandler<UserEvent> for App {
         // that the pump could not consume does not spin the loop.
         let deadline = self.automation.as_ref().and_then(Automation::next_deadline);
         let deadline = earliest(deadline, self.page.next_task_instant());
-        let deadline = earliest(deadline, self.page.drop_old_trees());
+        let deadline = earliest(deadline, self.page.drop_old_syntax_trees());
         // The fullscreen notice goes away on time: the loop wakes up then
         // (no timer thread, no busy loop).
         let deadline = earliest(deadline, self.notice_deadline());

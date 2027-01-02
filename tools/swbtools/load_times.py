@@ -14,7 +14,6 @@ import json
 import logging
 import os
 import re
-import shutil
 import signal
 import subprocess
 import tempfile
@@ -142,9 +141,8 @@ def command_for(
         else:
             options += ["--settle-ms", str(settle_ms)]
     width, height = meta.viewport
-    pin = ["taskset", "-c", cores] if cores else []
     return [
-        *pin,
+        *swb.pin_command(cores),
         str(binary),
         "--headless",
         "--replay",
@@ -265,8 +263,7 @@ def load_times(
     if found is None:
         log.error("swb binary not found; build it (`just build`) or pass --swb PATH")
         return 1
-    if cores and shutil.which("taskset") is None:
-        log.error("--cores needs taskset")
+    if not swb.can_pin(cores):
         return 1
     known = list_js_fixtures()
     unknown = [name for name in names if name not in known]

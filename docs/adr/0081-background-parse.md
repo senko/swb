@@ -83,7 +83,7 @@ value that can move between threads.
 - A result waits for its page for 10 s, then it goes, and the page does the work itself if it ever
   needs it. One thread stays until the last result is taken or gone. So a module that is
   preloaded and never imported, or a sheet whose `media` changed, holds nothing for longer.
-- A dropped `Pending` takes its work out of the queue, or drops its result. The work itself does
+- A dropped `BackgroundResult` takes its work out of the queue, or drops its result. The work itself does
   not stop; the limit of 16 MiB of text bounds it to about a second.
 - A panic ends the work only. A script whose parse panicked counts as one that did not load (its
   `error` event fires); a sheet is empty. A warning goes to the log.

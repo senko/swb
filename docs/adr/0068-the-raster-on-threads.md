@@ -40,6 +40,12 @@ of `raster/tests/image_fast.rs` (also video frames), and hostile cases
 
 ### 2. Image bands: off on all systems
 
+The M30 cleanup removed the code of this section (`IMAGE_BANDS`, `fill_in_bands`, their
+test switch and tests): no release build used it, and the raster in bands (ADR 0082)
+divides large draws among threads. The section records why bands of the general image
+path were not used. The names `MIN_PIXELS` and `MAX_THREADS` of section 1 are now
+`MIN_ROW_THREAD_PIXELS` and `MAX_ROW_THREADS`.
+
 `IMAGE_BANDS` draws the general path of a large image in bands. Measured on Linux (M25
 step 5): a band samples the image at positions that round differently, so single pixels
 differ by one level from one pass. The full page of the bbc fixture changes in 7,123
@@ -49,13 +55,8 @@ Chromium 148 the number of exactly different pixels is 2,517,986 without bands a
 faster for a full-window bilinear image (9.8 ms to 2.8 ms at scale 1, 39.8 ms to 9.3 ms
 at scale 2; `time_of_bands`).
 
-Decision: the constant is `false` on all systems, because bands change pixels and the
-snapshots, and the fast paths of section 1 already use the threads with the same bytes.
-The code stays. A test-only switch (`parallel::TEST_BANDS`, which also steps the fast
-paths aside) runs `a_large_image_in_parts_equals_the_full_raster` with the bands on, so
-the integration in `raster.rs` (`in_bands`, the clip of whole pixels, `image_piece`)
-cannot rot unseen; `bands_equal_one_fill` tests `fill_in_bands` itself. Open (roadmap
-backlog): bands that give the bytes of one pass.
+Decision (M25): the constant was `false` on all systems, because bands change pixels and
+the snapshots, and the fast paths of section 1 already use the threads with the same bytes.
 
 ### 3. A paused video that becomes visible
 
@@ -69,4 +70,3 @@ systems, and it has a test and a hostile case of its own.
   pixels as before. Numbers: `docs/performance.md`.
 - The raster is no longer single-threaded. The threads live for one call and share only
   rows of one pixmap; a panic in one propagates to the caller at the end of the scope.
-- `IMAGE_BANDS` is code that nothing uses in a release build.

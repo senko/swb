@@ -40,7 +40,7 @@ fn both(source: &str, goal: Goal, second_parse: bool) -> (String, String, usize)
     let code = compile(&mut lazy, source, goal);
     assert!(lazy.kept_tree_bytes() > 0);
     if second_parse {
-        lazy.drop_kept_trees();
+        lazy.drop_kept_syntax_trees();
         assert_eq!(lazy.kept_tree_bytes(), 0);
     }
     let stubs =

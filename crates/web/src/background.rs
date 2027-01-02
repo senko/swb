@@ -1,8 +1,8 @@
 //! [`Background`]: a few threads that do work ahead of a page (ADR 0081): the parses of fetched
 //! scripts and style sheets.
 //!
-//! The work is a function without access to the page; its result goes into a [`Pending`], which the
-//! page holds. When the page needs the result it calls [`Pending::take`], and one of three things
+//! The work is a function without access to the page; its result goes into a [`BackgroundResult`], which the
+//! page holds. When the page needs the result it calls [`BackgroundResult::take`], and one of three things
 //! holds:
 //!
 //! - the work has finished: the page gets the result;
@@ -20,7 +20,7 @@
 //! the pages take it. A work that is larger than the bound runs when nothing else counts. A result
 //! that no page took for [`RESULT_TIME`] goes, and its page does the work itself if it ever needs
 //! it: so results that a page never takes do not hold the bound for the life of the page. A dropped
-//! [`Pending`] (its page closed) removes its work from the queue, or drops the result. The work
+//! [`BackgroundResult`] (its page closed) removes its work from the queue, or drops the result. The work
 //! itself cannot be interrupted, so its owner bounds its size. A panic ends neither the thread nor
 //! the process: the page gets [`Taken::Failed`].
 
@@ -32,19 +32,24 @@ use std::time::{Duration, Instant};
 /// The most threads of a process.
 const MAX_THREADS: usize = 3;
 
-/// How long a thread waits for work before it ends.
+/// How long a thread waits for work before it ends: a page that is idle keeps
+/// no thread. Chosen and not measured.
 const IDLE_TIME: Duration = Duration::from_secs(2);
 
-/// The bytes of waiting results above which no new work starts.
+/// The bytes of waiting results above which no new work starts. It bounds the
+/// memory of results that no page has taken yet; 32 to 256 MiB were measured on
+/// page loads (M30 step 5): more was a little faster, 128 was chosen.
 const MAX_WAITING_BYTES: usize = 128 << 20;
 
-/// How long a result waits for its page.
+/// How long a result waits for its page: a result that no page takes (a
+/// module that is preloaded and never imported) holds its memory no longer
+/// (ADR 0081 section 4). Chosen and not measured.
 const RESULT_TIME: Duration = Duration::from_secs(10);
 
 /// The stack of a thread: that of a page thread, for the recursion budget of the parsers.
 const STACK: usize = 16 << 20;
 
-/// What a page gets from [`Pending::take`].
+/// What a page gets from [`BackgroundResult::take`].
 #[derive(Debug, PartialEq, Eq)]
 pub enum Taken<T> {
     /// The result.
@@ -128,7 +133,7 @@ impl Background {
         estimate: usize,
         size: fn(&T) -> usize,
         work: impl FnOnce() -> T + Send + 'static,
-    ) -> Option<Pending<T>> {
+    ) -> Option<BackgroundResult<T>> {
         let (pool, stage) = match &self.mode {
             Mode::Off => return None,
             Mode::Pool(pool) => (Some(Arc::clone(pool)), None),
@@ -146,29 +151,29 @@ impl Background {
             (None, Some(stage)) => slot.bring_to(stage),
             (None, None) => {}
         }
-        Some(Pending { slot })
+        Some(BackgroundResult { slot })
     }
 }
 
 /// The result of background work, for the page that started it. Dropping it cancels the work.
-pub struct Pending<T: Send + 'static> {
+pub struct BackgroundResult<T: Send + 'static> {
     slot: Arc<Slot<T>>,
 }
 
-impl<T: Send + 'static> std::fmt::Debug for Pending<T> {
+impl<T: Send + 'static> std::fmt::Debug for BackgroundResult<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Pending")
+        f.write_str("BackgroundResult")
     }
 }
 
-impl<T: Send + 'static> Pending<T> {
+impl<T: Send + 'static> BackgroundResult<T> {
     /// The result, for which it waits if a thread is at work; or the work falls to the page.
     pub fn take(self) -> Taken<T> {
         self.slot.take()
     }
 }
 
-impl<T: Send + 'static> Drop for Pending<T> {
+impl<T: Send + 'static> Drop for BackgroundResult<T> {
     fn drop(&mut self) {
         self.slot.cancel();
     }
@@ -573,7 +578,7 @@ mod tests {
         background: &Background,
         bytes: usize,
         work: impl FnOnce() -> u32 + Send + 'static,
-    ) -> Pending<u32> {
+    ) -> BackgroundResult<u32> {
         background.start(bytes, |_| 10, work).expect("a pending")
     }
 
@@ -581,7 +586,7 @@ mod tests {
     fn blocked(
         background: &Background,
         bytes: usize,
-    ) -> (Pending<u32>, mpsc::Receiver<()>, mpsc::Sender<()>) {
+    ) -> (BackgroundResult<u32>, mpsc::Receiver<()>, mpsc::Sender<()>) {
         let (started, starts) = mpsc::channel();
         let (go, goes) = mpsc::channel();
         let pending = start(background, bytes, move || {

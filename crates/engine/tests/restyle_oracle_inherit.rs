@@ -12,13 +12,11 @@
 // Test helpers outside `#[test]` functions unwrap too.
 #![allow(clippy::unwrap_used)]
 
-use std::sync::Arc;
-use std::time::Duration;
-
-use swb_engine::{Page, Size, Url};
+use swb_engine::{Page, Size};
 
 mod common;
-use common::{CASE_PAGE, OnePage, new_page, on_page_threads, render_viewport, value};
+use common::on_page_threads;
+use common::oracle::seeded_session;
 
 const VIEW: Size = Size::new(900.0, 700.0);
 
@@ -59,10 +57,7 @@ body { margin: 4px; font: 14px sans-serif; --a: 1px; --b: red }
 <div id=host2><span class="r v">light</span></div>
 <details open class="q"><summary class=r>sum</summary><p class="r u">content</p></details>
 </div><script>
-let seed = 1;
-const below = n => { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return (seed >>> 0) % n; };
-const pick = list => list[below(list.length)];
-const root = document.getElementById('root');
+//RANDOM
 const shared = '@container (min-width: 250px) { .r, ::slotted(.r) { color: purple } } .v { margin-left: var(--a) } .u { width: 10cqw }';
 document.getElementById('host').attachShadow({mode: 'open'}).innerHTML =
   `<style>${shared} .box { container-type: inline-size; --b: teal } :host(.big) .box { container-type: normal }</style>` +
@@ -127,18 +122,7 @@ fn session(seed: u32, steps: u32) -> (u32, u32) {
     } else {
         PAGE.to_owned()
     };
-    let mut page = new_page(Arc::new(OnePage::new(&html)), 1, VIEW);
-    page.set_javascript(true);
-    page.navigate(Url::parse(CASE_PAGE).unwrap());
-    assert!(page.wait_until_loaded(Duration::from_secs(10)));
-    render_viewport(&mut page);
-    for step in 0..steps {
-        let number = seed * 7919 + step * 104_729 + 1;
-        eprintln!("seed {seed} step {step}");
-        value(&mut page, &format!("change({number})"));
-        from_the_browser(&mut page, number);
-        render_viewport(&mut page);
-    }
+    let page = seeded_session(&html, VIEW, (seed, steps), from_the_browser);
     let counts = page.flush_counters();
     let targeted = counts.dom_restyles.targeted + counts.container_restyles.targeted;
     let full = counts.style_runs

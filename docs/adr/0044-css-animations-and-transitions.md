@@ -2784,11 +2784,8 @@ The decision has its own record, ADR 0068; this section keeps the measurements a
   to 4.3 times faster for a full-window bilinear image (9.8 ms to 2.8 ms
   at scale 1, 39.8 ms to 9.3 ms at scale 2, `time_of_bands`). Decision:
   off on all systems, because they change pixels and the snapshots; the
-  fast paths already use the threads with the same bytes. The code stays
-  behind the constant `false` and has tests (`bands_equal_one_fill`,
-  `a_large_image_in_parts_equals_the_full_raster`, which pass with the
-  constant `true`). Open: bands that give the bytes of one pass (the
-  backlog of the roadmap).
+  fast paths already use the threads with the same bytes. The M30 cleanup
+  removed the code of the bands (ADR 0068 section 2).
 
 ## Consequences
 

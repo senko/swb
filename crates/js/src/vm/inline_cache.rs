@@ -382,3 +382,25 @@ impl Runtime {
             .new_object_with_shape(shape, slots, Vec::new(), ObjectKind::Ordinary)?)
     }
 }
+
+impl Runtime {
+    /// The value of a property of a primitive through a cache entry: the
+    /// length of a string, a data property of the prototype object.
+    #[inline(never)]
+    pub(super) fn cached_primitive_value(
+        &self,
+        target: Value,
+        entry: SiteCache,
+    ) -> VmResult<Option<Value>> {
+        if let (SiteCache::StringLength, Value::String(string)) = (entry, target) {
+            let length = self.heap.string(string)?.len();
+            return Ok(Some(Value::number(length as f64)));
+        }
+        if let SiteCache::PrimitiveOwn { .. } = entry
+            && let Some(proto) = self.primitive_proto(target)
+        {
+            return Ok(self.heap.cached_primitive_get(proto, entry)?);
+        }
+        Ok(None)
+    }
+}

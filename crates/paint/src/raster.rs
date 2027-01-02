@@ -40,6 +40,17 @@
 //!   (`raster/image_fast.rs`, M23 step 8c). The fast paths and the composite
 //!   of a layer divide a large draw by rows among up to 6 threads
 //!   (`raster/parallel.rs`, M25 step 5): the same bytes.
+//! - A raster of a whole target or of parts can also run on threads in bands
+//!   of rows (`raster/bands.rs`, ADR 0082): `raster/gain.rs` decides when
+//!   that pays and where the cuts go, `raster/target.rs` gives a band the
+//!   rows of the target that it draws to. A thread that draws a band does not
+//!   divide its draws among more threads.
+//! - Opaque and translucent rectangles on whole pixels (`raster/solid.rs`),
+//!   rounded fills and borders (`raster/rounded.rs`) and rounded clips
+//!   (`raster/rounded_clip.rs`) have fast paths with the same pixels as the
+//!   general path.
+//! - `raster/spare.rs` keeps the buffers of layers and clip masks for the next
+//!   use.
 //! - Inline SVG (ADR 0023) draws path items (fills and strokes, in
 //!   `raster/path.rs`) with tiny-skia, directly in every frame. Each path
 //!   is charged an estimate of its work (`crate::path_cost`) against the
@@ -112,6 +123,7 @@ mod layers;
 mod masks;
 mod parallel;
 mod path;
+mod pixels;
 mod radial;
 mod ramp;
 mod region;
@@ -1689,18 +1701,6 @@ impl Rasterizer<'_> {
         } else {
             (snap(device_tile), snap(self.to_device(area)))
         };
-        // A large image is drawn in bands, without a mask where the clip is a
-        // rectangle of whole pixels (a mask of 0 and 255).
-        let in_bands = !tiled && parallel::in_bands(tile.width, tile.height);
-        let area = match self.clips.last() {
-            Some(clip) if in_bands && is_whole(*clip) => {
-                let Some(area) = area.intersection(clip) else {
-                    return;
-                };
-                area
-            }
-            _ => area,
-        };
         let pieces = self.pieces(area);
         if pieces.is_empty() {
             return;
@@ -1778,19 +1778,17 @@ impl Rasterizer<'_> {
             {
                 continue;
             }
-            self.image_piece(piece, &paint, in_bands);
+            self.image_piece(piece, &paint);
         }
     }
 
     /// Draws `piece` of an image with `paint`: the general path.
-    fn image_piece(&mut self, piece: Rect, paint: &Paint<'_>, in_bands: bool) {
+    fn image_piece(&mut self, piece: Rect, paint: &Paint<'_>) {
         let Some(r) = skia_rect(piece) else {
             return;
         };
         self.draw(piece, |p, t, m| {
-            if in_bands && m.is_none() {
-                parallel::fill_in_bands(p, r, paint, t);
-            } else if m.is_some() && paint.blend_mode == tiny_skia::BlendMode::Source {
+            if m.is_some() && paint.blend_mode == tiny_skia::BlendMode::Source {
                 let mut over = paint.clone();
                 over.blend_mode = tiny_skia::BlendMode::SourceOver;
                 p.fill_rect(r, &over, t, m);
@@ -1799,13 +1797,6 @@ impl Rasterizer<'_> {
             }
         });
     }
-}
-
-/// True if the edges of `r` lie between pixels.
-fn is_whole(r: Rect) -> bool {
-    [r.x, r.y, r.right(), r.bottom()]
-        .iter()
-        .all(|v| v.fract() == 0.0)
 }
 
 /// The rectangle of a layer `pixmap` at `origin`.

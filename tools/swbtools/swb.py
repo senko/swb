@@ -7,6 +7,7 @@ a change in this file only.
 import contextlib
 import logging
 import os
+import shutil
 import struct
 import subprocess
 from collections.abc import Iterator
@@ -67,6 +68,20 @@ def find_swb(explicit: Path | None = None) -> Path | None:
         if candidate.is_file():
             return candidate
     return None
+
+
+def pin_command(cores: str | None) -> list[str]:
+    """The start of a command that runs it on the processors `cores` (a list of `taskset -c`);
+    empty without `cores`."""
+    return ["taskset", "-c", cores] if cores else []
+
+
+def can_pin(cores: str | None) -> bool:
+    """False, with an error in the log, if `cores` needs `taskset` and it is missing."""
+    if cores and shutil.which("taskset") is None:
+        log.error("--cores needs taskset")
+        return False
+    return True
 
 
 def record_command(swb: Path, fixture: Path, url: str) -> list[str]:

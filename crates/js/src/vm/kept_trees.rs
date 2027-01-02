@@ -5,7 +5,7 @@
 //! script that it compiled, without what only the parse needs ([`swb_js_syntax::Script::trim`]), and
 //! a first call takes its function from the tree (`compiler/lazy.rs`). The trees are dropped in the
 //! order of their scripts when they pass [`MAX_KEPT_TREES`], and all of them when no script has
-//! come for [`STAY`] ([`Runtime::drop_old_trees`], which the host calls from its loop); a later
+//! come for [`STAY`] ([`Runtime::drop_old_syntax_trees`], which the host calls from its loop); a later
 //! first call parses the function's text again. The code is the same in both cases.
 //!
 //! The trees do not count in the heap, since the collector cannot free them. A page can make many
@@ -19,8 +19,11 @@ use std::time::{Duration, Instant};
 
 use crate::bytecode::Source;
 use crate::compiler::ParsedScript;
-use crate::prepared::MAX_KEPT_TREES;
 use crate::runtime::Runtime;
+
+/// The most bytes of trees that a runtime keeps for the first calls of functions, and the
+/// largest tree that a prepared script brings along.
+pub(crate) const MAX_KEPT_TREES: usize = 12 << 20;
 
 /// The most bytes of trees that all runtimes of the process keep.
 const MAX_PROCESS_TREES: usize = 32 << 20;
@@ -125,24 +128,99 @@ impl KeptTrees {
 
 impl Runtime {
     /// Drops the trees that the runtime keeps for the first calls of functions.
-    pub fn drop_kept_trees(&mut self) {
+    pub fn drop_kept_syntax_trees(&mut self) {
         while self.vm.kept_trees.drop_oldest() {}
         self.vm.kept_trees.last = None;
     }
 
-    /// [`Runtime::drop_kept_trees`] if the last script came 10 s before `now` or earlier. Returns
+    /// [`Runtime::drop_kept_syntax_trees`] if the last script came 10 s before `now` or earlier. Returns
     /// when to call it again, if there are trees.
-    pub fn drop_old_trees(&mut self, now: Instant) -> Option<Instant> {
+    pub fn drop_old_syntax_trees(&mut self, now: Instant) -> Option<Instant> {
         let due = self.vm.kept_trees.last? + STAY;
         if due > now {
             return Some(due);
         }
-        self.drop_kept_trees();
+        self.drop_kept_syntax_trees();
         None
     }
 
     /// The bytes of the trees that the runtime keeps (for tests and measurements).
     pub fn kept_tree_bytes(&self) -> usize {
         self.vm.kept_trees.bytes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prepared::tests::{on_page_stack, runtime};
+    use crate::prepared::{PrepareSettings, PreparedScript};
+
+    #[test]
+    fn the_kept_trees_have_a_bound_and_an_end() {
+        on_page_stack(|| {
+            static BUDGET: TreeBudget = TreeBudget::new(MAX_KEPT_TREES + 1);
+            let mut rt = runtime();
+            rt.vm.kept_trees = KeptTrees::with_budget(&BUDGET);
+            let body = "x + y * z / (x - y);".repeat(6_000);
+            let source = format!("var f = function (x, y, z) {{ {body} return 5; }};");
+            let size = PreparedScript::new(&source, PrepareSettings::script()).byte_size();
+            let scripts = MAX_KEPT_TREES / size + 3;
+            for index in 0..scripts {
+                let source = source.replace("var f", &format!("var f{index}"));
+                rt.eval(&source).expect("the script runs");
+                assert!(rt.kept_tree_bytes() <= MAX_KEPT_TREES);
+            }
+            assert!(rt.kept_tree_bytes() > MAX_KEPT_TREES / 2);
+            // The first function has lost its tree, the last one has it.
+            let last = format!("f0(1, 2, 3) + f{}(1, 2, 3)", scripts - 1);
+            let sum = rt.eval(&last).expect("the functions run");
+            assert_eq!(rt.display(sum), "10");
+            let now = Instant::now();
+            assert!(rt.drop_old_syntax_trees(now).is_some_and(|due| due > now));
+            assert!(rt.kept_tree_bytes() > 0);
+            assert_eq!(
+                rt.drop_old_syntax_trees(now + Duration::from_secs(60)),
+                None
+            );
+            assert_eq!(rt.kept_tree_bytes(), 0);
+            let sum = rt.eval("f1(1, 2, 3)").expect("the function runs");
+            assert_eq!(rt.display(sum), "5");
+        });
+    }
+
+    #[test]
+    fn the_runtimes_share_a_bound_of_trees() {
+        on_page_stack(|| {
+            static BUDGET: TreeBudget = TreeBudget::new(1_000_000);
+            let new = || {
+                let mut rt = runtime();
+                rt.vm.kept_trees = KeptTrees::with_budget(&BUDGET);
+                rt
+            };
+            let body = "x + y * z / (x - y);".repeat(300);
+            let source = format!("var f = function (x, y, z) {{ {body} return 5; }};");
+            let (mut first, mut second) = (new(), new());
+            while first.kept_tree_bytes() < 500_000 {
+                first.eval(&source).expect("the script runs");
+            }
+            second.eval(&source).expect("the script runs");
+            let one = second.kept_tree_bytes();
+            assert!(one > 0);
+            for _ in 0..50 {
+                first.eval(&source).expect("the script runs");
+                assert!(first.kept_tree_bytes() + one <= 1_000_000);
+            }
+            // A runtime without trees of its own finds no room, and its functions still run.
+            let mut third = new();
+            third.eval(&source).expect("the script runs");
+            assert_eq!(third.kept_tree_bytes(), 0);
+            let sum = third.eval("f(1, 2, 3)").expect("the function runs");
+            assert_eq!(third.display(sum), "5");
+            // The end of a runtime gives its bytes back.
+            drop(first);
+            third.eval(&source).expect("the script runs");
+            assert!(third.kept_tree_bytes() > 0);
+        });
     }
 }

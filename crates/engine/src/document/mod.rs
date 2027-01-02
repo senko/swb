@@ -39,7 +39,6 @@ mod canvases;
 mod changes;
 mod cssom;
 mod derived;
-pub(crate) mod early;
 #[cfg(test)]
 mod element_chain_tests;
 mod element_events;
@@ -56,7 +55,9 @@ mod lazy;
 mod loads;
 mod media;
 mod media_controls;
+pub(crate) mod on_arrival;
 pub use frame_damage::FrameDamage;
+mod element_style;
 pub(crate) mod fullscreen;
 #[cfg(debug_assertions)]
 mod layout_check;

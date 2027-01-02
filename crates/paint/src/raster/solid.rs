@@ -11,13 +11,14 @@ use swb_layout::Rect;
 use swb_style::Rgba;
 use tiny_skia::PixmapMut;
 
-use super::geometry::{skia_rect, solid_paint, to_skia_color, whole};
+use super::geometry::{skia_rect, solid_paint, whole};
+use super::pixels::pixel_of;
 use super::{REGION_SLACK, Rasterizer};
 
 #[cfg(test)]
 thread_local! {
     /// Tests: fill every rectangle and composite every layer with tiny-skia.
-    pub(super) static GENERAL_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(super) static GENERAL_FILLS_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// True if a test turned the fast paths of this file, of
@@ -25,7 +26,7 @@ thread_local! {
 #[inline]
 pub(super) fn general_only() -> bool {
     #[cfg(test)]
-    return GENERAL_ONLY.with(std::cell::Cell::get);
+    return GENERAL_FILLS_ONLY.with(std::cell::Cell::get);
     #[cfg(not(test))]
     false
 }
@@ -95,8 +96,7 @@ pub(super) fn fill(dst: &mut PixmapMut<'_>, (x0, y0, x1, y1): (i32, i32, i32, i3
     if x0 >= x1 || y0 >= y1 {
         return;
     }
-    let pixel = to_skia_color(color).premultiply().to_color_u8();
-    let source = [pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()];
+    let source = pixel_of(color);
     let pixels = dst.data_mut().as_chunks_mut::<4>().0;
     let Some(lines) = pixels.get_mut(y0 * width..y1 * width) else {
         return;

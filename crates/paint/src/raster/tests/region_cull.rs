@@ -334,21 +334,6 @@ fn a_path_past_the_segment_limit_draws() {
 /// clip, under a clip of whole pixels and under one that cuts pixels.
 #[test]
 fn a_large_image_in_parts_equals_the_full_raster() {
-    an_image_in_parts_equals_the_full_raster();
-}
-
-/// The same with the image bands of `raster/parallel.rs` on (`IMAGE_BANDS` is off; the
-/// switch keeps its code from rotting, ADR 0068).
-#[test]
-fn a_large_image_in_parts_equals_the_full_raster_with_bands() {
-    // The switch is for this thread: the check would draw without it.
-    on_threads::CHECK.with(|c| c.set(false));
-    parallel::TEST_BANDS.with(|b| b.set(true));
-    an_image_in_parts_equals_the_full_raster();
-    parallel::TEST_BANDS.with(|b| b.set(false));
-}
-
-fn an_image_in_parts_equals_the_full_raster() {
     let images = OneImage(DecodedImage::from_pixmap(noise(97, 61)), None);
     let rect = Rect::new(7.0, 5.0, 700.0, 450.0);
     let image = DisplayItem::Image {

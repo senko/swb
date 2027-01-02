@@ -883,7 +883,23 @@ accepted M29 on 2026-12-31.
 Details: devlog, 2026-12-31. Works list and results:
 [milestone records](milestone-records.md#m29).
 
-## M30: speed (in progress)
+## M30: speed (done, waits for the owner's review)
+
+Results at the exit (2027-01-02, f5dbfd1e against the base 5f0413a8; slow cores; tables in
+[performance.md](performance.md), "M30: the exit"):
+
+- Loads of the five goal pages: 1.63 times faster on one core, 1.74 times on four (goal 1.4). YouTube 12.3
+  to 7.6 s, BBC 5.4 to 3.2 s, Craigslist 5.0 to 3.0 s, GitHub 1.8 to 1.1 s, Ars Technica 1.7 to 0.8 s.
+- `vm_bench`: 1.63 times faster (goal 1.5), 1.33 times on a fast core; 4 of 119 programs are more than 5 %
+  slower.
+- Scrolling after the load, frames a second: Ars Technica 8 to 28 (goal 30; fast cores give 28 too), BBC
+  16 to 33 (goal 30), YouTube 6 to 10 (goal 1.5 times), GitHub one for each wheel event.
+- No script of a JavaScript fixture reaches a limit, also on a slow core. Target 17 starts in 4.4 s on a
+  fast core (goal 6 s) and 8.2 s on a slow one.
+- Memory: 12 to 61 % lower on four cores on eight pages. On a single core Wikipedia needs 11 % more
+  (limit 10 %).
+- The scores of the page fixtures and of the JavaScript fixtures, test262 (41,877 passes) and the
+  hostile sets are those of the base.
 
 The owner's goal (2026-12-31): heavy pages load and scroll better on slower
 machines, by realistic improvements across the board, not by work on one
@@ -989,7 +1005,8 @@ line (steps 2, 3, 4, then 5; `js`, `js-syntax`) and the layout line (steps 1,
    page for one element, the tables of form controls and ids, 4 % on
    YouTube), and one fast keyed hash for the tables of all crates (SipHash
    takes 3 to 5 % of a load). The build for daily use is done.
-9. Works item 10 and the cleanup (CLAUDE.md, "Maintenance").
+9. Works item 10 and the cleanup (CLAUDE.md, "Maintenance"). Done:
+   `crates/automation/tests/m30_exit.rs`.
 
 Not in M30: the page on a thread of its own, an incremental collector
 (a decision after M30), profile-guided optimization (5 to 6 % with link-time
@@ -5621,12 +5638,6 @@ findings to the area where they belong.
 
 #### Layout, paint and frames
 
-- Image bands that give the bytes of one pass (M25 step 5, ADR 0068): the general path of a large image in bands of 32 rows is
-  3.5 to 4.3 times faster than one pass, but single pixels differ by one
-  level (the sample positions round after a translation by the band's
-  first row), so the constant `IMAGE_BANDS` is off. A band that adds the
-  first row to the pattern's whole transform in an exact way (or samples
-  with the row index of the full image) would allow it on.
 - The voxel game in the GUI after step 8c (NVIDIA GPU): 49.7 frames per
   second at scale 1, 20.9 at scale 2; the GUI thread is busy all the time.
   Per frame at scale 2: the page's own work about 27 ms (scripts, the
@@ -6589,6 +6600,9 @@ findings to the area where they belong.
 
 #### Unit tests and test262
 
+- No test loads target 17 (`fixtures/js/rts-astra`) with JavaScript: `compare --js` and `load-times` are
+  tool runs. Its start takes 4.4 s on a fast core in a release build, so a test needs a smaller map or a
+  longer limit. (M30 exit)
 - `web`, tests: no `sequence<object>`, `sequence` of callbacks, record of
   objects, callback-typed dictionary member, or `Promise` followed by more
   arguments in `test.idl`. (M8)
@@ -6706,6 +6720,19 @@ findings to the area where they belong.
   3.4 and M23 step 9a; 3 of 3 alone passed. (M23 step 9a)
 
 ### Code quality
+
+#### JavaScript engine and rasterizer
+
+- `crates/js/src/vm/interp.rs`: `run_instruction` is one function of about
+  1,700 lines. Split it by family (iteration, property access, classes and
+  private names, generators and async functions, jumps) into modules, one
+  method for each group of arms. It is only the general form, so a call for
+  each group costs little; check `vm_bench`, because the size of the frame
+  matters there (ADR 0026 section 18). (M30 maintenance)
+- `crates/paint/src/raster.rs` (about 1,750 lines): the layers (`push_layer`,
+  `pop_layer`, `blend_layer`, `crop`; about 280 lines) fit
+  in `raster/layers.rs`, which has their types and budgets, and the drawing of images (`decoded_image`, `image`,
+  `image_piece`; about 160 lines) is a topic of its own. (M30 maintenance)
 
 #### Workers, streams and engine
 

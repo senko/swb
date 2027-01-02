@@ -95,7 +95,7 @@ fn check(files: &[std::path::PathBuf], sources: &[String]) -> (serde_json::Value
                 failures.insert(name, error.to_string());
             }
         }
-        rt.drop_kept_trees();
+        rt.drop_kept_syntax_trees();
         rt.collect();
     }
     let same = differences.is_empty();

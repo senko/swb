@@ -32,7 +32,7 @@ use swb_text::{FontContext, WebFaceId};
 
 use super::DocumentState;
 use super::changes::LoadPlan;
-use super::early::{EarlySlot, ParsedSheet};
+use super::on_arrival::{ArrivedSlot, ParsedSheet};
 use crate::image_source;
 use crate::resources::{AutoSizes, ImageState, Images, Pending, Requests};
 use crate::web_fonts::{FACE_COST, FontFile, LOCAL_FACE_COST, Source, web_font_face};
@@ -50,14 +50,14 @@ impl DocumentState {
             Pending::Stylesheet {
                 owner,
                 serial,
-                early,
-            } => self.stylesheet_arrived(owner, serial, early, result),
+                arrived,
+            } => self.stylesheet_arrived(owner, serial, arrived, result),
             Pending::Font { url } => self.font_file_arrived(&url, result, fonts),
             Pending::Script {
                 target,
                 mode,
-                early,
-            } => self.script_arrived(target, mode, early, result),
+                arrived,
+            } => self.script_arrived(target, mode, arrived, result),
             Pending::Image { url } => {
                 self.images.note_origin(&url, &self.origin(), &result, kind);
                 let no_room =
@@ -98,7 +98,7 @@ impl DocumentState {
         &mut self,
         owner: NodeId,
         serial: u64,
-        early: Option<EarlySlot<ParsedSheet>>,
+        arrived: Option<ArrivedSlot<ParsedSheet>>,
         result: Result<Response, NetError>,
     ) {
         let Some(sheet) = self.sheets.of(owner).filter(|s| s.serial == serial) else {
@@ -107,11 +107,11 @@ impl DocumentState {
         };
         match result {
             Ok(response) if response.is_success() => {
-                let early = EarlySlot::text_or(early, &response, || {
+                let arrived = ArrivedSlot::text_or(arrived, &response, || {
                     let charset = response.content_type().and_then(|c| c.charset);
                     decode_css(&response.body, charset.as_deref())
                 });
-                let bytes = early.body;
+                let bytes = arrived.body;
                 if let Some(budget) = self.style_budget.clone() {
                     // The style sheets of frame documents share a budget.
                     if let Some(held) = Reservation::new(&budget, bytes) {
@@ -131,11 +131,11 @@ impl DocumentState {
                     }
                 }
                 let policy = swb_net::ReferrerPolicy::of_response(&response.headers);
-                self.css_sources.note(&early.text, &response.url, policy);
+                self.css_sources.note(&arrived.text, &response.url, policy);
                 if !super::cssom::origin_clean(&self.url, &response.url) {
                     self.resource_timings.note_unreadable_sheet();
                 }
-                sheet.set_fetched(early);
+                sheet.set_fetched(arrived);
                 sheet.base_url = response.url;
                 self.sheet_event(owner, true);
             }
@@ -195,8 +195,8 @@ impl DocumentState {
                 let media = slot.media.as_deref();
                 media.is_none_or(|m| MediaQueryList::parse_str(m).matches(&environment))
             });
-            let early = applies
-                .then(|| super::early::style_sheet(&self.background))
+            let arrived = applies
+                .then(|| super::on_arrival::style_sheet(&self.background))
                 .flatten()
                 .map(|(function, slot)| {
                     request.on_arrival = Some(function);
@@ -206,7 +206,7 @@ impl DocumentState {
             let pending = Pending::Stylesheet {
                 owner,
                 serial,
-                early,
+                arrived,
             };
             self.requests.pending.insert(id, pending);
         }

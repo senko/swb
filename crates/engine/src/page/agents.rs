@@ -141,9 +141,9 @@ pub(super) struct Agents {
     /// True after the warning about the page's long tasks.
     stopped_warned: bool,
     limits: AgentLimits,
-    /// True if a runtime has limits below its own: when the others have gone,
+    /// True if a runtime has a heap limit below its own: when the others have gone,
     /// they go back.
-    lowered: bool,
+    heap_lowered: bool,
     /// True if a document retired since the last sweep.
     pub(super) dirty: bool,
 }
@@ -165,7 +165,7 @@ impl Agents {
         self.shared = None;
         self.frames_budget = Rc::default();
         self.stopped_warned = false;
-        self.lowered = false;
+        self.heap_lowered = false;
         self.dirty = false;
     }
 
@@ -583,14 +583,14 @@ impl Page {
     /// page, so that frames cannot take its heap: they share the rest.
     /// With one runtime this is one comparison.
     #[inline]
-    pub(super) fn set_limits_for_task(&mut self, agent: AgentId) {
-        if !self.agents.others.is_empty() || self.agents.lowered {
-            self.set_limits_with_others(agent);
+    pub(super) fn set_heap_limit_for_task(&mut self, agent: AgentId) {
+        if !self.agents.others.is_empty() || self.agents.heap_lowered {
+            self.set_heap_limits_with_others(agent);
         }
     }
 
     #[cold]
-    fn set_limits_with_others(&mut self, agent: AgentId) {
+    fn set_heap_limits_with_others(&mut self, agent: AgentId) {
         let limits = self.agents.limits;
         let top = self.agents.top;
         let heap = if agent == top {
@@ -608,7 +608,7 @@ impl Page {
             }
             limits.heap.min(limits.page_heap.saturating_sub(heap))
         };
-        self.agents.lowered = !self.agents.others.is_empty();
+        self.agents.heap_lowered = !self.agents.others.is_empty();
         if let Some(runtime) = self.runtime_of_mut(agent) {
             runtime.set_heap_limit(heap);
         }
@@ -675,7 +675,7 @@ impl Page {
             let gone = self.agents.others.swap_remove(at);
             self.remember_gone(gone.origin);
         }
-        self.agents.lowered = true;
+        self.agents.heap_lowered = true;
         self.frames.release_retired(agent);
         self.frames_lose_runtime(agent);
         self.settle_ports();
@@ -739,7 +739,7 @@ impl Page {
             keep
         });
         if !gone.is_empty() {
-            self.agents.lowered = true;
+            self.agents.heap_lowered = true;
         }
         if !gone.is_empty() {
             self.settle_ports();
