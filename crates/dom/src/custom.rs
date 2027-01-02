@@ -181,7 +181,7 @@ impl Document {
             e.definition = definition;
         }
         if changed && self.is_connected(element) {
-            self.generation += 1;
+            self.note_quiet_change();
             self.defined_changed = true;
         }
     }
@@ -386,7 +386,7 @@ mod tests {
     #[test]
     #[cfg(target_pointer_width = "64")]
     fn element_data_keeps_its_size() {
-        assert_eq!(size_of::<crate::tree::ElementData>(), 64);
+        assert_eq!(size_of::<crate::tree::ElementData>(), 72);
     }
 
     #[test]

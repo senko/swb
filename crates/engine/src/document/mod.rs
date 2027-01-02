@@ -40,6 +40,8 @@ mod changes;
 mod cssom;
 mod derived;
 pub(crate) mod early;
+#[cfg(test)]
+mod element_chain_tests;
 mod element_events;
 mod fonts_api;
 mod frame_damage;
@@ -48,6 +50,8 @@ mod geometry;
 mod history_api;
 mod image_animations;
 mod inner_text;
+#[cfg(test)]
+mod kept_forms_tests;
 mod lazy;
 mod loads;
 mod media;
@@ -573,9 +577,10 @@ pub struct DocumentState {
     /// True while a query of a script flushes style or layout (the runs
     /// count as forced).
     pub(crate) in_query: bool,
-    /// The styles of single elements and their ancestors, computed for
-    /// queries while `styles` is `None` (ADR 0028 section 9); dropped with
-    /// the styles and at each change of the element states.
+    /// The styles of single elements and their ancestors that queries
+    /// computed because `styles` has none: after a change, or for an element
+    /// below `display: none` (ADR 0028 section 9). Dropped with the styles and
+    /// at each change of the element states.
     pub(crate) element_styles: std::collections::HashMap<NodeId, Arc<swb_style::ComputedStyle>>,
     /// The styles of elements that the queries of scripts computed since
     /// the last style pass (their chains, without the part below a
@@ -617,6 +622,9 @@ pub struct DocumentState {
     pub(crate) lent_fonts: Rc<crate::frames::registry::LentFonts>,
     /// The DOM generation at the last drain of the journal.
     drained: Option<u64>,
+    /// The quiet changes of the DOM at the last drain
+    /// (`Document::quiet_changes`).
+    drained_quiet: u64,
     /// The loads that the document started, for the tests of resource
     /// discovery.
     #[cfg(test)]
@@ -764,6 +772,7 @@ impl DocumentState {
             frame_time: None,
             lent_fonts: init.fonts,
             drained: None,
+            drained_quiet: 0,
             #[cfg(test)]
             load_log: Vec::new(),
             #[cfg(test)]

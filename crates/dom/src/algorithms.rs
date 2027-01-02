@@ -237,9 +237,9 @@ impl Document {
                 a.name.ns == b.name.ns
                     && a.name.prefix == b.name.prefix
                     && a.name.local == b.name.local
-                    && a.attrs.len() == b.attrs.len()
-                    && a.attrs.iter().all(|attr| {
-                        b.attrs.iter().any(|o| {
+                    && a.attributes().len() == b.attributes().len()
+                    && a.attributes().iter().all(|attr| {
+                        b.attributes().iter().any(|o| {
                             o.name.ns == attr.name.ns
                                 && o.name.local == attr.name.local
                                 && o.value == attr.value

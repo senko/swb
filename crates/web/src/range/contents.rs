@@ -45,7 +45,7 @@ fn doctype_in(dom: &swb_dom::Document, range: LiveRange) -> Option<String> {
     }
     let root = dom.root(range.start.node);
     dom.children(root).find_map(|n| match &dom.node(n).data {
-        NodeData::Doctype { name, .. } => Some(name.clone()),
+        NodeData::Doctype { name, .. } => Some(name.to_string()),
         _ => None,
     })
 }

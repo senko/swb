@@ -3784,7 +3784,7 @@ mostly the work around the body. This section replaces the parts of section
   built-in function for its frequent cases. It gets `this` and the
   arguments and gives the result, or nothing, and then the function itself
   runs. A leaf runs no script, makes no error and no object, and so needs no
-  handle scope, no realm and no frame. One table holds all 52 (`Math`, the
+  handle scope, no realm and no frame. One table holds all 52 (68 since section 21; `Math`, the
   character methods of strings, `push` and `pop`, `Map`, `Set` and `WeakMap`
   access, tests of numbers). To add one, add a line. A call of another
   built-in function pays about 80 machine instructions for the tests

@@ -170,21 +170,21 @@ impl g::document_type::DocumentTypeImpl for WebState {
 
     fn name(cx: &mut Cx<'_>, this: NodeId) -> b::Result<String> {
         Ok(match &dom(cx.rt)?.node(this).data {
-            NodeData::Doctype { name, .. } => name.clone(),
+            NodeData::Doctype { name, .. } => name.to_string(),
             _ => String::new(),
         })
     }
 
     fn public_id(cx: &mut Cx<'_>, this: NodeId) -> b::Result<String> {
         Ok(match &dom(cx.rt)?.node(this).data {
-            NodeData::Doctype { public_id, .. } => public_id.clone(),
+            NodeData::Doctype { public_id, .. } => public_id.to_string(),
             _ => String::new(),
         })
     }
 
     fn system_id(cx: &mut Cx<'_>, this: NodeId) -> b::Result<String> {
         Ok(match &dom(cx.rt)?.node(this).data {
-            NodeData::Doctype { system_id, .. } => system_id.clone(),
+            NodeData::Doctype { system_id, .. } => system_id.to_string(),
             _ => String::new(),
         })
     }

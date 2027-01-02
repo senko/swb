@@ -10,6 +10,7 @@
 
 mod activation;
 mod algorithms;
+mod classes;
 mod custom;
 mod dump;
 mod encoding;
@@ -45,6 +46,7 @@ pub use custom::{
 pub use dump::dump_tree;
 pub use flat::{FlatChildren, FlatScopes};
 pub use html5ever::{LocalName, Namespace, QualName, local_name, ns};
+pub use id_index::IdLookups;
 pub use internals::ElementInternals;
 pub use iterator::{IteratorPosition, Spot};
 pub use journal::{Change, Journal, MAX_JOURNAL_ENTRIES, MutationSink};

@@ -468,9 +468,9 @@ impl TreeSink for Sink {
         let mut doc = self.doc.borrow_mut();
         let id = doc.push_node(
             NodeData::Doctype {
-                name: name.to_string(),
-                public_id: public_id.to_string(),
-                system_id: system_id.to_string(),
+                name: (&*name).into(),
+                public_id: (&*public_id).into(),
+                system_id: (&*system_id).into(),
             },
             NodeId::DOCUMENT,
         );

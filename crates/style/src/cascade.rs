@@ -270,6 +270,18 @@ fn compute_styles_with_options(
     map
 }
 
+/// The styles of an element and its ancestors
+/// ([`compute_element_styles_animated`]).
+#[derive(Clone, Debug, Default)]
+pub struct ElementStyles {
+    /// The elements with their styles, from the document element (or the top
+    /// of the flat tree that the element is in) down.
+    pub chain: Vec<(NodeId, Arc<ComputedStyle>)>,
+    /// The index of the first style of `chain` that the cascade computed; the
+    /// caller knew the ones before it.
+    pub computed_from: usize,
+}
+
 /// Computes the styles of the element `node` and of its ancestor elements,
 /// from the document element down, as [`compute_styles`] computes them
 /// (ADR 0028 section 9, "the style of one element on demand"). Unlike
@@ -288,6 +300,11 @@ fn compute_styles_with_options(
 /// (ADR 0038) and the animated values of the animation records of the
 /// elements, brought up to date with their styles (an element below
 /// `display: none` has none).
+///
+/// `known` gives the styles that the caller has from the same inputs: the
+/// chain takes them from its top down to the first element without one, and
+/// the cascade runs from there. So an element below `display: none` costs the
+/// hidden part of its chain, not the whole chain.
 #[allow(clippy::too_many_arguments)]
 pub fn compute_element_styles_animated(
     doc: &Document,
@@ -298,12 +315,13 @@ pub fn compute_element_styles_animated(
     node: NodeId,
     sizes: &ContainerSizes,
     animations: Option<&RefCell<DocumentAnimations>>,
-) -> Vec<(NodeId, Arc<ComputedStyle>)> {
+    known: impl Fn(NodeId) -> Option<Arc<ComputedStyle>>,
+) -> ElementStyles {
     let Some(root) = doc.document_element() else {
-        return Vec::new();
+        return ElementStyles::default();
     };
     if doc.element(node).is_none() || doc.parent(root) != Some(NodeId::DOCUMENT) {
-        return Vec::new();
+        return ElementStyles::default();
     }
     let mut chain: Vec<NodeId> = std::iter::once(node)
         .chain(
@@ -312,14 +330,14 @@ pub fn compute_element_styles_animated(
         )
         .collect();
     let Some(&top) = chain.last() else {
-        return Vec::new();
+        return ElementStyles::default();
     };
     // A chain that does not reach the document element: an element outside
     // the flat tree, if it is in the window's document at all.
     if top != root
         && !(doc.has_shadow_state() && doc.shadow_including_root(node) == NodeId::DOCUMENT)
     {
-        return Vec::new();
+        return ElementStyles::default();
     }
     chain.reverse();
     let scopes = chain_scopes(doc, &chain);
@@ -335,16 +353,26 @@ pub fn compute_element_styles_animated(
     // (a script changed `animation-*` and reads the style at once), except
     // below `display: none`, where an element has no animations.
     let mut hidden = false;
+    let mut computed_from = 0;
     for (id, scope) in chain.into_iter().zip(scopes) {
         let Some(el) = DomElement::new(doc, id, &state_set) else {
             // Only elements are between an element and the document
             // element.
-            return Vec::new();
+            return ElementStyles::default();
         };
         let is_root = id == root;
-        styler.scope = scope;
-        styler.animations = animations.map(|a| (a, !hidden));
-        let style = styler.style_element(&el, &parent, layout_parent, is_root);
+        let taken = (computed_from == out.len()).then(|| known(id)).flatten();
+        let style = if let Some(style) = taken {
+            computed_from += 1;
+            // The walk does not see the `style` attribute of this element,
+            // which can hold container units.
+            styler.attribute_units = true;
+            style
+        } else {
+            styler.scope = scope;
+            styler.animations = animations.map(|a| (a, !hidden));
+            styler.style_element(&el, &parent, layout_parent, is_root)
+        };
         hidden |= style.display == Display::None;
         if is_root {
             styler.cx.root_font_size = style.font_size;
@@ -358,7 +386,10 @@ pub fn compute_element_styles_animated(
         parent = Arc::clone(&style);
         out.push((id, style));
     }
-    out
+    ElementStyles {
+        chain: out,
+        computed_from,
+    }
 }
 
 /// The computed style of the pseudo-element `kind` of the element `node`

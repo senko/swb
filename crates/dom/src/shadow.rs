@@ -197,7 +197,7 @@ impl Document {
             e.flags |= flags::HOST;
         }
         self.shadow_state().roots.insert(host, root);
-        self.generation += 1;
+        self.note_quiet_change();
         if self.may_be_connected(host) {
             self.shadow_state().changed = true;
         }

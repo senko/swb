@@ -247,6 +247,9 @@ fn script_dom_changes_equal_full_restyles() {
         assert!(paths.targeted > 10, "{paths:?}");
     });
     assert!(swb_engine::restyle_checks() > 0);
+    // The changes do not concern the form controls: the drains keep their states
+    // (ADR 0028 section 3), and the check mode compared them with a rebuild.
+    assert!(swb_engine::forms_checks() > 0);
 }
 
 /// Changes of classes, text and the tree inside multi-column containers

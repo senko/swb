@@ -131,7 +131,7 @@ impl DocumentState {
 
     /// The style of `node` from the full styles if they are current, else
     /// from the element styles of queries.
-    fn current_style(&self, node: NodeId) -> Option<Arc<ComputedStyle>> {
+    pub(super) fn current_style(&self, node: NodeId) -> Option<Arc<ComputedStyle>> {
         let full = (!self.styles_stale)
             .then(|| self.styles.as_ref().and_then(|s| s.get(node)))
             .flatten();

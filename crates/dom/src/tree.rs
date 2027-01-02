@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use html5ever::{LocalName, QualName, local_name, ns};
 
+use crate::classes::{is_class, value_bits};
 use crate::custom::CustomElementState;
 use crate::id_index::IdIndex;
 use crate::journal::{Journal, MutationSink};
@@ -77,7 +78,10 @@ pub(crate) const BUTTON_TYPES: [&str; 3] = ["submit", "reset", "button"];
 pub struct ElementData {
     /// The element's qualified name.
     pub name: QualName,
-    pub(crate) attrs: Vec<Attribute>,
+    attrs: Vec<Attribute>,
+    /// The bits of the classes in `attrs` (`classes.rs`): the functions that
+    /// change `attrs` keep them.
+    class_bits: u64,
     /// For `<template>` elements: the document fragment with the contents.
     pub template_contents: Option<NodeId>,
     /// For form-associated elements: the form that the parser associated
@@ -98,7 +102,7 @@ pub struct ElementData {
     /// The flags of the element ([`flags`]; ADR 0036 section 1, ADR 0037
     /// section 1): it hosts a shadow root, it is a slot with assigned nodes,
     /// it is a showing popover, a modal dialog, in the top layer. They fit
-    /// in the padding: the size of `ElementData` stays 64 bytes.
+    /// in the padding of `ElementData`.
     pub(crate) flags: u8,
 }
 
@@ -144,6 +148,7 @@ impl ElementData {
         let custom_state = CustomElementState::initial(name.ns == ns!(html), &name.local);
         ElementData {
             name,
+            class_bits: bits_of(&attrs),
             attrs,
             template_contents: None,
             parser_form: None,
@@ -168,6 +173,7 @@ impl ElementData {
         };
         ElementData {
             name,
+            class_bits: bits_of(&attrs),
             attrs,
             template_contents: None,
             parser_form: None,
@@ -262,6 +268,39 @@ impl ElementData {
         &self.attrs
     }
 
+    /// The bits of the classes (`classes.rs`); 0 without classes.
+    pub(crate) fn class_bits(&self) -> u64 {
+        self.class_bits
+    }
+
+    /// Gives the attribute `index` the value `value`. Returns the old one;
+    /// `None` if there is no such attribute.
+    pub(crate) fn replace_attr_value(&mut self, index: usize, value: String) -> Option<String> {
+        let attribute = self.attrs.get_mut(index)?;
+        let old = std::mem::replace(&mut attribute.value, value);
+        if is_class(attribute) {
+            self.class_bits = value_bits(&attribute.value);
+        }
+        Some(old)
+    }
+
+    /// Adds an attribute that the element does not have.
+    pub(crate) fn push_attr(&mut self, attribute: Attribute) {
+        if is_class(&attribute) {
+            self.class_bits = value_bits(&attribute.value);
+        }
+        self.attrs.push(attribute);
+    }
+
+    /// Removes the attribute `index`, which must exist.
+    pub(crate) fn remove_attr_at(&mut self, index: usize) -> Attribute {
+        let attribute = self.attrs.remove(index);
+        if is_class(&attribute) {
+            self.class_bits = 0;
+        }
+        attribute
+    }
+
     /// The value of the attribute with this local name and no namespace.
     pub fn attr(&self, local: &str) -> Option<&str> {
         self.attrs
@@ -341,19 +380,14 @@ impl ElementData {
             .map(|a| a.value.as_str())
             .filter(|id| !id.is_empty())
     }
+}
 
-    /// The tokens of the `class` attribute.
-    pub fn classes(&self) -> impl Iterator<Item = &str> {
-        self.attr("class")
-            .unwrap_or("")
-            .split(is_html_whitespace)
-            .filter(|c| !c.is_empty())
-    }
-
-    /// True if the `class` attribute contains `name` (case-sensitive).
-    pub fn has_class(&self, name: &str) -> bool {
-        self.classes().any(|c| c == name)
-    }
+/// The bits of the classes of an element with the attributes `attrs`.
+fn bits_of(attrs: &[Attribute]) -> u64 {
+    attrs
+        .iter()
+        .find(|a| is_class(a))
+        .map_or(0, |a| value_bits(&a.value))
 }
 
 /// ASCII whitespace as defined by the HTML standard.
@@ -420,11 +454,11 @@ pub enum NodeData {
     /// A doctype.
     Doctype {
         /// The doctype name, for example `html`.
-        name: String,
+        name: Box<str>,
         /// The public identifier.
-        public_id: String,
+        public_id: Box<str>,
         /// The system identifier.
-        system_id: String,
+        system_id: Box<str>,
     },
     /// An element.
     Element(ElementData),
@@ -609,6 +643,9 @@ pub struct Document {
     pub(crate) journaling: bool,
     /// Grows with every change.
     pub(crate) generation: u64,
+    /// How many steps of `generation` changed only the flat tree or which
+    /// elements are defined ([`Document::quiet_changes`]).
+    pub(crate) quiet_changes: u64,
     /// Like `generation`, but only changes of the child lists bump it.
     pub(crate) structure_generation: u64,
     /// `id` values of connected elements; built at the first lookup, which
@@ -739,6 +776,7 @@ impl Document {
             journal: Journal::default(),
             journaling: true,
             generation: 0,
+            quiet_changes: 0,
             structure_generation: 0,
             ids: RefCell::default(),
             text_bytes: 0,
@@ -812,6 +850,23 @@ impl Document {
     /// `smil_created`).
     pub fn created_smil_elements(&self) -> bool {
         self.smil_created
+    }
+
+    /// How many of the steps of [`Document::generation`] have no journal entry
+    /// because no node, attribute or text changed: a new shadow root (it is
+    /// empty), other nodes assigned to a slot, an element that became defined
+    /// or undefined. The steps of the generation since a drain that are neither
+    /// of these nor entries of the journal changed something else (the nodes
+    /// that another arena took, the internals of a form-associated element).
+    pub fn quiet_changes(&self) -> u64 {
+        self.quiet_changes
+    }
+
+    /// Steps the generation for a change that [`Document::quiet_changes`]
+    /// counts.
+    pub(crate) fn note_quiet_change(&mut self) {
+        self.generation += 1;
+        self.quiet_changes += 1;
     }
 
     /// The structure generation: a counter that grows with every change
@@ -1234,8 +1289,8 @@ impl Document {
         self.get_element_by_id(NodeId::DOCUMENT, id)
     }
 
-    /// The first element with each `id` attribute value, in one pass: the
-    /// index for many lookups (`element_by_id` scans the tree).
+    /// The first element with each `id` attribute value, in one pass
+    /// ([`IdLookups`](crate::IdLookups) answers a few lookups without it).
     pub fn element_ids(&self) -> HashMap<&str, NodeId> {
         let mut ids = HashMap::new();
         for node in self.descendants(NodeId::DOCUMENT) {
@@ -1412,6 +1467,15 @@ mod tests {
 
     fn html(local: &str) -> QualName {
         QualName::new(None, ns!(html), LocalName::from(local))
+    }
+
+    /// The doctype's strings are boxed, so that an element decides the size of
+    /// a node: a page can have a million of them.
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn size_of_a_node() {
+        assert_eq!(size_of::<NodeData>(), 72);
+        assert_eq!(size_of::<Node>(), 104);
     }
 
     #[test]

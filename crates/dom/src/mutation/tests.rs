@@ -287,8 +287,8 @@ fn invalid_trees_are_refused() {
     let doctype = doc
         .create_node(NodeData::Doctype {
             name: "html".into(),
-            public_id: String::new(),
-            system_id: String::new(),
+            public_id: "".into(),
+            system_id: "".into(),
         })
         .unwrap();
     assert_eq!(

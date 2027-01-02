@@ -272,7 +272,9 @@ impl DocumentState {
             owner.node,
             &self.container_sizes,
             Some(&self.animations),
-        );
+            |_| None,
+        )
+        .chain;
         if chain
             .iter()
             .any(|(_, s)| s.display == swb_style::Display::None)

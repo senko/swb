@@ -593,9 +593,9 @@ impl DocumentState {
     /// with its ancestors' styles computed too (ADR 0028 section 9, "the
     /// style of one element on demand"): from the styles of the document
     /// if they are current and `node` has one, else from the cascade of
-    /// `node` and its ancestors, which is kept until the next change
-    /// ([`DocumentState::element_styles`]). The DOM changes are processed
-    /// first. `None` if the element is not in the document or the style
+    /// `node` and of its ancestors without a current style, which is kept
+    /// until the next change ([`DocumentState::element_styles`]). The DOM
+    /// changes are processed first. `None` if the element is not in the document or the style
     /// sheets have not arrived (rendering waits for them).
     pub(crate) fn query_element_style(
         &mut self,
@@ -635,8 +635,11 @@ impl DocumentState {
         }
         // Many queries without a change between them (a script that reads
         // the style of every element): one full restyle costs less than
-        // the cascade of each element with its ancestors.
-        if self.element_styles.len() > (self.dom.len() / 16).max(256) {
+        // the cascade of each element with its ancestors. (With current
+        // styles the queries are for elements that a restyle gives no style.)
+        if (self.styles.is_none() || self.styles_stale)
+            && self.element_styles.len() > (self.dom.len() / 16).max(256)
+        {
             let outer = std::mem::replace(&mut self.in_query, true);
             self.update_style();
             self.in_query = outer;
@@ -658,20 +661,9 @@ impl DocumentState {
         {
             self.refresh_forms();
         }
-        let stylist = self.stylist.as_ref()?;
-        let containers = stylist.has_container_dependence();
-        let started = Instant::now();
-        let chain = swb_style::compute_element_styles_animated(
-            &self.dom,
-            stylist,
-            &env,
-            &self.states,
-            self.base_url.value(),
-            node,
-            &self.container_sizes,
-            Some(&self.animations),
-        );
-        self.flushes.element_style(started.elapsed());
+        let containers = self.stylist.as_ref()?.has_container_dependence();
+        let styles = self.element_chain(node)?;
+        let chain = styles.chain;
         // An element of the chain that can start a transition, or that has
         // one: the read is a style change event (ADR 0044 section 3), which
         // the style pass of the document runs.
@@ -702,8 +694,45 @@ impl DocumentState {
             return Some(style);
         }
         let style = chain.last().map(|(_, s)| Arc::clone(s));
-        self.element_styles.extend(chain);
+        self.element_styles
+            .extend(chain.into_iter().skip(styles.computed_from));
         style
+    }
+
+    /// The styles of `node` and its ancestors: the current ones of the
+    /// document and of the queries since the last change, from the top down,
+    /// and the cascade of the others (on a page with a closed menu, a script
+    /// that reads the styles in it: only the elements below `display: none`).
+    /// `None` without a stylist.
+    fn element_chain(&mut self, node: swb_dom::NodeId) -> Option<swb_style::ElementStyles> {
+        let env = self.media_environment();
+        let stylist = self.stylist.as_ref()?;
+        let started = Instant::now();
+        let compute = |known: &dyn Fn(swb_dom::NodeId) -> Option<Arc<swb_style::ComputedStyle>>| {
+            swb_style::compute_element_styles_animated(
+                &self.dom,
+                stylist,
+                &env,
+                &self.states,
+                self.base_url.value(),
+                node,
+                &self.container_sizes,
+                Some(&self.animations),
+                known,
+            )
+        };
+        let styles = compute(&|n| self.current_style(n));
+        let elapsed = started.elapsed();
+        #[cfg(debug_assertions)]
+        if super::restyle_check::enabled() && styles.computed_from > 0 {
+            let full = compute(&|_| None);
+            assert!(
+                full.chain == styles.chain,
+                "the styles of {node:?} from known ancestors differ from those of a full chain"
+            );
+        }
+        self.flushes.element_style(elapsed);
+        Some(styles)
     }
 
     /// True if an element of `chain` can start a transition (its style
@@ -753,22 +782,10 @@ impl DocumentState {
         {
             return Some(Arc::clone(style));
         }
-        let env = self.media_environment();
-        let stylist = self.stylist.as_ref()?;
-        let started = Instant::now();
-        let chain = swb_style::compute_element_styles_animated(
-            &self.dom,
-            stylist,
-            &env,
-            &self.states,
-            self.base_url.value(),
-            node,
-            &self.container_sizes,
-            Some(&self.animations),
-        );
-        self.flushes.element_style(started.elapsed());
-        let style = chain.last().map(|(_, s)| Arc::clone(s));
-        self.element_styles.extend(chain);
+        let styles = self.element_chain(node)?;
+        let style = styles.chain.last().map(|(_, s)| Arc::clone(s));
+        self.element_styles
+            .extend(styles.chain.into_iter().skip(styles.computed_from));
         style
     }
 

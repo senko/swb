@@ -67,7 +67,8 @@ What exists (read in swb's code at a7198f2):
   (`crates/web/idl/html.idl`); `HTMLElement` has no popover members;
   `HTMLButtonElement` and `HTMLInputElement` have no `popoverTarget*`;
   `ToggleEvent` does not exist.
-- **DOM.** `ElementData` is 64 bytes (pinned by a test). Its
+- **DOM.** `ElementData` is 64 bytes (pinned by a test; 72 since M30 step 8c,
+  ADR 0036). Its
   `shadow_flags: u8` (ADR 0036) uses the bits `HOST` and `SLOT`; bits 2 to
   7 are free. `Document` has per-arena side state behind `Option<Box<_>>`
   (`shadow`), which costs one test on pages that do not use it.

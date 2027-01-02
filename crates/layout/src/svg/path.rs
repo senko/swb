@@ -499,27 +499,23 @@ pub fn path_segments(data: &str, max: usize) -> Vec<PathSegment> {
 /// one box tree to the next (ADR 0080): a path that no element of a tree has
 /// goes with the next tree.
 #[derive(Debug, Default)]
-pub(crate) struct ParsedPaths {
-    last: HashMap<Box<str>, ParsedPath>,
-    now: HashMap<Box<str>, ParsedPath>,
-}
+pub(crate) struct ParsedPaths(HashMap<Box<str>, ParsedPath>);
 
 #[derive(Clone, Debug)]
 struct ParsedPath {
     path: Arc<SvgPath>,
     /// What parsing the data takes from the segment budget.
     segments: usize,
+    /// True if an element of the current box tree has the data.
+    used: bool,
 }
 
 impl ParsedPaths {
     /// The path of `data`, if it was parsed before and its segments fit into
     /// `budget`, which then pays for them.
     pub(crate) fn get(&mut self, data: &str, budget: &mut usize) -> Option<Arc<SvgPath>> {
-        if !self.now.contains_key(data) {
-            let (data, parsed) = self.last.remove_entry(data)?;
-            self.now.insert(data, parsed);
-        }
-        let parsed = self.now.get(data)?;
+        let parsed = self.0.get_mut(data)?;
+        parsed.used = true;
         *budget = budget.checked_sub(parsed.segments)?;
         Some(Arc::clone(&parsed.path))
     }
@@ -527,16 +523,18 @@ impl ParsedPaths {
     /// Keeps the path of `data`, which took `segments` from the budget and was
     /// within it.
     pub(crate) fn insert(&mut self, data: &str, path: &Arc<SvgPath>, segments: usize) {
-        let path = Arc::clone(path);
-        self.now.insert(data.into(), ParsedPath { path, segments });
+        let parsed = ParsedPath {
+            path: Arc::clone(path),
+            segments,
+            used: true,
+        };
+        self.0.insert(data.into(), parsed);
     }
 
     /// The paths for the next box tree: those that this one used.
-    pub(crate) fn finish(self) -> Self {
-        ParsedPaths {
-            last: self.now,
-            now: HashMap::new(),
-        }
+    pub(crate) fn finish(mut self) -> Self {
+        self.0.retain(|_, parsed| std::mem::take(&mut parsed.used));
+        self
     }
 }
 

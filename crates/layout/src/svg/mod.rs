@@ -72,7 +72,7 @@ use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use swb_dom::{Document, ElementData, NodeId, ns};
+use swb_dom::{Document, ElementData, IdLookups, NodeId, ns};
 use swb_style::smil::SmilDocument;
 use swb_style::{ComputedStyle, Display, InstanceId, LengthPercentage, Overflow, StyleMap};
 
@@ -472,9 +472,8 @@ pub(crate) struct SvgBudget {
     clip_layers: Counter,
     /// The characters of `<text>` elements.
     text_chars: Counter,
-    /// The element for each `id` of the document, built when the first
-    /// reference needs it.
-    ids: Option<HashMap<Box<str>, NodeId>>,
+    /// The elements that the references name by `id`.
+    ids: IdLookups,
     /// The clip paths built so far, by `clipPath` element (`None` if the
     /// element is not a valid clip path).
     clips: HashMap<NodeId, Option<Arc<ClipDef>>>,
@@ -494,7 +493,7 @@ impl Default for SvgBudget {
             layers: Counter::new(MAX_LAYERS),
             clip_layers: Counter::new(MAX_CLIP_LAYERS),
             text_chars: Counter::new(text::MAX_TEXT_CHARS),
-            ids: None,
+            ids: IdLookups::default(),
             clips: HashMap::new(),
             clip_stack: Vec::new(),
             paths: ParsedPaths::default(),
@@ -554,15 +553,7 @@ impl SvgBudget {
 
     /// The element with `id` in `doc`.
     fn element_by_id(&mut self, doc: &Document, id: &str) -> Option<NodeId> {
-        self.ids
-            .get_or_insert_with(|| {
-                doc.element_ids()
-                    .into_iter()
-                    .map(|(id, node)| (Box::from(id), node))
-                    .collect()
-            })
-            .get(id)
-            .copied()
+        self.ids.get(doc, id)
     }
 }
 

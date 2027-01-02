@@ -104,7 +104,7 @@ pub(super) fn node_name(data: &NodeData) -> String {
         NodeData::Text(_) => "#text".to_owned(),
         NodeData::Comment(_) => "#comment".to_owned(),
         NodeData::ProcessingInstruction { target, .. } => target.clone(),
-        NodeData::Doctype { name, .. } => name.clone(),
+        NodeData::Doctype { name, .. } => name.to_string(),
         NodeData::Document => "#document".to_owned(),
         NodeData::DocumentFragment | NodeData::ShadowRoot(_) => "#document-fragment".to_owned(),
     }

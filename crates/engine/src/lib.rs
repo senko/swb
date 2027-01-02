@@ -34,7 +34,9 @@ mod workers;
 pub use boxes::{ElementBox, element_boxes};
 #[cfg(debug_assertions)]
 #[doc(hidden)]
-pub use document::restyle_check::{layout_checks, paint_checks, restyle_checks, set_restyle_check};
+pub use document::restyle_check::{
+    forms_checks, layout_checks, paint_checks, restyle_checks, set_restyle_check,
+};
 pub use document::{DocumentState, FrameDamage};
 pub use edit::{ShownText, TextEdit};
 pub use frames::{

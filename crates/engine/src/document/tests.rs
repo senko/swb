@@ -24,7 +24,7 @@ impl Fetcher for NoNetwork {
     }
 }
 
-fn url() -> Url {
+pub(super) fn url() -> Url {
     Url::parse("https://a.test/dir/page.html").unwrap()
 }
 
@@ -209,11 +209,11 @@ fn the_document_state_is_static() {
     is_static::<Box<DocumentState>>();
 }
 
-fn html_name(local: swb_dom::LocalName) -> QualName {
+pub(super) fn html_name(local: swb_dom::LocalName) -> QualName {
     QualName::new(None, ns!(html), local)
 }
 
-fn element(doc: &DocumentState, id: &str) -> NodeId {
+pub(super) fn element(doc: &DocumentState, id: &str) -> NodeId {
     doc.dom().element_by_id(id).expect("the element exists")
 }
 
@@ -1321,7 +1321,7 @@ fn lazy_check_ignores_auto_sized_images_that_are_not_deferred() {
 }
 
 /// Attaches an open shadow root to the element `id` with `markup`.
-fn attach(doc: &mut DocumentState, id: &str, markup: &str) -> NodeId {
+pub(super) fn attach(doc: &mut DocumentState, id: &str, markup: &str) -> NodeId {
     let host = element(doc, id);
     doc.change_dom(|dom| {
         let init = swb_dom::ShadowRootInit {

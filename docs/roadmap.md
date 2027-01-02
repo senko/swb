@@ -1717,8 +1717,6 @@ findings to the area where they belong.
 - A compound of only `:has()` (the anchor of the YouTube rule) has no
   attribute key: every ancestor of a change is still an anchor candidate
   and its subtree is walked for key checks (no cascade). (M20 step 7b)
-- The rule buckets (`RuleMap`) could bucket attribute-only subjects by
-  attribute name too (fewer candidate rules per element). (M20 step 7b)
 - `AttributeKeys::new` runs for every element with an attribute change
   (also class toggles) and allocates each name. Make it lazy, or skip it
   when the index has no attribute buckets. (M20 step 7b)
@@ -1737,6 +1735,19 @@ findings to the area where they belong.
   element unmarked; `Winners` clears about 6 KB for each cascade (2 % of a targeted restyle);
   `counters::resolve` and `expand_uses` walk the whole document when they run; the index after a removed
   style sheet is built again instead of losing its entries.
+- Form controls, what is left (M30 step 8c): a read of a control's state while changes wait for the drain
+  (`ensure_forms` in `script_forms.rs`) still rebuilds, also if the changes do not concern the controls; a
+  rebuild walks the document three times (the disabled elements, the controls, the order of the radio
+  buttons). 83 rebuilds on YouTube take 0.3 % of the load.
+- A text area takes the text of all its descendants as its default value; HTML takes only its child text
+  nodes ("child text content"). Only scripts can make the difference: with the text in an element child, `value`
+  is empty in Chromium 148. (M30 step 8c)
+- Small differences from Chromium 148 that the review of M30 step 8c found in older code: `:default` matches
+  no default button; `:checked` of radio buttons after a change of the name and moves; a required select
+  with an option whose content is `<i></i>` is valid (Chromium: invalid); a disabled form-associated
+  custom element does not match `:valid` (Chromium: it does); below `display: none` a descendant inherits
+  the end value of a running transition (Chromium: the current value), and `cqw` units take the viewport
+  (Chromium: the container).
 - Container queries (ADR 0038): one layout flush can do up to 5 style runs
   and 20 layouts. Not supported:
   style queries (`@container style(--x: y)`), scroll-state containers and
@@ -2979,7 +2990,7 @@ findings to the area where they belong.
     does not depend on the shape would fix it.
   - Layout noise: rows move by up to 7 % between builds that differ in
     code they do not run, with equal instruction counts. Try function
-    alignment or `codegen-units = 1` in the release profile.
+    alignment, or `codegen-units = 1` as in the `dist` profile.
 - Numbers (M7 4): `Math.random()` costs about 185 ns a call (`node
   --jitless` 16 ns), most of it outside the generator. `toString(radix)` on
   the multi-precision path clones a number for each digit (`MAX_VALUE` in
@@ -3152,9 +3163,6 @@ findings to the area where they belong.
   - NaN from `0/0` has the hardware bits (0xFFF8…); V8 gives 0x7FF8….
     The spec leaves NaN bits to the implementation (KNOWN).
 - Typed arrays (M7 11b):
-  - `ta.length` walks two prototypes to its accessor on each read (the
-    call itself is skipped): the Float64Array sum row takes 178 ms, the
-    `Array` loop 127 ms. Inline caches, feature 13.
   - Spread and `Array.from` of a typed array take one iterator step per
     element; a bulk path in `spread_array_iterator` would help. The
     generic `Array.prototype` methods take the per-index steps on typed
@@ -3196,8 +3204,7 @@ findings to the area where they belong.
     Python generator of the snippets file is not in the repository; the
     snippets file is the source now.
 - Property caches (M7 13a):
-  - Not cached: primitive receivers (`s.length`, `s.charCodeAt`,
-    `n.toFixed`), `TypeofGlobal` and `DeleteGlobal`.
+  - Not cached: `TypeofGlobal` and `DeleteGlobal`.
   - A read at a site where nearly every object has a shape of its own
     (20,000 shapes) costs 30 ns more than before M30 step 4 (130 to
     160 ns): it looks in the shared entries before it walks. (M30 step 4)
@@ -5607,10 +5614,10 @@ findings to the area where they belong.
 - A page that uses `ch` or `ex` computes its styles twice at the first
   layout (a full restyle); a restyle of the elements that used the font
   would be cheaper (not needed for the targets). (M19 step 3)
-- BBC performance (the budget is met, none of this is needed for it):
-  incremental restyle and layout after `insertRule` (a forced flush restyles
-  and lays out the whole page, 7.3 ms on 2,700 elements; style and layout
-  are about 105 ms of BBC's 2.79 s); lazy compilation (M7 13f; at most the
+- BBC performance (the budget is met, none of this is needed for it; times
+  from before M30): the restyle and the layout after `insertRule` (M30 steps
+  7 and 8b reuse the results and extend the index, not measured again for
+  this case); lazy compilation (M7 13f; at most the
   244 ms of the compile); image decoding off the page thread (70 ms for 21
   images). About 85 % of the time is the interpreter's execution of the
   page's scripts: a profile by time, or counters per task kind, would show
@@ -5652,7 +5659,13 @@ findings to the area where they belong.
   in normal flow are laid out again. What is left for a second part: skip
   the build of unchanged subtrees (60 % of a pass on Ars Technica; it needs
   the set of changed nodes, and the comparison can check it), then blocks in
-  normal flow without floats. Later list: GPU rasterization if needed;
+  normal flow without floats. A change of one text in a grid of 4,000 cards
+  and a read of a size take 10 ms on a fast core (Chromium 148: 2 ms): 38 %
+  the build, 11 % the comparison, 15 % the scroll sizes of all boxes
+  (`layout/src/scroll.rs`, `with_descendants`), 31 % the grid. On the target
+  pages a layout is 2 to 5 ms of a frame on slow cores after step 8a, and the
+  scripts are 50 ms and more (wheel trace right after the load of BBC and
+  YouTube). Later list: GPU rasterization if needed;
   incremental style is done (M11 features 5 and 6). A Craigslist search page
   (M8 "Later") also needs that second part: its result grid creates and
   removes about 140,000 elements, and Chromium lays it out 1,119 times while
@@ -5957,27 +5970,20 @@ findings to the area where they belong.
   known misses of works items 8 and 9 (25 to 35 dropped frames while the
   quality menu opens and closes; the sound up to 118 ms ahead of the
   picture). Numbers and method: `docs/performance.md` "The hero's main
-  thread (M15 step 7c1)", "Proposals for later". In the order of the
-  saving: (1) style and layout on every page frame: the slider's `style`
-  and `aria-valuenow` writes (43 a second) make a full restyle (4.0 ms) and
-  a layout (1.6 ms), 24 % of the thread, because the targeted restyle gives
-  up with `FullReason::Containers` when a restyled element read a query
-  container (the skin's `@container media-root (...)` and `@container not
-  style(...)` rules); fix: restyle such an element in the targeted pass
-  when the container log holds the current sizes (ADR 0041 section 4 item
-  5, ADR 0038 section 6; the oracle tests then need "the same results, no
-  fewer reads"); medium, about 4 to 5 ms a present. (2) The video's draw on
+  thread (M15 step 7c1)", "Proposals for later". The full restyle for each
+  write of the slider, 24 % of the thread, is gone since M30 step 8b. In the
+  order of the saving, the rest: (1) The video's draw on
   the page thread: 8 ms for a 1080p frame into 1280 x 720, 6 ms more for the
   halving of a 2160p frame; scale on the video thread to the device size of
   the box (axis-aligned box without a mask) so that paint copies 1:1;
-  large, about 7 ms a video frame. (3) The overlay raster: the 19 presents
+  large, about 7 ms a video frame. (2) The overlay raster: the 19 presents
   a second without a new video frame redraw the control bar (1280 x 187 px,
   7.8 ms) because the video under it is drawn again; a layer for the video
-  under the page's overlay; large, about 6 ms on those presents. (4) The
+  under the page's overlay; large, about 6 ms on those presents. (3) The
   React render of the slider and the time display in the microtask
   checkpoint of each animation frame task: 2.8 ms, 13 % of the thread;
-  engine speed. (5) The raster on a thread of its own: half of the hero's
-  main thread (14 ms a present); large, an ADR first. (6) Collections on
+  engine speed. (4) The raster on a thread of its own: half of the hero's
+  main thread (14 ms a present); large, an ADR first. (5) Collections on
   the page thread of 20 to 24 ms (two in 12 s while the hero plays, 76 and
   106 MiB live). (M15 step 7c1)
 - The 2160p peak memory (works item 10 known miss: +634 to +646 MiB above

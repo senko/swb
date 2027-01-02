@@ -453,12 +453,7 @@ impl SvgContent {
         let resolved = self.resolve(&space);
         let mut boxes = Vec::new();
         for (node, r) in self.nodes.iter().zip(&resolved) {
-            let id = match node {
-                Node::BeginGroup(group) => group.node,
-                Node::Shape(shape) => shape.node,
-                Node::EndGroup => None,
-            };
-            let Some(id) = id else {
+            let Some(id) = element_of(node) else {
                 continue;
             };
             let local = r.bbox.unwrap_or_else(|| {
@@ -468,6 +463,11 @@ impl SvgContent {
             boxes.push((id, r.total.map_rect(&local)));
         }
         boxes
+    }
+
+    /// The elements of [`SvgContent::element_boxes`], without the boxes.
+    pub(crate) fn nodes_with_boxes(&self) -> impl Iterator<Item = NodeId> {
+        self.nodes.iter().filter_map(element_of)
     }
 
     /// For scripts (`getBBox`, `getTotalLength`): for each element that
@@ -517,6 +517,16 @@ impl SvgContent {
         }
         all.insert(None, (union_box.unwrap_or_default(), 0.0));
         all
+    }
+}
+
+/// The element that a node of the content belongs to: none for the end of a
+/// group and for the copies that a `use` draws.
+fn element_of(node: &Node) -> Option<NodeId> {
+    match node {
+        Node::BeginGroup(group) => group.node,
+        Node::Shape(shape) => shape.node,
+        Node::EndGroup => None,
     }
 }
 

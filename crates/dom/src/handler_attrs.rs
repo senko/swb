@@ -35,7 +35,7 @@ impl Document {
         let NodeData::Element(element) = data else {
             return;
         };
-        for attribute in &element.attrs {
+        for attribute in element.attributes() {
             self.note_on_attribute(&attribute.name.local);
         }
     }

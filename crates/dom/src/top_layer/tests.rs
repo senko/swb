@@ -936,7 +936,7 @@ fn flag_bits_are_distinct_and_the_element_keeps_its_size() {
         }
     }
     #[cfg(target_pointer_width = "64")]
-    assert_eq!(size_of::<crate::tree::ElementData>(), 64);
+    assert_eq!(size_of::<crate::tree::ElementData>(), 72);
 }
 
 #[test]

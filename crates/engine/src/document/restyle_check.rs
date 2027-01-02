@@ -3,7 +3,9 @@
 //! or after DOM changes that took the targeted path is compared with a full
 //! restyle, and a difference panics; each paint-only frame is compared with
 //! a full layout and display list (`paint_check.rs`), and each layout that
-//! used results of the one before with a full layout (`layout_check.rs`).
+//! used results of the one before with a full layout (`layout_check.rs`); the
+//! states of the form controls that a drain of the journal kept are compared
+//! with a rebuild (`changes.rs`).
 //! Only in builds with debug assertions; release builds have no check and no
 //! cost.
 
@@ -13,6 +15,7 @@ static ENABLED: AtomicBool = AtomicBool::new(false);
 static CHECKS: AtomicU64 = AtomicU64::new(0);
 static PAINT_CHECKS: AtomicU64 = AtomicU64::new(0);
 static LAYOUT_CHECKS: AtomicU64 = AtomicU64::new(0);
+static FORMS_CHECKS: AtomicU64 = AtomicU64::new(0);
 
 /// Turns the check mode on or off (for the whole process).
 pub fn set_restyle_check(on: bool) {
@@ -34,6 +37,16 @@ pub fn paint_checks() -> u64 {
 /// mode compared with a full layout (ADR 0080).
 pub fn layout_checks() -> u64 {
     LAYOUT_CHECKS.load(Ordering::Relaxed)
+}
+
+/// The number of drains that kept the states of the form controls and that the
+/// check mode compared with a rebuild (ADR 0028 section 3).
+pub fn forms_checks() -> u64 {
+    FORMS_CHECKS.load(Ordering::Relaxed)
+}
+
+pub(crate) fn count_forms() {
+    FORMS_CHECKS.fetch_add(1, Ordering::Relaxed);
 }
 
 pub(crate) fn count_layout() {

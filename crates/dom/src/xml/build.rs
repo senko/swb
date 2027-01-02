@@ -60,9 +60,9 @@ fn node_data(event: Event) -> Option<Built> {
             public_id,
             system_id,
         } => NodeData::Doctype {
-            name,
-            public_id,
-            system_id,
+            name: name.into(),
+            public_id: public_id.into(),
+            system_id: system_id.into(),
         },
         Event::Start { name, attrs } => {
             let mut element = ElementData::new(name, attrs);

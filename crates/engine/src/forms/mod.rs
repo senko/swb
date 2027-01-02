@@ -8,9 +8,10 @@
 //! attributes are only the defaults. [`Forms`] holds the state of every
 //! control of a document, keyed by element, with the form owners and the
 //! other facts that derive from attributes. The document rebuilds it when
-//! the DOM changed ([`Forms::rebuild`], keyed by the DOM generation); a
-//! control that the user changed keeps its state (its dirty flag), the
-//! others take the defaults of their new attributes.
+//! the DOM changed in a way that concerns it (`changes.rs`;
+//! [`Forms::rebuild`], keyed by the DOM generation); a control that the user
+//! changed keeps its state (its dirty flag), the others take the defaults of
+//! their new attributes.
 //!
 //! <https://html.spec.whatwg.org/multipage/forms.html>. Deliberate
 //! simplifications: date, time, color and range inputs are text fields;
@@ -18,6 +19,7 @@
 //! or `size` > 1) look like drop-downs; image buttons show their `alt`
 //! text instead of the image.
 
+mod changes;
 mod custom;
 pub(crate) mod encode;
 pub(crate) mod numbers;
@@ -31,12 +33,13 @@ mod view;
 use std::collections::{HashMap, HashSet};
 
 use swb_css::ElementState;
-use swb_dom::{Document, ElementData, NodeId, local_name, parse_non_negative_u32};
+use swb_dom::{Document, ElementData, IdLookups, NodeId, local_name, parse_non_negative_u32};
 use swb_layout::Point;
 use swb_style::DisabledElements;
 
 use crate::edit::TextEdit;
 
+pub(crate) use changes::FormsChanges;
 pub(crate) use custom::{custom_is_invalid, custom_validity};
 pub(crate) use script::{
     Seeds, option_is_disabled, options_of_detached, select_is_attached, select_of_option,
@@ -349,6 +352,8 @@ pub(crate) struct Forms {
     pub(crate) reveal_focus: bool,
     /// The form-associated custom elements (`custom.rs`).
     custom: custom::CustomControls,
+    /// What the states read besides the form elements (`changes.rs`).
+    reads: changes::Reads,
 }
 
 impl Forms {
@@ -366,7 +371,7 @@ impl Forms {
 
     /// [`Forms::new`] with the clock of the states before it.
     fn new_with(doc: &Document, stamp: u64) -> Forms {
-        let ids = doc.element_ids();
+        let mut ids = IdLookups::default();
         let disabled_elements = DisabledElements::new(doc);
         let mut forms = Forms {
             stamp,
@@ -386,10 +391,11 @@ impl Forms {
                 }
                 continue;
             };
+            forms.reads.add_control(doc, node, ty);
             let disabled = disabled_elements.contains(node);
             let barred = is_barred(doc, node, e, ty, disabled);
             let state = ControlState {
-                owner: form_owner(doc, node, |id| ids.get(id).copied()),
+                owner: form_owner(doc, node, |id| ids.get(doc, id)),
                 disabled,
                 barred,
                 ..default_state(doc, node, ty, &disabled_elements)
@@ -493,6 +499,27 @@ impl Forms {
             forms.keep_last_checked(doc, &checked);
         }
         forms
+    }
+
+    /// What differs between the states and a rebuild of them, for the check of
+    /// the states that the document kept over a change of the DOM. The
+    /// `checked_at` of a control that is not dirty does not count: no rebuild
+    /// reads it.
+    #[cfg(debug_assertions)]
+    pub(crate) fn rebuild_difference(&self, doc: &Document, seeds: &Seeds) -> Option<String> {
+        let other = &Forms::rebuild(self, doc, seeds);
+        let controls = |forms: &Forms| {
+            let mut controls = forms.controls.clone();
+            for state in controls.values_mut().filter(|s| !s.dirty) {
+                state.checked_at = 0;
+            }
+            controls
+        };
+        map_difference("control", &controls(self), &controls(other))
+            .or_else(|| map_difference("option", &self.option_select, &other.option_select))
+            .or_else(|| map_difference("element", &self.custom.owners, &other.custom.owners))
+            .or_else(|| (self.containers != other.containers).then(|| "the containers".to_owned()))
+            .or_else(|| (self.reads != other.reads).then(|| "what they read".to_owned()))
     }
 
     /// Unchecks every radio button in `checked` (checked radio buttons in
@@ -1012,6 +1039,20 @@ impl Forms {
     }
 }
 
+/// The first node with another value in `b` than in `a`.
+#[cfg(debug_assertions)]
+fn map_difference<V: std::fmt::Debug>(
+    what: &str,
+    a: &HashMap<NodeId, V>,
+    b: &HashMap<NodeId, V>,
+) -> Option<String> {
+    let nodes: std::collections::BTreeSet<&NodeId> = a.keys().chain(b.keys()).collect();
+    nodes.into_iter().find_map(|node| {
+        let (a, b) = (format!("{:?}", a.get(node)), format!("{:?}", b.get(node)));
+        (a != b).then(|| format!("{what} {node:?}: {a} and {b}"))
+    })
+}
+
 /// The radio button groups with a checked button and with a `required`
 /// button.
 #[derive(Default)]
@@ -1268,7 +1309,7 @@ fn is_listed(e: &ElementData) -> bool {
 fn form_owner(
     doc: &Document,
     node: NodeId,
-    by_id: impl Fn(&str) -> Option<NodeId>,
+    mut by_id: impl FnMut(&str) -> Option<NodeId>,
 ) -> Option<NodeId> {
     let e = doc.element(node)?;
     let is_form = |n: NodeId| doc.is_html_element(n, &local_name!("form"));

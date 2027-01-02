@@ -83,6 +83,47 @@ impl IdIndex {
     }
 }
 
+/// Many lookups of ids in the main document of one state of an arena: the
+/// answers of [`Document::element_by_id`], with the work of all lookups
+/// together limited to about two walks of the document. A lookup costs the
+/// depth of the element, or a walk if several elements have the id; when the
+/// lookups have cost one walk, a table of all ids answers the rest.
+#[derive(Debug, Default)]
+pub struct IdLookups {
+    found: HashMap<Box<str>, Option<NodeId>>,
+    /// The work of the lookups so far, in visited nodes.
+    work: usize,
+    /// True if `found` has every id of the document.
+    complete: bool,
+}
+
+impl IdLookups {
+    /// The first element in tree order with this `id`. `doc` must be the same
+    /// document without changes in all calls.
+    pub fn get(&mut self, doc: &Document, id: &str) -> Option<NodeId> {
+        if let Some(&found) = self.found.get(id) {
+            return found;
+        }
+        if self.complete {
+            return None;
+        }
+        doc.activate_id_index();
+        self.work += doc.id_lookup_work(NodeId::DOCUMENT, id);
+        if self.work >= doc.len() {
+            self.complete = true;
+            self.found = doc
+                .element_ids()
+                .into_iter()
+                .map(|(id, node)| (Box::from(id), Some(node)))
+                .collect();
+            return self.found.get(id).copied().flatten();
+        }
+        let found = doc.element_by_id(id);
+        self.found.insert(Box::from(id), found);
+        found
+    }
+}
+
 impl Document {
     /// The first element in tree order whose `id` is `id` in the tree of
     /// `root`, a document node of the arena or a shadow root (which the
@@ -93,10 +134,7 @@ impl Document {
         if self.node(root).data.as_shadow_root().is_some() {
             return self.walk_for_id(root, id);
         }
-        if !self.ids.borrow().active {
-            let index = self.build_id_index();
-            *self.ids.borrow_mut() = index;
-        }
+        self.activate_id_index();
         let ids = self.ids.borrow();
         let elements = ids.get(id);
         if elements.len() > MAX_PAIRWISE {
@@ -122,10 +160,7 @@ impl Document {
         if id.is_empty() {
             return 0;
         }
-        if !self.ids.borrow().active {
-            let index = self.build_id_index();
-            *self.ids.borrow_mut() = index;
-        }
+        self.activate_id_index();
         let ids = self.ids.borrow();
         let mut count = 0;
         for &element in ids.get(id) {
@@ -175,6 +210,14 @@ impl Document {
             .walked
             .insert((root, id.to_owned()), found);
         found
+    }
+
+    /// Builds the index at the first lookup.
+    fn activate_id_index(&self) {
+        if !self.ids.borrow().active {
+            let index = self.build_id_index();
+            *self.ids.borrow_mut() = index;
+        }
     }
 
     /// The index of all connected elements: a walk of the tree of each
@@ -254,5 +297,39 @@ impl Document {
         if let Some(new) = new.filter(|v| !v.is_empty()) {
             ids.add(new, element);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parse_html;
+
+    /// The lookups answer as the table of all ids, with and without the
+    /// fallback to it: unique ids, two and many elements of one id, ids in
+    /// template contents, an empty id and an id of no element.
+    #[test]
+    fn lookups_answer_as_the_table_of_all_ids() {
+        let many = "<i id=many></i>".repeat(20);
+        let filler = "<p></p>".repeat(100);
+        let html = format!(
+            "<template><b id=inside></b><b id=a></b></template><div id=''></div>\
+             <div id=a><b id=twice></b></div><div id=c></div>{many}<b id=twice></b>{filler}"
+        );
+        let doc = parse_html(&html);
+        let table = doc.element_ids();
+        let names = ["a", "c", "", "none", "inside", "twice", "many", "a", "none"];
+        for start in 0..names.len() {
+            let mut lookups = IdLookups::default();
+            for name in names[start..].iter().chain(&names[..start]) {
+                assert_eq!(lookups.get(&doc, name), table.get(name).copied(), "{name}");
+            }
+            assert!(lookups.complete);
+        }
+        // Unique ids near the root of a large document need no table.
+        let mut lookups = IdLookups::default();
+        assert_eq!(lookups.get(&doc, "a"), table.get("a").copied());
+        assert_eq!(lookups.get(&doc, "none"), None);
+        assert!(!lookups.complete && lookups.found.len() == 2);
     }
 }

@@ -76,7 +76,7 @@ pub(crate) fn data_bytes(data: &NodeData) -> usize {
 
 /// The bytes of an element: its name and its attributes.
 pub(crate) fn element_bytes(e: &ElementData) -> usize {
-    name_bytes(&e.name) + e.attrs.iter().map(attribute_bytes).sum::<usize>()
+    name_bytes(&e.name) + e.attributes().iter().map(attribute_bytes).sum::<usize>()
 }
 
 /// The bytes of an attribute: its name, its value and the size of its
@@ -936,7 +936,7 @@ impl Document {
         let index = e.attr_index(name);
         // A change replaces the value; a new attribute adds its name and
         // record too.
-        let (old_bytes, new_bytes) = match index.and_then(|i| e.attrs.get(i)) {
+        let (old_bytes, new_bytes) = match index.and_then(|i| e.attributes().get(i)) {
             Some(a) => (a.value.len(), value.len()),
             None => (0, attribute_size(name, value)),
         };
@@ -944,10 +944,10 @@ impl Document {
         let e = self
             .element_mut(element)
             .expect("the node is an element (checked above)");
-        let old_value = if let Some(attr) = index.and_then(|i| e.attrs.get_mut(i)) {
-            Some(std::mem::replace(&mut attr.value, value.to_owned()))
+        let old_value = if let Some(index) = index {
+            e.replace_attr_value(index, value.to_owned())
         } else {
-            e.attrs.push(Attribute {
+            e.push_attr(Attribute {
                 name: name.clone(),
                 value: value.to_owned(),
             });
@@ -989,7 +989,7 @@ impl Document {
     pub fn remove_attribute(&mut self, element: NodeId, name: &QualName) -> Option<String> {
         let e = self.element_mut(element)?;
         let index = e.attr_index(name)?;
-        let attr = e.attrs.remove(index);
+        let attr = e.remove_attr_at(index);
         self.text_bytes = self.text_bytes.saturating_sub(attribute_bytes(&attr));
         if is_id(&attr.name) {
             self.reindex_id(element, Some(&attr.value), None);
@@ -1036,7 +1036,7 @@ impl Document {
             }
             self.note_on_attribute(&name.local);
             if let Some(e) = self.element_mut(element) {
-                e.attrs.push(attr);
+                e.push_attr(attr);
             }
             self.record(&Change::Attribute {
                 element,

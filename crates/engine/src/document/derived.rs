@@ -7,7 +7,8 @@
 //!
 //! The values: the document base URL and the title (kept current by the
 //! drain, because the page reads them without `&mut`), the form controls
-//! and the tree order (rebuilt when they are used).
+//! (rebuilt when they are used, if a change concerned them) and the tree order
+//! (rebuilt when it is used).
 
 use swb_dom::{Document, NodeId, local_name};
 use swb_net::Url;
@@ -32,6 +33,12 @@ impl<T> Derived<T> {
     /// True if the value was built (or confirmed) for `generation`.
     pub(crate) fn is_current(&self, generation: u64) -> bool {
         self.generation == Some(generation)
+    }
+
+    /// True if the value was built (or confirmed) for `generation` or a later
+    /// one.
+    pub(crate) fn is_since(&self, generation: u64) -> bool {
+        self.generation.is_some_and(|g| g >= generation)
     }
 
     /// True if the value was never built.
@@ -69,9 +76,7 @@ impl<T> Derived<T> {
     /// Marks a built value as valid for `generation` without a rebuild:
     /// the changes since it was built cannot affect it.
     pub(crate) fn confirm(&mut self, generation: u64) {
-        if self.generation.is_some() {
-            self.generation = Some(generation);
-        }
+        self.generation = self.generation.map(|built| built.max(generation));
     }
 }
 
@@ -133,7 +138,7 @@ mod tests {
         assert_eq!(builds, 2);
         // A confirmed value is current for the new generation.
         derived.confirm(3);
-        assert!(derived.is_current(3));
+        assert!(derived.is_current(3) && derived.is_since(2) && !derived.is_since(4));
         assert_eq!(*derived.get(3, || unreachable!("confirmed")), 20);
         derived.rebuild(4, |old| old + 1);
         assert_eq!((*derived.value(), derived.is_current(4)), (21, true));

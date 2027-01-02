@@ -84,9 +84,9 @@ pub use cascade::targeted::{
     restyle_targeted,
 };
 pub use cascade::{
-    TransitionInputs, compute_element_styles_animated, compute_pseudo_element_style_animated,
-    compute_styles, compute_styles_animated, compute_styles_reusing,
-    compute_styles_with_containers, sweep_animations,
+    ElementStyles, TransitionInputs, compute_element_styles_animated,
+    compute_pseudo_element_style_animated, compute_styles, compute_styles_animated,
+    compute_styles_reusing, compute_styles_with_containers, sweep_animations,
 };
 pub use color_scheme::{parse_meta_color_scheme, used_color_scheme};
 pub use computed::ComputedStyle;

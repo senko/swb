@@ -112,7 +112,7 @@ provenance" and `credits.md`).
    `height`, or a table height that made it grow) is laid out a second
    time with that height, so that percentage heights inside resolve.
    Cell layouts are cached per cell and constraints (the layout cache
-   that flex items use, now `LayoutContext::layouts`), so nested tables
+   that flex items use, since M30 the `BoxCache` of ADR 0080), so nested tables
    take linear time.
 7. **Fragments** (`fragments.rs`): the table's border box contains its
    captions (as Chromium reports it); the grid follows Chromium's

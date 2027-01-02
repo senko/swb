@@ -77,7 +77,18 @@ pub(super) fn compute_element_styles_with_containers(
     node: NodeId,
     sizes: &ContainerSizes,
 ) -> Vec<(NodeId, Arc<ComputedStyle>)> {
-    compute_element_styles_animated(doc, stylist, env, states, base_url, node, sizes, None)
+    compute_element_styles_animated(
+        doc,
+        stylist,
+        env,
+        states,
+        base_url,
+        node,
+        sizes,
+        None,
+        |_| None,
+    )
+    .chain
 }
 
 /// [`compute_pseudo_element_style_animated`] without animations and with

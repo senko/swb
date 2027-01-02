@@ -361,7 +361,7 @@ fn no_parent_error() -> Exception {
 /// doctype's name as its type.
 pub(crate) fn doctype_error(dom: &swb_dom::Document, node: NodeId) -> Exception {
     let name = match &dom.node(node).data {
-        NodeData::Doctype { name, .. } => name.clone(),
+        NodeData::Doctype { name, .. } => name.to_string(),
         _ => String::new(),
     };
     Exception::dom(

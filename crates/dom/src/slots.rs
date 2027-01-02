@@ -478,7 +478,7 @@ impl Document {
             && let Some(state) = self.shadow.as_mut()
         {
             state.changed = true;
-            self.generation += 1;
+            self.note_quiet_change();
         }
         self.signal_slot(slot);
     }

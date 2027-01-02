@@ -833,7 +833,7 @@ upgrades) that differ from the decision above or that 4b and 4c need. Code:
 
 **Element state (section 1).** `ElementData` has `custom_state`
 (`swb_dom::CustomElementState`, `repr(u8)`) and `definition` (`u32`); its size
-stays 64 bytes. `ElementData::new` sets the initial state, so every creation
+stays 64 bytes (72 since M30 step 8c, see ADR 0036). `ElementData::new` sets the initial state, so every creation
 path has it; `clone_one` (DOM "clone a single node") resets a copy to its
 initial state without a definition; the fragment parser's copy keeps the
 state of the temporary arena's element, which is the initial one. The arena's

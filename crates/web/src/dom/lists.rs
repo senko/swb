@@ -349,13 +349,11 @@ fn element_matches(e: &ElementData, kind: &ListKind) -> bool {
         } => {
             !classes.is_empty()
                 && classes.iter().all(|wanted| {
-                    e.classes().any(|have| {
-                        if *ignore_case {
-                            have.eq_ignore_ascii_case(wanted)
-                        } else {
-                            have == wanted
-                        }
-                    })
+                    if *ignore_case {
+                        e.has_class_ignore_ascii_case(wanted)
+                    } else {
+                        e.has_class(wanted)
+                    }
                 })
         }
         ListKind::Name(name) => e.is_html() && e.attr("name") == Some(name.as_str()),

@@ -28,7 +28,11 @@ What exists (read in swb's code at 96586aa):
   `NodeData` 72 (the three strings of `Doctype`), `ElementData` 64 (pinned by
   the test `element_data_keeps_its_size`; two bytes of padding are free after
   `custom_state`). A field of 4 bytes in `ElementData` makes it 72,
-  `NodeData` 80 and `Node` 112 (measured with a temporary test). Template
+  `NodeData` 80 and `Node` 112 (measured with a temporary test).
+  (M30 step 8c, 2027-01-02: `ElementData` is 72 bytes with the 64 class bits
+  of `dom/src/classes.rs`. `NodeData` stays 72 and `Node` 104, because the
+  strings of `Doctype` are `Box<str>` now, so the bits cost no memory; the
+  test `size_of_a_node` pins it. The next field grows every node.) Template
   contents are a `DocumentFragment` of the same arena with an inert owner
   document; `Document::template_hosts` maps the fragment to its template
   (the host-including ancestor check). Walk helpers: `parent`, `children`,

@@ -8,7 +8,7 @@
 //! has none. A departure has a row with its reason.
 
 use std::fmt::Write as _;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value as Json, json};
 use swb_engine::Page;
@@ -281,6 +281,16 @@ fn page_with_listening_frames(n: usize) -> Page {
     page
 }
 
+/// Lets the page's tasks run until `test` is true in the frame `id`. The load of the page
+/// does not wait for a navigation of a frame that starts after it.
+fn until_in(page: &mut Page, id: &str, test: &str) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while evaluate_in(page, id, test) != json!(true) {
+        assert!(Instant::now() < end, "{test} in the frame {id}");
+        evaluate(page, "new Promise(r => setTimeout(r, 1))");
+    }
+}
+
 /// Lets the page's tasks run for a while of page time.
 fn wait_3s(page: &mut Page) {
     evaluate(page, "new Promise(r => setTimeout(r, 3000))");
@@ -381,13 +391,9 @@ fn a_listener_that_writes_again_does_not_hold_up_a_commit() {
         evaluate_in(&mut page, "b", "localStorage.setItem('x', '1'); 1");
         evaluate(
             &mut page,
-            &format!(
-                "document.getElementById('a').src = '{OTHER}/case/c.html'; \
-                 new Promise(r => setTimeout(r, 50))"
-            ),
+            &format!("document.getElementById('a').src = '{OTHER}/case/c.html'; 1"),
         );
-        finish_loading(&mut page, Duration::from_secs(20));
-        assert_eq!(evaluate_in(&mut page, "a", "window.c"), json!(1));
+        until_in(&mut page, "a", "window.c === 1");
         let writes = evaluate_in(&mut page, "b", "n").as_u64().unwrap();
         assert!(writes < MOST, "{writes} writes before the commit");
     });
@@ -411,15 +417,7 @@ fn waiting_events_hold_up_a_commit_for_a_bounded_time() {
                  document.getElementById('a').src = 'about:blank'; 1"
             ),
         );
-        finish_loading(&mut page, Duration::from_secs(20));
-        evaluate(&mut page, "new Promise(r => setTimeout(r, 50))");
-        assert_eq!(
-            evaluate(
-                &mut page,
-                "document.getElementById('a').contentWindow.location.href"
-            ),
-            json!("about:blank")
-        );
+        until_in(&mut page, "a", "location.href === 'about:blank'");
         let count = evaluate(&mut page, "count").as_u64().unwrap();
         assert!(count > 0 && count < EVENTS / 2, "{count} events ran");
     });

@@ -88,9 +88,9 @@ impl g::dom_implementation::DOMImplementationImpl for WebState {
             cx,
             document,
             NodeData::Doctype {
-                name,
-                public_id,
-                system_id,
+                name: name.into(),
+                public_id: public_id.into(),
+                system_id: system_id.into(),
             },
         )
     }
@@ -119,9 +119,9 @@ impl g::dom_implementation::DOMImplementationImpl for WebState {
             cx,
             document,
             NodeData::Doctype {
-                name: "html".to_owned(),
-                public_id: String::new(),
-                system_id: String::new(),
+                name: "html".into(),
+                public_id: "".into(),
+                system_id: "".into(),
             },
         )?;
         append(cx, document, doctype)?;

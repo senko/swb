@@ -51,37 +51,36 @@ pub(crate) fn in_skipped_contents(doc: &Document, styles: &StyleMap, node: NodeI
 }
 
 /// True if the element has a box, is visible and is not in the content of
-/// a closed `details` or of a box with `content-visibility: hidden`.
+/// a closed `details` or of a box with `content-visibility: hidden`. For many
+/// nodes of one layout, use [`rendered_test`].
 pub(crate) fn is_rendered_in(
     doc: &Document,
     tree: &FragmentTree,
     styles: &StyleMap,
     node: NodeId,
 ) -> bool {
-    tree.element_boxes().contains_key(&node)
-        && !doc.in_closed_details_content(node)
-        && !in_skipped_contents(doc, styles, node)
-        && styles
-            .get(node)
-            .is_some_and(|s| s.visibility == Visibility::Visible)
+    shows_its_box(doc, styles, node) && tree.has_box(node)
 }
 
-/// [`is_rendered_in`] for many nodes of one layout: the boxes are collected
-/// once (a test of each of 1,000 elements would collect them 1,000 times).
+/// [`is_rendered_in`] for many nodes of one layout: the nodes with boxes are
+/// collected once (a test of each of 1,000 elements would walk the fragments
+/// 1,000 times).
 pub(crate) fn rendered_test<'a>(
     doc: &'a Document,
     tree: &'a FragmentTree,
     styles: &'a StyleMap,
 ) -> impl Fn(NodeId) -> bool + 'a {
-    let boxes = tree.element_boxes();
-    move |node| {
-        boxes.contains_key(&node)
-            && !doc.in_closed_details_content(node)
-            && !in_skipped_contents(doc, styles, node)
-            && styles
-                .get(node)
-                .is_some_and(|s| s.visibility == Visibility::Visible)
-    }
+    let with_box = tree.nodes_with_boxes();
+    move |node| with_box.contains(&node) && shows_its_box(doc, styles, node)
+}
+
+/// What [`is_rendered_in`] asks besides the box.
+fn shows_its_box(doc: &Document, styles: &StyleMap, node: NodeId) -> bool {
+    styles
+        .get(node)
+        .is_some_and(|s| s.visibility == Visibility::Visible)
+        && !doc.in_closed_details_content(node)
+        && !in_skipped_contents(doc, styles, node)
 }
 
 impl DocumentState {
@@ -677,9 +676,14 @@ impl DocumentState {
     pub(crate) fn click_focus_target(&self, node: NodeId) -> Option<NodeId> {
         let tree = self.fragments.as_ref()?;
         let doc = &self.dom;
-        let boxes = tree.element_boxes();
+        // Collected at the first question: most presses are on no focusable
+        // element and ask none.
+        let with_box = std::cell::OnceCell::new();
         focus::click_target(doc, node, |n| {
-            boxes.contains_key(&n) && !doc.in_closed_details_content(n)
+            !doc.in_closed_details_content(n)
+                && with_box
+                    .get_or_init(|| tree.nodes_with_boxes())
+                    .contains(&n)
         })
     }
 

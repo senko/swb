@@ -4,6 +4,22 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-02: M30 step 8c, part A: work that a load repeats
+
+- The style of one element below `display: none` starts at the nearest ancestor with a known style. On Ars
+  Technica, 387 queries had cascaded all ancestors again. The plan assumed that these queries wait for a
+  style pass; the measurement showed that the styles are current and that a pass gives these elements none.
+- Each element keeps 64 bits made from its class names, so most class tests do not read the attribute. Nodes
+  do not grow. Questions about one element stop at its first box. SVG references and form owners use
+  the id index of the DOM.
+- The form controls are built again only after a change that concerns them (YouTube: 83 times, before 374). The
+  check mode compares the kept states with a rebuild.
+- Ars Technica loads 14 % faster with 21 % fewer instructions, Wikipedia 4 %, YouTube 3 %; GitHub and BBC
+  execute 2 to 4 % fewer instructions without a measurable change of the time. The review compared 750
+  random series of DOM changes with the build before, without a difference.
+- Two tests of storage events waited a fixed 50 ms for the navigation of a frame, and one failed in the parallel
+  run. They wait for the new document now.
+
 ## 2027-01-02: M30 step 5: parses on other threads
 
 - External scripts, modules and style sheets are parsed on up to three threads that all pages share, as

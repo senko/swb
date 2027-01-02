@@ -77,6 +77,7 @@ pub(crate) fn custom_is_invalid(doc: &Document, node: NodeId) -> bool {
 impl Forms {
     /// Notes the form-associated custom element `node` of the document.
     pub(super) fn add_custom(&mut self, doc: &Document, node: NodeId) {
+        self.reads.add_element(doc, node);
         self.custom.owners.insert(node, current_owner(doc, node));
     }
 

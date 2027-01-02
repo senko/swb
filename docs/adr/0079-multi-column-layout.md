@@ -64,8 +64,9 @@ on Linux, and the tests hold them.
 8. **Which boxes are containers.** Block containers with a `column-width` or a `column-count`; not
    buttons, flex and grid containers and tables. A `-webkit-box` has no columns, except with a
    `-webkit-line-clamp`: then it has columns and does not clamp.
-9. **The layout cache** (`LayoutKey`) keeps layouts in columns apart from others: only the first
-   have the records that the cuts need.
+9. **The layout cache** keeps layouts in columns apart from others: only the first have the
+   records that the cuts need. (Since M30 step 7 the results are in the `BoxCache` of ADR 0080, and
+   the rule is `Ambient::in_columns`.)
 10. **The rules between the columns** are rectangles of the container
     (`BoxFragment::column_rules`), with the used width of the style; a rule is between two columns
     that both have content. Their style and color are read when they are painted, so a change of

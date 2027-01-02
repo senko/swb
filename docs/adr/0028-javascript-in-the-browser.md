@@ -251,7 +251,17 @@ Changes in `dom`:
   generation otherwise, because the page reads them without `&mut`. The
   form controls with their dirty flags and the disabled elements are
   rebuilt together at the next flush; the tree order when a selection
-  needs it.)
+  needs it. Amendment, M30 step 8c, 2027-01-02: the drain confirms the form
+  controls too when no change of the batch concerns them. The rules are in
+  `engine/src/forms/changes.rs`: a form element added, removed or with a
+  changed attribute, other than `class`, `style`, `aria-*`, `data-*` and a
+  few more; an `id` while a control has a `form` attribute; the text of a
+  text area, and any text while a select is `required`. They are confirmed
+  only if each step of the generation since the last drain is a journal
+  entry or a *quiet change* (`Document::quiet_changes`: a new shadow root,
+  assigned slots, an element that became defined) and no script wrote to a
+  control; a step of another kind leads to a rebuild. In the check mode
+  each kept table is compared with a rebuild.)
 - **Id index.** A map from `id` values to elements, kept up to date by
   the attribute and tree changes; with several elements of one id, the
   first in tree order is found by a walk of only those elements.
@@ -2585,6 +2595,16 @@ and `swb_style::cssom` (`cssom/tests.rs`)):
   the 5 s time limit before (2,000: the limit too, 10.5 s for the process)
   and take 0.28 s for the whole process now (2,000: 0.21 s; hostile case
   `append-focus-loop-js-on`).
+  Amendment, M30 step 8c, 2027-01-02: the chain starts at the nearest
+  ancestor with a known style, from the current styles of the document or
+  from an earlier query, and only the elements below it are cascaded
+  (`ElementStyles::computed_from`). 387 of the 389 queries of the Ars
+  Technica load ask for an element below `display: none` while the styles
+  are current: each cascaded all its ancestors again. The many-queries rule
+  applies only while the styles are not current, because a full pass gives
+  these elements no style. Not done: running the pending targeted restyle in
+  place of a chain. Of these queries only 2 on Ars Technica, 1 on GitHub and
+  16 on YouTube (13.5 ms) meet a pending pass.
 - **Counters (section 9, plan item 1).** `DocumentState::flushes`
   (`FlushCounters`): the full style runs, the layout runs, the full runs
   that a script query forced (`query_layout` sets the flag `in_query`

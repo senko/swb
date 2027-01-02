@@ -259,13 +259,12 @@ pub fn query_selector_all(
 }
 
 /// Per-document data for matching: the hover, active and focus chains,
-/// and the class lists of all elements (split once, because descendant
-/// selectors test the classes of ancestors many times).
+/// the states of the form controls and the editing hosts.
 #[derive(Clone, Debug)]
 pub(crate) struct StateSet<'a> {
     doc: &'a Document,
-    /// False for the set of one query ([`StateSet::lazy`]): it has no class
-    /// lists and computes the disabled state of an element when asked.
+    /// False for the set of one query ([`StateSet::lazy`]): it
+    /// computes the disabled state of an element when asked.
     full: bool,
     /// The hovered, active and focused elements and their flat ancestor
     /// elements, sorted (a binary search per element: a chain can be as
@@ -282,10 +281,6 @@ pub(crate) struct StateSet<'a> {
     controls: Arc<HashMap<NodeId, ElementState>>,
     dimension_sources: Arc<HashMap<NodeId, NodeId>>,
     disabled: DisabledElements,
-    /// The class names of all elements, concatenated.
-    classes: Vec<&'a str>,
-    /// For each node index, the range of its classes in `classes`.
-    class_ranges: Vec<(u32, u32)>,
     /// For each node index, whether the node is in an editing host
     /// (`isContentEditable`); empty if no element has a `contenteditable`
     /// attribute and the document is not in design mode. `None` for a lazy
@@ -368,22 +363,11 @@ impl<'a> StateSet<'a> {
             chain.sort_unstable();
             chain
         };
-        let mut classes = Vec::new();
-        let mut any_editable = false;
-        let mut class_ranges = if tables {
-            vec![(0, 0); doc.len()]
-        } else {
-            Vec::new()
+        let any_editable = || {
+            (0..doc.len())
+                .filter_map(|index| doc.get(NodeId::from_index(index)?)?.as_element())
+                .any(|e| e.has_attr("contenteditable"))
         };
-        for (index, range) in class_ranges.iter_mut().enumerate() {
-            let Some(e) = NodeId::from_index(index).and_then(|id| doc.get(id)?.as_element()) else {
-                continue;
-            };
-            any_editable |= e.has_attr("contenteditable");
-            let start = classes.len() as u32;
-            classes.extend(e.classes());
-            *range = (start, classes.len() as u32);
-        }
         StateSet {
             doc,
             full: true,
@@ -419,10 +403,8 @@ impl<'a> StateSet<'a> {
             } else {
                 DisabledElements::default()
             },
-            classes,
-            class_ranges,
             editable: tables.then(|| {
-                if any_editable || doc.design_mode() {
+                if doc.design_mode() || any_editable() {
                     editing_hosts(doc)
                 } else {
                     Vec::new()
@@ -433,8 +415,8 @@ impl<'a> StateSet<'a> {
     }
 
     /// A set that costs no pass over the document, for a few matches (the
-    /// queries of scripts): the class names are read from the elements and
-    /// the disabled state of an element from its ancestors.
+    /// queries of scripts): the disabled state of an element comes from its
+    /// ancestors.
     pub(crate) fn lazy(doc: &'a Document, states: &ElementStates) -> Self {
         let mut set = StateSet::new_with(doc, states, false);
         set.full = false;
@@ -454,12 +436,6 @@ impl<'a> StateSet<'a> {
     /// it is not the image itself (see [`ElementStates::dimension_sources`]).
     pub(crate) fn dimension_source(&self, id: NodeId) -> Option<NodeId> {
         self.dimension_sources.get(&id).copied()
-    }
-
-    /// The class names of an element, if precomputed.
-    fn classes_of(&self, id: NodeId) -> Option<&[&'a str]> {
-        let &(start, end) = self.class_ranges.get(id.index())?;
-        self.classes.get(start as usize..end as usize)
     }
 
     /// True if the element is in an editing host (`isContentEditable`).
@@ -781,9 +757,9 @@ impl Element for DomElement<'_> {
     }
 
     fn has_class(&self, name: &str, case: CaseSensitivity) -> bool {
-        match self.states.classes_of(self.id) {
-            Some(classes) => classes.iter().any(|c| case.eq(c, name)),
-            None => self.data.classes().any(|c| case.eq(c, name)),
+        match case {
+            CaseSensitivity::CaseSensitive => self.data.has_class(name),
+            CaseSensitivity::AsciiCaseInsensitive => self.data.has_class_ignore_ascii_case(name),
         }
     }
 

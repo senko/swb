@@ -34,12 +34,15 @@
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-use swb_dom::{Change, Document, ElementData, Journal, NodeId, is_html_whitespace, local_name, ns};
+use swb_dom::{
+    Change, Document, ElementData, Journal, NodeId, QualName, is_html_whitespace, local_name, ns,
+};
 use swb_net::Url;
 
 use super::DocumentState;
 use super::derived::{base_url, document_title};
 use super::frames::{FrameAttributeSet, FrameChanges};
+use crate::forms::FormsChanges;
 use crate::frames::Sandbox;
 use crate::image_source::SelectedImage;
 use crate::resources::{SheetSlot, SheetSource};
@@ -115,6 +118,8 @@ pub(super) struct LoadPlan {
 /// What the entries of one drain touched.
 #[derive(Default)]
 struct Batch {
+    /// Whether the states of the form controls need a rebuild.
+    forms: FormsChanges,
     /// Elements to reconcile, each once.
     candidates: Vec<NodeId>,
     seen: HashSet<NodeId>,
@@ -262,6 +267,7 @@ impl DocumentState {
         if self.drained == Some(generation) && self.dom.journal().is_empty() {
             return;
         }
+        let forms_kept = self.forms_follow_the_journal();
         if self.dom.has_popover_attribute_hides() {
             self.run_popover_attribute_steps();
         }
@@ -275,8 +281,13 @@ impl DocumentState {
         }
         if journal.incomplete() {
             self.rediscover();
-        } else if !journal.is_empty() {
-            self.apply_journal(&journal);
+        } else {
+            let concerned = !journal.is_empty() && self.apply_journal(&journal);
+            if forms_kept && !concerned {
+                self.forms.confirm(generation);
+                #[cfg(debug_assertions)]
+                self.check_kept_forms();
+            }
         }
         // A connected element became defined or undefined (ADR 0035
         // section 1): `:defined` may match differently, and no selector
@@ -399,9 +410,13 @@ impl DocumentState {
         }
     }
 
-    /// Applies the entries of a complete journal.
-    fn apply_journal(&mut self, journal: &Journal) {
-        let mut batch = Batch::default();
+    /// Applies the entries of a complete journal. True if a change concerns
+    /// the states of the form controls.
+    fn apply_journal(&mut self, journal: &Journal) -> bool {
+        let mut batch = Batch {
+            forms: FormsChanges::new(self.forms.value()),
+            ..Batch::default()
+        };
         let mut visited = HashSet::new();
         let mut removed_visited = HashSet::new();
         let mut connected = Connected::new(&self.dom);
@@ -451,47 +466,7 @@ impl DocumentState {
                     name,
                     old_value,
                 } => {
-                    if let Some(e) = self.dom.element(element) {
-                        note_smil_attribute(e, element, &name.local, &mut batch);
-                    }
-                    if let Some(kind) = self.dom.element(element).and_then(Kind::of) {
-                        if kind == Kind::IFrame {
-                            // Each set of `src` or `srcdoc` navigates, also
-                            // to the same value (HTML "process the iframe
-                            // attributes").
-                            match &*name.local {
-                                "src" | "srcdoc" => batch.note_frame_set(element),
-                                "sandbox" => batch.close_frame_sets(element, old_value),
-                                _ => {}
-                            }
-                            continue;
-                        }
-                        if kind == Kind::Source {
-                            self.picture_images(element, &mut batch);
-                        }
-                        if matches!(kind, Kind::Video | Kind::Audio) {
-                            match &*name.local {
-                                // Removing `src` loads nothing (measured).
-                                "src"
-                                    if self
-                                        .dom
-                                        .element(element)
-                                        .is_some_and(|e| e.attr("src").is_some()) =>
-                                {
-                                    batch.media.note_src(element);
-                                }
-                                "preload" => batch.media.preload.push(element),
-                                _ => {}
-                            }
-                        }
-                        if kind == Kind::Img && matches!(&*name.local, "src" | "srcset" | "sizes") {
-                            batch.attr_images.insert(element);
-                        }
-                        if kind == Kind::Img && &*name.local == "loading" {
-                            batch.loading_images.insert(element);
-                        }
-                        batch.note(element, kind, false);
-                    }
+                    self.attribute_changed(element, name, old_value, &mut batch);
                 }
                 Change::Text { node, .. } => {
                     if let Some(parent) = self.dom.parent(node) {
@@ -504,7 +479,88 @@ impl DocumentState {
             }
         }
         self.dom_changes = dom_changes;
+        let forms_concerned = batch.forms.concerned();
         self.finish_batch(batch);
+        forms_concerned
+    }
+
+    /// True if the states of the form controls are as new as the last drain and
+    /// every change since is an entry of the journal or a quiet one
+    /// ([`Document::quiet_changes`]): the entries then tell whether the states
+    /// need a rebuild. Not after a script wrote to a control: the rebuild
+    /// takes in what it wrote.
+    fn forms_follow_the_journal(&mut self) -> bool {
+        let quiet = self.dom.quiet_changes();
+        let quiet_before = std::mem::replace(&mut self.drained_quiet, quiet);
+        let Some(drained) = self.drained else {
+            return false;
+        };
+        let steps = self.dom.generation() - drained;
+        !self.controls_stale
+            && self.forms.is_since(drained)
+            && steps == self.dom.journal().len() as u64 + (quiet - quiet_before)
+    }
+
+    /// The engine's check mode (debug builds, tests only): the states of the
+    /// form controls that the drain kept are those that a rebuild makes.
+    #[cfg(debug_assertions)]
+    fn check_kept_forms(&self) {
+        if !super::restyle_check::enabled() {
+            return;
+        }
+        let kept = self.forms.value();
+        let difference = kept.rebuild_difference(&self.dom, &self.seeds).or_else(|| {
+            let states = kept.element_states(&self.dom, &self.indeterminate, &self.validity);
+            (*self.states.controls != states).then(|| "the element states".to_owned())
+        });
+        if let Some(difference) = difference {
+            panic!(
+                "the kept states of the form controls of {} differ from a rebuild: {difference}",
+                self.url.as_str()
+            );
+        }
+        super::restyle_check::count_forms();
+    }
+
+    /// Notes a change of the attribute `name` of `element`.
+    fn attribute_changed(
+        &self,
+        element: NodeId,
+        name: &QualName,
+        old_value: Option<&str>,
+        batch: &mut Batch,
+    ) {
+        batch.forms.note_attribute(&self.dom, element, name);
+        let Some(e) = self.dom.element(element) else {
+            return;
+        };
+        let name = &*name.local;
+        note_smil_attribute(e, element, name, batch);
+        let Some(kind) = Kind::of(e) else {
+            return;
+        };
+        match (kind, name) {
+            // Each set of `src` or `srcdoc` navigates, also to the same value
+            // (HTML "process the iframe attributes").
+            (Kind::IFrame, "src" | "srcdoc") => batch.note_frame_set(element),
+            (Kind::IFrame, "sandbox") => batch.close_frame_sets(element, old_value),
+            (Kind::Source, _) => self.picture_images(element, batch),
+            // Removing `src` loads nothing (measured).
+            (Kind::Video | Kind::Audio, "src") if e.has_attr("src") => {
+                batch.media.note_src(element);
+            }
+            (Kind::Video | Kind::Audio, "preload") => batch.media.preload.push(element),
+            (Kind::Img, "src" | "srcset" | "sizes") => {
+                batch.attr_images.insert(element);
+            }
+            (Kind::Img, "loading") => {
+                batch.loading_images.insert(element);
+            }
+            _ => {}
+        }
+        if kind != Kind::IFrame {
+            batch.note(element, kind, false);
+        }
     }
 
     /// Notes the elements of interest in the subtree of `root`, as it is
@@ -528,6 +584,7 @@ impl DocumentState {
         let mut stack = vec![root];
         while let Some(node) = stack.pop() {
             if let Some(e) = dom.element(node) {
+                batch.forms.note_moved(e);
                 if let Some(kind) = Kind::of(e) {
                     batch.note(node, kind, removed);
                     if !removed && matches!(kind, Kind::Video | Kind::Audio) {
@@ -556,12 +613,14 @@ impl DocumentState {
 
     /// Notes a change of the children (or of the text of a child) of
     /// `parent`: the text of a `style` or `title` element, the sources of a
-    /// `picture`. The text of an element counts for its parent; inside SVG
-    /// elements also for the SVG ancestors (an SVG `style` can have element
-    /// children). The walk stops at the first other element, so that a
-    /// change deep in a tree does not walk all its ancestors.
+    /// `picture`, the text of a form control. The text of an element counts
+    /// for its parent; inside SVG elements also for the SVG ancestors (an SVG
+    /// `style` can have element children). The walk stops at the first other
+    /// element, so that a change deep in a tree does not walk all its
+    /// ancestors.
     fn children_changed(&self, parent: NodeId, batch: &mut Batch) {
         let dom = &self.dom;
+        batch.forms.note_content(dom, parent);
         let mut node = parent;
         loop {
             let element = dom.element(node);
