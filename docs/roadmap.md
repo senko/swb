@@ -883,134 +883,29 @@ accepted M29 on 2026-12-31.
 Details: devlog, 2026-12-31. Works list and results:
 [milestone records](milestone-records.md#m29).
 
-## M30: speed (done, waits for the owner's review)
+## M30: speed — done
 
-Results at the exit (2027-01-02, f5dbfd1e against the base 5f0413a8; slow cores; tables in
-[performance.md](performance.md), "M30: the exit"):
+Heavy pages load and scroll better on slower machines, by improvements
+across the board, without JIT and WebAssembly. The owner accepted M30 on
+2027-01-02, with its two small misses (Ars Technica 28 frames a second, goal
+30; Wikipedia 11 % more memory on a single core, limit 10 %).
 
-- Loads of the five goal pages: 1.63 times faster on one core, 1.74 times on four (goal 1.4). YouTube 12.3
-  to 7.6 s, BBC 5.4 to 3.2 s, Craigslist 5.0 to 3.0 s, GitHub 1.8 to 1.1 s, Ars Technica 1.7 to 0.8 s.
-- `vm_bench`: 1.63 times faster (goal 1.5), 1.33 times on a fast core; 4 of 119 programs are more than 5 %
-  slower.
-- Scrolling after the load, frames a second: Ars Technica 8 to 28 (goal 30; fast cores give 28 too), BBC
-  16 to 33 (goal 30), YouTube 6 to 10 (goal 1.5 times), GitHub one for each wheel event.
-- No script of a JavaScript fixture reaches a limit, also on a slow core. Target 17 starts in 4.4 s on a
-  fast core (goal 6 s) and 8.2 s on a slow one.
-- Memory: 12 to 61 % lower on four cores on eight pages. On a single core Wikipedia needs 11 % more
-  (limit 10 %).
-- The scores of the page fixtures and of the JavaScript fixtures, test262 (41,877 passes) and the
-  hostile sets are those of the base.
+- The five goal pages load 1.63 times faster on one slow core and 1.74 times
+  on four (goal 1.4); `vm_bench` runs 1.63 times faster (goal 1.5).
+- Scrolling, frames a second: Ars Technica 8 to 28, BBC 16 to 33, YouTube 6
+  to 10.
+- A script task may take 30 s (5 before), and the budget of long tasks
+  counts recent work only. A page that hangs can hold the window for that
+  time, because the page and the window share a thread.
+- Target 17, a second strategy game, starts in 4.4 s on a fast core.
+- `just run-dist` builds and starts the version for daily use.
+- Exit: `crates/automation/tests/m30_exit.rs`; tables in
+  [performance.md](performance.md), "M30: the exit".
+- M30 took 19.4 h; half of the implementers' time went to speed measurements.
+  The rules for them are in performance.md, "Stored measurements".
 
-The owner's goal (2026-12-31): heavy pages load and scroll better on slower
-machines, by realistic improvements across the board, not by work on one
-function or one page. No JIT and no WebAssembly. Base: 5f0413a8.
-
-Before the plan, a diagnosis (2026-12-31; release build; "slow cores" are
-the efficiency cores of the development machine, 1.7 to 2.1 times slower
-than its fast ones, as a stand-in for weaker hardware):
-
-- No regression in the loads of 9 JavaScript fixtures against the builds of
-  M20 and M24. Scrolling and live pages of old builds were not compared.
-- The time limits stop pages that work. The longest task, fast and slow
-  cores: a second strategy game 8.3 and 20.9 s (never starts), the first one
-  3.7 and 11.7 s, the racing game 2.2 and 5.6 s, a Craigslist posting 2.4
-  and 5.1 s; the limit is 5 s. The load of YouTube on slow cores uses 11 of
-  the 30 s that a document has for its whole life.
-- The CPU time of a load: scripts and their compile 72 %, style 10 %, layout
-  and text 9 %, raster below 1 %.
-- The interpreter is 2.1 times slower than V8 without its JIT (geometric
-  mean of the 119 programs of `vm_bench`): calls 2.2 to 2.5 times, objects,
-  arrays and closures 3 to 4, string joins 7. The time is spread: no single
-  hot place. Copies, loads of constants and a compare with its jump are a
-  third of the executed instructions.
-- The compile is 8 to 47 % of a load. The parse, 9 to 24 % of the load of
-  GitHub, Ars Technica, videojs and OpenStreetMap, can run on another
-  thread. Nested functions are parsed again at their first call.
-- Scrolling after the load, slow cores, a wheel trace of 2.5 s: Ars Technica
-  11 frames a second with 52 full layouts, BBC 17 with 46, YouTube 8 with 12
-  (and a render median of 39 ms), GitHub 20. Each layout lays out the whole
-  page. Text shaping is a quarter of it, and its results go after each pass.
-- Garbage collection: 0.8 of the 11.7 s of YouTube's load (slow cores).
-
-Decisions of the owner (2027-01-01): the order below; the limit of a task
-goes from 5 to 30 s, and the limit for the life of a document counts recent
-work only. What is accepted: a page that hangs can hold the window for up to
-30 s, until pages run on a thread of their own (not in M30).
-
-Works list:
-
-1. Limits. A task may take 30 s. The budget of long tasks (30 s) fills
-   with the part of each task above 50 ms and drains while time passes, so
-   that a page that hangs stops after about 30 s and a page that works in
-   slow steps goes on. The bounds for the frames of a page follow. Tools and
-   tests can set the limits, so that the checks do not take longer. The
-   second strategy game becomes target 17, with fixtures; a tool in
-   `swbtools` measures load times and the longest tasks on chosen cores.
-2. Instructions. Fewer and cheaper instructions for the same script: results
-   of bit operators are integers; a compare with its jump, constant
-   operands, and results that go directly to their place; cheaper checks for
-   each instruction.
-3. Calls. Cheaper calls of script functions, of methods and of native
-   functions, arguments and returns, callbacks from natives.
-4. Objects. Cheaper objects, arrays and closures; property caches for
-   several shapes at one place; string joins; less work for the collector.
-5. The compile. Classic scripts and modules are parsed on another thread
-   while they load; nothing is parsed twice where that can be avoided.
-6. Shaped text stays cached from one layout pass to the next, within a bound.
-7. Layout of what changed. A layout after a change lays out the parts that
-   the change can affect and keeps the fragments of the rest. The result
-   equals a full layout exactly (an oracle compares them on the fixtures and
-   on random changes).
-8. Scrolling and animation, measured again after items 6 and 7 on the slow
-   cores; the largest general causes that are left get fixed (YouTube's
-   render time is a candidate).
-9. A release build with link-time optimization for daily use (3 to 5 %
-   measured). Test and tool builds stay as they are.
-10. Exit, measured on the slow cores and compared with the base:
-    - no script of a target page reaches a limit; the second strategy game
-      starts, in at most 6 s on the fast cores;
-    - `vm_bench`: 1.5 times faster (geometric mean);
-    - the loads of YouTube, BBC, Craigslist, GitHub and Ars Technica: 1.4
-      times faster (geometric mean), none slower;
-    - the wheel trace after the load: Ars Technica and BBC at least 30 frames
-      a second, YouTube at least 1.5 times the base; GitHub a frame for each
-      wheel event (the base has that: 20 a second) and no longer delay from
-      the wheel to the frame;
-    - no score of the page fixtures or the JavaScript fixtures is lower, the
-      hostile sets pass, test262 has the same passes, and no page needs more
-      than 10 % more memory.
-
-Steps (each: an implementer, one `reviewer`, the full checks in main). Two
-lines run beside each other, because they change separate crates: the engine
-line (steps 2, 3, 4, then 5; `js`, `js-syntax`) and the layout line (steps 1,
-6, 7, 8; `web`, `engine`, `layout`, `text`). Step 5 also changes `web` and
-`engine`, so it is rebased on the layout line.
-
-1. Works item 1, `implementer`.
-2. Works item 2, `implementer-hard`.
-3. Works item 3, `implementer-hard`. 3b (added 2027-01-01): a cheap entry for
-   all built-in and browser functions. Each call of one costs about 650
-   instructions besides its own work, BBC makes 2 million in a load, and
-   step 3 made browser functions 10 to 40 % slower, which no benchmark showed.
-4. Works item 4, `implementer-hard`.
-5. Works item 5, `implementer-hard`.
-6. Works item 6, `implementer`.
-7. Works item 7, `implementer-hard`.
-8. Works items 8 and 9. 8a: raster on several threads, and scaled images
-   that move with a scroll (both are drawn again in nearly every scroll
-   frame). 8b: the style work of YouTube's scroll. 8c (added 2027-01-01,
-   `implementer-hard`): work that a load repeats (the styles of an element and
-   its ancestors for each `getComputedStyle` after a change, 21 % of the load
-   of Ars Technica; class lists split for each test, 14 %; the boxes of the
-   page for one element, the tables of form controls and ids, 4 % on
-   YouTube), and one fast keyed hash for the tables of all crates (SipHash
-   takes 3 to 5 % of a load). The build for daily use is done.
-9. Works item 10 and the cleanup (CLAUDE.md, "Maintenance"). Done:
-   `crates/automation/tests/m30_exit.rs`.
-
-Not in M30: the page on a thread of its own, an incremental collector
-(a decision after M30), profile-guided optimization (5 to 6 % with link-time
-optimization, 10 % slower alone).
+Details: devlog, 2027-01-01 and 2027-01-02. Works list and results:
+[milestone records](milestone-records.md#m30).
 
 ## Backlog
 
@@ -6600,6 +6495,10 @@ findings to the area where they belong.
 
 #### Unit tests and test262
 
+- A tool for the stored measurements (performance.md, "Stored measurements"): one command that measures the
+  usual set for a build, writes `out/measure/COMMIT/`, makes the control run with an old binary and prints
+  the comparison. The scripts of M30 do parts of it and are not in the repository (`out/m30/ab.py`,
+  `vmab.py`, `cgload2.py`). Build it as the first step of the next milestone that measures speed. (M30 records)
 - No test loads target 17 (`fixtures/js/rts-astra`) with JavaScript: `compare --js` and `load-times` are
   tool runs. Its start takes 4.4 s on a fast core in a release build, so a test needs a smaller map or a
   longer limit. (M30 exit)

@@ -69,6 +69,42 @@ table.
 With `RUST_LOG=swb_engine=debug`, swb also logs the duration of each stage
 whenever it runs (style, layout, display list).
 
+### Stored measurements
+
+Rules since M30 (owner, 2027-01-02), for every step that can change the
+speed. In M30, 124 of 162 measurement jobs ran an old build again.
+
+1. When such a step is done, the orchestrator measures its release build
+   once and stores the results in `out/measure/COMMIT/` of the main checkout
+   (git-ignored; `COMMIT` is the short hash of the commit with the code; a
+   commit that changes only docs gets no directory). The directory has the
+   binaries (`swb`, `vm_bench`), the output files, and a `README.md` with
+   the process: each command, the tool's commit, the cores, the number of
+   runs, the build profile, the date and the load of the machine.
+2. A comparison reads the stored results of the old build. It measures the
+   old build again only when the process is not the same, and then stores
+   the new results.
+3. Times also depend on the state of the machine. Before a comparison with
+   stored times, measure one page (`bbc`) with the stored binary of the old
+   build. If the result differs from the stored one by more than 3 %, the
+   stored times do not count: measure the old build again. Instruction
+   counts need no such control.
+4. During the work, implementers count instructions, which other programs
+   do not disturb: `tools/low valgrind --tool=callgrind BINARY ...`. The
+   counts do not show an effect on threads, waits, scrolling and memory; for
+   these the task names the one measurement that decides.
+5. One measurement runs at a time, and no full check or wide test run beside
+   it.
+
+The usual set (a plan can name another one; then all its steps use that):
+
+| What | Command |
+|------|---------|
+| Loads | `just tools load-times --cores 14 --runs 3 --json` (a slow core) |
+| Programs | `vm_bench` on core 14, the best of 3 rounds |
+| Instructions | callgrind, the loads of YouTube, BBC, Craigslist, GitHub and Ars Technica |
+| Scrolling, if the step changes it | `just tools gui-latency PAGE --js --settle 12 --trace wheel-burst`, the median of 5 runs |
+
 ### Interaction stages (`--bench`, M11)
 
 After the stages, `--bench` runs three interaction stages (`animation`,

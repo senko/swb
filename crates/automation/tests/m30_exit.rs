@@ -1,7 +1,7 @@
-//! M30 step 9, the exit test: each of the 10 works items of M30 (speed; `docs/roadmap.md`,
-//! "M30: speed"; ADR 0080 to 0083; the devlog entries "M30 step 1" to "M30 step 8c")
-//! against the tests that keep its behaviour, one module per item, with the verdict of the item.
-//! A module starts with the map: the tests, the hostile cases, the departures with their backlog
+//! M30 step 9, the exit test: each of the 10 works items of M30 (speed;
+//! `docs/milestone-records.md`, "M30", "M30 plan"; ADR 0080 to 0083; the devlog entries
+//! "M30 step 1" to "M30 step 8c") against the tests that keep its behaviour, one module per item,
+//! with the verdict of the item. A module starts with the map: the tests, the hostile cases, the departures with their backlog
 //! lines, and what no test checks. The pattern is `m29_exit.rs`; the helpers of the guards are
 //! in `crates/engine/tests/common/exit_guards.rs`.
 //!

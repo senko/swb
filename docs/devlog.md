@@ -4,6 +4,18 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-02: M30 accepted; the M30 records; rules for speed measurements
+
+- The owner accepted M30 with its two small misses, and target 17. The M30 plan and its exit results move from
+  the roadmap to the milestone records ("M30"); the roadmap keeps a summary. `m30_exit.rs` cites the records.
+- Measured how the workflow of ADR 0078 did in M30: 19.4 h, the longest milestone since M25. The full check
+  (14 min, 38 in M28) and the time from the last agent of a step to its commit (22 min, 53) stayed short. But
+  48 % of the implementers' time went to speed measurements: 199 min for a step, 100 without them (M28: 91).
+- New rules (owner): each build is measured once and its results are stored and read again; implementers count
+  instructions and do not run timings; one timing run for each step, alone; steps of more than about 3 hours are
+  split. CLAUDE.md "Speed measurements", performance.md "Stored measurements", `docs/agent-brief.md`.
+- Next: no milestone is planned. The owner chooses.
+
 ## 2027-01-02: M30 maintenance, the exit test and the exit measurements; M30 done
 
 - The exit measurements (slow cores, against the base of M30; `docs/performance.md`, "M30: the exit"): the

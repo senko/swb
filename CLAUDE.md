@@ -143,6 +143,21 @@ more often than this:
 - Do not `cargo clean` before a check: incremental builds are reliable.
   Clean only for disk space (below 60 GB free).
 
+### Speed measurements
+
+They took half of the implementers' time in M30 (19.4 h). Details:
+[docs/performance.md](docs/performance.md), "Stored measurements".
+
+- Each build that can change the speed is measured once, when its step is
+  done, and the results are stored. Later comparisons read them. Do not
+  measure an old build again when the process is the same (command, tool,
+  fixtures, cores, build profile, machine).
+- During the work, implementers count instructions. They do not run timings,
+  except the one that the task names, for an effect that the counts do not
+  show (threads, waits, scrolling).
+- The orchestrator does one timing run for each step, beside no other
+  measurement, full check or wide test run.
+
 ### Agents
 
 The main agent (the orchestrator) runs on Opus. It plans, writes small
@@ -164,7 +179,10 @@ Rules for sub-agents:
 - A fix round continues the implementer of the step (a message to the same
   agent): its worktree still has the build. Start a new agent only when
   that one is gone or its transcript is very long.
-- A task must be small enough to finish in one session. If a sub-agent
+- A task must be small enough to finish in one session. The plan splits a
+  step that will take an implementer more than about 3 hours. An
+  implementer that passes 3 hours hands back the part that is complete;
+  the rest becomes a new step. If a sub-agent
   stops (for example at a usage limit) and its transcript is long, a new
   sub-agent continues from the patch and the notes file.
 - The common rules of a milestone's tasks come from

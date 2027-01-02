@@ -83,9 +83,14 @@ black-box measurements only.
   to be affected, and `just tools-check` if you changed `tools/` (`just
   tools-check-data` if you changed only files in `tools/probes/` or
   `tools/swbtools/hostile_cases/`).
-- Do NOT run all tests of a crate, `just check`, the full hostile set or
-  performance runs. The orchestrator runs `just test-crates` in your worktree
-  beside the review, and the full checks in main.
+- Speed: count instructions (docs/performance.md, "Stored measurements").
+  Do not run timings, except the one that your task names, and do not
+  measure an old build: its results are stored, and your task names them.
+- After about 3 hours, hand back the part that is complete and say what is
+  left.
+- Do NOT run all tests of a crate, `just check` or the full hostile set. The
+  orchestrator runs `just test-crates` in your worktree beside the review,
+  and the full checks in main.
 - The exit tests of earlier milestones (`crates/automation/tests/mNN_exit.rs`)
   count the rows of departure tables and the hostile cases of each Python
   file: if you change a `DEPARTURES` table or a file of hostile cases, run
