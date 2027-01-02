@@ -80,7 +80,7 @@ fn open(case: &Value, results: &Value) -> Page {
                 url: request.url.clone(),
                 status: 200,
                 headers,
-                body: text.clone().into_bytes(),
+                body: text.clone().into_bytes().into(),
                 redirected: false,
             })
         });

@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use url::Url;
 
+use crate::cache::HttpCache;
 use crate::cookies::CookieJar;
 use crate::error::NetError;
 use crate::referrer::ReferrerPolicy;
-use crate::request::{Method, Request};
+use crate::request::{CacheMode, Method, Request};
 use crate::response::Response;
 use crate::slow::SlowRules;
 use crate::websocket::SocketDialer;
@@ -69,6 +70,12 @@ pub trait Fetcher: Send + Sync {
     fn socket_dialer(&self) -> Option<&SocketDialer> {
         None
     }
+
+    /// Returns the HTTP cache of the fetcher, if it has one ([`crate::CachingFetcher`]). A
+    /// fetcher that wraps another one passes the cache of the inner fetcher.
+    fn http_cache(&self) -> Option<&Arc<HttpCache>> {
+        None
+    }
 }
 
 /// A response whose body is read incrementally ([`Fetcher::fetch_stream`]).
@@ -111,6 +118,10 @@ impl<F: Fetcher + ?Sized> Fetcher for Arc<F> {
     fn socket_dialer(&self) -> Option<&SocketDialer> {
         (**self).socket_dialer()
     }
+
+    fn http_cache(&self) -> Option<&Arc<HttpCache>> {
+        (**self).http_cache()
+    }
 }
 
 impl<F: Fetcher + ?Sized> Fetcher for Box<F> {
@@ -132,6 +143,10 @@ impl<F: Fetcher + ?Sized> Fetcher for Box<F> {
 
     fn socket_dialer(&self) -> Option<&SocketDialer> {
         (**self).socket_dialer()
+    }
+
+    fn http_cache(&self) -> Option<&Arc<HttpCache>> {
+        (**self).http_cache()
     }
 }
 
@@ -223,6 +238,13 @@ pub(crate) fn redirect_request(request: &mut Request, response: &Response, locat
     if let Some(policy) = ReferrerPolicy::of_response(&response.headers) {
         request.referrer_policy = Some(policy);
     }
+    // The history keeps no form for a document that came after a redirect: what the next hop gets
+    // is a response like any other, also if it is a `POST` again (307 and 308). The form asked for
+    // the state after it, so no older response answers (measured, `http-cache.json`, case
+    // `post-303-back`).
+    if request.submission.take().is_some() && request.cache == CacheMode::Default {
+        request.cache = CacheMode::NoCache;
+    }
     let to_get = (matches!(status, 301 | 302) && request.method == Method::Post)
         || (status == 303 && !matches!(request.method, Method::Get | Method::Head));
     if to_get {
@@ -289,7 +311,7 @@ mod tests {
                 url: request.url.clone(),
                 status,
                 headers,
-                body: Vec::new(),
+                body: Vec::new().into(),
                 redirected: false,
             })
         }
@@ -321,7 +343,7 @@ mod tests {
                 url: url("https://a.test/"),
                 status: 302,
                 headers,
-                body: Vec::new(),
+                body: Vec::new().into(),
                 redirected: false,
             }
         };

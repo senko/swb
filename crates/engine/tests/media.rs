@@ -62,7 +62,7 @@ impl Fetcher for TestSite {
             url: request.url.clone(),
             status,
             headers,
-            body,
+            body: body.into(),
             redirected: false,
         })
     }

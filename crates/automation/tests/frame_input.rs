@@ -122,7 +122,7 @@ impl Fetcher for Sim {
             headers: [("content-type".to_owned(), "text/html".to_owned())]
                 .into_iter()
                 .collect::<Headers>(),
-            body,
+            body: body.into(),
             redirected: false,
         })
     }

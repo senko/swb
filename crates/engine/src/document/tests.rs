@@ -65,6 +65,7 @@ fn state_with(
         client: swb_net::NO_CLIENT,
         origin: None,
         site_for_cookies: None,
+        cache_mode: swb_net::CacheMode::Default,
         frame: false,
         fallback_base: None,
         creator_url: None,
@@ -717,7 +718,7 @@ impl Fetcher for Hang {
             url: request.url.clone(),
             status: 200,
             headers: swb_net::Headers::new(),
-            body: vec![b'x'; 10],
+            body: vec![b'x'; 10].into(),
             redirected: false,
         })
     }
@@ -785,7 +786,7 @@ impl Fetcher for HangExceptFast {
                 url: request.url.clone(),
                 status: 200,
                 headers: swb_net::Headers::new(),
-                body: b"fast".to_vec(),
+                body: b"fast".to_vec().into(),
                 redirected: false,
             });
         }
@@ -1057,7 +1058,7 @@ impl Fetcher for Recorder {
             url: request.url.clone(),
             status: 200,
             headers: [("content-type", "text/javascript")].into_iter().collect(),
-            body: b"1".to_vec(),
+            body: b"1".to_vec().into(),
             redirected: false,
         })
     }
@@ -1236,7 +1237,7 @@ fn script_response(content_type: &str, nosniff: bool, body: &[u8]) -> Response {
         url: Url::parse("https://a.test/m.js").unwrap(),
         status: 200,
         headers,
-        body: body.to_vec(),
+        body: body.to_vec().into(),
         redirected: false,
     }
 }

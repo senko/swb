@@ -98,7 +98,7 @@ impl Fetcher for Site {
             url: request.url.clone(),
             status: if text.is_some() { 200 } else { 404 },
             headers: [("content-type", kind)].into_iter().collect::<Headers>(),
-            body: text.unwrap_or_default().into_bytes(),
+            body: text.unwrap_or_default().into_bytes().into(),
             redirected: false,
         })
     }

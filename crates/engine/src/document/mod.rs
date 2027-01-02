@@ -67,6 +67,7 @@ mod paint_stamp;
 mod pipeline;
 pub(crate) mod pointer_capture;
 pub(crate) mod pointer_lock;
+mod prefetch;
 pub(crate) mod preload;
 mod queries;
 mod resolved;
@@ -209,6 +210,8 @@ pub(crate) struct DocumentInit {
     /// The site for cookies of a frame document's requests; `None` for the
     /// top-level document.
     pub(crate) site_for_cookies: Option<Origin>,
+    /// See [`DocumentState::cache_mode`].
+    pub(crate) cache_mode: swb_net::CacheMode,
     /// True for a frame document (not the top-level document).
     pub(crate) frame: bool,
     /// The fallback base URL of an `about:blank` or `about:srcdoc` frame
@@ -336,6 +339,11 @@ pub struct DocumentState {
     pub(crate) script_fetches: ScriptFetches,
     /// The preloads, and the requests in flight that share a download.
     pub(crate) preloads: preload::Preloads,
+    /// The `link rel=prefetch` elements.
+    pub(crate) prefetches: prefetch::Prefetches,
+    /// How the requests of the document use the HTTP cache until its `load` event: a reload
+    /// around the cache, or a traversal of the history. Then they follow the normal rules.
+    pub(crate) cache_mode: swb_net::CacheMode,
     /// The `fetch()` calls of scripts (they do not delay the load event).
     pub(crate) api_fetches: ApiFetches,
     /// What starts the workers of the page; `None` for a document without a page.
@@ -673,6 +681,8 @@ impl DocumentState {
             requests: Requests::default(),
             script_fetches: ScriptFetches::default(),
             preloads: preload::Preloads::default(),
+            prefetches: prefetch::Prefetches::default(),
+            cache_mode: init.cache_mode,
             api_fetches: ApiFetches::default(),
             element_events: element_events::ElementEvents::default(),
             media: crate::media::Media::new(init.media),
@@ -958,6 +968,7 @@ impl swb_web::EngineHost for DocumentState {
         };
         let origin = crate::workers::WorkerOrigin {
             source: self.request_initiator(),
+            cache_mode: self.cache_mode,
             site_for_cookies: self.site_for_cookies.clone(),
         };
         pool.start(start, origin, crate::workers::Source::Page(&self.loader), 1)
@@ -1957,6 +1968,7 @@ impl DocumentState {
         self.requests = Requests::default();
         self.script_fetches = ScriptFetches::default();
         self.preloads = preload::Preloads::default();
+        self.prefetches = prefetch::Prefetches::default();
         self.api_fetches = ApiFetches::default();
         self.element_events = element_events::ElementEvents::default();
         // The pipelines close: a retired document loads nothing.
@@ -2211,12 +2223,14 @@ impl DocumentState {
     }
 
     /// True while the parse or subresource loads go on (not the module
-    /// fetches of `import()` and the preloads, which do not delay the `load`
+    /// fetches of `import()`, the preloads and the prefetches, which do not delay the `load`
     /// event).
     pub fn is_loading(&self) -> bool {
         self.parser.is_some()
             || self.requests.pending.len()
-                > self.script_fetches.quiet_in_flight + self.preloads.in_flight()
+                > self.script_fetches.quiet_in_flight
+                    + self.preloads.in_flight()
+                    + self.prefetches.in_flight()
             || !self.script_fetches.is_empty()
     }
 

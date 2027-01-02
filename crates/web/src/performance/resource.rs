@@ -20,7 +20,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use swb_js::{Gc, GenericData, Object, Runtime, Tracer, Value, VmResult};
-use swb_net::{ServerTiming, Timing};
+use swb_net::{CacheUse, ServerTiming, Timing};
 
 use super::{EntryData, EntryKind, PerfState};
 use crate::bindings::{self as b, Cx};
@@ -36,7 +36,7 @@ pub(super) const DEFAULT_BUFFER_SIZE: u32 = 250;
 const MAX_RESOURCE_ENTRIES: usize = 100_000;
 
 /// The bytes that the transfer size adds for the headers (Fetch).
-const HEADER_BYTES: u64 = 300;
+pub(super) const HEADER_BYTES: u64 = 300;
 
 /// What a fetch leaves for its entry: the engine makes it for the loads of a
 /// document, the bindings for the calls of scripts.
@@ -67,6 +67,11 @@ pub(super) struct ResourceData {
     pub(super) connection: f64,
     pub(super) secure_connection_start: f64,
     pub(super) response_start: f64,
+    /// `firstInterimResponseStart` and `finalResponseHeadersStart`: for a response of the HTTP
+    /// cache Chromium 148 gives the time of the response in the first one (measured,
+    /// `http-cache.json`, case `timing`).
+    pub(super) interim_start: f64,
+    pub(super) final_headers_start: f64,
     pub(super) response_end: f64,
     pub(super) transfer_size: u64,
     pub(super) encoded_size: u64,
@@ -76,6 +81,15 @@ pub(super) struct ResourceData {
     pub(super) content_type: String,
     pub(super) content_encoding: String,
     pub(super) server_timing: Vec<ServerTiming>,
+}
+
+/// `deliveryType` for a response that came from `cache`.
+/// <https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-deliverytype>
+pub(super) fn delivery_type(cache: CacheUse) -> &'static str {
+    match cache {
+        CacheUse::Network => "",
+        CacheUse::Local | CacheUse::Validated => "cache",
+    }
 }
 
 /// The data of the entry of `load`, whose response was there at the page
@@ -118,10 +132,20 @@ fn data_of(rt: &Runtime, load: &ResourceLoad, now: f64) -> b::Result<(f64, Resou
             data.secure_connection_start = data.fetch_start;
         }
         data.response_start = within(details.response_start).max(data.fetch_start);
+        if details.cache == CacheUse::Local {
+            data.interim_start = data.response_start;
+        } else {
+            data.final_headers_start = data.response_start;
+        }
+        data.delivery_type = delivery_type(details.cache);
         data.protocol = details.protocol;
         data.encoded_size = details.encoded_size;
         data.decoded_size = details.decoded_size;
-        data.transfer_size = details.encoded_size + HEADER_BYTES;
+        data.transfer_size = match details.cache {
+            CacheUse::Network => details.encoded_size + HEADER_BYTES,
+            CacheUse::Validated => HEADER_BYTES,
+            CacheUse::Local => 0,
+        };
         data.server_timing.clone_from(&details.server_timing);
     }
     Ok((start, data))
@@ -285,10 +309,13 @@ pub(super) fn members(cx: &mut Cx<'_>, object: Gc<Object>, data: &ResourceData) 
         ("connectEnd", Member::Number(data.connection)),
         ("requestStart", Member::Number(data.connection)),
         ("responseStart", Member::Number(data.response_start)),
-        ("firstInterimResponseStart", Member::Number(0.0)),
+        (
+            "firstInterimResponseStart",
+            Member::Number(data.interim_start),
+        ),
         (
             "finalResponseHeadersStart",
-            Member::Number(data.response_start),
+            Member::Number(data.final_headers_start),
         ),
         ("responseEnd", Member::Number(data.response_end)),
         ("transferSize", Member::Number(data.transfer_size as f64)),

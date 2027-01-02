@@ -1,0 +1,401 @@
+{
+  "cases": [
+    {
+      "name": "vary-origin",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = X + U([CC, 'Vary: Origin', 'Access-Control-Allow-Origin: *']); return [await D(() => F(u)), await D(() => F(u)), await D(() => F(u, { mode: 'no-cors' })), await D(() => E('script', { src: u })), await D(() => F(u))];})()",
+          "value": [
+            [
+              "200:1",
+              "u0.txt@X"
+            ],
+            [
+              "200:1"
+            ],
+            [
+              "opaque",
+              "u0.txt@X"
+            ],
+            [
+              "load",
+              "u0.txt@X"
+            ],
+            [
+              "200:4",
+              "u0.txt@X"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "credentials",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = {}; const o = { credentials: 'omit' }, i = { credentials: 'include' }; const go = async (h, ...l) => { const u = U(h); const r = []; for (const x of l) { const [b, ...q] = await D(() => F(u, x)); r.push(b + ' ' + (q.join().replace(/u\\d+\\.txt/g, 'u') || 'hit')); } return r; };\n out.plain = await go([CC], o, i, o); out.plain2 = await go([CC], i, o, i); out.setCookie = await go([CC, 'Set-Cookie: s=1'], o, i, o, i); document.cookie = 'c=1'; out.cookie = await go([CC], i, o, i, o); out.cookie2 = await go([CC], o, i, o, i); out.auth = await go([CC], { headers: { Authorization: 'x' } }, {}, { headers: { Authorization: 'y' } }, o); out.auth2 = await go([CC], o, { ...o, headers: { Authorization: 'x' } }); return out;})()",
+          "value": {
+            "plain": [
+              "200:1 u",
+              "200:2 u",
+              "200:1 hit"
+            ],
+            "plain2": [
+              "200:1 u",
+              "200:2 u",
+              "200:1 hit"
+            ],
+            "setCookie": [
+              "200:1 u",
+              "200:2 u",
+              "200:1 hit",
+              "200:2 hit"
+            ],
+            "cookie": [
+              "200:1 u C",
+              "200:2 u",
+              "200:1 hit",
+              "200:2 hit"
+            ],
+            "cookie2": [
+              "200:1 u",
+              "200:2 u C",
+              "200:1 hit",
+              "200:2 hit"
+            ],
+            "auth": [
+              "200:1 u C",
+              "200:1 hit",
+              "200:1 hit",
+              "200:2 u"
+            ],
+            "auth2": [
+              "200:1 u",
+              "200:1 hit"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "credentials-other-origin",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {document.cookie = 'c=1; path=/'; const h = [CC, 'Access-Control-Allow-Origin: ' + location.origin, 'Access-Control-Allow-Credentials: true']; const u = X + U(h); const o = { credentials: 'omit' }, i = { credentials: 'include' }, n = { mode: 'no-cors' }; const out = []; for (const x of [{}, i, {}, n, o]) out.push(await D(() => F(u, x))); const v = X + U(h); for (const x of [i, {}]) out.push(await D(() => F(v, x))); document.cookie = 'c=; path=/; max-age=0'; return out;})()",
+          "value": [
+            [
+              "200:1",
+              "u0.txt@X"
+            ],
+            [
+              "200:2",
+              "u0.txt@X C"
+            ],
+            [
+              "200:1"
+            ],
+            [
+              "opaque"
+            ],
+            [
+              "200:1"
+            ],
+            [
+              "200:1",
+              "u1.txt@X C"
+            ],
+            [
+              "200:2",
+              "u1.txt@X"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "cors-check",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = X + U([CC]); const v = X + U([CC, 'Access-Control-Allow-Origin: *']); const w = X + U([CC, 'Access-Control-Allow-Origin: *', 'X-A: 1']); const out = [await D(() => F(u, { mode: 'no-cors' })), await D(() => F(u)), await D(() => F(u, { mode: 'no-cors' })), await D(() => F(v, { mode: 'no-cors' })), await D(() => F(v))]; out.push(await D(() => fetch(w).then(r => [...r.headers.keys()].join()))); out.push(await D(() => fetch(w).then(r => [...r.headers.keys()].join()))); return out;})()",
+          "value": [
+            [
+              "opaque",
+              "u0.txt@X"
+            ],
+            [
+              "TypeError"
+            ],
+            [
+              "opaque"
+            ],
+            [
+              "opaque",
+              "u1.txt@X"
+            ],
+            [
+              "200:1"
+            ],
+            [
+              "cache-control,content-length,content-type",
+              "u2.txt@X"
+            ],
+            [
+              "cache-control,content-length,content-type"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "partitions",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const next = () => new Promise(r => addEventListener('message', e => r(e.data), { once: true })); const frame = async (src, a = {}) => { const f = make('iframe', { src, ...a }); const p = next(); document.body.append(f); await p; return async (u, i) => { const p = next(); f.contentWindow.postMessage({ u, i }, '*'); return await p; }; };const h = [CC, 'Access-Control-Allow-Origin: *']; const out = {}; const self = await frame(O + '__frame.html'), port = await frame(X + '__frame.html'), site = await frame(S + '__frame.html'), site2 = await frame(S + '__frame.html?2'), box = await frame(O + '__frame.html', { sandbox: 'allow-scripts' }); const top = F;\n const o = { credentials: 'omit' }; for (const [n, ...l] of [['top-self', top, self], ['top-port', top, port], ['top-site', top, site, top, site], ['site-site', site, site2], ['top-box', top, box, box], ['site-top', site, top]]) { const u = O + U(h); const r = []; for (const g of l) { const d = await D(() => g(u, o)); r.push(d.length > 1 ? 'ask' : 'hit'); } out[n] = r.join(' '); } return out;})()",
+          "value": {
+            "top-self": "ask hit",
+            "top-port": "ask hit",
+            "top-site": "ask ask hit hit",
+            "site-site": "ask hit",
+            "top-box": "ask ask ask",
+            "site-top": "ask ask"
+          }
+        }
+      ]
+    },
+    {
+      "name": "partitions-frames-documents",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const next = () => new Promise(r => addEventListener('message', e => r(e.data), { once: true })); const frame = async (src, a = {}) => { const f = make('iframe', { src, ...a }); const p = next(); document.body.append(f); await p; return async (u, i) => { const p = next(); f.contentWindow.postMessage({ u, i }, '*'); return await p; }; };const go = async (src, a) => { const f = make('iframe', { src, ...a }); await new Promise(r => { f.onload = r; document.body.append(f); }); return f; }; const out = {}; const q = async f => (await D(f)).slice(1).join() || 'hit';\n const u = O + R('a.html', [CC]); out.frame = await q(() => go(u)); out.frameAgain = await q(() => go(u)); out.fetch = await q(() => F(u)); const v = O + R('b.html', [CC]); await F(v); out.fetchThenFrame = await q(() => go(v)); const w = S + R('c.html', [CC, 'Access-Control-Allow-Origin: *']); out.site = await q(() => go(w)); out.siteAgain = await q(() => go(w)); out.siteFetch = await q(() => F(w, { credentials: 'omit' })); const s = await frame(S + '__frame.html'); out.fromSite = await q(() => s(w, {}));\n const box = O + R('d.html', [CC]); out.box = await q(() => go(box, { sandbox: '' })); out.boxAgain = await q(() => go(box, { sandbox: '' })); out.boxFrame = await q(() => go(box)); return out;})()",
+          "value": {
+            "frame": "a.html",
+            "frameAgain": "hit",
+            "fetch": "a.html",
+            "fetchThenFrame": "b.html",
+            "site": "c.html",
+            "siteAgain": "hit",
+            "siteFetch": "c.html",
+            "fromSite": "c.html",
+            "box": "d.html",
+            "boxAgain": "hit",
+            "boxFrame": "hit"
+          }
+        }
+      ]
+    },
+    {
+      "name": "partitions-nested",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const next = () => new Promise(r => addEventListener('message', e => r(e.data), { once: true })); const frame = async (src, a = {}) => { const f = make('iframe', { src, ...a }); const p = next(); document.body.append(f); await p; return async (u, i) => { const p = next(); f.contentWindow.postMessage({ u, i }, '*'); return await p; }; };const nest = make('iframe', { src: S + '__nest.html' }); const ready = next(); document.body.append(nest); await ready; const ask = async m => { const p = next(); nest.contentWindow.postMessage(m, '*'); return await p; };\n const inner = (u, i) => ask({ u, i }), own = u => new Promise(r => { const f = make('iframe', { src: u }); f.onload = () => r('load'); document.body.append(f); }); const q = async f => (await D(f)).slice(1).length ? 'ask' : 'hit'; const out = {}; document.cookie = 'n=1; path=/';\n for (const credentials of ['same-origin', 'omit']) for (const [n, ...l] of [['page-inner', F, inner, inner], ['inner-page', inner, F, F]]) { const u = O + U([CC]); const r = []; for (const g of l) r.push(await q(() => g(u, { credentials }))); out[credentials + ' ' + n] = r.join(' '); }\n const d = O + R('a.html', [CC]), e = O + R('b.html', [CC]); out['document page-inner'] = [await q(() => own(d)), await q(() => ask({ frame: d })), await q(() => ask({ frame: d })), await q(() => ask({ own: d }))].join(' '); out['document inner-page'] = [await q(() => ask({ frame: e })), await q(() => own(e)), await q(() => own(e))].join(' '); document.cookie = 'n=; path=/; max-age=0'; return out;})()",
+          "value": {
+            "same-origin page-inner": "ask hit hit",
+            "same-origin inner-page": "ask hit hit",
+            "omit page-inner": "ask hit hit",
+            "omit inner-page": "ask hit hit",
+            "document page-inner": "ask hit hit hit",
+            "document inner-page": "ask hit hit"
+          }
+        }
+      ]
+    },
+    {
+      "name": "partitions-workers",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = O + U([CC]); const w = src => new Promise(r => { const w = new Worker(src); w.onmessage = e => r(e.data); w.postMessage(u); }); const code = \"onmessage = async e => { const r = await fetch(e.data); postMessage(await r.text()); }\"; const out = [await D(() => F(u)), await D(() => w(O + '__w.js')), await D(() => w(URL.createObjectURL(new Blob([code]))))]; const v = O + R('w.js', [CC], { b: 'postMessage(1)' }); out.push(await D(() => w(v)), await D(() => w(v)), await D(() => F(v))); return out;})()",
+          "value": [
+            [
+              "200:1",
+              "u0.txt"
+            ],
+            [
+              "1"
+            ],
+            [
+              "1"
+            ],
+            [
+              1,
+              "w.js"
+            ],
+            [
+              1
+            ],
+            [
+              "200:postMessage(1)"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "documents-cross-site",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "other.html",
+            "mark-same:",
+            "go.html",
+            "mark-go2:",
+            "go.html",
+            "mark-cross:",
+            "other.html",
+            "mark-cross2:",
+            "go.html",
+            "mark-typed:"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "documents-redirect",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "other.html",
+            "r1",
+            "mark-again:",
+            "mark-reload:",
+            "other.html cc=max-age=0",
+            "mark-other:",
+            "go.html",
+            "mark-back:"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "document-and-fetch",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "other.html",
+            "mark-fetch:",
+            "fetched.html",
+            "go.html",
+            "mark-goto:"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "second-visit-of-a-site",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.html",
+            "fresh.js",
+            "fresh.svg",
+            "go.html",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js",
+            "tag.js",
+            "mark-from-other-site:",
+            "fresh.js",
+            "mark-back-home:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "prefetch-next-page-other-site",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.html",
+            "fresh.js",
+            "mark-go:",
+            "fresh.css",
+            "fresh.html",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js",
+            "tag.js"
+          ]
+        }
+      ]
+    }
+  ]
+}

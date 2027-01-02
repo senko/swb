@@ -486,7 +486,7 @@ pub(crate) fn completed(
                     Link::Stream(network::open_alone(incoming))
                 }
                 None => Link::Whole {
-                    bytes: response.body,
+                    bytes: response.body.into_vec(),
                     at: 0,
                     _reservation: reservation,
                 },

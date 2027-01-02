@@ -89,6 +89,27 @@ impl Page {
         changed
     }
 
+    /// The load of the page is over: what its documents load from now on follows the normal rules
+    /// of the HTTP cache, and its prefetches start.
+    pub(super) fn end_page_load(&mut self) {
+        if let Some(doc) = self.doc.as_deref_mut() {
+            doc.end_load();
+        }
+    }
+
+    /// [`Page::end_page_load`] for a page without scripts, which has no `load` event, after a
+    /// layout, which can start loads.
+    pub(super) fn end_load_without_script(&mut self) {
+        if self.script.is_none() && self.loader.has_http_cache() && !self.is_loading() {
+            self.end_page_load();
+            for id in self.frames.tree_order() {
+                if let Some(doc) = self.frames.get_mut(id).and_then(|f| f.doc.as_deref_mut()) {
+                    doc.end_load();
+                }
+            }
+        }
+    }
+
     /// True if the page and all its subresources are loaded. Layout can
     /// discover more resources (background images), so the page is laid
     /// out first. With a script runtime: the `load` event has fired (it
@@ -219,6 +240,10 @@ impl Page {
     pub(super) fn handle_completion(&mut self, completion: swb_net::Completion) -> bool {
         if self.document_request == Some(completion.id) {
             self.document_request = None;
+            let details = completion.timing.and_then(|timing| timing.details);
+            if let (Some(pending), Some(details)) = (&mut self.pending, details) {
+                pending.cache_use = details.cache;
+            }
             self.document_loaded(completion.result);
             return true;
         }
@@ -277,6 +302,10 @@ impl Page {
     fn document_loaded(&mut self, result: Result<Response, swb_net::NetError>) {
         let response = match result {
             Ok(r) => r,
+            Err(swb_net::NetError::NotCached(_)) => {
+                self.show_resubmission();
+                return;
+            }
             Err(e) => {
                 self.show_error(&format!("Cannot load page: {e}"));
                 return;
@@ -423,6 +452,7 @@ impl Page {
         let sent = pending
             .and_then(|p| p.sent_referrer.as_ref())
             .map_or(swb_net::Sent::NoHop, |slot| slot.get());
+        let cache_mode = pending.map(|p| p.cache).unwrap_or_default();
         let scroll_target = self.commit_navigation(&url);
         // The old document and its frames see `pagehide` and `unload` first.
         self.unload_frames();
@@ -471,6 +501,7 @@ impl Page {
             client: self.loader.new_client(),
             origin: None,
             site_for_cookies: None,
+            cache_mode,
             frame: false,
             fallback_base: None,
             creator_url: None,

@@ -199,7 +199,9 @@ checkboxes, radio buttons and labels, and submission with `GET` and
   "Confirm form resubmission" (a failed load) and a reload sends it, as
   Chromium's `ERR_CACHE_MISS` page does. Deviation: Chromium asks for
   confirmation before it sends the data again on a reload; swb has no
-  dialogs, and a reload is an explicit user action.
+  dialogs, and a reload is an explicit user action. (Since M31 step 2 the
+  window takes the result from its HTTP cache, if it is there: ADR 0084
+  section 10.)
 - A reload while a `POST` is pending drops it and reloads the current
   entry (as Chromium does), so that the reload does not send that form
   again. Limits: if the current entry is itself a `POST` result, the

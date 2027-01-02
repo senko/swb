@@ -38,7 +38,7 @@ impl Fetcher for Site {
                 url: request.url.clone(),
                 status: 404,
                 headers: Headers::default(),
-                body: b"not found".to_vec(),
+                body: b"not found".to_vec().into(),
                 redirected: false,
             });
         };
@@ -50,7 +50,7 @@ impl Fetcher for Site {
             url: request.url.clone(),
             status: 200,
             headers,
-            body: body.clone(),
+            body: body.clone().into(),
             redirected: false,
         })
     }

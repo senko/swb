@@ -104,7 +104,7 @@ fn open(case: &Value) -> Page {
                 url: target,
                 status: 200,
                 headers,
-                body: target_resource.text.clone().into_bytes(),
+                body: target_resource.text.clone().into_bytes().into(),
                 redirected: true,
             });
         }
@@ -112,7 +112,7 @@ fn open(case: &Value) -> Page {
             url: request.url.clone(),
             status: resource.status,
             headers,
-            body: resource.text.clone().into_bytes(),
+            body: resource.text.clone().into_bytes().into(),
             redirected: false,
         })
     });

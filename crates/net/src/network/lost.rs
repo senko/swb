@@ -9,8 +9,9 @@
 //! fire `ended` where Chromium waits (works item 4 of M16).
 //!
 //! [`LostConnectionConnector`] ends the connector chain of the agents of
-//! streams ([`super::http`] `fetch_stream`; the agents of pages do not have
-//! it, so a page keeps what `ureq` does). Its
+//! streams ([`super::http`] `fetch_stream`) and of pages; for a page it changes no error, so that
+//! a page keeps what `ureq` does, and only notes the loss: the HTTP cache must not store what may
+//! be a part of a body (`crate::timing`). For a stream, its
 //! transport passes everything through, except one error: a read that
 //! fails with one of those three kinds *after the first byte of the
 //! response arrived* (the head or the body) gets a new kind, [`io::ErrorKind::Other`],
@@ -25,7 +26,7 @@
 //! - An orderly close (`read` returns 0; for TLS a `close_notify`) is not
 //!   an error, so it is the end of the body, as before.
 //! - A page or other load that reads a body to the end ([`super::http`]
-//!   `fetch`) uses agents without this transport: nothing changes for it. A
+//!   `fetch`) gets the error as it was: nothing changes for it. A
 //!   body without a length, and a chunked body that a reset ended after its
 //!   last chunk, are complete, as `ureq` takes them (also when empty). A
 //!   body with a length that the connection cut short is an error.
@@ -73,7 +74,10 @@ fn ends_body(kind: io::ErrorKind) -> bool {
 
 /// Wraps the transport that the rest of the chain made.
 #[derive(Debug)]
-pub(crate) struct LostConnectionConnector;
+pub(crate) struct LostConnectionConnector {
+    /// The error of a lost connection gets the new kind (the agents of streams).
+    pub(crate) marks: bool,
+}
 
 impl Connector<Box<dyn Transport>> for LostConnectionConnector {
     type Out = Marking;
@@ -86,6 +90,7 @@ impl Connector<Box<dyn Transport>> for LostConnectionConnector {
         Ok(chained.map(|inner| Marking {
             inner,
             got_input: false,
+            marks: self.marks,
         }))
     }
 }
@@ -96,6 +101,8 @@ pub(crate) struct Marking {
     inner: Box<dyn Transport>,
     /// Input arrived since the last request was sent on this connection.
     got_input: bool,
+    /// See [`LostConnectionConnector::marks`].
+    marks: bool,
 }
 
 impl Transport for Marking {
@@ -116,6 +123,10 @@ impl Transport for Marking {
                 Ok(progress)
             }
             Err(ureq::Error::Io(error)) if self.got_input && ends_body(error.kind()) => {
+                if !self.marks {
+                    crate::timing::note_damage();
+                    return Err(ureq::Error::Io(error));
+                }
                 Err(ureq::Error::Io(io::Error::other(LostConnection {
                     kind: error.kind(),
                 })))
@@ -184,6 +195,7 @@ mod tests {
                 script: script.into(),
             }),
             got_input: false,
+            marks: true,
         }
     }
 
@@ -208,6 +220,12 @@ mod tests {
             let mut t = marking(vec![Ok(true), Err(kind)]);
             assert!(t.await_input(timeout()).is_ok());
             assert!(lost(t.await_input(timeout())), "{kind:?}");
+            // For a page only a note.
+            let mut t = marking(vec![Ok(true), Err(kind)]);
+            t.marks = false;
+            crate::timing::reset();
+            assert!(t.await_input(timeout()).is_ok() && !crate::timing::seen().damaged);
+            assert!(!lost(t.await_input(timeout())) && crate::timing::seen().damaged);
         }
         // An orderly close (no progress, no error) and other errors pass.
         let mut t = marking(vec![Ok(true), Ok(false), Err(TimedOut)]);

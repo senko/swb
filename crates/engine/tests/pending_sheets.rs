@@ -56,7 +56,7 @@ impl Fetcher for Gated {
             url: request.url.clone(),
             status: 200,
             headers,
-            body: body.as_bytes().to_vec(),
+            body: body.as_bytes().to_vec().into(),
             redirected: false,
         })
     }

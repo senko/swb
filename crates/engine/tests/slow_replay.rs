@@ -61,7 +61,7 @@ impl Fetcher for Site {
             url: request.url.clone(),
             status: 200,
             headers,
-            body,
+            body: body.into(),
             redirected: false,
         })
     }

@@ -30,7 +30,7 @@ impl Fetcher for EchoFetcher {
             url: request.url.clone(),
             status: 200,
             headers: Headers::new(),
-            body: request.url.path().as_bytes().to_vec(),
+            body: request.url.path().as_bytes().to_vec().into(),
             redirected: false,
         })
     }
@@ -106,7 +106,7 @@ fn several_requests_complete() {
     let mut seen = HashSet::new();
     for _ in 0..10 {
         let completion = loader.recv_timeout(Duration::from_secs(10)).unwrap();
-        let body = String::from_utf8(completion.result.unwrap().body).unwrap();
+        let body = String::from_utf8(completion.result.unwrap().body.into_vec()).unwrap();
         seen.insert((completion.id, body));
     }
     assert_eq!(seen, expected);
@@ -713,7 +713,7 @@ impl Fetcher for BlockingBodyFetcher {
                 url: request.url.clone(),
                 status: 200,
                 headers: Headers::new(),
-                body: Vec::new(),
+                body: Vec::new().into(),
                 redirected: false,
             },
             body: Box::new(BlockingBody { release, then }),
@@ -907,7 +907,7 @@ impl Fetcher for TimedFetcher {
             url: request.url.clone(),
             status: 200,
             headers,
-            body: b"twelve bytes".to_vec(),
+            body: b"twelve bytes".to_vec().into(),
             redirected: false,
         })
     }

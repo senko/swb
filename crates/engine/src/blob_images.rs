@@ -18,7 +18,7 @@
 use std::sync::Arc;
 
 use swb_hash::{HashMap, HashSet};
-use swb_net::{Response, Url};
+use swb_net::{Body, Response, Url};
 
 use crate::resources::{ImageState, Images};
 
@@ -49,7 +49,7 @@ pub(crate) struct BlobImages {
 #[derive(Debug, Default)]
 struct BlobImage {
     /// The file and its type, for a raster image without animation.
-    file: Option<(Vec<u8>, Option<String>)>,
+    file: Option<(Body, Option<String>)>,
     /// The number of the last use: the smallest is the oldest.
     used: u64,
 }
@@ -251,7 +251,7 @@ mod tests {
             url: key.clone(),
             status: 200,
             headers: Headers::new(),
-            body: png,
+            body: png.into(),
             redirected: false,
         };
         let state = ImageState::decode(key, &response, &images.counting);

@@ -1,9 +1,97 @@
 //! Responses and their content type.
 
+use std::fmt;
+use std::ops::Deref;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
 use url::Url;
 
 use crate::headers::Headers;
 use crate::mime::{self, MimeType};
+
+/// The bytes of a response. A clone shares them: the HTTP cache, a preload and the requests that
+/// share a download have one copy. Who needs bytes of its own takes them with [`Body::into_vec`].
+#[derive(Clone, Default)]
+pub struct Body(Arc<Shared>);
+
+#[derive(Default)]
+struct Shared {
+    bytes: Arc<Vec<u8>>,
+    /// See [`Body::text`].
+    text: Mutex<Option<(String, Weak<String>)>>,
+}
+
+impl Body {
+    /// The bytes, without a copy if nobody else has them.
+    pub fn into_vec(self) -> Vec<u8> {
+        let bytes = match Arc::try_unwrap(self.0) {
+            Ok(own) => own.bytes,
+            Err(shared) => Arc::clone(&shared.bytes),
+        };
+        Arc::try_unwrap(bytes).unwrap_or_else(|shared| shared.as_ref().clone())
+    }
+
+    /// The text that `decode` makes of the bytes, as long as somebody has it the same one for each
+    /// clone that asks with the same `encoding`: many scripts of a page with one file have one
+    /// text. (Two threads at the same time can make two.)
+    pub fn text(&self, encoding: &str, decode: impl FnOnce(&[u8]) -> String) -> Arc<String> {
+        let slot = || self.0.text.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = slot().as_ref().and_then(|(name, text)| {
+            let text = (name == encoding).then(|| text.upgrade());
+            text.flatten()
+        });
+        if let Some(text) = known {
+            return text;
+        }
+        // Not under the lock: another thread may wait for it.
+        let text = Arc::new(decode(&self.0.bytes));
+        *slot() = Some((encoding.to_owned(), Arc::downgrade(&text)));
+        text
+    }
+}
+
+impl Deref for Body {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.0.bytes
+    }
+}
+
+impl AsRef<[u8]> for Body {
+    fn as_ref(&self) -> &[u8] {
+        &self.0.bytes
+    }
+}
+
+impl From<Vec<u8>> for Body {
+    fn from(bytes: Vec<u8>) -> Body {
+        Arc::new(bytes).into()
+    }
+}
+
+impl From<Arc<Vec<u8>>> for Body {
+    fn from(bytes: Arc<Vec<u8>>) -> Body {
+        Body(Arc::new(Shared {
+            bytes,
+            text: Mutex::default(),
+        }))
+    }
+}
+
+impl<T: AsRef<[u8]> + ?Sized> PartialEq<T> for Body {
+    fn eq(&self, other: &T) -> bool {
+        **self == *other.as_ref()
+    }
+}
+
+impl Eq for Body {}
+
+impl fmt::Debug for Body {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.bytes.fmt(f)
+    }
+}
 
 /// The response to one request.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,7 +108,7 @@ pub struct Response {
     /// including `Content-Encoding`, although the body is already decoded.
     pub headers: Headers,
     /// The response body, decompressed.
-    pub body: Vec<u8>,
+    pub body: Body,
     /// True if the response came after one or more redirects (Fetch's
     /// response "URL list" has more than one URL). Fetchers set false;
     /// [`fetch_following_redirects`](crate::fetch_following_redirects)
@@ -87,9 +175,28 @@ mod tests {
             url: Url::parse("https://example.com/").unwrap(),
             status,
             headers: content_type.iter().map(|v| ("content-type", *v)).collect(),
-            body: Vec::new(),
+            body: Vec::new().into(),
             redirected: false,
         }
+    }
+
+    #[test]
+    fn the_clones_of_a_body_share_bytes_and_text() {
+        let body = Body::from(b"ab".to_vec());
+        let clone = body.clone();
+        assert_eq!(body.as_ptr(), clone.as_ptr());
+        let decode = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        let text = body.text("utf-8", decode);
+        assert!(Arc::ptr_eq(&text, &clone.text("utf-8", |_| unreachable!())));
+        assert_eq!(*clone.text("x", |_| "other".to_owned()), "other");
+        // Nothing keeps a text that nobody has.
+        drop(text);
+        assert_eq!(*body.text("utf-8", |_| "again".to_owned()), "again");
+        // The last owner gets the bytes themselves.
+        let bytes = body.as_ptr();
+        drop(body);
+        let own = clone.into_vec();
+        assert_eq!(own.as_ptr(), bytes);
     }
 
     #[test]

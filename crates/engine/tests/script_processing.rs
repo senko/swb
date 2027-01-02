@@ -212,7 +212,7 @@ impl Fetcher for DelaySite {
             url: request.url.clone(),
             status,
             headers,
-            body,
+            body: body.into(),
             redirected: false,
         })
     }

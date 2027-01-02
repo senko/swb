@@ -109,6 +109,34 @@ impl DocumentState {
             origin: self.origin(),
             url: self.cookie_url().clone(),
             policy: self.referrer_policy,
+            partition: self.cache_partition(),
+        }
+    }
+
+    /// The part of the HTTP cache that the document's requests use. `None` for an opaque origin,
+    /// which shares nothing.
+    fn cache_partition(&self) -> Option<swb_net::CachePartition> {
+        let own = swb_net::site_text(&self.origin())?;
+        let top = match &self.storage_partition {
+            swb_web::StoragePartition::FirstParty => &own,
+            swb_web::StoragePartition::Top(top) => &**top,
+            swb_web::StoragePartition::Unavailable => return None,
+        };
+        Some(swb_net::CachePartition::new(top, &own))
+    }
+
+    /// The load of the document is over: its requests follow the normal rules of the HTTP cache,
+    /// and its prefetches start.
+    pub(crate) fn end_load(&mut self) {
+        self.cache_mode = swb_net::CacheMode::Default;
+        self.allow_prefetches();
+    }
+
+    /// Makes `request` one of this document, with its cache mode unless the request has its own.
+    pub(crate) fn sign_request(&self, request: &mut Request) {
+        self.request_initiator().sign(request);
+        if request.cache == swb_net::CacheMode::Default {
+            request.cache = self.cache_mode;
         }
     }
 
@@ -130,7 +158,7 @@ impl DocumentState {
     /// (frames), and the completion carries the document's client.
     pub(crate) fn start_subresource(&self, request: Request) -> RequestId {
         let mut request = request.with_site_for_cookies(self.site_for_cookies.clone());
-        self.request_initiator().sign(&mut request);
+        self.sign_request(&mut request);
         self.attach_blob(&mut request);
         if let Some(budget) = &self.body_budget
             && request.reservation.is_none()

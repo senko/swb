@@ -11,7 +11,7 @@ mod test_util;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use http::{ACCEPT_ENCODING, CONNECT_TIMEOUT, socket_tls};
+pub(crate) use http::{ACCEPT_ENCODING, CONNECT_TIMEOUT, request_headers, socket_tls};
 use log::debug;
 
 use crate::builtin;
@@ -56,8 +56,8 @@ pub(crate) const MAX_BODY_SIZE: u64 = 64 * 1024 * 1024;
 ///
 /// Each fetcher has its own [`CookieJar`], empty at the start, for all its
 /// HTTP and HTTPS requests ([`Fetcher::cookie_jar`] returns it). A browser
-/// session uses one fetcher, so that all its pages share the cookies. There
-/// is no cache yet.
+/// session uses one fetcher, so that all its pages share the cookies. The HTTP
+/// cache is a fetcher before this one ([`CachingFetcher`](crate::CachingFetcher)).
 #[derive(Debug)]
 pub struct NetworkFetcher {
     http: http::HttpClient,

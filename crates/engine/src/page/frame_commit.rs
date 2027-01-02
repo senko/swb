@@ -258,6 +258,7 @@ impl Page {
             return;
         };
         let viewport = frame.viewport;
+        let cache_mode = frame.pending_cache;
         for child in frame.children.clone() {
             self.destroy_frame(child);
         }
@@ -279,6 +280,7 @@ impl Page {
             url,
             origin: origin.clone(),
             site_for_cookies: Some(self.frames.site_for_cookies(parent, Some(&origin))),
+            cache_mode,
             view: self.frame_settings().view(viewport),
             images,
             fallback_base,

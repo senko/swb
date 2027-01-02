@@ -187,6 +187,10 @@ class Case:
     """The name of a fixture (`fixtures/pages/NAME`, or `fixtures/js/NAME` with
     `fixture_js`) that a `window` case loads, with its resources, instead of `html`."""
     fixture_js: bool = False
+    cache: bool = False
+    """True lets the browser cache (M31 step 2): the case server adds no `Cache-Control:
+    no-store`, answers the paths of `probe_echo.py`, and keeps its log over navigations, with
+    the headers that a cache sends. The steps `goto` and `reload` are allowed."""
 
 
 @dataclass(frozen=True)
@@ -405,6 +409,8 @@ def _parse_case(
     default_page: Page | None = None,
     default_scale: float = 1.0,
     default_window: bool = False,
+    default_cache: bool = False,
+    shared_resources: dict[str, Any] | None = None,
 ) -> Case:
     if not isinstance(item, dict):
         raise ProbeError(f"case {number}: must be an object")
@@ -448,20 +454,26 @@ def _parse_case(
     if not isinstance(query, str) or query_problem(query):
         raise ProbeError(f"{where}: query must be a string that starts with ? (no #)")
     files = _parse_files(item.get("files", {}), where)
-    resources = _parse_resources(item.get("resources", {}), where)
+    own_resources = item.get("resources", {})
+    if shared_resources and isinstance(own_resources, dict):
+        own_resources = shared_resources | own_resources
+    resources = _parse_resources(own_resources, where)
     scale = _parse_scale(item["scale"], where) if "scale" in item else default_scale
     window = _parse_flag(item["window"], where, "window") if "window" in item else default_window
     if window and not javascript:
         raise ProbeError(f"{where}: a window case needs javascript")
     if fixture is not None and not window:
         raise ProbeError(f"{where}: fixture belongs to a window case")
-    steps = parse_steps(item.get("steps", []), where, window)
+    cache = _parse_flag(item["cache"], where, "cache") if "cache" in item else default_cache
+    steps = parse_steps(item.get("steps", []), where, window, cache)
     if steps and not javascript:
         raise ProbeError(f"{where}: steps need javascript")
     if scale != 1 and not window and any("viewport" in step for step in steps):
         # The step is Playwright's viewport override, which would replace the real scale.
         raise ProbeError(f"{where}: a viewport step does not work in a case with a scale")
     http = _parse_flag(item.get("http", False), where, "http")
+    if cache and not (resources or http):
+        raise ProbeError(f"{where}: cache needs resources or http")
     ranges = item.get("ranges", True)
     if ranges != "ignore":
         ranges = _parse_flag(ranges, where, "ranges")
@@ -501,6 +513,7 @@ def _parse_case(
         window,
         fixture,
         fixture_js,
+        cache,
     )
 
 
@@ -561,7 +574,8 @@ STEP_KINDS = (
 WINDOW_STEP_KINDS = ("xkey", "xkeydown", "xkeyup", "xwheel", "xnumlock", "goto", "reload")
 """The steps of the `window` cases (M24 step 1a; `probe_window.py`): input through the X
 server (`xkey`, `xkeydown`, `xkeyup`, `xwheel`, `xnumlock`) and two navigations of the
-browser (`goto`, `reload`). Chromium only, an error in a case without `window`."""
+browser (`goto`, `reload`), which a case with `cache` has too. An error in other cases."""
+NAVIGATION_STEP_KINDS = ("goto", "reload")
 _POINT_STEPS = ("click", "dblclick", "tripleclick", "rightclick", "middleclick", "hover")
 STEP_OPTIONS = ("modifiers", "frame", "at", "settle", "interval_ms")
 """The keys of a step that are not its kind."""
@@ -621,9 +635,12 @@ def _window_step_problem(kind: str, argument: Any, item: dict[str, Any]) -> str 
     return None
 
 
-def parse_steps(value: Any, where: str, window: bool = False) -> tuple[dict[str, Any], ...]:
+def parse_steps(
+    value: Any, where: str, window: bool = False, cache: bool = False
+) -> tuple[dict[str, Any], ...]:
     """The `steps` of a case: objects with one key of `STEP_KINDS` (and, in a `window` case,
-    of `WINDOW_STEP_KINDS`), and the options of their kind."""
+    of `WINDOW_STEP_KINDS`; with `cache` of `NAVIGATION_STEP_KINDS`), and the options of their
+    kind."""
     if not isinstance(value, list):
         raise ProbeError(f"{where}: steps must be a list")
     steps = []
@@ -637,7 +654,7 @@ def parse_steps(value: Any, where: str, window: bool = False) -> tuple[dict[str,
             raise ProbeError(f"{where}, step {number}: a step is an object with one key")
         ((kind, argument),) = rest.items()
         if kind in WINDOW_STEP_KINDS:
-            if not window:
+            if not window and not (cache and kind in NAVIGATION_STEP_KINDS):
                 raise ProbeError(f'{where}, step {number}: {kind} needs "window": true')
             problem = _window_step_problem(kind, argument, item)
             if problem:
@@ -1132,13 +1149,29 @@ def _parse_data(data: Any) -> list[Case]:
     now_frozen = _parse_flag(data.get("now_frozen", False), "file", "now_frozen")
     scale = _parse_scale(data["scale"], "file") if "scale" in data else 1.0
     window = _parse_flag(data.get("window", False), "file", "window")
+    cache = _parse_flag(data.get("cache", False), "file", "cache")
+    shared = data.get("resources", {})
+    if not isinstance(shared, dict):
+        raise ProbeError("file: resources must be an object of name to resource")
     page = _parse_page(data, "file")
     if page is not None and page.source is not None:
         # Check the file's own page even when every case has its own `html`.
         page_text(page, "file")
     cases = [
         _parse_case(
-            item, i, viewport, zone, javascript, animations, now, now_frozen, page, scale, window
+            item,
+            i,
+            viewport,
+            zone,
+            javascript,
+            animations,
+            now,
+            now_frozen,
+            page,
+            scale,
+            window,
+            cache,
+            shared,
         )
         for i, item in enumerate(data["cases"], 1)
     ]

@@ -8,6 +8,7 @@ use url::{Origin, Url};
 
 use crate::arrival::OnArrival;
 use crate::budget::Reservation;
+use crate::cache::CachePartition;
 use crate::fetch_metadata::SiteDistance;
 use crate::head_seen::HeadSeen;
 use crate::headers::Headers;
@@ -203,6 +204,27 @@ impl RedirectMode {
     }
 }
 
+/// How a request uses the HTTP cache of its fetcher, if there is one
+/// ([`CachingFetcher`](crate::CachingFetcher)).
+///
+/// <https://fetch.spec.whatwg.org/#concept-request-cache-mode>
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum CacheMode {
+    /// A fresh response answers; a stale one is validated.
+    #[default]
+    Default,
+    /// The cache is neither read nor written.
+    NoStore,
+    /// The server answers, and the response is stored.
+    Reload,
+    /// The stored response is validated, also if it is fresh.
+    NoCache,
+    /// The stored response answers, also if it is stale.
+    ForceCache,
+    /// As `ForceCache`; without a stored response the request fails.
+    OnlyIfCached,
+}
+
 /// How much a script may see of a response, for the current URL of the
 /// request.
 ///
@@ -387,6 +409,17 @@ pub struct Request {
     /// The download that the request shares with others ([`Share`]), for a
     /// request that the [`Loader`](crate::Loader) starts.
     pub share: Option<Share>,
+    /// How the request uses the HTTP cache.
+    pub cache: CacheMode,
+    /// The part of the HTTP cache that the request uses: that of its document (the parent for the
+    /// document of a frame). `None`: the request does not use the cache. One with
+    /// [`Destination::Document`] needs none: it makes the top-level document.
+    pub partition: Option<CachePartition>,
+    /// The number of a form submission (a `POST` navigation): its result is stored for it alone, for
+    /// the history ([`CacheMode::OnlyIfCached`]).
+    pub submission: Option<u64>,
+    /// The browser prefetches the response for a later page (`Sec-Purpose`).
+    pub prefetch: bool,
 }
 
 /// The content of a `blob:` URL ([`Request::blob`]).
@@ -447,6 +480,10 @@ impl Request {
             redirect_distance: SiteDistance::default(),
             blob: None,
             share: None,
+            cache: CacheMode::Default,
+            partition: None,
+            submission: None,
+            prefetch: false,
         }
     }
 

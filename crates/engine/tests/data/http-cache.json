@@ -1,0 +1,3458 @@
+{
+  "cases": [
+    {
+      "name": "freshness-max-age",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const h of [[], ['Cache-Control: max-age=1000'], ['Cache-Control: max-age=0'], ['Cache-Control: MAX-AGE=1000'], ['Cache-Control: max-age=\"1000\"'], ['Cache-Control: max-age=-1'], ['Cache-Control: max-age=+1000'], ['Cache-Control: max-age=99999999999999999999999'], ['Cache-Control: max-age=4294967296'], ['Cache-Control: max-age=18446744073709551616'], ['Cache-Control: max-age=1000, max-age=0'], ['Cache-Control: max-age=0, max-age=1000'], ['Cache-Control: max-age=1000', 'Cache-Control: max-age=0'], ['Cache-Control: max-age=0', 'Cache-Control: max-age=1000'], ['Cache-Control: max-age=x, max-age=1000'], ['Cache-Control: max-age=\"5\", max-age=1000'], ['Cache-Control: max-age = 1000'], ['Cache-Control: max-age=1000;x'], ['Cache-Control: max-age=1000 x'], ['Cache-Control: max-age=1000.5'], ['Cache-Control: max-age=x'], ['Cache-Control: max-age'], ['Cache-Control: max-age='], ['Cache-Control: max-age=0x10'], ['Cache-Control: public'], ['Cache-Control: private, max-age=1000'], ['Cache-Control: s-maxage=1000'], ['Cache-Control: s-maxage=0, max-age=1000'], ['Cache-Control: max-age=1000, must-revalidate'], ['Cache-Control: immutable'], ['Cache-Control: max-age=1000, immutable'], ['Cache-Control: x=\"a, max-age=0\", max-age=1000'], ['Cache-Control: x=\"a, no-store\", max-age=1000']]) out.push(h.join(' | ').replace(/\\w{3}, \\d+ \\w{3} \\d+ [\\d:]+ GMT/g, 'DATE') + ' => ' + await again(U(h))); return out;})()",
+          "value": [
+            " => 200:2 u",
+            "Cache-Control: max-age=1000 => 200:1 hit",
+            "Cache-Control: max-age=0 => 200:2 u",
+            "Cache-Control: MAX-AGE=1000 => 200:1 hit",
+            "Cache-Control: max-age=\"1000\" => 200:2 u",
+            "Cache-Control: max-age=-1 => 200:2 u",
+            "Cache-Control: max-age=+1000 => 200:2 u",
+            "Cache-Control: max-age=99999999999999999999999 => 200:1 hit",
+            "Cache-Control: max-age=4294967296 => 200:1 hit",
+            "Cache-Control: max-age=18446744073709551616 => 200:1 hit",
+            "Cache-Control: max-age=1000, max-age=0 => 200:1 hit",
+            "Cache-Control: max-age=0, max-age=1000 => 200:2 u",
+            "Cache-Control: max-age=1000 | Cache-Control: max-age=0 => 200:1 hit",
+            "Cache-Control: max-age=0 | Cache-Control: max-age=1000 => 200:2 u",
+            "Cache-Control: max-age=x, max-age=1000 => 200:1 hit",
+            "Cache-Control: max-age=\"5\", max-age=1000 => 200:1 hit",
+            "Cache-Control: max-age = 1000 => 200:2 u",
+            "Cache-Control: max-age=1000;x => 200:2 u",
+            "Cache-Control: max-age=1000 x => 200:2 u",
+            "Cache-Control: max-age=1000.5 => 200:2 u",
+            "Cache-Control: max-age=x => 200:2 u",
+            "Cache-Control: max-age => 200:2 u",
+            "Cache-Control: max-age= => 200:2 u",
+            "Cache-Control: max-age=0x10 => 200:2 u",
+            "Cache-Control: public => 200:2 u",
+            "Cache-Control: private, max-age=1000 => 200:1 hit",
+            "Cache-Control: s-maxage=1000 => 200:2 u",
+            "Cache-Control: s-maxage=0, max-age=1000 => 200:1 hit",
+            "Cache-Control: max-age=1000, must-revalidate => 200:1 hit",
+            "Cache-Control: immutable => 200:2 u",
+            "Cache-Control: max-age=1000, immutable => 200:1 hit",
+            "Cache-Control: x=\"a, max-age=0\", max-age=1000 => 200:1 hit",
+            "Cache-Control: x=\"a, no-store\", max-age=1000 => 200:1 hit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "freshness-no-cache-no-store",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const h of [['Cache-Control: no-cache'], ['Cache-Control: no-cache, max-age=1000'], ['Cache-Control: max-age=1000, no-cache'], ['Cache-Control: no-cache=\"x\", max-age=1000'], ['Cache-Control: no-cache=x, max-age=1000'], ['Cache-Control: no-store'], ['Cache-Control: max-age=1000, no-store'], ['Cache-Control: max-age=1000, no-store=\"x\"'], ['Cache-Control: No-Store, max-age=1000'], ['Cache-Control: private=\"x\", max-age=1000'], ['Pragma: no-cache'], ['Pragma: no-cache', CC], ['Pragma: x, No-Cache', CC], ['Pragma: no-cache', 'Last-Modified: ' + day(-10)], ['Pragma: no-store', CC]]) out.push(h.join(' | ').replace(/\\w{3}, \\d+ \\w{3} \\d+ [\\d:]+ GMT/g, 'DATE') + ' => ' + await again(U(h))); return out;})()",
+          "value": [
+            "Cache-Control: no-cache => 200:2 u",
+            "Cache-Control: no-cache, max-age=1000 => 200:2 u",
+            "Cache-Control: max-age=1000, no-cache => 200:2 u",
+            "Cache-Control: no-cache=\"x\", max-age=1000 => 200:1 hit",
+            "Cache-Control: no-cache=x, max-age=1000 => 200:1 hit",
+            "Cache-Control: no-store => 200:2 u",
+            "Cache-Control: max-age=1000, no-store => 200:2 u",
+            "Cache-Control: max-age=1000, no-store=\"x\" => 200:1 hit",
+            "Cache-Control: No-Store, max-age=1000 => 200:2 u",
+            "Cache-Control: private=\"x\", max-age=1000 => 200:1 hit",
+            "Pragma: no-cache => 200:2 u",
+            "Pragma: no-cache | Cache-Control: max-age=1000 => 200:2 u",
+            "Pragma: x, No-Cache | Cache-Control: max-age=1000 => 200:2 u",
+            "Pragma: no-cache | Last-Modified: DATE => 200:1 u ims",
+            "Pragma: no-store | Cache-Control: max-age=1000 => 200:1 hit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "freshness-stored",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const h of [[], ['Cache-Control: max-age=0'], ['Cache-Control: no-cache'], ['Cache-Control: no-store'], ['Cache-Control: max-age=1000, no-store'], ['Pragma: no-cache'], ['Vary: *', CC], ['Expires: 0']]) out.push(h.join(' | ') + ' => ' + await again(U(h), {}, { cache: 'force-cache' })); return out;})()",
+          "value": [
+            " => 200:1 hit",
+            "Cache-Control: max-age=0 => 200:1 hit",
+            "Cache-Control: no-cache => 200:1 hit",
+            "Cache-Control: no-store => 200:2 u",
+            "Cache-Control: max-age=1000, no-store => 200:2 u",
+            "Pragma: no-cache => 200:1 hit",
+            "Vary: * | Cache-Control: max-age=1000 => 200:2 u",
+            "Expires: 0 => 200:1 hit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "freshness-age",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const h of [[CC, 'Age: 0'], [CC, 'Age: 500'], [CC, 'Age: 998'], [CC, 'Age: 1000'], [CC, 'Age: 1001'], [CC, 'Age: 18446744073709551616'], [CC, 'Age: 99999999999999999999999'], [CC, 'Age: -5'], [CC, 'Age: x'], [CC, 'Age: 1000x'], [CC, 'Age: +2000'], [CC, 'Age:  2000'], [CC, 'Age: \"2000\"'], [CC, 'Age: 2000, 1'], [CC, 'Age: 1, 2000'], [CC, 'Age: 1e9'], [CC, 'Age: 2000.5'], [CC, 'Age: 1', 'Age: 2000'], [CC, 'Age: 2000', 'Age: 1'], ['Last-Modified: ' + day(-10), 'Age: 1000'], ['Last-Modified: ' + day(-10), 'Age: 100000']]) out.push(h.join(' | ').replace(/\\w{3}, \\d+ \\w{3} \\d+ [\\d:]+ GMT/g, 'DATE') + ' => ' + await again(U(h))); return out;})()",
+          "value": [
+            "Cache-Control: max-age=1000 | Age: 0 => 200:1 hit",
+            "Cache-Control: max-age=1000 | Age: 500 => 200:1 hit",
+            "Cache-Control: max-age=1000 | Age: 998 => 200:1 hit",
+            "Cache-Control: max-age=1000 | Age: 1000 => 200:2 u",
+            "Cache-Control: max-age=1000 | Age: 1001 => 200:2 u",
+            "Cache-Control: max-age=1000 | Age: 18446744073709551616 => 200:2 u",
+            "Cache-Control: max-age=1000 | Age: 99999999999999999999999 => 200:2 u",
+            "Cache-Control: max-age=1000 | Age: -5 => 200:1 hit",
+            "Cache-Control: max-age=1000 | Age: x => 200:1 hit",
+            "Cache-Control: max-age=1000 | Age: 1000x => 200:1 hit",
+            "Cache-Control: max-age=1000 | Age: +2000 => 200:1 hit",
+            "Cache-Control: max-age=1000 | Age:  2000 => 200:2 u",
+            "Cache-Control: max-age=1000 | Age: \"2000\" => 200:1 hit",
+            "Cache-Control: max-age=1000 | Age: 2000, 1 => 200:2 u",
+            "Cache-Control: max-age=1000 | Age: 1, 2000 => 200:1 hit",
+            "Cache-Control: max-age=1000 | Age: 1e9 => 200:1 hit",
+            "Cache-Control: max-age=1000 | Age: 2000.5 => 200:1 hit",
+            "Cache-Control: max-age=1000 | Age: 1 | Age: 2000 => 200:1 hit",
+            "Cache-Control: max-age=1000 | Age: 2000 | Age: 1 => 200:2 u",
+            "Last-Modified: DATE | Age: 1000 => 200:1 hit",
+            "Last-Modified: DATE | Age: 100000 => 200:1 u ims"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "freshness-date",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const h of [[CC, 'Date: ' + sec(-500)], [CC, 'Date: ' + sec(-2000)], [CC, 'Date: ' + day(-9000)], [CC, 'Date: ' + sec(5000)], [CC, 'Date: ' + day(9000)], [CC, 'Date: x'], [CC, 'Date: '], [CC, 'Date: Thu, 01 Jan 1970 00:00:00 GMT'], [CC, 'Date: Fri, 31 Dec 9999 23:59:59 GMT'], [CC, 'Date: Thu, 01 Jan 1601 00:00:00 GMT'], [CC, 'Date: ' + sec(0), 'Date: ' + sec(-2000)], [CC, 'Date: ' + sec(-2000), 'Age: 1'], [CC, 'Date: ' + sec(-500), 'Age: 1500']]) out.push(h.join(' | ').replace(/\\w{3}, \\d+ \\w{3} \\d+ [\\d:]+ GMT/g, 'DATE') + ' => ' + await again(U(h))); return out;})()",
+          "value": [
+            "Cache-Control: max-age=1000 | Date: DATE => 200:1 hit",
+            "Cache-Control: max-age=1000 | Date: DATE => 200:2 u",
+            "Cache-Control: max-age=1000 | Date: DATE => 200:2 u",
+            "Cache-Control: max-age=1000 | Date: DATE => 200:1 hit",
+            "Cache-Control: max-age=1000 | Date: DATE => 200:1 hit",
+            "Cache-Control: max-age=1000 | Date: x => 200:1 hit",
+            "Cache-Control: max-age=1000 | Date:  => 200:1 hit",
+            "Cache-Control: max-age=1000 | Date: DATE => 200:2 u",
+            "Cache-Control: max-age=1000 | Date: DATE => 200:1 hit",
+            "Cache-Control: max-age=1000 | Date: DATE => 200:2 u",
+            "Cache-Control: max-age=1000 | Date: DATE | Date: DATE => 200:1 hit",
+            "Cache-Control: max-age=1000 | Date: DATE | Age: 1 => 200:2 u",
+            "Cache-Control: max-age=1000 | Date: DATE | Age: 1500 => 200:2 u"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "freshness-expires",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const h of [['Expires: ' + day(1)], ['Expires: ' + sec(0)], ['Expires: ' + day(-1)], ['Expires: 0'], ['Expires: -1'], ['Expires: x'], ['Expires: '], ['Expires: ' + day(1), 'Date: ' + sec(0)], ['Expires: ' + day(1), 'Date: ' + day(2)], ['Expires: ' + day(-1), 'Date: ' + day(-2)], ['Expires: ' + day(-1), 'Date: ' + day(-3)], ['Expires: ' + day(1), 'Date: x'], ['Expires: ' + day(1), 'Cache-Control: max-age=0'], ['Expires: 0', CC], ['Expires: ' + day(1), 'Cache-Control: max-age=x'], ['Expires: ' + day(1), 'Cache-Control: must-revalidate'], ['Expires: Fri, 31 Dec 9999 23:59:59 GMT'], ['Expires: Sunday, 06-Nov-94 08:49:37 GMT'], ['Expires: Friday, 06-Nov-49 08:49:37 GMT'], ['Expires: Sun Nov  6 08:49:37 2044'], ['Expires: Sun, 06 Nov 2044 08:49:37'], ['Expires: Sun, 06 Nov 2044 08:49:37 +0200'], ['Expires: 2044-11-06'], ['Expires: ' + day(1), 'Expires: 0'], ['Expires: 0', 'Expires: ' + day(1)], ['Expires: ' + day(1), 'Last-Modified: ' + day(-1)], ['Expires: 0', 'Last-Modified: ' + day(-10)]]) out.push(h.join(' | ').replace(/\\w{3}, \\d+ \\w{3} \\d+ [\\d:]+ GMT/g, 'DATE') + ' => ' + await again(U(h))); return out;})()",
+          "value": [
+            "Expires: DATE => 200:1 hit",
+            "Expires: DATE => 200:2 u",
+            "Expires: DATE => 200:2 u",
+            "Expires: 0 => 200:2 u",
+            "Expires: -1 => 200:2 u",
+            "Expires: x => 200:2 u",
+            "Expires:  => 200:2 u",
+            "Expires: DATE | Date: DATE => 200:1 hit",
+            "Expires: DATE | Date: DATE => 200:2 u",
+            "Expires: DATE | Date: DATE => 200:2 u",
+            "Expires: DATE | Date: DATE => 200:2 u",
+            "Expires: DATE | Date: x => 200:1 hit",
+            "Expires: DATE | Cache-Control: max-age=0 => 200:2 u",
+            "Expires: 0 | Cache-Control: max-age=1000 => 200:1 hit",
+            "Expires: DATE | Cache-Control: max-age=x => 200:1 hit",
+            "Expires: DATE | Cache-Control: must-revalidate => 200:1 hit",
+            "Expires: DATE => 200:1 hit",
+            "Expires: Sunday, 06-Nov-94 08:49:37 GMT => 200:2 u",
+            "Expires: Friday, 06-Nov-49 08:49:37 GMT => 200:1 hit",
+            "Expires: Sun Nov  6 08:49:37 2044 => 200:1 hit",
+            "Expires: Sun, 06 Nov 2044 08:49:37 => 200:1 hit",
+            "Expires: Sun, 06 Nov 2044 08:49:37 +0200 => 200:1 hit",
+            "Expires: 2044-11-06 => 200:1 hit",
+            "Expires: DATE | Expires: 0 => 200:1 hit",
+            "Expires: 0 | Expires: DATE => 200:2 u",
+            "Expires: DATE | Last-Modified: DATE => 200:1 hit",
+            "Expires: 0 | Last-Modified: DATE => 200:1 u ims"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "freshness-last-modified",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const h of [['Last-Modified: ' + day(-10)], ['Last-Modified: ' + day(10)], ['Last-Modified: x'], ['Last-Modified: Thu, 01 Jan 1970 00:00:00 GMT'], ['Last-Modified: 0'], ['Last-Modified: ' + day(-10), 'Date: ' + sec(0)], ['Last-Modified: ' + day(-10), 'Date: ' + day(-2)], ['Last-Modified: ' + day(-10), 'Date: ' + sec(-7200)], ['Last-Modified: ' + day(-10), 'Cache-Control: must-revalidate'], ['Last-Modified: ' + day(-10), 'Cache-Control: public'], ['Last-Modified: ' + day(-10), 'Cache-Control: private'], ['Last-Modified: ' + day(-10), 'Cache-Control: max-age=0'], ['Last-Modified: ' + day(-10), 'Cache-Control: no-cache'], ['Last-Modified: ' + day(-10), 'Cache-Control: stale-while-revalidate=1000'], ['Last-Modified: ' + day(-10), T]]) out.push(h.join(' | ').replace(/\\w{3}, \\d+ \\w{3} \\d+ [\\d:]+ GMT/g, 'DATE') + ' => ' + await again(U(h))); return out;})()",
+          "value": [
+            "Last-Modified: DATE => 200:1 hit",
+            "Last-Modified: DATE => 200:1 u ims",
+            "Last-Modified: x => 200:1 u ims",
+            "Last-Modified: DATE => 200:1 hit",
+            "Last-Modified: 0 => 200:1 u ims",
+            "Last-Modified: DATE | Date: DATE => 200:1 hit",
+            "Last-Modified: DATE | Date: DATE => 200:1 u ims",
+            "Last-Modified: DATE | Date: DATE => 200:1 hit",
+            "Last-Modified: DATE | Cache-Control: must-revalidate => 200:1 u ims",
+            "Last-Modified: DATE | Cache-Control: public => 200:1 hit",
+            "Last-Modified: DATE | Cache-Control: private => 200:1 hit",
+            "Last-Modified: DATE | Cache-Control: max-age=0 => 200:1 u ims",
+            "Last-Modified: DATE | Cache-Control: no-cache => 200:1 u ims",
+            "Last-Modified: DATE | Cache-Control: stale-while-revalidate=1000 => 200:1 hit",
+            "Last-Modified: DATE | ETag: \"t\" => 200:1 hit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "stale-while-revalidate",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = U(['Cache-Control: max-age=1, stale-while-revalidate=1000', T]); const a = await F(u); await W(2100); const r = await D(async () => { const v = await F(u); await W(300); return v; }); return [a, ...r];})()",
+          "value": [
+            "200:1",
+            "200:1",
+            "u0.txt inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "max-age-passes",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = U(['Cache-Control: max-age=6']); const out = [await F(u), await F(u)]; await W(7100); out.push(await F(u)); return [out, await LOG()];})()",
+          "value": [
+            [
+              "200:1",
+              "200:1",
+              "200:2"
+            ],
+            [
+              "u0.txt",
+              "u0.txt"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "statuses-2",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const s of [200, 201, 202, 203, 204, 205, 206, 207, 226]) { const r = []; for (const h of [[], ['Last-Modified: ' + day(-10)], [CC], ['Expires: ' + day(1)]]) { const u = U(s > 300 && s < 309 ? [...h, 'Location: /x'] : h, { s }); const go = i => fetch(u, { redirect: 'manual', cache: i }).then(r => r.type[0] + r.status, e => e.name); const a = await go('default'); const d = await D(() => go('default')); const f = await D(() => go('force-cache')); r.push(a + (d.length > 1 ? ' ask' : ' hit') + (f.length > 1 ? ' ask' : ' hit')); } out.push(s + ': ' + r.join(', ')); } return out;})()",
+          "value": [
+            "200: b200 ask hit, b200 hit hit, b200 hit hit, b200 hit hit",
+            "201: b201 ask hit, b201 ask hit, b201 hit hit, b201 hit hit",
+            "202: b202 ask hit, b202 ask hit, b202 hit hit, b202 hit hit",
+            "203: b203 ask hit, b203 hit hit, b203 hit hit, b203 hit hit",
+            "204: b204 ask hit, b204 ask hit, b204 hit hit, b204 hit hit",
+            "205: b205 ask ask, b205 ask ask, b205 ask ask, b205 ask ask",
+            "206: b206 ask ask, b206 ask ask, b206 ask ask, b206 ask ask",
+            "207: b207 ask hit, b207 ask hit, b207 hit hit, b207 hit hit",
+            "226: b226 ask hit, b226 ask hit, b226 hit hit, b226 hit hit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "statuses-3",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const s of [300, 301, 302, 303, 304, 305, 306, 307, 308]) { const r = []; for (const h of [[], ['Last-Modified: ' + day(-10)], [CC], ['Expires: ' + day(1)]]) { const u = U(s > 300 && s < 309 ? [...h, 'Location: /x'] : h, { s }); const go = i => fetch(u, { redirect: 'manual', cache: i }).then(r => r.type[0] + r.status, e => e.name); const a = await go('default'); const d = await D(() => go('default')); const f = await D(() => go('force-cache')); r.push(a + (d.length > 1 ? ' ask' : ' hit') + (f.length > 1 ? ' ask' : ' hit')); } out.push(s + ': ' + r.join(', ')); } return out;})()",
+          "value": [
+            "300: b300 hit hit, b300 hit hit, b300 hit hit, b300 hit hit",
+            "301: o0 hit hit, o0 hit hit, o0 hit hit, o0 hit hit",
+            "302: o0 ask hit, o0 ask hit, o0 hit hit, o0 hit hit",
+            "303: o0 ask hit, o0 ask hit, o0 hit hit, o0 hit hit",
+            "304: b304 ask hit, b304 ask hit, b304 hit hit, b304 hit hit",
+            "305: b305 ask hit, b305 ask hit, b305 hit hit, b305 hit hit",
+            "306: b306 ask hit, b306 ask hit, b306 hit hit, b306 hit hit",
+            "307: o0 ask hit, o0 ask hit, o0 hit hit, o0 hit hit",
+            "308: o0 hit hit, o0 hit hit, o0 hit hit, o0 hit hit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "statuses-4",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const s of [400, 401, 403, 404, 405, 406, 408, 409, 410, 411, 414, 416, 418, 421, 429, 431, 451]) { const r = []; for (const h of [[], ['Last-Modified: ' + day(-10)], [CC], ['Expires: ' + day(1)]]) { const u = U(s > 300 && s < 309 ? [...h, 'Location: /x'] : h, { s }); const go = i => fetch(u, { redirect: 'manual', cache: i }).then(r => r.type[0] + r.status, e => e.name); const a = await go('default'); const d = await D(() => go('default')); const f = await D(() => go('force-cache')); r.push(a + (d.length > 1 ? ' ask' : ' hit') + (f.length > 1 ? ' ask' : ' hit')); } out.push(s + ': ' + r.join(', ')); } return out;})()",
+          "value": [
+            "400: b400 ask hit, b400 ask hit, b400 hit hit, b400 hit hit",
+            "401: b401 ask ask, b401 ask ask, b401 ask ask, b401 ask ask",
+            "403: b403 ask hit, b403 ask hit, b403 hit hit, b403 hit hit",
+            "404: b404 ask hit, b404 ask hit, b404 hit hit, b404 hit hit",
+            "405: b405 ask hit, b405 ask hit, b405 hit hit, b405 hit hit",
+            "406: b406 ask hit, b406 ask hit, b406 hit hit, b406 hit hit",
+            "408: b408 ask hit, b408 ask hit, b408 hit hit, b408 hit hit",
+            "409: b409 ask hit, b409 ask hit, b409 hit hit, b409 hit hit",
+            "410: b410 hit hit, b410 hit hit, b410 hit hit, b410 hit hit",
+            "411: b411 ask hit, b411 ask hit, b411 hit hit, b411 hit hit",
+            "414: b414 ask hit, b414 ask hit, b414 hit hit, b414 hit hit",
+            "416: b416 ask ask, b416 ask ask, b416 ask ask, b416 ask ask",
+            "418: b418 ask hit, b418 ask hit, b418 hit hit, b418 hit hit",
+            "421: b421 ask hit, b421 ask hit, b421 hit hit, b421 hit hit",
+            "429: b429 ask hit, b429 ask hit, b429 hit hit, b429 hit hit",
+            "431: b431 ask hit, b431 ask hit, b431 hit hit, b431 hit hit",
+            "451: b451 ask hit, b451 ask hit, b451 hit hit, b451 hit hit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "statuses-5",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const s of [500, 501, 502, 503, 504, 505, 599]) { const r = []; for (const h of [[], ['Last-Modified: ' + day(-10)], [CC], ['Expires: ' + day(1)]]) { const u = U(s > 300 && s < 309 ? [...h, 'Location: /x'] : h, { s }); const go = i => fetch(u, { redirect: 'manual', cache: i }).then(r => r.type[0] + r.status, e => e.name); const a = await go('default'); const d = await D(() => go('default')); const f = await D(() => go('force-cache')); r.push(a + (d.length > 1 ? ' ask' : ' hit') + (f.length > 1 ? ' ask' : ' hit')); } out.push(s + ': ' + r.join(', ')); } return out;})()",
+          "value": [
+            "500: b500 ask hit, b500 ask hit, b500 hit hit, b500 hit hit",
+            "501: b501 ask hit, b501 ask hit, b501 hit hit, b501 hit hit",
+            "502: b502 ask hit, b502 ask hit, b502 hit hit, b502 hit hit",
+            "503: b503 ask hit, b503 ask hit, b503 hit hit, b503 hit hit",
+            "504: b504 ask hit, b504 ask hit, b504 hit hit, b504 hit hit",
+            "505: b505 ask hit, b505 ask hit, b505 hit hit, b505 hit hit",
+            "599: b599 ask hit, b599 ask hit, b599 hit hit, b599 hit hit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "validate",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const h of [[T], ['ETag: W/\"w\"'], ['ETag: bare'], ['ETag: '], ['Last-Modified: ' + day(-9), 'Cache-Control: max-age=0'], [T, 'Last-Modified: ' + day(-9), 'Cache-Control: max-age=0'], [T, 'Cache-Control: no-cache'], [T, 'Cache-Control: no-store'], [T, 'Cache-Control: max-age=0'], [T, 'Vary: *', CC], [T, 'ETag: \"z\"'], ['Last-Modified: x'], [T, 'Cache-Control: max-age=0, must-revalidate']]) out.push(h.join(' | ').replace(/\\w{3}, \\d+ \\w{3} \\d+ [\\d:]+ GMT/g, 'DATE') + ' => ' + await again(U(h))); return out;})()",
+          "value": [
+            "ETag: \"t\" => 200:1 u inm=\"t\"",
+            "ETag: W/\"w\" => 200:1 u inm=W/\"w\"",
+            "ETag: bare => 200:1 u inm=bare",
+            "ETag:  => 200:2 u",
+            "Last-Modified: DATE | Cache-Control: max-age=0 => 200:1 u ims",
+            "ETag: \"t\" | Last-Modified: DATE | Cache-Control: max-age=0 => 200:1 u inm=\"t\" ims",
+            "ETag: \"t\" | Cache-Control: no-cache => 200:1 u inm=\"t\"",
+            "ETag: \"t\" | Cache-Control: no-store => 200:2 u",
+            "ETag: \"t\" | Cache-Control: max-age=0 => 200:1 u inm=\"t\"",
+            "ETag: \"t\" | Vary: * | Cache-Control: max-age=1000 => 200:1 u inm=\"t\"",
+            "ETag: \"t\" | ETag: \"z\" => 200:1 u inm=\"t\"",
+            "Last-Modified: x => 200:1 u ims",
+            "ETag: \"t\" | Cache-Control: max-age=0, must-revalidate => 200:1 u inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "validate-headers",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = U(['X-A: 1', 'X-A: 2', 'X-B: 1', 'Cache-Control: max-age=0', T, 'Content-Type: text/a', 'Content-Language: en', 'Age: 9', 'Content-Disposition: inline', 'X-Frame-Options: DENY', 'Content-Security-Policy: img-src a', 'Content-Location: /a', 'Expires: 0', 'Content-MD5: a', 'Keep-Alive: a', 'Trailer: a', 'Upgrade: a', 'Proxy-Authenticate: a', 'WWW-Authenticate: a', 'X-Content-Type-Options: nosniff'],\n { n: ['X-A: 3', 'X-C: 4', 'Cache-Control: max-age=1000', 'ETag: \"u\"', 'Content-Type: text/b', 'Content-Language: hr', 'Content-Disposition: attachment', 'X-Frame-Options: SAMEORIGIN', 'Content-Security-Policy: img-src b', 'Content-Location: /b', 'Expires: 1', 'Content-MD5: b', 'Keep-Alive: b', 'Trailer: b', 'Upgrade: b', 'Proxy-Authenticate: b', 'WWW-Authenticate: b', 'X-Content-Type-Options: b', 'X-XSS-Protection: 0', 'Content-Foo: 1', 'X-Content-Foo: 1', 'X-Webkit-Foo: 1', 'Last-Modified: ' + sec(-9)] });\n const one = async () => { const r = await fetch(u); const h = [...r.headers].filter(x => x[0] !== 'last-modified').map(x => x.join('=')); return [r.status, await r.text(), h]; };\n const out = [await one(), await one()]; const third = await D(one); return [...out, third.length, third[0][2].join() === out[1][2].join()];})()",
+          "value": [
+            [
+              200,
+              "1",
+              [
+                "age=9",
+                "cache-control=max-age=0",
+                "connection=close",
+                "content-disposition=inline",
+                "content-language=en",
+                "content-length=1",
+                "content-location=/a",
+                "content-md5=a",
+                "content-security-policy=img-src a",
+                "content-type=text/a",
+                "etag=\"t\"",
+                "expires=0",
+                "keep-alive=a",
+                "proxy-authenticate=a",
+                "trailer=a",
+                "upgrade=a",
+                "www-authenticate=a",
+                "x-a=1, 2",
+                "x-b=1",
+                "x-content-type-options=nosniff",
+                "x-frame-options=DENY"
+              ]
+            ],
+            [
+              200,
+              "1",
+              [
+                "age=9",
+                "cache-control=max-age=1000",
+                "content-disposition=attachment",
+                "content-foo=1",
+                "content-language=hr",
+                "content-length=1",
+                "content-location=/a",
+                "content-md5=a",
+                "content-security-policy=img-src b",
+                "content-type=text/a",
+                "etag=\"t\"",
+                "expires=1",
+                "x-a=3",
+                "x-b=1",
+                "x-c=4",
+                "x-content-type-options=nosniff",
+                "x-frame-options=DENY"
+              ]
+            ],
+            1,
+            true
+          ]
+        }
+      ]
+    },
+    {
+      "name": "validate-304",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = {};\n // A 304 that nobody asked for.\n out.plain = await D(() => F(U([CC], { s: 304 })));\n // A 304 that forbids to store.\n let u = U(['Cache-Control: max-age=0', T], { n: ['Cache-Control: no-store', T] }); out.noStore = [await again(u), await again(u, { cache: 'force-cache' })];\n // A 304 without headers: the response is confirmed, its lifetime is over.\n u = U(['Cache-Control: max-age=0', T], { n: ['X-A: 1'] }); out.bare = [await again(u), await again(u)];\n // A 304 with a cookie.\n u = U(['Cache-Control: max-age=0', T], { n: ['Set-Cookie: v=1; path=/', 'Cache-Control: max-age=1000'] }); out.cookie = [await again(u), document.cookie, await again(u)];\n document.cookie = 'v=; path=/; max-age=0';\n // Another tag in the 304.\n u = U(['Cache-Control: max-age=0', T], { n: ['ETag: \"q\"'] }); out.tag = [await again(u), await again(u)];\n // An age in the 304.\n u = U(['Cache-Control: max-age=0', T], { n: ['Cache-Control: max-age=1000', 'Age: 2000'] }); out.age = [await again(u), await again(u)];\n u = U(['Cache-Control: max-age=1000', 'Age: 2000', T], { n: ['X-A: 1'] }); out.oldAge = [await again(u), await again(u)];\n // A Vary in the 304.\n u = U(['Cache-Control: max-age=0', T], { n: ['Cache-Control: max-age=1000', 'Vary: *'] }); out.vary = [await again(u), await again(u)];\n // A date in the 304.\n u = U(['Cache-Control: max-age=1000', 'Date: ' + sec(-2000), T], { n: ['Date: ' + sec(0)] }); out.date = [await again(u), await again(u)];\n u = U(['Cache-Control: max-age=1000', 'Date: ' + sec(-2000), T], { n: ['X-A: 1'] }); out.oldDate = [await again(u), await again(u)];\n return out;})()",
+          "value": {
+            "plain": [
+              "304:",
+              "u0.txt"
+            ],
+            "noStore": [
+              "200:1 u inm=\"t\"",
+              "200:3 hit"
+            ],
+            "bare": [
+              "200:1 u inm=\"t\"",
+              "200:1 u inm=\"t\""
+            ],
+            "cookie": [
+              "200:1 u inm=\"t\"",
+              "v=1",
+              "200:1 hit"
+            ],
+            "tag": [
+              "200:1 u inm=\"t\"",
+              "200:1 u inm=\"t\""
+            ],
+            "age": [
+              "200:1 u inm=\"t\"",
+              "200:1 u inm=\"t\""
+            ],
+            "oldAge": [
+              "200:1 u inm=\"t\"",
+              "200:1 u inm=\"t\""
+            ],
+            "vary": [
+              "200:1 u inm=\"t\"",
+              "200:1 u inm=\"t\""
+            ],
+            "date": [
+              "200:1 u inm=\"t\"",
+              "200:1 hit"
+            ],
+            "oldDate": [
+              "200:1 u inm=\"t\"",
+              "200:1 u inm=\"t\""
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "vary",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const v = x => ({ headers: { 'X-V': x } }); const out = {};\n const go = async (h, more, ...list) => { const u = U(h, more); const r = []; for (const i of list) { const [b, ...l] = await D(() => F(u, i)); r.push(b + ' ' + (l.join().replace(/u\\d+\\.txt/g, 'u') || 'hit')); } return r; };\n out.same = await go([CC, 'Vary: X-V'], {}, v('1'), v('1'), v('2'), v('2'), v('1'));\n out.absent = await go([CC, 'Vary: X-V'], {}, {}, {}, v(''), {}, v('1'));\n out.case = await go([CC, 'Vary: x-v'], {}, v('a'), v('a'), v('A'));\n out.space = await go([CC, 'Vary:  X-W ,, X-V '], {}, v('a'), v('b'));\n out.star = await go([CC, 'Vary: *'], {}, {}, {});\n out.starIn = await go([CC, 'Vary: X-W, *'], {}, {}, {});\n out.starTag = await go([CC, 'Vary: *', T], {}, {}, {});\n out.two = await go([CC, 'Vary: X-W', 'Vary: X-V'], {}, v('a'), v('b'));\n out.empty = await go([CC, 'Vary: '], {}, v('a'), v('b'));\n out.tag = await go([CC, 'Vary: X-V', T], {}, v('1'), v('2'), v('2'), v('1'));\n out.date = await go([CC, 'Vary: X-V', 'Last-Modified: ' + day(-10)], {}, v('1'), v('2'), v('2'));\n out.force = await go([CC, 'Vary: X-V'], {}, v('1'), { ...v('2'), cache: 'force-cache' }, { ...v('1'), cache: 'only-if-cached', mode: 'same-origin' });\n out.encoding = await go([CC, 'Vary: Accept-Encoding, User-Agent, Accept-Language, Accept, Referer, Sec-Fetch-Dest'], {}, {}, {});\n out.order = await go([CC, 'Vary: A, B'], {}, { headers: [['A', '1'], ['B', '2']] }, { headers: [['B', '2'], ['A', '1']] }, { headers: [['A', '1'], ['A', '2'], ['B', '2']] });\n document.cookie = 'a=1'; out.cookie = await go([CC, 'Vary: Cookie'], {}, {}, {}); return out;})()",
+          "value": {
+            "same": [
+              "200:1 u",
+              "200:1 hit",
+              "200:2 u",
+              "200:2 hit",
+              "200:3 u"
+            ],
+            "absent": [
+              "200:1 u",
+              "200:1 hit",
+              "200:1 hit",
+              "200:1 hit",
+              "200:2 u"
+            ],
+            "case": [
+              "200:1 u",
+              "200:1 hit",
+              "200:2 u"
+            ],
+            "space": [
+              "200:1 u",
+              "200:2 u"
+            ],
+            "star": [
+              "200:1 u",
+              "200:2 u"
+            ],
+            "starIn": [
+              "200:1 u",
+              "200:2 u"
+            ],
+            "starTag": [
+              "200:1 u",
+              "200:1 u inm=\"t\""
+            ],
+            "two": [
+              "200:1 u",
+              "200:2 u"
+            ],
+            "empty": [
+              "200:1 u",
+              "200:1 hit"
+            ],
+            "tag": [
+              "200:1 u",
+              "200:1 u inm=\"t\"",
+              "200:1 hit",
+              "200:1 u inm=\"t\""
+            ],
+            "date": [
+              "200:1 u",
+              "200:2 u",
+              "200:2 hit"
+            ],
+            "force": [
+              "200:1 u",
+              "200:2 u",
+              "TypeError hit"
+            ],
+            "encoding": [
+              "200:1 u",
+              "200:1 hit"
+            ],
+            "order": [
+              "200:1 u",
+              "200:1 hit",
+              "200:2 u"
+            ],
+            "cookie": [
+              "200:1 u C",
+              "200:1 hit"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "vary-cookie",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = U([CC, 'Vary: Cookie']); const out = []; for (const c of ['a=1', 'a=1', 'a=2', 'a=2']) { document.cookie = c; out.push(await D(() => F(u))); } out.push(await D(() => F(u, { credentials: 'omit' }))); return out;})()",
+          "value": [
+            [
+              "200:1",
+              "u0.txt C"
+            ],
+            [
+              "200:1"
+            ],
+            [
+              "200:2",
+              "u0.txt C"
+            ],
+            [
+              "200:2"
+            ],
+            [
+              "200:3",
+              "u0.txt"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "vary-destination",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = R('v.js', [CC, 'Vary: Sec-Fetch-Dest']); return [await D(() => F(u)), await D(() => E('script', { src: u })), await D(() => F(u))];})()",
+          "value": [
+            [
+              "200:1",
+              "v.js"
+            ],
+            [
+              "load",
+              "v.js"
+            ],
+            [
+              "200:3",
+              "v.js"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "request-headers",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const [n, v] of [['Cache-Control', 'no-cache'], ['Cache-Control', 'no-store'], ['Cache-Control', 'max-age=0'], ['Cache-Control', 'max-age=5'], ['Cache-Control', 'max-stale=10000'], ['Cache-Control', 'only-if-cached'], ['Cache-Control', 'x, no-cache'], ['Cache-Control', 'No-Cache'], ['Cache-Control', 'min-fresh=5000'], ['Pragma', 'no-cache'], ['Pragma', 'x'], ['If-None-Match', '\"t\"'], ['If-None-Match', '\"z\"'], ['If-None-Match', ''], ['If-Modified-Since', day(0)], ['If-Unmodified-Since', day(0)], ['If-Match', '\"t\"'], ['If-Range', '\"t\"'], ['Range', 'bytes=0-0'], ['Authorization', 'x'], ['X-Other', '1']]) {\n   const u = U([CC, T]); const go = async (i) => { const [b, ...l] = await D(() => F(u, i)); return b + ' ' + (l.join().replace(/u\\d+\\.txt/g, 'u') || 'hit'); };\n   await F(u); out.push([n + ': ' + (v.length > 20 ? 'DATE' : v), await go({ headers: { [n]: v } }), await go({})]); } return out;})()",
+          "value": [
+            [
+              "Cache-Control: no-cache",
+              "200:2 u cc=no-cache",
+              "200:2 hit"
+            ],
+            [
+              "Cache-Control: no-store",
+              "200:1 hit",
+              "200:1 hit"
+            ],
+            [
+              "Cache-Control: max-age=0",
+              "200:1 u cc=max-age=0 inm=\"t\"",
+              "200:1 hit"
+            ],
+            [
+              "Cache-Control: max-age=5",
+              "200:1 hit",
+              "200:1 hit"
+            ],
+            [
+              "Cache-Control: max-stale=10000",
+              "200:1 hit",
+              "200:1 hit"
+            ],
+            [
+              "Cache-Control: only-if-cached",
+              "200:1 hit",
+              "200:1 hit"
+            ],
+            [
+              "Cache-Control: x, no-cache",
+              "200:2 u cc=x, no-cache",
+              "200:2 hit"
+            ],
+            [
+              "Cache-Control: No-Cache",
+              "200:2 u cc=No-Cache",
+              "200:2 hit"
+            ],
+            [
+              "Cache-Control: min-fresh=5000",
+              "200:1 hit",
+              "200:1 hit"
+            ],
+            [
+              "Pragma: no-cache",
+              "200:2 u pragma=no-cache",
+              "200:2 hit"
+            ],
+            [
+              "Pragma: x",
+              "200:1 hit",
+              "200:1 hit"
+            ],
+            [
+              "If-None-Match: \"t\"",
+              "304: u cc=max-age=0 inm=\"t\"",
+              "200:1 hit"
+            ],
+            [
+              "If-None-Match: \"z\"",
+              "200:2 u cc=max-age=0 inm=\"z\"",
+              "200:1 hit"
+            ],
+            [
+              "If-None-Match: ",
+              "200:2 u cc=max-age=0",
+              "200:1 hit"
+            ],
+            [
+              "If-Modified-Since: DATE",
+              "200:2 u cc=max-age=0 ims",
+              "200:2 hit"
+            ],
+            [
+              "If-Unmodified-Since: DATE",
+              "200:2 u cc=max-age=0",
+              "200:1 hit"
+            ],
+            [
+              "If-Match: \"t\"",
+              "200:2 u cc=max-age=0",
+              "200:1 hit"
+            ],
+            [
+              "If-Range: \"t\"",
+              "200:2 u cc=max-age=0",
+              "200:1 hit"
+            ],
+            [
+              "Range: bytes=0-0",
+              "206:1 hit",
+              "200:1 hit"
+            ],
+            [
+              "Authorization: x",
+              "200:1 hit",
+              "200:1 hit"
+            ],
+            [
+              "X-Other: 1",
+              "200:1 hit",
+              "200:1 hit"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "request-headers-first",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const [n, v] of [['Cache-Control', 'no-cache'], ['Cache-Control', 'no-store'], ['Cache-Control', 'max-age=0'], ['Pragma', 'no-cache'], ['If-None-Match', '\"z\"'], ['If-None-Match', '\"t\"'], ['If-Modified-Since', day(0)], ['If-Range', '\"t\"'], ['Range', 'bytes=0-0'], ['Authorization', 'x'], ['X-Other', '1']]) {\n   const u = U([CC, T]); const go = async (i) => { const [b, ...l] = await D(() => F(u, i)); return b + ' ' + (l.join().replace(/u\\d+\\.txt/g, 'u') || 'hit'); };\n   out.push([n + ': ' + (v.length > 20 ? 'DATE' : v), await go({ headers: { [n]: v } }), await go({})]); } return out;})()",
+          "value": [
+            [
+              "Cache-Control: no-cache",
+              "200:1 u cc=no-cache",
+              "200:1 hit"
+            ],
+            [
+              "Cache-Control: no-store",
+              "200:1 u cc=no-store",
+              "200:1 hit"
+            ],
+            [
+              "Cache-Control: max-age=0",
+              "200:1 u cc=max-age=0",
+              "200:1 hit"
+            ],
+            [
+              "Pragma: no-cache",
+              "200:1 u pragma=no-cache",
+              "200:1 hit"
+            ],
+            [
+              "If-None-Match: \"z\"",
+              "200:1 u cc=max-age=0 inm=\"z\"",
+              "200:2 u"
+            ],
+            [
+              "If-None-Match: \"t\"",
+              "304: u cc=max-age=0 inm=\"t\"",
+              "200:2 u"
+            ],
+            [
+              "If-Modified-Since: DATE",
+              "200:1 u cc=max-age=0 ims",
+              "200:2 u"
+            ],
+            [
+              "If-Range: \"t\"",
+              "200:1 u cc=max-age=0",
+              "200:2 u"
+            ],
+            [
+              "Range: bytes=0-0",
+              "200:1 u range",
+              "200:1 hit"
+            ],
+            [
+              "Authorization: x",
+              "200:1 u",
+              "200:1 hit"
+            ],
+            [
+              "X-Other: 1",
+              "200:1 u",
+              "200:1 hit"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "range",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = U([CC, 'Content-Range: bytes 0-0/9'], { s: 206, b: 'x' }); const v = U([CC]); await F(v); return [await D(() => F(u, { headers: { Range: 'bytes=0-0' } })), await D(() => F(u, { headers: { Range: 'bytes=0-0' } })), await D(() => F(u)), await D(() => F(v, { headers: { Range: 'bytes=0-0' } })), await D(() => F(v))];})()",
+          "value": [
+            [
+              "206:x",
+              "u0.txt range"
+            ],
+            [
+              "206:x",
+              "u0.txt range"
+            ],
+            [
+              "206:x",
+              "u0.txt"
+            ],
+            [
+              "206:1"
+            ],
+            [
+              "200:1"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "modes",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const modes = ['default', 'no-store', 'reload', 'no-cache', 'force-cache', 'only-if-cached']; const out = []; for (const [n, h] of [['none', null], ['fresh', [CC]], ['fresh-tag', [CC, T]], ['stale', ['Cache-Control: max-age=0']], ['stale-tag', ['Cache-Control: max-age=0', T]], ['stale-date', ['Cache-Control: max-age=0', 'Last-Modified: ' + day(-9)]], ['stale-both', ['Cache-Control: max-age=0', T, 'Last-Modified: ' + day(-9)]], ['no-cache', ['Cache-Control: no-cache']], ['no-store', ['Cache-Control: no-store']]]) for (const m of modes) {\n   const u = U(h || [CC]); if (h) await F(u); const go = async c => { const [b, ...l] = await D(() => F(u, { cache: c, mode: 'same-origin' })); return b + ' ' + (l.join().replace(/u\\d+\\.txt/g, 'u') || 'hit'); };\n   out.push(n + ' ' + m + ' => ' + await go(m) + ' => ' + await go('only-if-cached')); } return out;})()",
+          "value": [
+            "none default => 200:1 u => 200:1 hit",
+            "none no-store => 200:1 u cc=no-cache pragma=no-cache => TypeError hit",
+            "none reload => 200:1 u cc=no-cache pragma=no-cache => 200:1 hit",
+            "none no-cache => 200:1 u cc=max-age=0 => 200:1 hit",
+            "none force-cache => 200:1 u => 200:1 hit",
+            "none only-if-cached => TypeError hit => TypeError hit",
+            "fresh default => 200:1 hit => 200:1 hit",
+            "fresh no-store => 200:2 u cc=no-cache pragma=no-cache => 200:1 hit",
+            "fresh reload => 200:2 u cc=no-cache pragma=no-cache => 200:2 hit",
+            "fresh no-cache => 200:2 u cc=max-age=0 => 200:2 hit",
+            "fresh force-cache => 200:1 hit => 200:1 hit",
+            "fresh only-if-cached => 200:1 hit => 200:1 hit",
+            "fresh-tag default => 200:1 hit => 200:1 hit",
+            "fresh-tag no-store => 200:2 u cc=no-cache pragma=no-cache => 200:1 hit",
+            "fresh-tag reload => 200:2 u cc=no-cache pragma=no-cache => 200:2 hit",
+            "fresh-tag no-cache => 200:1 u cc=max-age=0 inm=\"t\" => 200:1 hit",
+            "fresh-tag force-cache => 200:1 hit => 200:1 hit",
+            "fresh-tag only-if-cached => 200:1 hit => 200:1 hit",
+            "stale default => 200:2 u => 200:2 hit",
+            "stale no-store => 200:2 u cc=no-cache pragma=no-cache => 200:1 hit",
+            "stale reload => 200:2 u cc=no-cache pragma=no-cache => 200:2 hit",
+            "stale no-cache => 200:2 u cc=max-age=0 => 200:2 hit",
+            "stale force-cache => 200:1 hit => 200:1 hit",
+            "stale only-if-cached => 200:1 hit => 200:1 hit",
+            "stale-tag default => 200:1 u inm=\"t\" => 200:1 hit",
+            "stale-tag no-store => 200:2 u cc=no-cache pragma=no-cache => 200:1 hit",
+            "stale-tag reload => 200:2 u cc=no-cache pragma=no-cache => 200:2 hit",
+            "stale-tag no-cache => 200:1 u cc=max-age=0 inm=\"t\" => 200:1 hit",
+            "stale-tag force-cache => 200:1 hit => 200:1 hit",
+            "stale-tag only-if-cached => 200:1 hit => 200:1 hit",
+            "stale-date default => 200:1 u ims => 200:1 hit",
+            "stale-date no-store => 200:2 u cc=no-cache pragma=no-cache => 200:1 hit",
+            "stale-date reload => 200:2 u cc=no-cache pragma=no-cache => 200:2 hit",
+            "stale-date no-cache => 200:1 u cc=max-age=0 ims => 200:1 hit",
+            "stale-date force-cache => 200:1 hit => 200:1 hit",
+            "stale-date only-if-cached => 200:1 hit => 200:1 hit",
+            "stale-both default => 200:1 u inm=\"t\" ims => 200:1 hit",
+            "stale-both no-store => 200:2 u cc=no-cache pragma=no-cache => 200:1 hit",
+            "stale-both reload => 200:2 u cc=no-cache pragma=no-cache => 200:2 hit",
+            "stale-both no-cache => 200:1 u cc=max-age=0 inm=\"t\" ims => 200:1 hit",
+            "stale-both force-cache => 200:1 hit => 200:1 hit",
+            "stale-both only-if-cached => 200:1 hit => 200:1 hit",
+            "no-cache default => 200:2 u => 200:2 hit",
+            "no-cache no-store => 200:2 u cc=no-cache pragma=no-cache => 200:1 hit",
+            "no-cache reload => 200:2 u cc=no-cache pragma=no-cache => 200:2 hit",
+            "no-cache no-cache => 200:2 u cc=max-age=0 => 200:2 hit",
+            "no-cache force-cache => 200:1 hit => 200:1 hit",
+            "no-cache only-if-cached => 200:1 hit => 200:1 hit",
+            "no-store default => 200:2 u => TypeError hit",
+            "no-store no-store => 200:2 u cc=no-cache pragma=no-cache => TypeError hit",
+            "no-store reload => 200:2 u cc=no-cache pragma=no-cache => TypeError hit",
+            "no-store no-cache => 200:2 u cc=max-age=0 => TypeError hit",
+            "no-store force-cache => 200:2 u => TypeError hit",
+            "no-store only-if-cached => TypeError hit => TypeError hit"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "modes-headers",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const m of ['no-store', 'reload', 'no-cache', 'force-cache', 'default']) for (const [n, v] of [['Cache-Control', 'x=1'], ['Cache-Control', 'no-cache'], ['Pragma', 'y'], ['If-None-Match', '\"t\"']]) { const u = U([CC, T]); await F(u); const [b, ...l] = await D(() => F(u, { cache: m, headers: { [n]: v } })); out.push(m + ' ' + n + ' ' + v + ' => ' + b + ' ' + (l.join().replace(/u\\d+\\.txt/g, 'u') || 'hit')); } return out;})()",
+          "value": [
+            "no-store Cache-Control x=1 => 200:2 u cc=x=1 pragma=no-cache",
+            "no-store Cache-Control no-cache => 200:2 u cc=no-cache pragma=no-cache",
+            "no-store Pragma y => 200:2 u cc=no-cache pragma=y",
+            "no-store If-None-Match \"t\" => 304: u cc=no-cache pragma=no-cache inm=\"t\"",
+            "reload Cache-Control x=1 => 200:2 u cc=x=1 pragma=no-cache",
+            "reload Cache-Control no-cache => 200:2 u cc=no-cache pragma=no-cache",
+            "reload Pragma y => 200:2 u cc=no-cache pragma=y",
+            "reload If-None-Match \"t\" => 304: u cc=no-cache pragma=no-cache inm=\"t\"",
+            "no-cache Cache-Control x=1 => 200:1 u cc=x=1 inm=\"t\"",
+            "no-cache Cache-Control no-cache => 200:2 u cc=no-cache",
+            "no-cache Pragma y => 200:1 u cc=max-age=0 pragma=y inm=\"t\"",
+            "no-cache If-None-Match \"t\" => 304: u cc=max-age=0 inm=\"t\"",
+            "force-cache Cache-Control x=1 => 200:1 hit",
+            "force-cache Cache-Control no-cache => 200:2 u cc=no-cache",
+            "force-cache Pragma y => 200:1 hit",
+            "force-cache If-None-Match \"t\" => 304: u inm=\"t\"",
+            "default Cache-Control x=1 => 200:1 hit",
+            "default Cache-Control no-cache => 200:2 u cc=no-cache",
+            "default Pragma y => 200:1 hit",
+            "default If-None-Match \"t\" => 304: u cc=max-age=0 inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "modes-errors",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const i of [{ cache: 'only-if-cached' }, { cache: 'only-if-cached', mode: 'cors' }, { cache: 'only-if-cached', mode: 'no-cors' }, { cache: 'x' }]) { try { new Request('a', i); out.push('ok'); } catch (e) { out.push(e.name); } } const u = U(['Cache-Control: max-age=1000', 'Location: ' + O + 'r/t.txt?h=Cache-Control: max-age%3D1000'], { s: 302 }); const i = { cache: 'only-if-cached', mode: 'same-origin' }; out.push(await D(() => F(u, i)), await D(() => F(u)), await D(() => F(u, i))); return out;})()",
+          "value": [
+            "TypeError",
+            "TypeError",
+            "TypeError",
+            "TypeError",
+            [
+              "TypeError"
+            ],
+            [
+              "200:1",
+              "t.txt",
+              "u0.txt"
+            ],
+            [
+              "200:1"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "only-if-cached",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; const only = { cache: 'only-if-cached', mode: 'same-origin' }; for (const [n, v] of [['If-None-Match', '\"t\"'], ['If-None-Match', '\"z\"'], ['If-Modified-Since', day(0)], ['If-Match', '\"t\"'], ['If-Range', '\"t\"'], ['Cache-Control', 'no-cache'], ['Cache-Control', 'max-age=0'], ['Pragma', 'no-cache'], ['X-Other', '1']]) {\n   const u = U([CC, T]); const i = { ...only, headers: { [n]: v } }; const go = async () => (await D(() => F(u, i))).join(' '); const before = await go(); await F(u); out.push([n + ': ' + (v.length > 20 ? 'DATE' : v), before, await go()]); }\n const u = U([CC]); await F(u); for (const method of ['HEAD', 'POST', 'DELETE']) out.push([method, ...await D(() => F(u, { ...only, method }))]); const blob = URL.createObjectURL(new Blob(['b'])); out.push(['blob', await F(blob, only)], ['data', await F('data:,a', only)]); return out;})()",
+          "value": [
+            [
+              "If-None-Match: \"t\"",
+              "TypeError",
+              "TypeError"
+            ],
+            [
+              "If-None-Match: \"z\"",
+              "TypeError",
+              "TypeError"
+            ],
+            [
+              "If-Modified-Since: DATE",
+              "TypeError",
+              "TypeError"
+            ],
+            [
+              "If-Match: \"t\"",
+              "TypeError",
+              "TypeError"
+            ],
+            [
+              "If-Range: \"t\"",
+              "TypeError",
+              "TypeError"
+            ],
+            [
+              "Cache-Control: no-cache",
+              "TypeError",
+              "TypeError"
+            ],
+            [
+              "Cache-Control: max-age=0",
+              "TypeError",
+              "200:1"
+            ],
+            [
+              "Pragma: no-cache",
+              "TypeError",
+              "TypeError"
+            ],
+            [
+              "X-Other: 1",
+              "TypeError",
+              "200:1"
+            ],
+            [
+              "HEAD",
+              "200:"
+            ],
+            [
+              "POST",
+              "TypeError"
+            ],
+            [
+              "DELETE",
+              "TypeError"
+            ],
+            [
+              "blob",
+              "200:b"
+            ],
+            [
+              "data",
+              "200:a"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "modes-other-origin",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const h = [CC, 'Access-Control-Allow-Origin: *']; const out = []; for (const m of ['no-store', 'reload', 'no-cache', 'force-cache']) { const u = X + U(h); await F(u); out.push(m + ' => ' + (await D(() => F(u, { cache: m }))).join(', ')); } return out;})()",
+          "value": [
+            "no-store => 200:2, u0.txt@X cc=no-cache pragma=no-cache",
+            "reload => 200:2, u1.txt@X cc=no-cache pragma=no-cache",
+            "no-cache => 200:2, u2.txt@X cc=max-age=0",
+            "force-cache => 200:1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "methods",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const [m, s] of [['POST', 200], ['PUT', 200], ['DELETE', 200], ['PATCH', 200], ['OPTIONS', 200], ['HEAD', 200], ['POST', 201], ['POST', 204], ['POST', 302], ['POST', 304], ['POST', 400], ['POST', 404], ['POST', 500], ['DELETE', 404]]) {\n  const u = U(s === 302 ? [CC, 'Location: /x'] : [CC], { m: s }); await F(u); const go = async i => { const [b, ...l] = await D(() => F(u, i)); return b + ' ' + (l.join().replace(/u\\d+\\.txt/g, 'u') || 'hit'); };\n  out.push([m + ' ' + s, await go({ method: m, redirect: 'manual' }), await go({})]); } return out;})()",
+          "value": [
+            [
+              "POST 200",
+              "200:2 POST u",
+              "200:3 u"
+            ],
+            [
+              "PUT 200",
+              "200:2 PUT u",
+              "200:1 hit"
+            ],
+            [
+              "DELETE 200",
+              "200:2 DELETE u",
+              "200:3 u"
+            ],
+            [
+              "PATCH 200",
+              "200:2 PATCH u",
+              "200:3 u"
+            ],
+            [
+              "OPTIONS 200",
+              "200:2 OPTIONS u",
+              "200:1 hit"
+            ],
+            [
+              "HEAD 200",
+              "200: hit",
+              "200:1 hit"
+            ],
+            [
+              "POST 201",
+              "201:2 POST u",
+              "200:3 u"
+            ],
+            [
+              "POST 204",
+              "204: POST u",
+              "200:3 u"
+            ],
+            [
+              "POST 302",
+              "0: POST u",
+              "200:3 u"
+            ],
+            [
+              "POST 304",
+              "304: POST u",
+              "200:3 u"
+            ],
+            [
+              "POST 400",
+              "400:2 POST u",
+              "200:1 hit"
+            ],
+            [
+              "POST 404",
+              "404:2 POST u",
+              "200:1 hit"
+            ],
+            [
+              "POST 500",
+              "500:2 POST u",
+              "200:1 hit"
+            ],
+            [
+              "DELETE 404",
+              "404:2 DELETE u",
+              "200:1 hit"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "methods-in-flight",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = U([CC], { d: 3000, dm: 0 }); const a = F(u); await W(300); await F(u, { method: 'POST' }); const v = await a; return [v, await D(() => F(u))];})()",
+          "value": [
+            "200:1",
+            [
+              "200:3",
+              "u0.txt"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "methods-other-url",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const n of ['Location', 'Content-Location']) { const a = U([CC]); await F(a); await F(U([n + ': ' + O + a]), { method: 'POST', redirect: 'manual' }); out.push(await D(() => F(a))); } const u = U([CC]); await F(u); await F(u + '&k=1', { method: 'POST' }); out.push(await D(() => F(u))); return out;})()",
+          "value": [
+            [
+              "200:1"
+            ],
+            [
+              "200:1"
+            ],
+            [
+              "200:1"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "post",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = U([CC]); const i = { method: 'POST', body: 'a' }; return [await D(() => F(u, i)), await D(() => F(u, i)), await D(() => F(u)), await D(() => F(u, { ...i, cache: 'force-cache' }))];})()",
+          "value": [
+            [
+              "200:1",
+              "POST u0.txt"
+            ],
+            [
+              "200:2",
+              "POST u0.txt"
+            ],
+            [
+              "200:3",
+              "u0.txt"
+            ],
+            [
+              "200:4",
+              "POST u0.txt"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "head",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const i = { method: 'HEAD' }; const u = U([CC, T]); const out = [await D(() => F(u, i)), await D(() => F(u, i)), await D(() => F(u)), await D(() => F(u, i)), await D(() => F(u, { ...i, cache: 'no-cache' })), await D(() => F(u, { ...i, cache: 'reload' })), await D(() => F(u))]; const s = U(['Cache-Control: max-age=0', T]); await F(s); out.push(await D(() => F(s, i)), await D(() => F(s, { ...i, cache: 'force-cache' })), await D(() => F(s))); return out;})()",
+          "value": [
+            [
+              "200:",
+              "HEAD u0.txt"
+            ],
+            [
+              "200:",
+              "HEAD u0.txt"
+            ],
+            [
+              "200:3",
+              "u0.txt"
+            ],
+            [
+              "200:"
+            ],
+            [
+              "200:",
+              "HEAD u0.txt cc=max-age=0 inm=\"t\""
+            ],
+            [
+              "200:",
+              "HEAD u0.txt cc=no-cache pragma=no-cache"
+            ],
+            [
+              "200:3"
+            ],
+            [
+              "200:",
+              "HEAD u1.txt inm=\"t\""
+            ],
+            [
+              "200:"
+            ],
+            [
+              "200:1",
+              "u1.txt inm=\"t\""
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "redirects",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const out = []; for (const s of [301, 302, 303, 307, 308]) for (const h of [[], [CC], ['Cache-Control: no-store']]) { const t = O + R('t' + s + h.length + '.txt', [CC]); const u = U(['Location: ' + t, ...h], { s }); await F(u); const d = await D(() => fetch(u).then(async r => [r.redirected, r.url === t, await r.text()].join())); out.push(s + ' ' + h.join() + ' => ' + d.join(' ').replace(/u\\d+\\.txt/g, 'u')); } return out;})()",
+          "value": [
+            "301  => true,true,1",
+            "301 Cache-Control: max-age=1000 => true,true,1",
+            "301 Cache-Control: no-store => true,true,1 u",
+            "302  => true,true,1 u",
+            "302 Cache-Control: max-age=1000 => true,true,1",
+            "302 Cache-Control: no-store => true,true,1 u",
+            "303  => true,true,1 u",
+            "303 Cache-Control: max-age=1000 => true,true,1",
+            "303 Cache-Control: no-store => true,true,1 u",
+            "307  => true,true,1 u",
+            "307 Cache-Control: max-age=1000 => true,true,1",
+            "307 Cache-Control: no-store => true,true,1 u",
+            "308  => true,true,1",
+            "308 Cache-Control: max-age=1000 => true,true,1",
+            "308 Cache-Control: no-store => true,true,1 u"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "redirects-loop",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {return [await D(() => F('loop1')), await D(() => F('loop1'))];})()",
+          "value": [
+            [
+              "TypeError",
+              "loop1",
+              "loop2"
+            ],
+            [
+              "TypeError"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "redirects-manual",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const t = O + R('t.txt', [CC]); const u = U(['Location: ' + t], { s: 301 }); const g = redirect => fetch(u, { redirect }).then(r => r.type + r.status + r.redirected, e => e.name); return [await D(() => g('manual')), await D(() => g('manual')), await D(() => g('follow')), await D(() => g('error'))];})()",
+          "value": [
+            [
+              "opaqueredirect0false",
+              "u0.txt"
+            ],
+            [
+              "opaqueredirect0false"
+            ],
+            [
+              "basic200true",
+              "t.txt"
+            ],
+            [
+              "TypeError"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "set-cookie",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = U([CC, 'Set-Cookie: a=1; path=/']); const out = [await F(u), document.cookie]; document.cookie = 'a=; path=/; max-age=0'; out.push(await D(() => F(u)), document.cookie); return out;})()",
+          "value": [
+            "200:1",
+            "a=1",
+            [
+              "200:1"
+            ],
+            ""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "damaged",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = U([CC], { cut: 1, b: 'abc' }); const out = [await D(() => F(u)), await D(() => F(u))];\n // Cancelled after its end (the other branch has all of it), and before it.\n const w = U([CC], { b: 'abc' }); const r = await fetch(w); await r.clone().text(); await r.body.cancel(); out.push(await D(() => F(w)));\n const half = await fetch('half.txt'), reader = half.body.getReader(); const first = new TextDecoder().decode((await reader.read()).value); await reader.cancel(); out.push([first, ...await D(() => F('half.txt'))]); return out;})()",
+          "value": [
+            [
+              "TypeError",
+              "u0.txt"
+            ],
+            [
+              "TypeError",
+              "u0.txt"
+            ],
+            [
+              "200:abc"
+            ],
+            [
+              "ab",
+              "200:abc",
+              "half.txt"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "aborted",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const c = new AbortController(); const p = F('late.txt', { signal: c.signal }); await W(150); c.abort(); const a = await p; return [a, await D(() => F('late.txt'))];})()",
+          "value": [
+            "AbortError",
+            [
+              "200:2",
+              "late.txt"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unread",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = U([CC]); await fetch(u); await stored(u); return await D(() => F(u));})()",
+          "value": [
+            "200:1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "fragment",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = U([CC]); await F(u + '#a'); return [await D(() => F(u + '#b')), await D(() => F(u)), await fetch(u + '#c').then(r => r.url.endsWith('#c'))];})()",
+          "value": [
+            [
+              "200:1"
+            ],
+            [
+              "200:1"
+            ],
+            false
+          ]
+        }
+      ]
+    },
+    {
+      "name": "destinations",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const el = { fetch: u => F(u).then(t => t.slice(0, 3)), xhr: u => H(u).then(t => t.slice(0, 6)), sync: u => H(u, false).then(t => t.slice(0, 6)), script: u => E('script', { src: u }), module: u => E('script', { src: u, type: 'module' }), cors: u => E('script', { src: u, crossorigin: '' }), style: u => E('link', { rel: 'stylesheet', href: u }), image: u => E('img', { src: u }), worker: u => new Promise(r => { const w = new Worker(u); w.onmessage = () => { w.terminate(); r('ran'); }; }), frame: u => new Promise(r => { const f = make('iframe', { src: u }); f.onload = () => r('load'); document.body.append(f); }), preload: u => E('link', { rel: 'preload', as: 'fetch', crossorigin: '', href: u }) };\n const names = Object.keys(el);const out = []; for (const n of names.filter(n => n !== 'frame')) { const u = R('d-' + n + (n === 'image' ? '.svg' : n === 'style' ? '.css' : '.js'), [CC], { b: n === 'image' ? \"<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>\" : n === 'worker' ? 'postMessage(1)' : '/**/' }); const a = await D(() => el[n](u)); const b = await D(() => el.fetch(u)); out.push([n, a.length - 1, b.length - 1]); const v = u.replace('d-', 'e-'); await el.fetch(v); out.push([n + ' after fetch', (await D(() => el[n](v))).length - 1]); } return out;})()",
+          "value": [
+            [
+              "fetch",
+              1,
+              0
+            ],
+            [
+              "fetch after fetch",
+              0
+            ],
+            [
+              "xhr",
+              1,
+              0
+            ],
+            [
+              "xhr after fetch",
+              0
+            ],
+            [
+              "sync",
+              1,
+              0
+            ],
+            [
+              "sync after fetch",
+              0
+            ],
+            [
+              "script",
+              1,
+              0
+            ],
+            [
+              "script after fetch",
+              0
+            ],
+            [
+              "module",
+              1,
+              0
+            ],
+            [
+              "module after fetch",
+              0
+            ],
+            [
+              "cors",
+              1,
+              0
+            ],
+            [
+              "cors after fetch",
+              0
+            ],
+            [
+              "style",
+              1,
+              0
+            ],
+            [
+              "style after fetch",
+              0
+            ],
+            [
+              "image",
+              1,
+              0
+            ],
+            [
+              "image after fetch",
+              0
+            ],
+            [
+              "worker",
+              1,
+              0
+            ],
+            [
+              "worker after fetch",
+              0
+            ],
+            [
+              "preload",
+              1,
+              0
+            ],
+            [
+              "preload after fetch",
+              0
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "concurrent",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const el = { fetch: u => F(u).then(t => t.slice(0, 3)), xhr: u => H(u).then(t => t.slice(0, 6)), sync: u => H(u, false).then(t => t.slice(0, 6)), script: u => E('script', { src: u }), module: u => E('script', { src: u, type: 'module' }), cors: u => E('script', { src: u, crossorigin: '' }), style: u => E('link', { rel: 'stylesheet', href: u }), image: u => E('img', { src: u }), worker: u => new Promise(r => { const w = new Worker(u); w.onmessage = () => { w.terminate(); r('ran'); }; }), frame: u => new Promise(r => { const f = make('iframe', { src: u }); f.onload = () => r('load'); document.body.append(f); }), preload: u => E('link', { rel: 'preload', as: 'fetch', crossorigin: '', href: u }) };\n const names = Object.keys(el);const out = []; const pairs = [['fetch', 'fetch'], ['xhr', 'xhr'], ['script', 'script'], ['style', 'style'], ['image', 'image'], ['module', 'module'], ['cors', 'cors'], ['script', 'cors'], ['script', 'module'], ['cors', 'module'], ['script', 'fetch'], ['style', 'fetch'], ['fetch', 'style'], ['preload', 'script'], ['worker', 'worker'], ['frame', 'frame'], ['script', 'style']];\n for (const [n, h] of [['fresh', [CC]], ['nothing', []], ['tag', [T]], ['no-store', ['Cache-Control: no-store']]]) for (const [a, b] of pairs) { const u = R('c-' + n + '-' + a + '-' + b + ([a, b].includes('image') ? '.svg' : a === 'style' && b === 'style' ? '.css' : a === 'frame' ? '.html' : '.js'), h, { d: 150, b: a === 'image' ? \"<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>\" : a === 'worker' ? 'postMessage(1)' : '/**/' }); const d = await D(() => Promise.all([el[a](u), el[b](u)])); out.push(n + ' ' + a + ' ' + b + ' => ' + d[0].join() + ' ' + (d.length - 1)); } return out;})()",
+          "value": [
+            "fresh fetch fetch => 200,200 1",
+            "fresh xhr xhr => xhr200,xhr200 1",
+            "fresh script script => load,load 1",
+            "fresh style style => load,load 1",
+            "fresh image image => load,load 1",
+            "fresh module module => load,load 1",
+            "fresh cors cors => load,load 1",
+            "fresh script cors => load,load 1",
+            "fresh script module => load,load 1",
+            "fresh cors module => load,load 1",
+            "fresh script fetch => load,200 1",
+            "fresh style fetch => load,200 1",
+            "fresh fetch style => 200,load 1",
+            "fresh preload script => load,load 1",
+            "fresh worker worker => ran,ran 1",
+            "fresh frame frame => load,load 1",
+            "fresh script style => load,load 1",
+            "nothing fetch fetch => 200,200 2",
+            "nothing xhr xhr => xhr200,xhr200 2",
+            "nothing script script => load,load 1",
+            "nothing style style => load,load 1",
+            "nothing image image => load,load 1",
+            "nothing module module => load,load 1",
+            "nothing cors cors => load,load 1",
+            "nothing script cors => load,load 2",
+            "nothing script module => load,load 2",
+            "nothing cors module => load,load 1",
+            "nothing script fetch => load,200 2",
+            "nothing style fetch => load,200 2",
+            "nothing fetch style => 200,load 2",
+            "nothing preload script => load,load 2",
+            "nothing worker worker => ran,ran 2",
+            "nothing frame frame => load,load 2",
+            "nothing script style => load,load 2",
+            "tag fetch fetch => 200,200 2",
+            "tag xhr xhr => xhr200,xhr200 2",
+            "tag script script => load,load 1",
+            "tag style style => load,load 1",
+            "tag image image => load,load 1",
+            "tag module module => load,load 1",
+            "tag cors cors => load,load 1",
+            "tag script cors => load,load 2",
+            "tag script module => load,load 2",
+            "tag cors module => load,load 1",
+            "tag script fetch => load,200 2",
+            "tag style fetch => load,200 2",
+            "tag fetch style => 200,load 2",
+            "tag preload script => load,load 2",
+            "tag worker worker => ran,ran 2",
+            "tag frame frame => load,load 2",
+            "tag script style => load,load 2",
+            "no-store fetch fetch => 200,200 2",
+            "no-store xhr xhr => xhr200,xhr200 2",
+            "no-store script script => load,load 1",
+            "no-store style style => load,load 1",
+            "no-store image image => load,load 1",
+            "no-store module module => load,load 1",
+            "no-store cors cors => load,load 1",
+            "no-store script cors => load,load 2",
+            "no-store script module => load,load 2",
+            "no-store cors module => load,load 1",
+            "no-store script fetch => load,200 2",
+            "no-store style fetch => load,200 2",
+            "no-store fetch style => 200,load 2",
+            "no-store preload script => load,load 2",
+            "no-store worker worker => ran,ran 2",
+            "no-store frame frame => load,load 2",
+            "no-store script style => load,load 2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "concurrent-frames",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const f = make('iframe', { srcdoc: '<!DOCTYPE html><p>x</p>' }); await new Promise(r => { f.onload = r; document.body.append(f); }); const out = []; for (const h of [[CC], [], ['Cache-Control: no-store']]) for (const [tag, at, rel] of [['script', 'src', null], ['link', 'href', 'stylesheet']]) { const u = O + R('f' + out.length + (tag === 'script' ? '.js' : '.css'), h, { d: 200, b: '/**/' }); const put = d => new Promise(r => { const e = d.createElement(tag); if (rel) e.rel = rel; e[at] = u; e.onload = () => r('load'); e.onerror = () => r('error'); d.head.append(e); }); out.push(h.join() + ' ' + tag + ' ' + (await D(() => Promise.all([put(document), put(f.contentDocument)]))).length); } return out;})()",
+          "value": [
+            "Cache-Control: max-age=1000 script 2",
+            "Cache-Control: max-age=1000 link 2",
+            " script 3",
+            " link 3",
+            "Cache-Control: no-store script 3",
+            "Cache-Control: no-store link 3"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "one-after-another",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const el = { fetch: u => F(u).then(t => t.slice(0, 3)), xhr: u => H(u).then(t => t.slice(0, 6)), sync: u => H(u, false).then(t => t.slice(0, 6)), script: u => E('script', { src: u }), module: u => E('script', { src: u, type: 'module' }), cors: u => E('script', { src: u, crossorigin: '' }), style: u => E('link', { rel: 'stylesheet', href: u }), image: u => E('img', { src: u }), worker: u => new Promise(r => { const w = new Worker(u); w.onmessage = () => { w.terminate(); r('ran'); }; }), frame: u => new Promise(r => { const f = make('iframe', { src: u }); f.onload = () => r('load'); document.body.append(f); }), preload: u => E('link', { rel: 'preload', as: 'fetch', crossorigin: '', href: u }) };\n const names = Object.keys(el);const out = []; for (const [n, h] of [['fresh', [CC]], ['nothing', []], ['tag', [T]], ['no-store', ['Cache-Control: no-store']]]) for (const a of ['script', 'style', 'image', 'module', 'cors']) { const u = R('o-' + n + '-' + a + (a === 'image' ? '.svg' : a === 'style' ? '.css' : '.js'), h, { b: a === 'image' ? \"<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>\" : '/**/' }); await el[a](u); const d = await D(() => el[a](u)); out.push(n + ' ' + a + ' ' + d[0] + ' ' + (d.length - 1)); } return out;})()",
+          "value": [
+            "fresh script load 0",
+            "fresh style load 0",
+            "fresh image load 0",
+            "fresh module load 0",
+            "fresh cors load 0",
+            "nothing script load 1",
+            "nothing style load 1",
+            "nothing image load 0",
+            "nothing module load 0",
+            "nothing cors load 1",
+            "tag script load 1",
+            "tag style load 1",
+            "tag image load 0",
+            "tag module load 0",
+            "tag cors load 1",
+            "no-store script load 1",
+            "no-store style load 1",
+            "no-store image load 0",
+            "no-store module load 0",
+            "no-store cors load 1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "concurrent-runs",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = R('s.js', [], { d: 200, b: 'globalThis.n=(globalThis.n||0)+1' }); const d = await D(() => Promise.all([1, 2, 3].map(() => E('script', { src: u })))); return [d, n];})()",
+          "value": [
+            [
+              [
+                "load",
+                "load",
+                "load"
+              ],
+              "s.js"
+            ],
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "concurrent-parser",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG()",
+          "value": [
+            "case2.html",
+            "p.css",
+            "p.js"
+          ]
+        },
+        {
+          "kind": "js",
+          "label": "globalThis.n",
+          "value": 2
+        }
+      ]
+    },
+    {
+      "name": "timing",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {performance.setResourceTimingBufferSize(1000); const e = async (u, n) => { await until(() => entries(u).length >= n); const l = entries(u); const x = l[l.length - 1]; if (!x) return 'none'; const z = n => x[n] > 0 ? 1 : 0; return [l.length, 't' + x.transferSize, 'e' + x.encodedBodySize, 'd' + x.decodedBodySize, x.deliveryType || '-', x.responseStatus, x.nextHopProtocol || '-', x.contentType || '-', 'phases ' + ['redirectStart', 'redirectEnd', 'workerStart', 'fetchStart', 'domainLookupStart', 'connectStart', 'secureConnectionStart', 'requestStart', 'responseStart', 'firstInterimResponseStart', 'finalResponseHeadersStart', 'responseEnd'].map(z).join(''), x.requestStart >= x.fetchStart, x.responseStart >= x.requestStart].join(' '); };\n const out = {}; const go = async (k, u, i) => { const n = entries(u).length + 1; await fetch(u, i).then(r => r.text()); (out[k] ||= []).push(await e(u, n)); };\n let u = U([CC], { b: 'x'.repeat(50) }); await go('hit', u); await go('hit', u); u = U([T], { b: 'x'.repeat(50) }); await go('validated', u); await go('validated', u);\n u = X + U([CC, 'Access-Control-Allow-Origin: *'], { b: 'x'.repeat(50) }); await go('cors', u); await go('cors', u); u = X + U([CC, 'Access-Control-Allow-Origin: *', 'Timing-Allow-Origin: *'], { b: 'x'.repeat(50) }); await go('tao', u); await go('tao', u);\n u = U([CC, 'Content-Encoding: identity'], { b: 'x'.repeat(50) }); await go('identity', u); await go('identity', u); u = U([CC], { s: 404, b: 'x'.repeat(50) }); await go('404', u); await go('404', u); u = U([CC, 'Location: ' + O + R('t.txt', [CC], { b: 'x'.repeat(50) })], { s: 302 }); await go('redirect', u); await go('redirect', u); await go('force', u, { cache: 'force-cache' });\n u = R('s.js', [CC], { b: '/*' + 'x'.repeat(50) + '*/' }); await E('script', { src: u }); out.script = [await e(u, 1)]; await F(u); out.script.push(await e(u, 2)); u = R('s2.js', [CC], { b: '/*' + 'x'.repeat(50) + '*/' }); await F(u); await E('script', { src: u }); out.scriptHit = [await e(u, 2)]; return out;})()",
+          "value": {
+            "404": [
+              "1 t350 e50 d50 - 404 http/1.1 text/plain phases 000111011011 true true",
+              "2 t0 e50 d50 cache 404 - text/plain phases 000111011101 true true"
+            ],
+            "hit": [
+              "1 t350 e50 d50 - 200 http/1.1 text/plain phases 000111011011 true true",
+              "2 t0 e50 d50 cache 200 - text/plain phases 000111011101 true true"
+            ],
+            "validated": [
+              "1 t350 e50 d50 - 200 http/1.1 text/plain phases 000111011011 true true",
+              "2 t300 e50 d50 cache 200 - text/plain phases 000111011011 true true"
+            ],
+            "cors": [
+              "1 t0 e0 d0 - 200 - text/plain phases 000100000001 false true",
+              "2 t0 e0 d0 - 200 - text/plain phases 000100000001 false true"
+            ],
+            "tao": [
+              "1 t350 e50 d50 - 200 http/1.1 text/plain phases 000111011011 true true",
+              "2 t0 e50 d50 cache 200 - text/plain phases 000111011101 true true"
+            ],
+            "identity": [
+              "1 t350 e50 d50 - 200 http/1.1 text/plain phases 000111011011 true true",
+              "2 t0 e50 d50 cache 200 - text/plain phases 000111011101 true true"
+            ],
+            "redirect": [
+              "1 t350 e50 d50 - 200 http/1.1 text/plain phases 110111011011 true true",
+              "2 t0 e50 d50 cache 200 - text/plain phases 110111011101 true true"
+            ],
+            "force": [
+              "3 t0 e50 d50 cache 200 - text/plain phases 110111011101 true true"
+            ],
+            "script": [
+              "1 t354 e54 d54 - 200 http/1.1 text/javascript phases 000111011011 true true",
+              "2 t0 e54 d54 cache 200 - text/javascript phases 000111011101 true true"
+            ],
+            "scriptHit": [
+              "2 t0 e54 d54 cache 200 - text/javascript phases 000111011101 true true"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "timing-shared",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = R('s.js', [CC], { d: 150, b: '/*' + 'x'.repeat(50) + '*/' }); await Promise.all([1, 2].map(() => E('script', { src: u }))); await until(() => entries(u).length); return performance.getEntriesByType('resource').filter(x => x.name.includes('s.js')).map(x => [x.initiatorType, x.transferSize, x.encodedBodySize, x.decodedBodySize, x.deliveryType, x.responseStatus]);})()",
+          "value": [
+            [
+              "script",
+              354,
+              54,
+              54,
+              "",
+              200
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "navigate-again-fresh",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.html",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js",
+            "tag.js",
+            "mark-goto:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-location:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-replace:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-link:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-other:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "other.html",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reload-fresh",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.html",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js",
+            "tag.js",
+            "mark-reload:",
+            "fresh.html cc=max-age=0 inm=\"d\"",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-script:",
+            "fresh.html cc=max-age=0 inm=\"d\"",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-go0:",
+            "fresh.html cc=max-age=0 inm=\"d\"",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back-fresh",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.html",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "other.html",
+            "stale.js",
+            "tag.js",
+            "mark-back:",
+            "nostore.js",
+            "mark-forward:",
+            "mark-script-back:",
+            "nostore.js"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "navigate-again-plain",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "plain.html",
+            "stale.js",
+            "tag.js",
+            "mark-goto:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "plain.html",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-location:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "plain.html",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-replace:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "plain.html",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-link:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "plain.html",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-other:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "other.html",
+            "plain.html",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reload-plain",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "plain.html",
+            "stale.js",
+            "tag.js",
+            "mark-reload:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "plain.html cc=max-age=0",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-script:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "plain.html cc=max-age=0",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-go0:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "plain.html cc=max-age=0",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back-plain",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "other.html",
+            "plain.html",
+            "stale.js",
+            "tag.js",
+            "mark-back:",
+            "nostore.js",
+            "mark-forward:",
+            "mark-script-back:",
+            "nostore.js"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "navigate-again-tag",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js",
+            "tag.html",
+            "tag.js",
+            "mark-goto:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.html inm=\"d\"",
+            "tag.js inm=\"t\"",
+            "mark-location:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.html inm=\"d\"",
+            "tag.js inm=\"t\"",
+            "mark-replace:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.html inm=\"d\"",
+            "tag.js inm=\"t\"",
+            "mark-link:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.html inm=\"d\"",
+            "tag.js inm=\"t\"",
+            "mark-other:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "other.html",
+            "stale.js inm=\"s\"",
+            "tag.html inm=\"d\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reload-tag",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js",
+            "tag.html",
+            "tag.js",
+            "mark-reload:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.html cc=max-age=0 inm=\"d\"",
+            "tag.js inm=\"t\"",
+            "mark-script:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.html cc=max-age=0 inm=\"d\"",
+            "tag.js inm=\"t\"",
+            "mark-go0:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.html cc=max-age=0 inm=\"d\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back-tag",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "other.html",
+            "stale.js",
+            "tag.html",
+            "tag.js",
+            "mark-back:",
+            "nostore.js",
+            "mark-forward:",
+            "mark-script-back:",
+            "nostore.js"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "navigate-again-nostore",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.html",
+            "nostore.js",
+            "stale.js",
+            "tag.js",
+            "mark-goto:",
+            "none.js",
+            "none.svg",
+            "nostore.html",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-location:",
+            "none.js",
+            "none.svg",
+            "nostore.html",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-replace:",
+            "none.js",
+            "none.svg",
+            "nostore.html",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-link:",
+            "none.js",
+            "none.svg",
+            "nostore.html",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-other:",
+            "none.js",
+            "none.svg",
+            "nostore.html",
+            "nostore.js",
+            "other.html",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reload-nostore",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.html",
+            "nostore.js",
+            "stale.js",
+            "tag.js",
+            "mark-reload:",
+            "none.js",
+            "none.svg",
+            "nostore.html cc=max-age=0",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-script:",
+            "none.js",
+            "none.svg",
+            "nostore.html cc=max-age=0",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-go0:",
+            "none.js",
+            "none.svg",
+            "nostore.html cc=max-age=0",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back-nostore",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.html",
+            "nostore.js",
+            "other.html",
+            "stale.js",
+            "tag.js",
+            "mark-back:",
+            "nostore.html",
+            "nostore.js",
+            "mark-forward:",
+            "mark-script-back:",
+            "nostore.html",
+            "nostore.js"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reload-before-and-after-load",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "dyn.js",
+            "early-fresh.txt",
+            "early.txt",
+            "late.html",
+            "none.js",
+            "slow.svg",
+            "tag.js",
+            "mark-reload:",
+            "early.txt inm=\"e\"",
+            "late.html cc=max-age=0",
+            "none.js",
+            "slow.svg",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back-after-load",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "dyn.js",
+            "early-fresh.txt",
+            "early.txt",
+            "late.html",
+            "none.js",
+            "other.html",
+            "slow.svg",
+            "tag.js",
+            "mark-back:",
+            "mark-later:",
+            "early.txt inm=\"e\"",
+            "none.js",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back-before-and-after-load",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "dyn.js",
+            "early-fresh.txt",
+            "early.txt",
+            "late.html",
+            "none.js",
+            "other.html",
+            "slow.svg",
+            "tag.js",
+            "mark-back:"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "reload-frames",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "frames.html",
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "other.html",
+            "stale.js",
+            "tag.html",
+            "tag.js",
+            "mark-reload:",
+            "frames.html cc=max-age=0",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.html inm=\"d\"",
+            "tag.js inm=\"t\"",
+            "mark-frame-reload:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.html cc=max-age=0 inm=\"d\"",
+            "tag.js inm=\"t\"",
+            "mark-frame-go:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "plain.html",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "back-frames",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "away.html",
+            "frames.html",
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "other.html",
+            "stale.js",
+            "tag.html",
+            "tag.js",
+            "mark-back:",
+            "nostore.js"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "frame-back",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "frames.html",
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.js",
+            "none.svg",
+            "none.svg",
+            "nostore.js",
+            "nostore.js",
+            "other.html",
+            "plain.html",
+            "stale.js",
+            "stale.js inm=\"s\"",
+            "tag.html",
+            "tag.js",
+            "tag.js inm=\"t\"",
+            "mark-back:",
+            "nostore.js"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "leave-during-back",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "nostore.js",
+            "other.html",
+            "plain.html",
+            "slow.html",
+            "slow2.js",
+            "stale.js",
+            "stale.js inm=\"s\"",
+            "tag.js",
+            "tag.js inm=\"t\"",
+            "mark-back:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "nostore.js",
+            "plain.html",
+            "slow2.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "post-result",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "POST result.html cc=max-age=0",
+            "form.html",
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js",
+            "tag.js",
+            "mark-other:",
+            "other.html",
+            "mark-get:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "result.html",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "post-result-back",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "POST result.html cc=max-age=0",
+            "form.html",
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "other.html",
+            "stale.js",
+            "tag.js",
+            "mark-back:",
+            "nostore.js"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "post-result-reload",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "POST result.html cc=max-age=0",
+            "form.html",
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js",
+            "tag.js",
+            "mark-reload:",
+            "POST result.html cc=max-age=0",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "other.html",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "post-result-nostore-back",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "POST result.html cc=max-age=0",
+            "form.html",
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "other.html",
+            "stale.js",
+            "tag.js",
+            "mark-back:"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "post-303-back",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "POST p cc=max-age=0",
+            "act.html",
+            "result.html cc=max-age=0",
+            "mark-other:",
+            "other.html",
+            "mark-back:",
+            "mark-fetch:",
+            "mark-unsafe:",
+            "POST result.html",
+            "result.html"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "post-307-back",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "POST p cc=max-age=0",
+            "POST result.html cc=max-age=0",
+            "act.html",
+            "mark-other:",
+            "other.html",
+            "mark-back:",
+            "mark-fetch:",
+            "result.html",
+            "mark-unsafe:",
+            "POST result.html",
+            "result.html"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "navigation-timing",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => [sessionStorage.out])()",
+          "value": [
+            " first,0,navigate,-,200,t+,true,true goto,0,navigate,cache,200,t0,true,true reload,1,reload,cache,200,t300,true,true back,2,back_forward,cache,200,t0,true,true location,0,navigate,cache,200,t0,true,true sreload,1,reload,cache,200,t300,true,true"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "prefetch-request",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const log = []; const link = a => { const l = make('link', { rel: 'prefetch', ...a }); l.onload = () => log.push((a.name || '') + 'load'); l.onerror = () => log.push((a.name || '') + 'error'); document.head.append(l); return l; }; // The requests of `f`, after its `count` events.\n const lines = async (f, count = 1) => { const n = (await raw()).length, before = log.length; await f(); await (count ? until(() => log.length >= before + count) : W(300)); return (await raw()).slice(n).map(e => line(e) + ' ' + [e.headers['sec-fetch-dest'], e.headers['sec-fetch-mode'], e.headers['sec-fetch-site'], e.headers.purpose || '-', e.headers['sec-purpose']].join(' ')); };const out = {}; for (const [n, a] of [['plain', {}], ['script', { as: 'script' }], ['style', { as: 'style' }], ['document', { as: 'document' }], ['x', { as: 'x' }], ['cors', { crossorigin: '' }], ['creds', { crossorigin: 'use-credentials' }]]) { log.length = 0; out[n] = [await lines(() => link({ href: R('p-' + n + '.js', [CC]), ...a })), log.join()]; } for (const [n, u] of [['other', X], ['site', S]]) { log.length = 0; out[n] = [await lines(() => link({ href: u + R('q-' + n + '.js', [CC]) })), log.join()]; } return out;})()",
+          "value": {
+            "plain": [
+              [
+                "p-plain.js empty no-cors same-origin - prefetch"
+              ],
+              "load"
+            ],
+            "script": [
+              [
+                "p-script.js empty no-cors same-origin - prefetch"
+              ],
+              "load"
+            ],
+            "style": [
+              [
+                "p-style.js empty no-cors same-origin - prefetch"
+              ],
+              "load"
+            ],
+            "document": [
+              [
+                "p-document.js empty no-cors same-origin - prefetch"
+              ],
+              "load"
+            ],
+            "x": [
+              [
+                "p-x.js empty no-cors same-origin - prefetch"
+              ],
+              "load"
+            ],
+            "cors": [
+              [
+                "p-cors.js empty cors same-origin - prefetch"
+              ],
+              "load"
+            ],
+            "creds": [
+              [
+                "p-creds.js empty cors same-origin - prefetch"
+              ],
+              "load"
+            ],
+            "other": [
+              [
+                "q-other.js@X empty no-cors same-site - prefetch"
+              ],
+              "load"
+            ],
+            "site": [
+              [
+                "q-site.js empty no-cors cross-site - prefetch"
+              ],
+              "load"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "prefetch-events",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const log = []; const link = a => { const l = make('link', { rel: 'prefetch', ...a }); l.onload = () => log.push((a.name || '') + 'load'); l.onerror = () => log.push((a.name || '') + 'error'); document.head.append(l); return l; }; // The requests of `f`, after its `count` events.\n const lines = async (f, count = 1) => { const n = (await raw()).length, before = log.length; await f(); await (count ? until(() => log.length >= before + count) : W(300)); return (await raw()).slice(n).map(e => line(e) + ' ' + [e.headers['sec-fetch-dest'], e.headers['sec-fetch-mode'], e.headers['sec-fetch-site'], e.headers.purpose || '-', e.headers['sec-purpose']].join(' ')); };const out = {}; for (const [n, u] of [['404', R('a.js', [CC], { s: 404 })], ['500', R('b.js', [], { s: 500 })], ['204', R('b2.js', [], { s: 204 })], ['no-store', R('c.js', ['Cache-Control: no-store'])], ['nothing', R('d.js', [])], ['redirect', R('e.js', ['Location: ' + O + R('f.js', [CC])], { s: 301 })], ['cut', R('g.js', [CC], { cut: 1 })], ['empty', ''], ['bad', 'http://'], ['data', 'data:text/plain,a'], ['refused', 'http://127.0.0.1:1/x'], ['blob', URL.createObjectURL(new Blob(['a']))]]) { log.length = 0; const l = await lines(() => link({ href: u }), ['empty', 'bad'].includes(n) ? 0 : 1); out[n] = [l.map(x => x.split(' ')[0]), log.join()]; } log.length = 0; out.noHref = [await lines(() => link({}), 0), log.join()]; out.media = [await lines(() => link({ href: R('m.js', [CC]), media: 'print' })), log.join()]; log.length = 0; out.type = [await lines(() => link({ href: R('t.js', [CC]), type: 'x/y' })), log.join()]; return out;})()",
+          "value": {
+            "204": [
+              [
+                "b2.js"
+              ],
+              "load"
+            ],
+            "404": [
+              [
+                "a.js"
+              ],
+              "error"
+            ],
+            "500": [
+              [
+                "b.js"
+              ],
+              "error"
+            ],
+            "no-store": [
+              [
+                "c.js"
+              ],
+              "load"
+            ],
+            "nothing": [
+              [
+                "d.js"
+              ],
+              "load"
+            ],
+            "redirect": [
+              [
+                "e.js",
+                "f.js"
+              ],
+              "load"
+            ],
+            "cut": [
+              [
+                "g.js"
+              ],
+              "error"
+            ],
+            "empty": [
+              [],
+              ""
+            ],
+            "bad": [
+              [],
+              ""
+            ],
+            "data": [
+              [],
+              "load"
+            ],
+            "refused": [
+              [],
+              "error"
+            ],
+            "blob": [
+              [],
+              "load"
+            ],
+            "noHref": [
+              [],
+              ""
+            ],
+            "media": [
+              [
+                "m.js empty no-cors same-origin - prefetch"
+              ],
+              "load"
+            ],
+            "type": [
+              [
+                "t.js empty no-cors same-origin - prefetch"
+              ],
+              "load"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "prefetch-use",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const log = []; const link = a => { const l = make('link', { rel: 'prefetch', ...a }); l.onload = () => log.push((a.name || '') + 'load'); l.onerror = () => log.push((a.name || '') + 'error'); document.head.append(l); return l; }; // The requests of `f`, after its `count` events.\n const lines = async (f, count = 1) => { const n = (await raw()).length, before = log.length; await f(); await (count ? until(() => log.length >= before + count) : W(300)); return (await raw()).slice(n).map(e => line(e) + ' ' + [e.headers['sec-fetch-dest'], e.headers['sec-fetch-mode'], e.headers['sec-fetch-site'], e.headers.purpose || '-', e.headers['sec-purpose']].join(' ')); };const out = {}; const el = { fetch: F, script: u => E('script', { src: u }), module: u => E('script', { src: u, type: 'module' }), style: u => E('link', { rel: 'stylesheet', href: u }) }; for (const [n, h] of [['fresh', [CC]], ['nothing', []], ['tag', [T]], ['no-store', ['Cache-Control: no-store']], ['no-cache', ['Cache-Control: no-cache', T]]]) for (const k in el) { const u = R('u-' + n + '-' + k + (k === 'style' ? '.css' : '.js'), h, { b: '/**/' }); await new Promise(r => { link({ href: u }).onload = r; }); const a = await D(() => el[k](u)); const b = await D(() => el[k](u)); out[n + ' ' + k] = [a.slice(1).join() || 'hit', b.slice(1).join() || 'hit']; } return out;})()",
+          "value": {
+            "fresh fetch": [
+              "hit",
+              "hit"
+            ],
+            "fresh script": [
+              "hit",
+              "hit"
+            ],
+            "fresh module": [
+              "hit",
+              "hit"
+            ],
+            "fresh style": [
+              "hit",
+              "hit"
+            ],
+            "nothing fetch": [
+              "u-nothing-fetch.js",
+              "u-nothing-fetch.js"
+            ],
+            "nothing script": [
+              "u-nothing-script.js",
+              "u-nothing-script.js"
+            ],
+            "nothing module": [
+              "u-nothing-module.js",
+              "hit"
+            ],
+            "nothing style": [
+              "u-nothing-style.css",
+              "u-nothing-style.css"
+            ],
+            "tag fetch": [
+              "u-tag-fetch.js inm=\"t\"",
+              "u-tag-fetch.js inm=\"t\""
+            ],
+            "tag script": [
+              "u-tag-script.js inm=\"t\"",
+              "u-tag-script.js inm=\"t\""
+            ],
+            "tag module": [
+              "u-tag-module.js inm=\"t\"",
+              "hit"
+            ],
+            "tag style": [
+              "u-tag-style.css inm=\"t\"",
+              "u-tag-style.css inm=\"t\""
+            ],
+            "no-store fetch": [
+              "u-no-store-fetch.js",
+              "u-no-store-fetch.js"
+            ],
+            "no-store script": [
+              "u-no-store-script.js",
+              "u-no-store-script.js"
+            ],
+            "no-store module": [
+              "u-no-store-module.js",
+              "hit"
+            ],
+            "no-store style": [
+              "u-no-store-style.css",
+              "u-no-store-style.css"
+            ],
+            "no-cache fetch": [
+              "u-no-cache-fetch.js inm=\"t\"",
+              "u-no-cache-fetch.js inm=\"t\""
+            ],
+            "no-cache script": [
+              "u-no-cache-script.js inm=\"t\"",
+              "u-no-cache-script.js inm=\"t\""
+            ],
+            "no-cache module": [
+              "u-no-cache-module.js inm=\"t\"",
+              "hit"
+            ],
+            "no-cache style": [
+              "u-no-cache-style.css inm=\"t\"",
+              "u-no-cache-style.css inm=\"t\""
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "prefetch-twice",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const log = []; const link = a => { const l = make('link', { rel: 'prefetch', ...a }); l.onload = () => log.push((a.name || '') + 'load'); l.onerror = () => log.push((a.name || '') + 'error'); document.head.append(l); return l; }; // The requests of `f`, after its `count` events.\n const lines = async (f, count = 1) => { const n = (await raw()).length, before = log.length; await f(); await (count ? until(() => log.length >= before + count) : W(300)); return (await raw()).slice(n).map(e => line(e) + ' ' + [e.headers['sec-fetch-dest'], e.headers['sec-fetch-mode'], e.headers['sec-fetch-site'], e.headers.purpose || '-', e.headers['sec-purpose']].join(' ')); };const u = R('a.js', [CC]), v = R('b.js', ['Cache-Control: no-store']); const out = []; out.push((await lines(() => { link({ href: u }); link({ href: u }); }, 2)).length, (await lines(() => link({ href: u }))).length, (await lines(() => { link({ href: v }); link({ href: v }); }, 2)).length, log.join()); let l; const names = []; for (const f of [() => { l = link({ href: R('c.js', [CC]) }); }, () => { l.href = R('d.js', [CC]); }, async () => { l.rel = 'x'; await W(50); l.rel = 'prefetch'; }]) names.push((await lines(f)).map(x => x.split(' ')[0]).join()); out.push(names, log.join()); const d = link({ href: R('e.js', [CC], { d: 4000 }) }); await W(100); d.remove(); await W(300); out.push(log.join()); return out;})()",
+          "value": [
+            1,
+            0,
+            1,
+            "load,load,load,load,load",
+            [
+              "c.js",
+              "d.js",
+              ""
+            ],
+            "load,load,load,load,load,load,load,load",
+            "load,load,load,load,load,load,load,load"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "prefetch-order",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "until(() => log.length === 2).then(() => LOG())",
+          "value": [
+            "a.js",
+            "early.js",
+            "p.html",
+            "slow.svg"
+          ]
+        },
+        {
+          "kind": "js",
+          "label": "log",
+          "value": [
+            "prefetch",
+            "window"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "prefetch-slow-load",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "until(() => log.length === 2).then(() => log)",
+          "value": [
+            "window",
+            "prefetch"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "prefetch-next-page",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "plain.html",
+            "tag.js",
+            "mark-go:",
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "plain.html",
+            "stale.js",
+            "tag.js inm=\"t\"",
+            "mark-again:",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "other.html",
+            "plain.html",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "prefetch-next-page-as-document",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "plain.html",
+            "mark-go:",
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "plain.html",
+            "stale.js",
+            "tag.js"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "prefetch-timing",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const u = R('s.js', [CC], { b: '/*' + 'x'.repeat(50) + '*/' }); await E('link', { rel: 'prefetch', href: u }); await E('script', { src: u }); await until(() => entries(u).length === 2); return performance.getEntriesByType('resource').filter(x => x.name.includes('s.js')).map(x => [x.initiatorType, x.transferSize, x.encodedBodySize, x.decodedBodySize, x.deliveryType, x.responseStatus]);})()",
+          "value": [
+            [
+              "link",
+              354,
+              54,
+              54,
+              "",
+              200
+            ],
+            [
+              "script",
+              0,
+              54,
+              54,
+              "cache",
+              200
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "prefetch-frame",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "(async () => {const f = make('iframe', { srcdoc: \"<!DOCTYPE html><link rel=prefetch href='\" + O + R('a.js', [CC]).replace(/&/g, '&amp;') + \"'>\" }); await new Promise(r => { f.onload = r; document.body.append(f); }); await until(async () => (await raw()).length); await stored(R('a.js', [CC])); return [await LOG(), await D(() => F(R('a.js', [CC])))];})()",
+          "value": [
+            [
+              "a.js"
+            ],
+            [
+              "200:1"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "keys-reload",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "keys.html",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "other.html",
+            "stale.js",
+            "tag.js",
+            "mark-f5:",
+            "keys.html cc=max-age=0 inm=\"d\"",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-ctrl-r:",
+            "keys.html cc=max-age=0 inm=\"d\"",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\"",
+            "mark-ctrl-shift-r:",
+            "fresh.css cc=no-cache pragma=no-cache",
+            "fresh.js cc=no-cache pragma=no-cache",
+            "fresh.svg cc=no-cache pragma=no-cache",
+            "keys.html cc=no-cache pragma=no-cache",
+            "none.js cc=no-cache pragma=no-cache",
+            "none.svg cc=no-cache pragma=no-cache",
+            "nostore.js cc=no-cache pragma=no-cache",
+            "other.html cc=no-cache pragma=no-cache",
+            "stale.js cc=no-cache pragma=no-cache",
+            "tag.js cc=no-cache pragma=no-cache",
+            "mark-shift-f5:",
+            "fresh.css cc=no-cache pragma=no-cache",
+            "fresh.js cc=no-cache pragma=no-cache",
+            "fresh.svg cc=no-cache pragma=no-cache",
+            "keys.html cc=no-cache pragma=no-cache",
+            "none.js cc=no-cache pragma=no-cache",
+            "none.svg cc=no-cache pragma=no-cache",
+            "nostore.js cc=no-cache pragma=no-cache",
+            "other.html cc=no-cache pragma=no-cache",
+            "stale.js cc=no-cache pragma=no-cache",
+            "tag.js cc=no-cache pragma=no-cache",
+            "mark-ctrl-f5:",
+            "fresh.css cc=no-cache pragma=no-cache",
+            "fresh.js cc=no-cache pragma=no-cache",
+            "fresh.svg cc=no-cache pragma=no-cache",
+            "keys.html cc=no-cache pragma=no-cache",
+            "none.js cc=no-cache pragma=no-cache",
+            "none.svg cc=no-cache pragma=no-cache",
+            "nostore.js cc=no-cache pragma=no-cache",
+            "other.html cc=no-cache pragma=no-cache",
+            "stale.js cc=no-cache pragma=no-cache",
+            "tag.js cc=no-cache pragma=no-cache",
+            "mark-f5-after:",
+            "keys.html cc=max-age=0 inm=\"d\"",
+            "none.js",
+            "none.svg",
+            "nostore.js",
+            "stale.js inm=\"s\"",
+            "tag.js inm=\"t\""
+          ]
+        }
+      ]
+    },
+    {
+      "name": "keys-prevented",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "fresh.css",
+            "fresh.js",
+            "fresh.svg",
+            "keys.html",
+            "none.js",
+            "none.js",
+            "none.svg",
+            "none.svg",
+            "nostore.js",
+            "nostore.js",
+            "other.html",
+            "stale.js",
+            "stale.js inm=\"s\"",
+            "tag.js",
+            "tag.js inm=\"t\"",
+            "mark-f5:",
+            "mark-key-F5:",
+            "mark-ctrl-r:",
+            "mark-key-r:",
+            "mark-ctrl-shift-r:",
+            "mark-key-R-shift:",
+            "mark-shift-f5:",
+            "mark-key-F5-shift:"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "keys-late",
+      "viewport": [
+        400,
+        300
+      ],
+      "results": [
+        {
+          "kind": "js",
+          "label": "LOG(200)",
+          "value": [
+            "dyn.js",
+            "early-fresh.txt",
+            "early.txt",
+            "late.html",
+            "none.js",
+            "slow.svg",
+            "tag.js",
+            "mark-ctrl-shift-r:",
+            "dyn.js cc=no-cache pragma=no-cache",
+            "early-fresh.txt cc=no-cache pragma=no-cache",
+            "early.txt cc=no-cache pragma=no-cache",
+            "late.html cc=no-cache pragma=no-cache",
+            "none.js cc=no-cache pragma=no-cache",
+            "slow.svg cc=no-cache pragma=no-cache",
+            "tag.js cc=no-cache pragma=no-cache"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1156,7 +1156,7 @@ impl Fetcher for HttpPageFetcher {
                 url: request.url.clone(),
                 status: 200,
                 headers,
-                body: self.html.clone().into_bytes(),
+                body: self.html.clone().into_bytes().into(),
                 redirected: false,
             });
         }
@@ -1217,7 +1217,7 @@ impl Fetcher for RequestLog {
             url: request.url.clone(),
             status,
             headers,
-            body: body.into_bytes(),
+            body: body.into_bytes().into(),
             redirected: false,
         })
     }

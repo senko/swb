@@ -560,7 +560,7 @@ pub fn filter_response(request: &Request, mut response: Response, kind: Response
             response.status = 0;
             response.redirected = false;
             response.headers = Headers::new();
-            response.body = Vec::new();
+            response.body = Vec::new().into();
         }
     }
     response
@@ -623,7 +623,7 @@ mod tests {
             url: Url::parse("https://api.test/data").unwrap(),
             status,
             headers: headers.iter().copied().collect(),
-            body: b"x".to_vec(),
+            body: b"x".to_vec().into(),
             redirected: false,
         }
     }

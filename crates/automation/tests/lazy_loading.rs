@@ -115,7 +115,7 @@ impl Fetcher for Sim {
             headers: [("content-type".to_owned(), content_type.to_owned())]
                 .into_iter()
                 .collect::<Headers>(),
-            body,
+            body: body.into(),
             redirected: false,
         };
         let Some(name) = path.strip_prefix(&prefix) else {

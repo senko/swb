@@ -41,7 +41,7 @@ impl Fetcher for Sites {
                 headers: [("content-type", kind.essence.as_str())]
                     .into_iter()
                     .collect(),
-                body,
+                body: body.into(),
                 redirected: false,
             });
         }
@@ -55,7 +55,9 @@ impl Fetcher for Sites {
             )]
             .into_iter()
             .collect::<Headers>(),
-            body: found.map_or_else(Vec::new, |(_, body)| body.clone().into_bytes()),
+            body: found
+                .map_or_else(Vec::new, |(_, body)| body.clone().into_bytes())
+                .into(),
             redirected: false,
         })
     }

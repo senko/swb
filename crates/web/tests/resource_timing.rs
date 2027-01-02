@@ -57,6 +57,7 @@ fn timing() -> Box<Timing> {
             redirect_end: Some(Duration::from_millis(5)),
             response_start: Duration::from_millis(30),
             protocol: "http/1.1",
+            cache: swb_net::CacheUse::Network,
             secure: true,
             encoded_size: 100,
             decoded_size: 250,

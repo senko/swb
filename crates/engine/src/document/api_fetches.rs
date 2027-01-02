@@ -143,7 +143,7 @@ impl DocumentState {
             log::warn!("not allowed to load {} from a script", request.url);
             return false;
         }
-        self.request_initiator().sign(request);
+        self.sign_request(request);
         request.site_for_cookies.clone_from(&self.site_for_cookies);
         true
     }
@@ -301,11 +301,12 @@ impl DocumentState {
     }
 
     /// True if a call waits for its result, or a module fetch of `import()`,
-    /// or the event of a preload is to come (none of these delays the `load`
+    /// or the event of a preload or a prefetch is to come (none of these delays the `load`
     /// event, but the page's loops wait for them).
     pub(crate) fn has_pending_api_fetches(&self) -> bool {
         self.api_fetches.is_pending()
             || self.script_fetches.has_quiet()
             || self.has_preload_events()
+            || self.has_prefetch_events()
     }
 }

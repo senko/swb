@@ -41,7 +41,7 @@ fn respond(rt: &mut ScriptRuntime, id: u64, body: Vec<u8>) {
         url: swb_net::Url::parse("http://site.test/x").unwrap(),
         status: 200,
         headers: swb_net::Headers::default(),
-        body,
+        body: body.into(),
         redirected: false,
     };
     rt.api_fetch_completed(id, Ok(response), swb_net::ResponseKind::Basic, None, None);

@@ -239,7 +239,7 @@ impl LiveSite {
             url: request.url.clone(),
             status,
             headers,
-            body: body.to_vec(),
+            body: body.to_vec().into(),
             redirected: false,
         }
     }
@@ -304,7 +304,7 @@ impl Fetcher for LiveSite {
             url: request.url.clone(),
             status: 200,
             headers,
-            body: Vec::new(),
+            body: Vec::new().into(),
             redirected: false,
         };
         Ok(StreamResponse {

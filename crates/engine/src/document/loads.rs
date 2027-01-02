@@ -59,6 +59,7 @@ impl DocumentState {
                 arrived,
             } => self.script_arrived(target, mode, arrived, result),
             Pending::Preload(pending) => self.preload_arrived(&pending, &result),
+            Pending::Prefetch(id) => self.prefetch_arrived(id, &result),
             Pending::Image { url } => {
                 self.images.note_origin(&url, &self.origin(), &result, kind);
                 let no_room =
@@ -110,7 +111,7 @@ impl DocumentState {
             Ok(response) if response.is_success() => {
                 let arrived = ArrivedSlot::text_or(arrived, &response, || {
                     let charset = response.content_type().and_then(|c| c.charset);
-                    decode_css(&response.body, charset.as_deref())
+                    shared_css_text(&response.body, charset.as_deref())
                 });
                 let bytes = arrived.body;
                 if let Some(budget) = self.style_budget.clone() {
@@ -418,6 +419,8 @@ impl DocumentState {
         self.parser = None;
         self.script_fetches = crate::resources::ScriptFetches::default();
         self.preloads = super::preload::Preloads::default();
+        self.prefetches = super::prefetch::Prefetches::default();
+        self.cache_mode = swb_net::CacheMode::Default;
         self.abandon_api_fetches();
         // The images of the cancelled requests are requested again by the
         // next selection or style computation.
@@ -721,7 +724,7 @@ fn content_widths(tree: &FragmentTree, nodes: &[NodeId]) -> HashMap<NodeId, f32>
     widths
 }
 
-pub(super) fn decode_css(bytes: &[u8], charset: Option<&str>) -> String {
+fn decode_css(bytes: &[u8], charset: Option<&str>) -> String {
     // CSS Syntax §3.2 (<https://www.w3.org/TR/css-syntax-3/#input-byte-stream>):
     // BOM, then the protocol charset, then @charset, then UTF-8. The BOM
     // (handled by `decode`), the protocol charset and UTF-8 are supported.
@@ -730,4 +733,10 @@ pub(super) fn decode_css(bytes: &[u8], charset: Option<&str>) -> String {
         .unwrap_or(encoding_rs::UTF_8);
     let (text, _, _) = encoding.decode(bytes);
     text.into_owned()
+}
+
+/// The text of a style sheet with the response body `body`, whose clones share it.
+pub(super) fn shared_css_text(body: &swb_net::Body, charset: Option<&str>) -> Arc<String> {
+    let encoding = format!("css {}", charset.unwrap_or_default());
+    body.text(&encoding, |bytes| decode_css(bytes, charset))
 }

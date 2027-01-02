@@ -52,6 +52,8 @@ pub(crate) enum Pending {
     },
     /// A preload.
     Preload(Box<crate::document::preload::PendingPreload>),
+    /// A prefetch.
+    Prefetch(RequestId),
 }
 
 /// What a script fetch is for.
@@ -1440,7 +1442,7 @@ mod tests {
             url: url.clone(),
             status: 200,
             headers: swb_net::Headers::new(),
-            body: Vec::new(),
+            body: Vec::new().into(),
             redirected: true,
         });
         let mut images = Images::default();

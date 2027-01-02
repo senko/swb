@@ -178,7 +178,7 @@ impl Fetcher for CaseServer {
             url: request.url.clone(),
             status,
             headers,
-            body,
+            body: body.into(),
             redirected: false,
         })
     }

@@ -326,7 +326,7 @@ mod tests {
                 url: request.url.clone(),
                 status,
                 headers: headers.into_iter().collect::<Headers>(),
-                body: b"body".to_vec(),
+                body: b"body".to_vec().into(),
                 redirected: false,
             })
         }
@@ -414,7 +414,7 @@ mod tests {
                     url: request.url.clone(),
                     status: 200,
                     headers: Headers::new(),
-                    body: Vec::new(),
+                    body: Vec::new().into(),
                     redirected: false,
                 })
             }

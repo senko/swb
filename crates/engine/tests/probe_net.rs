@@ -213,7 +213,7 @@ fn reply(url: &Url, status: u16, headers: Vec<(String, String)>, body: Vec<u8>) 
         url: url.clone(),
         status,
         headers: headers.into_iter().collect::<Headers>(),
-        body,
+        body: body.into(),
         redirected: false,
     }
 }

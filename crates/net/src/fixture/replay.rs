@@ -256,7 +256,7 @@ fn preflight_response(request: &Request) -> Response {
         url: request.url.clone(),
         status: 204,
         headers,
-        body: Vec::new(),
+        body: Vec::new().into(),
         redirected: false,
     }
 }
@@ -361,7 +361,7 @@ impl ReplayFetcher {
                 url: request.url.clone(),
                 status,
                 headers,
-                body: Vec::new(),
+                body: Vec::new().into(),
                 redirected: false,
             },
             body: entry.body.clone(),
@@ -385,7 +385,7 @@ impl Fetcher for ReplayFetcher {
             start,
             len,
         } = self.answer(request)?;
-        head.body = body.read(start, len)?;
+        head.body = body.read(start, len)?.into();
         Ok(head)
     }
 

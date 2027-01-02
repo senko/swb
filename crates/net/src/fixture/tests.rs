@@ -49,7 +49,7 @@ impl Fetcher for CannedFetcher {
             url: request.url.clone(),
             status,
             headers,
-            body,
+            body: body.into(),
             redirected: false,
         })
     }
@@ -736,7 +736,7 @@ impl Fetcher for EchoFetcher {
             url: request.url.clone(),
             status: 200,
             headers: [("Content-Type", "text/plain")].into_iter().collect(),
-            body,
+            body: body.into(),
             redirected: false,
         })
     }

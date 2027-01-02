@@ -372,8 +372,10 @@ impl DocumentState {
         // Before the plan: what the document needs takes its preload.
         for node in owners {
             self.reconcile_preload(node, false);
+            self.reconcile_prefetch(node);
         }
         self.retain_preloads();
+        self.retain_prefetches();
         self.start_plan(plan, true);
         // After the plan: the loads it starts keep their order.
         for node in images {
@@ -686,6 +688,7 @@ impl DocumentState {
             if !in_document(&self.dom, node) {
                 self.forget_image(node);
                 self.forget_preload(node);
+                self.forget_prefetch(node);
                 self.media_removed(node);
             }
         }
@@ -788,6 +791,7 @@ impl DocumentState {
         // Before the plan: what the document needs takes its preload.
         for node in links {
             self.reconcile_preload(node, moved.contains(&node));
+            self.reconcile_prefetch(node);
         }
         self.start_plan(plan, false);
         // After the plan: the loads it starts keep their order.

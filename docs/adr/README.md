@@ -90,4 +90,4 @@ whole file before you rely on a section.
 | 0081 | [Scripts and style sheets are parsed on other threads](0081-background-parse.md) | 2027-01-01 | accepted (M30 step 5: external classic scripts, modules, external style sheets; the trees of scripts stay for the first calls) |
 | 0082 | [The raster in bands on several threads](0082-the-raster-in-bands-on-threads.md) | 2027-01-01 | accepted (M30 step 8a) |
 | 0083 | [One keyed hash for all tables](0083-one-keyed-hash.md) | 2027-01-02 | accepted (M30 step 8c) |
-| 0084 | [Preloads, and the HTTP cache](0084-http-cache-and-preloads.md) | 2027-01-02 | accepted (M31 step 1: preloads, CORS for classic scripts) |
+| 0084 | [Preloads, and the HTTP cache](0084-http-cache-and-preloads.md) | 2027-01-02 | accepted (M31 steps 1 and 2: preloads, CORS for classic scripts, the HTTP cache, prefetches) |

@@ -149,7 +149,7 @@ impl Fetcher for Sim {
                 url: request.url.clone(),
                 status: 200,
                 headers: [("content-type", "text/html")].into_iter().collect(),
-                body: swb_net::percent_decode(body.as_bytes()),
+                body: swb_net::percent_decode(body.as_bytes()).into(),
                 redirected: false,
             });
         }
@@ -158,7 +158,7 @@ impl Fetcher for Sim {
                 url: request.url.clone(),
                 status: 404,
                 headers: [("content-type", "text/plain")].into_iter().collect(),
-                body: b"not found".to_vec(),
+                body: b"not found".to_vec().into(),
                 redirected: false,
             });
         };
@@ -176,7 +176,7 @@ impl Fetcher for Sim {
             url: request.url.clone(),
             status: 200,
             headers,
-            body: res.body.clone(),
+            body: res.body.clone().into(),
             redirected: false,
         })
     }

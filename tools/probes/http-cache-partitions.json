@@ -1,0 +1,777 @@
+{
+ "viewport": [
+  400,
+  300
+ ],
+ "javascript": true,
+ "cache": true,
+ "resources": {
+  "__lib.js": {
+   "text": "\nconst W = ms => new Promise(r => setTimeout(r, ms));\nconst O = '$ORIGIN/$FOLDER/', X = '$OTHER/$FOLDER/', S = '$LOCALHOST/$FOLDER/';\nconst raw = async () => await (await fetch('__log', { cache: 'no-store' })).json();\nconst line = e => {\n  const h = e.headers, out = [(e.method === 'GET' ? '' : e.method + ' ') + e.path.replace(/^r\\//, '') + (e.server === 'other' ? '@X' : '')];\n  if (h['cache-control']) out.push('cc=' + h['cache-control']);\n  if (h.pragma) out.push('pragma=' + h.pragma);\n  if (h['if-none-match']) out.push('inm=' + h['if-none-match']);\n  if (h['if-modified-since']) out.push('ims');\n  if (h.range) out.push('range');\n  if (e.cookie) out.push('C');\n  return out.join(' ');\n};\n// The requests, sorted between two marks: their order is not the same each time.\nconst LOG = async (ms = 100) => { await W(ms); const out = [[]]; for (const e of await raw()) { if (e.path.startsWith('mark-')) out.push([e.path + ':'], []); else out[out.length - 1].push(line(e)); } return out.flatMap(l => l.sort()); };\n// The requests that `f` makes.\nconst D = async f => { const n = (await raw()).length; const v = await f(); const l = (await raw()).slice(n).map(line).sort(); return [v, ...l]; };\nconst day = n => new Date(Date.now() + n * 864e5).toUTCString();\nconst sec = n => new Date(Date.now() + n * 1e3).toUTCString();\nlet serial = 0;\n// The URL of an answer: `h` are its headers, `more` the other keys of probe_echo.py.\nconst R = (name, h = [], more = {}) => {\n  const q = new URLSearchParams();\n  for (const x of h) q.append('h', x);\n  for (const k in more) for (const x of [].concat(more[k])) q.append(k, x);\n  return 'r/' + name + '?' + q;\n};\nconst U = (h, more) => R('u' + serial++ + '.txt', h, more);\nconst F = (url, init) => fetch(url, init).then(async r => r.type === 'opaque' ? 'opaque' : r.status + ':' + await r.text()).catch(e => e.name);\n// What a second request of each answer gives: its body, and its line in the log or `hit`.\nconst again = async (url, a, b) => { await F(url, a); const [v, ...l] = await D(() => F(url, b === undefined ? a : b)); return [v, ...(l.length ? l.map(x => x.replace(/u\\d+\\.txt/, 'u')) : ['hit'])].join(' '); };\n// Waits for a condition: what a case compares must not depend on the speed of the machine.\nconst until = async (f, ms = 20000) => { const end = performance.now() + ms; while (!(await f()) && performance.now() < end) await W(10); };\nconst stored = u => until(async () => await F(u, { cache: 'only-if-cached', mode: 'same-origin' }) !== 'TypeError');\nconst entries = u => performance.getEntriesByName(new URL(u, location).href);\nconst make = (tag, attrs) => { const e = document.createElement(tag); for (const k in attrs) if (attrs[k] !== null) e.setAttribute(k, attrs[k]); return e; };\nconst E = (tag, attrs, ms = 5000) => new Promise(r => { const e = make(tag, attrs); e.onload = () => r('load'); e.onerror = () => r('error'); setTimeout(() => r('none'), ms); document.head.append(e); });\nconst M = name => fetch('mark-' + name, { cache: 'no-store' }).then(() => 0);\nconst H = (url, async = true) => new Promise(r => { const x = new XMLHttpRequest(); x.open('GET', url, async); x.onloadend = () => r('xhr' + x.status + ':' + x.responseText); x.send(); });\nconst CC = 'Cache-Control: max-age=1000', T = 'ETag: \"t\"';\n"
+  }
+ },
+ "cases": [
+  {
+   "name": "vary-origin",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = X + U([CC, 'Vary: Origin', 'Access-Control-Allow-Origin: *']); return [await D(() => F(u)), await D(() => F(u)), await D(() => F(u, { mode: 'no-cors' })), await D(() => E('script', { src: u })), await D(() => F(u))];})()"
+    }
+   ]
+  },
+  {
+   "name": "credentials",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = {}; const o = { credentials: 'omit' }, i = { credentials: 'include' }; const go = async (h, ...l) => { const u = U(h); const r = []; for (const x of l) { const [b, ...q] = await D(() => F(u, x)); r.push(b + ' ' + (q.join().replace(/u\\d+\\.txt/g, 'u') || 'hit')); } return r; };\n out.plain = await go([CC], o, i, o); out.plain2 = await go([CC], i, o, i); out.setCookie = await go([CC, 'Set-Cookie: s=1'], o, i, o, i); document.cookie = 'c=1'; out.cookie = await go([CC], i, o, i, o); out.cookie2 = await go([CC], o, i, o, i); out.auth = await go([CC], { headers: { Authorization: 'x' } }, {}, { headers: { Authorization: 'y' } }, o); out.auth2 = await go([CC], o, { ...o, headers: { Authorization: 'x' } }); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "credentials-other-origin",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {document.cookie = 'c=1; path=/'; const h = [CC, 'Access-Control-Allow-Origin: ' + location.origin, 'Access-Control-Allow-Credentials: true']; const u = X + U(h); const o = { credentials: 'omit' }, i = { credentials: 'include' }, n = { mode: 'no-cors' }; const out = []; for (const x of [{}, i, {}, n, o]) out.push(await D(() => F(u, x))); const v = X + U(h); for (const x of [i, {}]) out.push(await D(() => F(v, x))); document.cookie = 'c=; path=/; max-age=0'; return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "cors-check",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = X + U([CC]); const v = X + U([CC, 'Access-Control-Allow-Origin: *']); const w = X + U([CC, 'Access-Control-Allow-Origin: *', 'X-A: 1']); const out = [await D(() => F(u, { mode: 'no-cors' })), await D(() => F(u)), await D(() => F(u, { mode: 'no-cors' })), await D(() => F(v, { mode: 'no-cors' })), await D(() => F(v))]; out.push(await D(() => fetch(w).then(r => [...r.headers.keys()].join()))); out.push(await D(() => fetch(w).then(r => [...r.headers.keys()].join()))); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "partitions",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "__nest.html": {
+     "text": "<!DOCTYPE html><body><script src='__lib.js'></script><script>const f = make('iframe', { src: O + '__frame.html' }); onmessage = e => { if (e.source === parent) { if (e.data.own) { const g = make('iframe', { src: e.data.own }); g.onload = () => parent.postMessage('load', '*'); document.body.append(g); } else f.contentWindow.postMessage(e.data, '*'); } else parent.postMessage(e.data, '*'); }; document.body.append(f);</script>",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "__frame.html": {
+     "text": "<!DOCTYPE html><body><script src='__lib.js'></script><script>onmessage = async e => { let r; if (e.data.u) r = await F(e.data.u, e.data.i); else if (e.data.frame) r = await new Promise(r => { const f = make('iframe', { src: e.data.frame }); f.onload = () => r('load'); document.body.append(f); }); else if (e.data.go) { location = e.data.go; return; } parent.postMessage(r, '*'); }; parent.postMessage('ready', '*');</script>",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    }
+   },
+   "measure": [
+    {
+     "js": "(async () => {const next = () => new Promise(r => addEventListener('message', e => r(e.data), { once: true })); const frame = async (src, a = {}) => { const f = make('iframe', { src, ...a }); const p = next(); document.body.append(f); await p; return async (u, i) => { const p = next(); f.contentWindow.postMessage({ u, i }, '*'); return await p; }; };const h = [CC, 'Access-Control-Allow-Origin: *']; const out = {}; const self = await frame(O + '__frame.html'), port = await frame(X + '__frame.html'), site = await frame(S + '__frame.html'), site2 = await frame(S + '__frame.html?2'), box = await frame(O + '__frame.html', { sandbox: 'allow-scripts' }); const top = F;\n const o = { credentials: 'omit' }; for (const [n, ...l] of [['top-self', top, self], ['top-port', top, port], ['top-site', top, site, top, site], ['site-site', site, site2], ['top-box', top, box, box], ['site-top', site, top]]) { const u = O + U(h); const r = []; for (const g of l) { const d = await D(() => g(u, o)); r.push(d.length > 1 ? 'ask' : 'hit'); } out[n] = r.join(' '); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "partitions-frames-documents",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "__nest.html": {
+     "text": "<!DOCTYPE html><body><script src='__lib.js'></script><script>const f = make('iframe', { src: O + '__frame.html' }); onmessage = e => { if (e.source === parent) { if (e.data.own) { const g = make('iframe', { src: e.data.own }); g.onload = () => parent.postMessage('load', '*'); document.body.append(g); } else f.contentWindow.postMessage(e.data, '*'); } else parent.postMessage(e.data, '*'); }; document.body.append(f);</script>",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "__frame.html": {
+     "text": "<!DOCTYPE html><body><script src='__lib.js'></script><script>onmessage = async e => { let r; if (e.data.u) r = await F(e.data.u, e.data.i); else if (e.data.frame) r = await new Promise(r => { const f = make('iframe', { src: e.data.frame }); f.onload = () => r('load'); document.body.append(f); }); else if (e.data.go) { location = e.data.go; return; } parent.postMessage(r, '*'); }; parent.postMessage('ready', '*');</script>",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    }
+   },
+   "measure": [
+    {
+     "js": "(async () => {const next = () => new Promise(r => addEventListener('message', e => r(e.data), { once: true })); const frame = async (src, a = {}) => { const f = make('iframe', { src, ...a }); const p = next(); document.body.append(f); await p; return async (u, i) => { const p = next(); f.contentWindow.postMessage({ u, i }, '*'); return await p; }; };const go = async (src, a) => { const f = make('iframe', { src, ...a }); await new Promise(r => { f.onload = r; document.body.append(f); }); return f; }; const out = {}; const q = async f => (await D(f)).slice(1).join() || 'hit';\n const u = O + R('a.html', [CC]); out.frame = await q(() => go(u)); out.frameAgain = await q(() => go(u)); out.fetch = await q(() => F(u)); const v = O + R('b.html', [CC]); await F(v); out.fetchThenFrame = await q(() => go(v)); const w = S + R('c.html', [CC, 'Access-Control-Allow-Origin: *']); out.site = await q(() => go(w)); out.siteAgain = await q(() => go(w)); out.siteFetch = await q(() => F(w, { credentials: 'omit' })); const s = await frame(S + '__frame.html'); out.fromSite = await q(() => s(w, {}));\n const box = O + R('d.html', [CC]); out.box = await q(() => go(box, { sandbox: '' })); out.boxAgain = await q(() => go(box, { sandbox: '' })); out.boxFrame = await q(() => go(box)); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "partitions-nested",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "__nest.html": {
+     "text": "<!DOCTYPE html><body><script src='__lib.js'></script><script>const f = make('iframe', { src: O + '__frame.html' }); onmessage = e => { if (e.source === parent) { if (e.data.own) { const g = make('iframe', { src: e.data.own }); g.onload = () => parent.postMessage('load', '*'); document.body.append(g); } else f.contentWindow.postMessage(e.data, '*'); } else parent.postMessage(e.data, '*'); }; document.body.append(f);</script>",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "__frame.html": {
+     "text": "<!DOCTYPE html><body><script src='__lib.js'></script><script>onmessage = async e => { let r; if (e.data.u) r = await F(e.data.u, e.data.i); else if (e.data.frame) r = await new Promise(r => { const f = make('iframe', { src: e.data.frame }); f.onload = () => r('load'); document.body.append(f); }); else if (e.data.go) { location = e.data.go; return; } parent.postMessage(r, '*'); }; parent.postMessage('ready', '*');</script>",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    }
+   },
+   "measure": [
+    {
+     "js": "(async () => {const next = () => new Promise(r => addEventListener('message', e => r(e.data), { once: true })); const frame = async (src, a = {}) => { const f = make('iframe', { src, ...a }); const p = next(); document.body.append(f); await p; return async (u, i) => { const p = next(); f.contentWindow.postMessage({ u, i }, '*'); return await p; }; };const nest = make('iframe', { src: S + '__nest.html' }); const ready = next(); document.body.append(nest); await ready; const ask = async m => { const p = next(); nest.contentWindow.postMessage(m, '*'); return await p; };\n const inner = (u, i) => ask({ u, i }), own = u => new Promise(r => { const f = make('iframe', { src: u }); f.onload = () => r('load'); document.body.append(f); }); const q = async f => (await D(f)).slice(1).length ? 'ask' : 'hit'; const out = {}; document.cookie = 'n=1; path=/';\n for (const credentials of ['same-origin', 'omit']) for (const [n, ...l] of [['page-inner', F, inner, inner], ['inner-page', inner, F, F]]) { const u = O + U([CC]); const r = []; for (const g of l) r.push(await q(() => g(u, { credentials }))); out[credentials + ' ' + n] = r.join(' '); }\n const d = O + R('a.html', [CC]), e = O + R('b.html', [CC]); out['document page-inner'] = [await q(() => own(d)), await q(() => ask({ frame: d })), await q(() => ask({ frame: d })), await q(() => ask({ own: d }))].join(' '); out['document inner-page'] = [await q(() => ask({ frame: e })), await q(() => own(e)), await q(() => own(e))].join(' '); document.cookie = 'n=; path=/; max-age=0'; return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "partitions-workers",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "__w.js": {
+     "text": "onmessage = async e => { const r = await fetch(e.data); postMessage(await r.text()); }"
+    }
+   },
+   "measure": [
+    {
+     "js": "(async () => {const u = O + U([CC]); const w = src => new Promise(r => { const w = new Worker(src); w.onmessage = e => r(e.data); w.postMessage(u); }); const code = \"onmessage = async e => { const r = await fetch(e.data); postMessage(await r.text()); }\"; const out = [await D(() => F(u)), await D(() => w(O + '__w.js')), await D(() => w(URL.createObjectURL(new Blob([code]))))]; const v = O + R('w.js', [CC], { b: 'postMessage(1)' }); out.push(await D(() => w(v)), await D(() => w(v)), await D(() => F(v))); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "documents-cross-site",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "go.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>go</body></html>",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "eval": "M('same')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/go.html"
+    },
+    {
+     "eval": "void (location.href = O + 'other.html')"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('go2')"
+    },
+    {
+     "goto": "$LOCALHOST/$FOLDER/go.html"
+    },
+    {
+     "eval": "M('cross')"
+    },
+    {
+     "eval": "void (location.href = O + 'other.html')"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('cross2')"
+    },
+    {
+     "goto": "$LOCALHOST/$FOLDER/go.html"
+    },
+    {
+     "eval": "void (location.href = O + 'other.html')"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('typed')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "documents-redirect",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "go.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>go</body></html>",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "r1": {
+     "text": "",
+     "status": 301,
+     "headers": {
+      "Location": "$ORIGIN/$FOLDER/other.html"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/r1"
+    },
+    {
+     "eval": "M('again')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/r1"
+    },
+    {
+     "eval": "M('reload')"
+    },
+    {
+     "reload": true
+    },
+    {
+     "eval": "M('other')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/go.html"
+    },
+    {
+     "eval": "M('back')"
+    },
+    {
+     "back": true
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "document-and-fetch",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "go.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>go</body></html>",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fetched.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>f</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "eval": "M('fetch')"
+    },
+    {
+     "eval": "F('other.html')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/go.html"
+    },
+    {
+     "eval": "F('fetched.html')"
+    },
+    {
+     "eval": "M('goto')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/fetched.html"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "second-visit-of-a-site",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "go.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>go</body></html>",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/fresh.html"
+    },
+    {
+     "goto": "$LOCALHOST/$FOLDER/go.html"
+    },
+    {
+     "eval": "M('from-other-site')"
+    },
+    {
+     "eval": "F(O + 'fresh.js', { mode: 'no-cors' })"
+    },
+    {
+     "eval": "M('back-home')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/fresh.html"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "prefetch-next-page-other-site",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "eval": "(async () => { for (const h of ['fresh.html', 'fresh.js']) await E('link', { rel: 'prefetch', href: S + h, as: h.endsWith('html') ? 'document' : 'script' }); })()"
+    },
+    {
+     "eval": "M('go')"
+    },
+    {
+     "eval": "void (location.href = S + 'fresh.html')"
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  }
+ ]
+}

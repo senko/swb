@@ -187,10 +187,7 @@ fn encode_body(entries: &[Entry], enctype: Option<&str>, encoding: &'static Enco
             "application/x-www-form-urlencoded".to_owned(),
         ),
     };
-    PostData {
-        body: body.into(),
-        content_type,
-    }
+    PostData::new(body.into(), content_type)
 }
 
 /// The encoding of a form: the first label in `accept-charset` that names

@@ -68,7 +68,9 @@ impl WorkerHost {
                 origin,
                 url: url.clone(),
                 policy: swb_net::ReferrerPolicy::default(),
+                partition: None,
             },
+            cache_mode: swb_net::CacheMode::Default,
             site_for_cookies: None,
         };
         WorkerHost {

@@ -55,11 +55,11 @@ impl<T: Send + 'static> ArrivedSlot<T> {
     pub(crate) fn text_or(
         slot: Option<Self>,
         response: &Response,
-        decode: impl FnOnce() -> String,
+        decode: impl FnOnce() -> Arc<String>,
     ) -> Arrived<T> {
         slot.and_then(|slot| slot.take())
             .unwrap_or_else(|| Arrived {
-                text: Arc::new(decode()),
+                text: decode(),
                 body: response.body.len(),
                 parsed: None,
             })
@@ -112,7 +112,7 @@ pub(crate) fn script(
         }
         let charset = response.content_type().and_then(|c| c.charset);
         let body = std::mem::take(&mut response.body);
-        let text = Arc::new(super::decode_script(&body, charset.as_deref(), fallback));
+        let text = super::scripts::shared_script_text(&body, charset.as_deref(), fallback);
         let settings = if module {
             PrepareSettings::module()
         } else {
@@ -142,7 +142,7 @@ pub(crate) fn style_sheet(
     on_arrival(background, |background, response| {
         let charset = response.content_type().and_then(|c| c.charset);
         let body = std::mem::take(&mut response.body);
-        let text = Arc::new(super::loads::decode_css(&body, charset.as_deref()));
+        let text = super::loads::shared_css_text(&body, charset.as_deref());
         let bytes = swb_style::cssom::sheet::parsed_bytes_bound(&text);
         let parsed = has_parse_size(&text).then(|| {
             let text = Arc::clone(&text);

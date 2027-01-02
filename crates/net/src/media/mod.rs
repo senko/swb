@@ -1341,7 +1341,7 @@ pub(crate) fn open(
     match request.url.scheme() {
         "file" => open_file(&request.url),
         "data" => match crate::builtin::fetch(&request) {
-            Some(Ok(response)) => MediaResource::from_bytes(response.body),
+            Some(Ok(response)) => MediaResource::from_bytes(response.body.into_vec()),
             Some(Err(error)) => MediaResource::failed(error),
             None => MediaResource::failed(NetError::Internal("data: URL not handled".into())),
         },

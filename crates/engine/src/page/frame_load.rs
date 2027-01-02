@@ -280,6 +280,7 @@ impl Page {
                         continue;
                     }
                     self.run_task_in(id, ScriptRuntime::fire_load_event);
+                    self.end_frame_load(id);
                     any = true;
                     if let Some(script) = script {
                         self.finish_load_across_agents(id, script);
@@ -357,6 +358,16 @@ impl Page {
         let (parent, container) = (frame.parent, frame.container);
         if let (Some(parent), Some(container)) = (parent, container) {
             self.fire_container_load(id, parent, container);
+        }
+        self.end_frame_load(id);
+    }
+
+    /// Ends the load of the document of frame `id` ([`DocumentState::end_load`]), if it has had its
+    /// `load` event.
+    fn end_frame_load(&mut self, id: FrameId) {
+        let loaded = self.frames.get(id).is_some_and(|f| f.load_fired);
+        if loaded && let Some(doc) = self.doc_of_mut(id) {
+            doc.end_load();
         }
     }
 

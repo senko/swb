@@ -1,0 +1,4760 @@
+{
+ "viewport": [
+  400,
+  300
+ ],
+ "javascript": true,
+ "cache": true,
+ "resources": {
+  "__lib.js": {
+   "text": "\nconst W = ms => new Promise(r => setTimeout(r, ms));\nconst O = '$ORIGIN/$FOLDER/', X = '$OTHER/$FOLDER/', S = '$LOCALHOST/$FOLDER/';\nconst raw = async () => await (await fetch('__log', { cache: 'no-store' })).json();\nconst line = e => {\n  const h = e.headers, out = [(e.method === 'GET' ? '' : e.method + ' ') + e.path.replace(/^r\\//, '') + (e.server === 'other' ? '@X' : '')];\n  if (h['cache-control']) out.push('cc=' + h['cache-control']);\n  if (h.pragma) out.push('pragma=' + h.pragma);\n  if (h['if-none-match']) out.push('inm=' + h['if-none-match']);\n  if (h['if-modified-since']) out.push('ims');\n  if (h.range) out.push('range');\n  if (e.cookie) out.push('C');\n  return out.join(' ');\n};\n// The requests, sorted between two marks: their order is not the same each time.\nconst LOG = async (ms = 100) => { await W(ms); const out = [[]]; for (const e of await raw()) { if (e.path.startsWith('mark-')) out.push([e.path + ':'], []); else out[out.length - 1].push(line(e)); } return out.flatMap(l => l.sort()); };\n// The requests that `f` makes.\nconst D = async f => { const n = (await raw()).length; const v = await f(); const l = (await raw()).slice(n).map(line).sort(); return [v, ...l]; };\nconst day = n => new Date(Date.now() + n * 864e5).toUTCString();\nconst sec = n => new Date(Date.now() + n * 1e3).toUTCString();\nlet serial = 0;\n// The URL of an answer: `h` are its headers, `more` the other keys of probe_echo.py.\nconst R = (name, h = [], more = {}) => {\n  const q = new URLSearchParams();\n  for (const x of h) q.append('h', x);\n  for (const k in more) for (const x of [].concat(more[k])) q.append(k, x);\n  return 'r/' + name + '?' + q;\n};\nconst U = (h, more) => R('u' + serial++ + '.txt', h, more);\nconst F = (url, init) => fetch(url, init).then(async r => r.type === 'opaque' ? 'opaque' : r.status + ':' + await r.text()).catch(e => e.name);\n// What a second request of each answer gives: its body, and its line in the log or `hit`.\nconst again = async (url, a, b) => { await F(url, a); const [v, ...l] = await D(() => F(url, b === undefined ? a : b)); return [v, ...(l.length ? l.map(x => x.replace(/u\\d+\\.txt/, 'u')) : ['hit'])].join(' '); };\n// Waits for a condition: what a case compares must not depend on the speed of the machine.\nconst until = async (f, ms = 20000) => { const end = performance.now() + ms; while (!(await f()) && performance.now() < end) await W(10); };\nconst stored = u => until(async () => await F(u, { cache: 'only-if-cached', mode: 'same-origin' }) !== 'TypeError');\nconst entries = u => performance.getEntriesByName(new URL(u, location).href);\nconst make = (tag, attrs) => { const e = document.createElement(tag); for (const k in attrs) if (attrs[k] !== null) e.setAttribute(k, attrs[k]); return e; };\nconst E = (tag, attrs, ms = 5000) => new Promise(r => { const e = make(tag, attrs); e.onload = () => r('load'); e.onerror = () => r('error'); setTimeout(() => r('none'), ms); document.head.append(e); });\nconst M = name => fetch('mark-' + name, { cache: 'no-store' }).then(() => 0);\nconst H = (url, async = true) => new Promise(r => { const x = new XMLHttpRequest(); x.open('GET', url, async); x.onloadend = () => r('xhr' + x.status + ':' + x.responseText); x.send(); });\nconst CC = 'Cache-Control: max-age=1000', T = 'ETag: \"t\"';\n"
+  }
+ },
+ "cases": [
+  {
+   "name": "freshness-max-age",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const h of [[], ['Cache-Control: max-age=1000'], ['Cache-Control: max-age=0'], ['Cache-Control: MAX-AGE=1000'], ['Cache-Control: max-age=\"1000\"'], ['Cache-Control: max-age=-1'], ['Cache-Control: max-age=+1000'], ['Cache-Control: max-age=99999999999999999999999'], ['Cache-Control: max-age=4294967296'], ['Cache-Control: max-age=18446744073709551616'], ['Cache-Control: max-age=1000, max-age=0'], ['Cache-Control: max-age=0, max-age=1000'], ['Cache-Control: max-age=1000', 'Cache-Control: max-age=0'], ['Cache-Control: max-age=0', 'Cache-Control: max-age=1000'], ['Cache-Control: max-age=x, max-age=1000'], ['Cache-Control: max-age=\"5\", max-age=1000'], ['Cache-Control: max-age = 1000'], ['Cache-Control: max-age=1000;x'], ['Cache-Control: max-age=1000 x'], ['Cache-Control: max-age=1000.5'], ['Cache-Control: max-age=x'], ['Cache-Control: max-age'], ['Cache-Control: max-age='], ['Cache-Control: max-age=0x10'], ['Cache-Control: public'], ['Cache-Control: private, max-age=1000'], ['Cache-Control: s-maxage=1000'], ['Cache-Control: s-maxage=0, max-age=1000'], ['Cache-Control: max-age=1000, must-revalidate'], ['Cache-Control: immutable'], ['Cache-Control: max-age=1000, immutable'], ['Cache-Control: x=\"a, max-age=0\", max-age=1000'], ['Cache-Control: x=\"a, no-store\", max-age=1000']]) out.push(h.join(' | ').replace(/\\w{3}, \\d+ \\w{3} \\d+ [\\d:]+ GMT/g, 'DATE') + ' => ' + await again(U(h))); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "freshness-no-cache-no-store",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const h of [['Cache-Control: no-cache'], ['Cache-Control: no-cache, max-age=1000'], ['Cache-Control: max-age=1000, no-cache'], ['Cache-Control: no-cache=\"x\", max-age=1000'], ['Cache-Control: no-cache=x, max-age=1000'], ['Cache-Control: no-store'], ['Cache-Control: max-age=1000, no-store'], ['Cache-Control: max-age=1000, no-store=\"x\"'], ['Cache-Control: No-Store, max-age=1000'], ['Cache-Control: private=\"x\", max-age=1000'], ['Pragma: no-cache'], ['Pragma: no-cache', CC], ['Pragma: x, No-Cache', CC], ['Pragma: no-cache', 'Last-Modified: ' + day(-10)], ['Pragma: no-store', CC]]) out.push(h.join(' | ').replace(/\\w{3}, \\d+ \\w{3} \\d+ [\\d:]+ GMT/g, 'DATE') + ' => ' + await again(U(h))); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "freshness-stored",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const h of [[], ['Cache-Control: max-age=0'], ['Cache-Control: no-cache'], ['Cache-Control: no-store'], ['Cache-Control: max-age=1000, no-store'], ['Pragma: no-cache'], ['Vary: *', CC], ['Expires: 0']]) out.push(h.join(' | ') + ' => ' + await again(U(h), {}, { cache: 'force-cache' })); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "freshness-age",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const h of [[CC, 'Age: 0'], [CC, 'Age: 500'], [CC, 'Age: 998'], [CC, 'Age: 1000'], [CC, 'Age: 1001'], [CC, 'Age: 18446744073709551616'], [CC, 'Age: 99999999999999999999999'], [CC, 'Age: -5'], [CC, 'Age: x'], [CC, 'Age: 1000x'], [CC, 'Age: +2000'], [CC, 'Age:  2000'], [CC, 'Age: \"2000\"'], [CC, 'Age: 2000, 1'], [CC, 'Age: 1, 2000'], [CC, 'Age: 1e9'], [CC, 'Age: 2000.5'], [CC, 'Age: 1', 'Age: 2000'], [CC, 'Age: 2000', 'Age: 1'], ['Last-Modified: ' + day(-10), 'Age: 1000'], ['Last-Modified: ' + day(-10), 'Age: 100000']]) out.push(h.join(' | ').replace(/\\w{3}, \\d+ \\w{3} \\d+ [\\d:]+ GMT/g, 'DATE') + ' => ' + await again(U(h))); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "freshness-date",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const h of [[CC, 'Date: ' + sec(-500)], [CC, 'Date: ' + sec(-2000)], [CC, 'Date: ' + day(-9000)], [CC, 'Date: ' + sec(5000)], [CC, 'Date: ' + day(9000)], [CC, 'Date: x'], [CC, 'Date: '], [CC, 'Date: Thu, 01 Jan 1970 00:00:00 GMT'], [CC, 'Date: Fri, 31 Dec 9999 23:59:59 GMT'], [CC, 'Date: Thu, 01 Jan 1601 00:00:00 GMT'], [CC, 'Date: ' + sec(0), 'Date: ' + sec(-2000)], [CC, 'Date: ' + sec(-2000), 'Age: 1'], [CC, 'Date: ' + sec(-500), 'Age: 1500']]) out.push(h.join(' | ').replace(/\\w{3}, \\d+ \\w{3} \\d+ [\\d:]+ GMT/g, 'DATE') + ' => ' + await again(U(h))); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "freshness-expires",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const h of [['Expires: ' + day(1)], ['Expires: ' + sec(0)], ['Expires: ' + day(-1)], ['Expires: 0'], ['Expires: -1'], ['Expires: x'], ['Expires: '], ['Expires: ' + day(1), 'Date: ' + sec(0)], ['Expires: ' + day(1), 'Date: ' + day(2)], ['Expires: ' + day(-1), 'Date: ' + day(-2)], ['Expires: ' + day(-1), 'Date: ' + day(-3)], ['Expires: ' + day(1), 'Date: x'], ['Expires: ' + day(1), 'Cache-Control: max-age=0'], ['Expires: 0', CC], ['Expires: ' + day(1), 'Cache-Control: max-age=x'], ['Expires: ' + day(1), 'Cache-Control: must-revalidate'], ['Expires: Fri, 31 Dec 9999 23:59:59 GMT'], ['Expires: Sunday, 06-Nov-94 08:49:37 GMT'], ['Expires: Friday, 06-Nov-49 08:49:37 GMT'], ['Expires: Sun Nov  6 08:49:37 2044'], ['Expires: Sun, 06 Nov 2044 08:49:37'], ['Expires: Sun, 06 Nov 2044 08:49:37 +0200'], ['Expires: 2044-11-06'], ['Expires: ' + day(1), 'Expires: 0'], ['Expires: 0', 'Expires: ' + day(1)], ['Expires: ' + day(1), 'Last-Modified: ' + day(-1)], ['Expires: 0', 'Last-Modified: ' + day(-10)]]) out.push(h.join(' | ').replace(/\\w{3}, \\d+ \\w{3} \\d+ [\\d:]+ GMT/g, 'DATE') + ' => ' + await again(U(h))); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "freshness-last-modified",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const h of [['Last-Modified: ' + day(-10)], ['Last-Modified: ' + day(10)], ['Last-Modified: x'], ['Last-Modified: Thu, 01 Jan 1970 00:00:00 GMT'], ['Last-Modified: 0'], ['Last-Modified: ' + day(-10), 'Date: ' + sec(0)], ['Last-Modified: ' + day(-10), 'Date: ' + day(-2)], ['Last-Modified: ' + day(-10), 'Date: ' + sec(-7200)], ['Last-Modified: ' + day(-10), 'Cache-Control: must-revalidate'], ['Last-Modified: ' + day(-10), 'Cache-Control: public'], ['Last-Modified: ' + day(-10), 'Cache-Control: private'], ['Last-Modified: ' + day(-10), 'Cache-Control: max-age=0'], ['Last-Modified: ' + day(-10), 'Cache-Control: no-cache'], ['Last-Modified: ' + day(-10), 'Cache-Control: stale-while-revalidate=1000'], ['Last-Modified: ' + day(-10), T]]) out.push(h.join(' | ').replace(/\\w{3}, \\d+ \\w{3} \\d+ [\\d:]+ GMT/g, 'DATE') + ' => ' + await again(U(h))); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "stale-while-revalidate",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = U(['Cache-Control: max-age=1, stale-while-revalidate=1000', T]); const a = await F(u); await W(2100); const r = await D(async () => { const v = await F(u); await W(300); return v; }); return [a, ...r];})()"
+    }
+   ]
+  },
+  {
+   "name": "max-age-passes",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = U(['Cache-Control: max-age=6']); const out = [await F(u), await F(u)]; await W(7100); out.push(await F(u)); return [out, await LOG()];})()"
+    }
+   ]
+  },
+  {
+   "name": "statuses-2",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const s of [200, 201, 202, 203, 204, 205, 206, 207, 226]) { const r = []; for (const h of [[], ['Last-Modified: ' + day(-10)], [CC], ['Expires: ' + day(1)]]) { const u = U(s > 300 && s < 309 ? [...h, 'Location: /x'] : h, { s }); const go = i => fetch(u, { redirect: 'manual', cache: i }).then(r => r.type[0] + r.status, e => e.name); const a = await go('default'); const d = await D(() => go('default')); const f = await D(() => go('force-cache')); r.push(a + (d.length > 1 ? ' ask' : ' hit') + (f.length > 1 ? ' ask' : ' hit')); } out.push(s + ': ' + r.join(', ')); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "statuses-3",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const s of [300, 301, 302, 303, 304, 305, 306, 307, 308]) { const r = []; for (const h of [[], ['Last-Modified: ' + day(-10)], [CC], ['Expires: ' + day(1)]]) { const u = U(s > 300 && s < 309 ? [...h, 'Location: /x'] : h, { s }); const go = i => fetch(u, { redirect: 'manual', cache: i }).then(r => r.type[0] + r.status, e => e.name); const a = await go('default'); const d = await D(() => go('default')); const f = await D(() => go('force-cache')); r.push(a + (d.length > 1 ? ' ask' : ' hit') + (f.length > 1 ? ' ask' : ' hit')); } out.push(s + ': ' + r.join(', ')); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "statuses-4",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const s of [400, 401, 403, 404, 405, 406, 408, 409, 410, 411, 414, 416, 418, 421, 429, 431, 451]) { const r = []; for (const h of [[], ['Last-Modified: ' + day(-10)], [CC], ['Expires: ' + day(1)]]) { const u = U(s > 300 && s < 309 ? [...h, 'Location: /x'] : h, { s }); const go = i => fetch(u, { redirect: 'manual', cache: i }).then(r => r.type[0] + r.status, e => e.name); const a = await go('default'); const d = await D(() => go('default')); const f = await D(() => go('force-cache')); r.push(a + (d.length > 1 ? ' ask' : ' hit') + (f.length > 1 ? ' ask' : ' hit')); } out.push(s + ': ' + r.join(', ')); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "statuses-5",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const s of [500, 501, 502, 503, 504, 505, 599]) { const r = []; for (const h of [[], ['Last-Modified: ' + day(-10)], [CC], ['Expires: ' + day(1)]]) { const u = U(s > 300 && s < 309 ? [...h, 'Location: /x'] : h, { s }); const go = i => fetch(u, { redirect: 'manual', cache: i }).then(r => r.type[0] + r.status, e => e.name); const a = await go('default'); const d = await D(() => go('default')); const f = await D(() => go('force-cache')); r.push(a + (d.length > 1 ? ' ask' : ' hit') + (f.length > 1 ? ' ask' : ' hit')); } out.push(s + ': ' + r.join(', ')); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "validate",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const h of [[T], ['ETag: W/\"w\"'], ['ETag: bare'], ['ETag: '], ['Last-Modified: ' + day(-9), 'Cache-Control: max-age=0'], [T, 'Last-Modified: ' + day(-9), 'Cache-Control: max-age=0'], [T, 'Cache-Control: no-cache'], [T, 'Cache-Control: no-store'], [T, 'Cache-Control: max-age=0'], [T, 'Vary: *', CC], [T, 'ETag: \"z\"'], ['Last-Modified: x'], [T, 'Cache-Control: max-age=0, must-revalidate']]) out.push(h.join(' | ').replace(/\\w{3}, \\d+ \\w{3} \\d+ [\\d:]+ GMT/g, 'DATE') + ' => ' + await again(U(h))); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "validate-headers",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = U(['X-A: 1', 'X-A: 2', 'X-B: 1', 'Cache-Control: max-age=0', T, 'Content-Type: text/a', 'Content-Language: en', 'Age: 9', 'Content-Disposition: inline', 'X-Frame-Options: DENY', 'Content-Security-Policy: img-src a', 'Content-Location: /a', 'Expires: 0', 'Content-MD5: a', 'Keep-Alive: a', 'Trailer: a', 'Upgrade: a', 'Proxy-Authenticate: a', 'WWW-Authenticate: a', 'X-Content-Type-Options: nosniff'],\n { n: ['X-A: 3', 'X-C: 4', 'Cache-Control: max-age=1000', 'ETag: \"u\"', 'Content-Type: text/b', 'Content-Language: hr', 'Content-Disposition: attachment', 'X-Frame-Options: SAMEORIGIN', 'Content-Security-Policy: img-src b', 'Content-Location: /b', 'Expires: 1', 'Content-MD5: b', 'Keep-Alive: b', 'Trailer: b', 'Upgrade: b', 'Proxy-Authenticate: b', 'WWW-Authenticate: b', 'X-Content-Type-Options: b', 'X-XSS-Protection: 0', 'Content-Foo: 1', 'X-Content-Foo: 1', 'X-Webkit-Foo: 1', 'Last-Modified: ' + sec(-9)] });\n const one = async () => { const r = await fetch(u); const h = [...r.headers].filter(x => x[0] !== 'last-modified').map(x => x.join('=')); return [r.status, await r.text(), h]; };\n const out = [await one(), await one()]; const third = await D(one); return [...out, third.length, third[0][2].join() === out[1][2].join()];})()"
+    }
+   ]
+  },
+  {
+   "name": "validate-304",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = {};\n // A 304 that nobody asked for.\n out.plain = await D(() => F(U([CC], { s: 304 })));\n // A 304 that forbids to store.\n let u = U(['Cache-Control: max-age=0', T], { n: ['Cache-Control: no-store', T] }); out.noStore = [await again(u), await again(u, { cache: 'force-cache' })];\n // A 304 without headers: the response is confirmed, its lifetime is over.\n u = U(['Cache-Control: max-age=0', T], { n: ['X-A: 1'] }); out.bare = [await again(u), await again(u)];\n // A 304 with a cookie.\n u = U(['Cache-Control: max-age=0', T], { n: ['Set-Cookie: v=1; path=/', 'Cache-Control: max-age=1000'] }); out.cookie = [await again(u), document.cookie, await again(u)];\n document.cookie = 'v=; path=/; max-age=0';\n // Another tag in the 304.\n u = U(['Cache-Control: max-age=0', T], { n: ['ETag: \"q\"'] }); out.tag = [await again(u), await again(u)];\n // An age in the 304.\n u = U(['Cache-Control: max-age=0', T], { n: ['Cache-Control: max-age=1000', 'Age: 2000'] }); out.age = [await again(u), await again(u)];\n u = U(['Cache-Control: max-age=1000', 'Age: 2000', T], { n: ['X-A: 1'] }); out.oldAge = [await again(u), await again(u)];\n // A Vary in the 304.\n u = U(['Cache-Control: max-age=0', T], { n: ['Cache-Control: max-age=1000', 'Vary: *'] }); out.vary = [await again(u), await again(u)];\n // A date in the 304.\n u = U(['Cache-Control: max-age=1000', 'Date: ' + sec(-2000), T], { n: ['Date: ' + sec(0)] }); out.date = [await again(u), await again(u)];\n u = U(['Cache-Control: max-age=1000', 'Date: ' + sec(-2000), T], { n: ['X-A: 1'] }); out.oldDate = [await again(u), await again(u)];\n return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "vary",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const v = x => ({ headers: { 'X-V': x } }); const out = {};\n const go = async (h, more, ...list) => { const u = U(h, more); const r = []; for (const i of list) { const [b, ...l] = await D(() => F(u, i)); r.push(b + ' ' + (l.join().replace(/u\\d+\\.txt/g, 'u') || 'hit')); } return r; };\n out.same = await go([CC, 'Vary: X-V'], {}, v('1'), v('1'), v('2'), v('2'), v('1'));\n out.absent = await go([CC, 'Vary: X-V'], {}, {}, {}, v(''), {}, v('1'));\n out.case = await go([CC, 'Vary: x-v'], {}, v('a'), v('a'), v('A'));\n out.space = await go([CC, 'Vary:  X-W ,, X-V '], {}, v('a'), v('b'));\n out.star = await go([CC, 'Vary: *'], {}, {}, {});\n out.starIn = await go([CC, 'Vary: X-W, *'], {}, {}, {});\n out.starTag = await go([CC, 'Vary: *', T], {}, {}, {});\n out.two = await go([CC, 'Vary: X-W', 'Vary: X-V'], {}, v('a'), v('b'));\n out.empty = await go([CC, 'Vary: '], {}, v('a'), v('b'));\n out.tag = await go([CC, 'Vary: X-V', T], {}, v('1'), v('2'), v('2'), v('1'));\n out.date = await go([CC, 'Vary: X-V', 'Last-Modified: ' + day(-10)], {}, v('1'), v('2'), v('2'));\n out.force = await go([CC, 'Vary: X-V'], {}, v('1'), { ...v('2'), cache: 'force-cache' }, { ...v('1'), cache: 'only-if-cached', mode: 'same-origin' });\n out.encoding = await go([CC, 'Vary: Accept-Encoding, User-Agent, Accept-Language, Accept, Referer, Sec-Fetch-Dest'], {}, {}, {});\n out.order = await go([CC, 'Vary: A, B'], {}, { headers: [['A', '1'], ['B', '2']] }, { headers: [['B', '2'], ['A', '1']] }, { headers: [['A', '1'], ['A', '2'], ['B', '2']] });\n document.cookie = 'a=1'; out.cookie = await go([CC, 'Vary: Cookie'], {}, {}, {}); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "vary-cookie",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = U([CC, 'Vary: Cookie']); const out = []; for (const c of ['a=1', 'a=1', 'a=2', 'a=2']) { document.cookie = c; out.push(await D(() => F(u))); } out.push(await D(() => F(u, { credentials: 'omit' }))); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "vary-destination",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = R('v.js', [CC, 'Vary: Sec-Fetch-Dest']); return [await D(() => F(u)), await D(() => E('script', { src: u })), await D(() => F(u))];})()"
+    }
+   ]
+  },
+  {
+   "name": "request-headers",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const [n, v] of [['Cache-Control', 'no-cache'], ['Cache-Control', 'no-store'], ['Cache-Control', 'max-age=0'], ['Cache-Control', 'max-age=5'], ['Cache-Control', 'max-stale=10000'], ['Cache-Control', 'only-if-cached'], ['Cache-Control', 'x, no-cache'], ['Cache-Control', 'No-Cache'], ['Cache-Control', 'min-fresh=5000'], ['Pragma', 'no-cache'], ['Pragma', 'x'], ['If-None-Match', '\"t\"'], ['If-None-Match', '\"z\"'], ['If-None-Match', ''], ['If-Modified-Since', day(0)], ['If-Unmodified-Since', day(0)], ['If-Match', '\"t\"'], ['If-Range', '\"t\"'], ['Range', 'bytes=0-0'], ['Authorization', 'x'], ['X-Other', '1']]) {\n   const u = U([CC, T]); const go = async (i) => { const [b, ...l] = await D(() => F(u, i)); return b + ' ' + (l.join().replace(/u\\d+\\.txt/g, 'u') || 'hit'); };\n   await F(u); out.push([n + ': ' + (v.length > 20 ? 'DATE' : v), await go({ headers: { [n]: v } }), await go({})]); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "request-headers-first",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const [n, v] of [['Cache-Control', 'no-cache'], ['Cache-Control', 'no-store'], ['Cache-Control', 'max-age=0'], ['Pragma', 'no-cache'], ['If-None-Match', '\"z\"'], ['If-None-Match', '\"t\"'], ['If-Modified-Since', day(0)], ['If-Range', '\"t\"'], ['Range', 'bytes=0-0'], ['Authorization', 'x'], ['X-Other', '1']]) {\n   const u = U([CC, T]); const go = async (i) => { const [b, ...l] = await D(() => F(u, i)); return b + ' ' + (l.join().replace(/u\\d+\\.txt/g, 'u') || 'hit'); };\n   out.push([n + ': ' + (v.length > 20 ? 'DATE' : v), await go({ headers: { [n]: v } }), await go({})]); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "range",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = U([CC, 'Content-Range: bytes 0-0/9'], { s: 206, b: 'x' }); const v = U([CC]); await F(v); return [await D(() => F(u, { headers: { Range: 'bytes=0-0' } })), await D(() => F(u, { headers: { Range: 'bytes=0-0' } })), await D(() => F(u)), await D(() => F(v, { headers: { Range: 'bytes=0-0' } })), await D(() => F(v))];})()"
+    }
+   ]
+  },
+  {
+   "name": "modes",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const modes = ['default', 'no-store', 'reload', 'no-cache', 'force-cache', 'only-if-cached']; const out = []; for (const [n, h] of [['none', null], ['fresh', [CC]], ['fresh-tag', [CC, T]], ['stale', ['Cache-Control: max-age=0']], ['stale-tag', ['Cache-Control: max-age=0', T]], ['stale-date', ['Cache-Control: max-age=0', 'Last-Modified: ' + day(-9)]], ['stale-both', ['Cache-Control: max-age=0', T, 'Last-Modified: ' + day(-9)]], ['no-cache', ['Cache-Control: no-cache']], ['no-store', ['Cache-Control: no-store']]]) for (const m of modes) {\n   const u = U(h || [CC]); if (h) await F(u); const go = async c => { const [b, ...l] = await D(() => F(u, { cache: c, mode: 'same-origin' })); return b + ' ' + (l.join().replace(/u\\d+\\.txt/g, 'u') || 'hit'); };\n   out.push(n + ' ' + m + ' => ' + await go(m) + ' => ' + await go('only-if-cached')); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "modes-headers",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const m of ['no-store', 'reload', 'no-cache', 'force-cache', 'default']) for (const [n, v] of [['Cache-Control', 'x=1'], ['Cache-Control', 'no-cache'], ['Pragma', 'y'], ['If-None-Match', '\"t\"']]) { const u = U([CC, T]); await F(u); const [b, ...l] = await D(() => F(u, { cache: m, headers: { [n]: v } })); out.push(m + ' ' + n + ' ' + v + ' => ' + b + ' ' + (l.join().replace(/u\\d+\\.txt/g, 'u') || 'hit')); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "modes-errors",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const i of [{ cache: 'only-if-cached' }, { cache: 'only-if-cached', mode: 'cors' }, { cache: 'only-if-cached', mode: 'no-cors' }, { cache: 'x' }]) { try { new Request('a', i); out.push('ok'); } catch (e) { out.push(e.name); } } const u = U(['Cache-Control: max-age=1000', 'Location: ' + O + 'r/t.txt?h=Cache-Control: max-age%3D1000'], { s: 302 }); const i = { cache: 'only-if-cached', mode: 'same-origin' }; out.push(await D(() => F(u, i)), await D(() => F(u)), await D(() => F(u, i))); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "only-if-cached",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; const only = { cache: 'only-if-cached', mode: 'same-origin' }; for (const [n, v] of [['If-None-Match', '\"t\"'], ['If-None-Match', '\"z\"'], ['If-Modified-Since', day(0)], ['If-Match', '\"t\"'], ['If-Range', '\"t\"'], ['Cache-Control', 'no-cache'], ['Cache-Control', 'max-age=0'], ['Pragma', 'no-cache'], ['X-Other', '1']]) {\n   const u = U([CC, T]); const i = { ...only, headers: { [n]: v } }; const go = async () => (await D(() => F(u, i))).join(' '); const before = await go(); await F(u); out.push([n + ': ' + (v.length > 20 ? 'DATE' : v), before, await go()]); }\n const u = U([CC]); await F(u); for (const method of ['HEAD', 'POST', 'DELETE']) out.push([method, ...await D(() => F(u, { ...only, method }))]); const blob = URL.createObjectURL(new Blob(['b'])); out.push(['blob', await F(blob, only)], ['data', await F('data:,a', only)]); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "modes-other-origin",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const h = [CC, 'Access-Control-Allow-Origin: *']; const out = []; for (const m of ['no-store', 'reload', 'no-cache', 'force-cache']) { const u = X + U(h); await F(u); out.push(m + ' => ' + (await D(() => F(u, { cache: m }))).join(', ')); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "methods",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const [m, s] of [['POST', 200], ['PUT', 200], ['DELETE', 200], ['PATCH', 200], ['OPTIONS', 200], ['HEAD', 200], ['POST', 201], ['POST', 204], ['POST', 302], ['POST', 304], ['POST', 400], ['POST', 404], ['POST', 500], ['DELETE', 404]]) {\n  const u = U(s === 302 ? [CC, 'Location: /x'] : [CC], { m: s }); await F(u); const go = async i => { const [b, ...l] = await D(() => F(u, i)); return b + ' ' + (l.join().replace(/u\\d+\\.txt/g, 'u') || 'hit'); };\n  out.push([m + ' ' + s, await go({ method: m, redirect: 'manual' }), await go({})]); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "methods-in-flight",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = U([CC], { d: 3000, dm: 0 }); const a = F(u); await W(300); await F(u, { method: 'POST' }); const v = await a; return [v, await D(() => F(u))];})()"
+    }
+   ]
+  },
+  {
+   "name": "methods-other-url",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const n of ['Location', 'Content-Location']) { const a = U([CC]); await F(a); await F(U([n + ': ' + O + a]), { method: 'POST', redirect: 'manual' }); out.push(await D(() => F(a))); } const u = U([CC]); await F(u); await F(u + '&k=1', { method: 'POST' }); out.push(await D(() => F(u))); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "post",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = U([CC]); const i = { method: 'POST', body: 'a' }; return [await D(() => F(u, i)), await D(() => F(u, i)), await D(() => F(u)), await D(() => F(u, { ...i, cache: 'force-cache' }))];})()"
+    }
+   ]
+  },
+  {
+   "name": "head",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const i = { method: 'HEAD' }; const u = U([CC, T]); const out = [await D(() => F(u, i)), await D(() => F(u, i)), await D(() => F(u)), await D(() => F(u, i)), await D(() => F(u, { ...i, cache: 'no-cache' })), await D(() => F(u, { ...i, cache: 'reload' })), await D(() => F(u))]; const s = U(['Cache-Control: max-age=0', T]); await F(s); out.push(await D(() => F(s, i)), await D(() => F(s, { ...i, cache: 'force-cache' })), await D(() => F(s))); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "redirects",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const out = []; for (const s of [301, 302, 303, 307, 308]) for (const h of [[], [CC], ['Cache-Control: no-store']]) { const t = O + R('t' + s + h.length + '.txt', [CC]); const u = U(['Location: ' + t, ...h], { s }); await F(u); const d = await D(() => fetch(u).then(async r => [r.redirected, r.url === t, await r.text()].join())); out.push(s + ' ' + h.join() + ' => ' + d.join(' ').replace(/u\\d+\\.txt/g, 'u')); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "redirects-loop",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "loop1": {
+     "text": "",
+     "status": 301,
+     "headers": {
+      "Location": "loop2"
+     }
+    },
+    "loop2": {
+     "text": "",
+     "status": 301,
+     "headers": {
+      "Location": "loop1"
+     }
+    }
+   },
+   "measure": [
+    {
+     "js": "(async () => {return [await D(() => F('loop1')), await D(() => F('loop1'))];})()"
+    }
+   ]
+  },
+  {
+   "name": "redirects-manual",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const t = O + R('t.txt', [CC]); const u = U(['Location: ' + t], { s: 301 }); const g = redirect => fetch(u, { redirect }).then(r => r.type + r.status + r.redirected, e => e.name); return [await D(() => g('manual')), await D(() => g('manual')), await D(() => g('follow')), await D(() => g('error'))];})()"
+    }
+   ]
+  },
+  {
+   "name": "set-cookie",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = U([CC, 'Set-Cookie: a=1; path=/']); const out = [await F(u), document.cookie]; document.cookie = 'a=; path=/; max-age=0'; out.push(await D(() => F(u)), document.cookie); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "damaged",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "half.txt": {
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     },
+     "answers": [
+      {
+       "text": "ab",
+       "parts": [
+        [
+         9000,
+         "c"
+        ]
+       ]
+      },
+      {
+       "text": "abc"
+      }
+     ]
+    }
+   },
+   "measure": [
+    {
+     "js": "(async () => {const u = U([CC], { cut: 1, b: 'abc' }); const out = [await D(() => F(u)), await D(() => F(u))];\n // Cancelled after its end (the other branch has all of it), and before it.\n const w = U([CC], { b: 'abc' }); const r = await fetch(w); await r.clone().text(); await r.body.cancel(); out.push(await D(() => F(w)));\n const half = await fetch('half.txt'), reader = half.body.getReader(); const first = new TextDecoder().decode((await reader.read()).value); await reader.cancel(); out.push([first, ...await D(() => F('half.txt'))]); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "aborted",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "late.txt": {
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     },
+     "answers": [
+      {
+       "text": "1",
+       "delay_ms": 9000
+      },
+      {
+       "text": "2"
+      }
+     ]
+    }
+   },
+   "measure": [
+    {
+     "js": "(async () => {const c = new AbortController(); const p = F('late.txt', { signal: c.signal }); await W(150); c.abort(); const a = await p; return [a, await D(() => F('late.txt'))];})()"
+    }
+   ]
+  },
+  {
+   "name": "unread",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = U([CC]); await fetch(u); await stored(u); return await D(() => F(u));})()"
+    }
+   ]
+  },
+  {
+   "name": "fragment",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = U([CC]); await F(u + '#a'); return [await D(() => F(u + '#b')), await D(() => F(u)), await fetch(u + '#c').then(r => r.url.endsWith('#c'))];})()"
+    }
+   ]
+  },
+  {
+   "name": "destinations",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const el = { fetch: u => F(u).then(t => t.slice(0, 3)), xhr: u => H(u).then(t => t.slice(0, 6)), sync: u => H(u, false).then(t => t.slice(0, 6)), script: u => E('script', { src: u }), module: u => E('script', { src: u, type: 'module' }), cors: u => E('script', { src: u, crossorigin: '' }), style: u => E('link', { rel: 'stylesheet', href: u }), image: u => E('img', { src: u }), worker: u => new Promise(r => { const w = new Worker(u); w.onmessage = () => { w.terminate(); r('ran'); }; }), frame: u => new Promise(r => { const f = make('iframe', { src: u }); f.onload = () => r('load'); document.body.append(f); }), preload: u => E('link', { rel: 'preload', as: 'fetch', crossorigin: '', href: u }) };\n const names = Object.keys(el);const out = []; for (const n of names.filter(n => n !== 'frame')) { const u = R('d-' + n + (n === 'image' ? '.svg' : n === 'style' ? '.css' : '.js'), [CC], { b: n === 'image' ? \"<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>\" : n === 'worker' ? 'postMessage(1)' : '/**/' }); const a = await D(() => el[n](u)); const b = await D(() => el.fetch(u)); out.push([n, a.length - 1, b.length - 1]); const v = u.replace('d-', 'e-'); await el.fetch(v); out.push([n + ' after fetch', (await D(() => el[n](v))).length - 1]); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "concurrent",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const el = { fetch: u => F(u).then(t => t.slice(0, 3)), xhr: u => H(u).then(t => t.slice(0, 6)), sync: u => H(u, false).then(t => t.slice(0, 6)), script: u => E('script', { src: u }), module: u => E('script', { src: u, type: 'module' }), cors: u => E('script', { src: u, crossorigin: '' }), style: u => E('link', { rel: 'stylesheet', href: u }), image: u => E('img', { src: u }), worker: u => new Promise(r => { const w = new Worker(u); w.onmessage = () => { w.terminate(); r('ran'); }; }), frame: u => new Promise(r => { const f = make('iframe', { src: u }); f.onload = () => r('load'); document.body.append(f); }), preload: u => E('link', { rel: 'preload', as: 'fetch', crossorigin: '', href: u }) };\n const names = Object.keys(el);const out = []; const pairs = [['fetch', 'fetch'], ['xhr', 'xhr'], ['script', 'script'], ['style', 'style'], ['image', 'image'], ['module', 'module'], ['cors', 'cors'], ['script', 'cors'], ['script', 'module'], ['cors', 'module'], ['script', 'fetch'], ['style', 'fetch'], ['fetch', 'style'], ['preload', 'script'], ['worker', 'worker'], ['frame', 'frame'], ['script', 'style']];\n for (const [n, h] of [['fresh', [CC]], ['nothing', []], ['tag', [T]], ['no-store', ['Cache-Control: no-store']]]) for (const [a, b] of pairs) { const u = R('c-' + n + '-' + a + '-' + b + ([a, b].includes('image') ? '.svg' : a === 'style' && b === 'style' ? '.css' : a === 'frame' ? '.html' : '.js'), h, { d: 150, b: a === 'image' ? \"<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>\" : a === 'worker' ? 'postMessage(1)' : '/**/' }); const d = await D(() => Promise.all([el[a](u), el[b](u)])); out.push(n + ' ' + a + ' ' + b + ' => ' + d[0].join() + ' ' + (d.length - 1)); } return out;})()"
+    }
+   ],
+   "js_timeout_s": 60
+  },
+  {
+   "name": "concurrent-frames",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const f = make('iframe', { srcdoc: '<!DOCTYPE html><p>x</p>' }); await new Promise(r => { f.onload = r; document.body.append(f); }); const out = []; for (const h of [[CC], [], ['Cache-Control: no-store']]) for (const [tag, at, rel] of [['script', 'src', null], ['link', 'href', 'stylesheet']]) { const u = O + R('f' + out.length + (tag === 'script' ? '.js' : '.css'), h, { d: 200, b: '/**/' }); const put = d => new Promise(r => { const e = d.createElement(tag); if (rel) e.rel = rel; e[at] = u; e.onload = () => r('load'); e.onerror = () => r('error'); d.head.append(e); }); out.push(h.join() + ' ' + tag + ' ' + (await D(() => Promise.all([put(document), put(f.contentDocument)]))).length); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "one-after-another",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const el = { fetch: u => F(u).then(t => t.slice(0, 3)), xhr: u => H(u).then(t => t.slice(0, 6)), sync: u => H(u, false).then(t => t.slice(0, 6)), script: u => E('script', { src: u }), module: u => E('script', { src: u, type: 'module' }), cors: u => E('script', { src: u, crossorigin: '' }), style: u => E('link', { rel: 'stylesheet', href: u }), image: u => E('img', { src: u }), worker: u => new Promise(r => { const w = new Worker(u); w.onmessage = () => { w.terminate(); r('ran'); }; }), frame: u => new Promise(r => { const f = make('iframe', { src: u }); f.onload = () => r('load'); document.body.append(f); }), preload: u => E('link', { rel: 'preload', as: 'fetch', crossorigin: '', href: u }) };\n const names = Object.keys(el);const out = []; for (const [n, h] of [['fresh', [CC]], ['nothing', []], ['tag', [T]], ['no-store', ['Cache-Control: no-store']]]) for (const a of ['script', 'style', 'image', 'module', 'cors']) { const u = R('o-' + n + '-' + a + (a === 'image' ? '.svg' : a === 'style' ? '.css' : '.js'), h, { b: a === 'image' ? \"<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>\" : '/**/' }); await el[a](u); const d = await D(() => el[a](u)); out.push(n + ' ' + a + ' ' + d[0] + ' ' + (d.length - 1)); } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "concurrent-runs",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = R('s.js', [], { d: 200, b: 'globalThis.n=(globalThis.n||0)+1' }); const d = await D(() => Promise.all([1, 2, 3].map(() => E('script', { src: u })))); return [d, n];})()"
+    }
+   ]
+  },
+  {
+   "name": "concurrent-parser",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "case2.html": {
+     "text": "<!DOCTYPE html><script src='__lib.js'></script><script>n=0</script><script src='r/p.js?d=200&b=n%2B%2B'></script><script src='r/p.js?d=200&b=n%2B%2B'></script><link rel=stylesheet href='r/p.css?d=200'><link rel=stylesheet href='r/p.css?d=200'><p>x</p>"
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/case2.html"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG()"
+    },
+    {
+     "js": "globalThis.n"
+    }
+   ]
+  },
+  {
+   "name": "timing",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {performance.setResourceTimingBufferSize(1000); const e = async (u, n) => { await until(() => entries(u).length >= n); const l = entries(u); const x = l[l.length - 1]; if (!x) return 'none'; const z = n => x[n] > 0 ? 1 : 0; return [l.length, 't' + x.transferSize, 'e' + x.encodedBodySize, 'd' + x.decodedBodySize, x.deliveryType || '-', x.responseStatus, x.nextHopProtocol || '-', x.contentType || '-', 'phases ' + ['redirectStart', 'redirectEnd', 'workerStart', 'fetchStart', 'domainLookupStart', 'connectStart', 'secureConnectionStart', 'requestStart', 'responseStart', 'firstInterimResponseStart', 'finalResponseHeadersStart', 'responseEnd'].map(z).join(''), x.requestStart >= x.fetchStart, x.responseStart >= x.requestStart].join(' '); };\n const out = {}; const go = async (k, u, i) => { const n = entries(u).length + 1; await fetch(u, i).then(r => r.text()); (out[k] ||= []).push(await e(u, n)); };\n let u = U([CC], { b: 'x'.repeat(50) }); await go('hit', u); await go('hit', u); u = U([T], { b: 'x'.repeat(50) }); await go('validated', u); await go('validated', u);\n u = X + U([CC, 'Access-Control-Allow-Origin: *'], { b: 'x'.repeat(50) }); await go('cors', u); await go('cors', u); u = X + U([CC, 'Access-Control-Allow-Origin: *', 'Timing-Allow-Origin: *'], { b: 'x'.repeat(50) }); await go('tao', u); await go('tao', u);\n u = U([CC, 'Content-Encoding: identity'], { b: 'x'.repeat(50) }); await go('identity', u); await go('identity', u); u = U([CC], { s: 404, b: 'x'.repeat(50) }); await go('404', u); await go('404', u); u = U([CC, 'Location: ' + O + R('t.txt', [CC], { b: 'x'.repeat(50) })], { s: 302 }); await go('redirect', u); await go('redirect', u); await go('force', u, { cache: 'force-cache' });\n u = R('s.js', [CC], { b: '/*' + 'x'.repeat(50) + '*/' }); await E('script', { src: u }); out.script = [await e(u, 1)]; await F(u); out.script.push(await e(u, 2)); u = R('s2.js', [CC], { b: '/*' + 'x'.repeat(50) + '*/' }); await F(u); await E('script', { src: u }); out.scriptHit = [await e(u, 2)]; return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "timing-shared",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = R('s.js', [CC], { d: 150, b: '/*' + 'x'.repeat(50) + '*/' }); await Promise.all([1, 2].map(() => E('script', { src: u }))); await until(() => entries(u).length); return performance.getEntriesByType('resource').filter(x => x.name.includes('s.js')).map(x => [x.initiatorType, x.transferSize, x.encodedBodySize, x.decodedBodySize, x.deliveryType, x.responseStatus]);})()"
+    }
+   ]
+  },
+  {
+   "name": "navigate-again-fresh",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/fresh.html"
+    },
+    {
+     "eval": "M('goto')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/fresh.html"
+    },
+    {
+     "eval": "M('location')"
+    },
+    {
+     "eval": "void (location.href = 'fresh.html')"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('replace')"
+    },
+    {
+     "eval": "void location.replace('fresh.html')"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('link')"
+    },
+    {
+     "eval": "void (() => { const a = make('a', { href: 'fresh.html' }); document.body.append(a); a.click(); })()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('other')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/fresh.html"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "reload-fresh",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/fresh.html"
+    },
+    {
+     "eval": "M('reload')"
+    },
+    {
+     "reload": true
+    },
+    {
+     "eval": "M('script')"
+    },
+    {
+     "eval": "void location.reload()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('go0')"
+    },
+    {
+     "eval": "void history.go(0)"
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "back-fresh",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/fresh.html"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "eval": "M('back')"
+    },
+    {
+     "back": true
+    },
+    {
+     "eval": "M('forward')"
+    },
+    {
+     "forward": true
+    },
+    {
+     "eval": "M('script-back')"
+    },
+    {
+     "eval": "void history.back()"
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "navigate-again-plain",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/plain.html"
+    },
+    {
+     "eval": "M('goto')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/plain.html"
+    },
+    {
+     "eval": "M('location')"
+    },
+    {
+     "eval": "void (location.href = 'plain.html')"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('replace')"
+    },
+    {
+     "eval": "void location.replace('plain.html')"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('link')"
+    },
+    {
+     "eval": "void (() => { const a = make('a', { href: 'plain.html' }); document.body.append(a); a.click(); })()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('other')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/plain.html"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "reload-plain",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/plain.html"
+    },
+    {
+     "eval": "M('reload')"
+    },
+    {
+     "reload": true
+    },
+    {
+     "eval": "M('script')"
+    },
+    {
+     "eval": "void location.reload()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('go0')"
+    },
+    {
+     "eval": "void history.go(0)"
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "back-plain",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/plain.html"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "eval": "M('back')"
+    },
+    {
+     "back": true
+    },
+    {
+     "eval": "M('forward')"
+    },
+    {
+     "forward": true
+    },
+    {
+     "eval": "M('script-back')"
+    },
+    {
+     "eval": "void history.back()"
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "navigate-again-tag",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/tag.html"
+    },
+    {
+     "eval": "M('goto')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/tag.html"
+    },
+    {
+     "eval": "M('location')"
+    },
+    {
+     "eval": "void (location.href = 'tag.html')"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('replace')"
+    },
+    {
+     "eval": "void location.replace('tag.html')"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('link')"
+    },
+    {
+     "eval": "void (() => { const a = make('a', { href: 'tag.html' }); document.body.append(a); a.click(); })()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('other')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/tag.html"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "reload-tag",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/tag.html"
+    },
+    {
+     "eval": "M('reload')"
+    },
+    {
+     "reload": true
+    },
+    {
+     "eval": "M('script')"
+    },
+    {
+     "eval": "void location.reload()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('go0')"
+    },
+    {
+     "eval": "void history.go(0)"
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "back-tag",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/tag.html"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "eval": "M('back')"
+    },
+    {
+     "back": true
+    },
+    {
+     "eval": "M('forward')"
+    },
+    {
+     "forward": true
+    },
+    {
+     "eval": "M('script-back')"
+    },
+    {
+     "eval": "void history.back()"
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "navigate-again-nostore",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/nostore.html"
+    },
+    {
+     "eval": "M('goto')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/nostore.html"
+    },
+    {
+     "eval": "M('location')"
+    },
+    {
+     "eval": "void (location.href = 'nostore.html')"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('replace')"
+    },
+    {
+     "eval": "void location.replace('nostore.html')"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('link')"
+    },
+    {
+     "eval": "void (() => { const a = make('a', { href: 'nostore.html' }); document.body.append(a); a.click(); })()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('other')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/nostore.html"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "reload-nostore",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/nostore.html"
+    },
+    {
+     "eval": "M('reload')"
+    },
+    {
+     "reload": true
+    },
+    {
+     "eval": "M('script')"
+    },
+    {
+     "eval": "void location.reload()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('go0')"
+    },
+    {
+     "eval": "void history.go(0)"
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "back-nostore",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/nostore.html"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "eval": "M('back')"
+    },
+    {
+     "back": true
+    },
+    {
+     "eval": "M('forward')"
+    },
+    {
+     "forward": true
+    },
+    {
+     "eval": "M('script-back')"
+    },
+    {
+     "eval": "void history.back()"
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "reload-before-and-after-load",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "late.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><script>onload = () => { const s = make('script', { src: 'none.js' }); document.head.append(s); F('tag.js'); };</script><script>document.head.append(make('script', { src: 'dyn.js' })); F('early.txt'); F('early-fresh.txt');</script></head><body><img src='slow.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "dyn.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "early.txt": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"e\""
+     }
+    },
+    "early-fresh.txt": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "slow.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "delay_ms": 300
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/late.html"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('reload')"
+    },
+    {
+     "reload": true
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "back-after-load",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "late.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><script>onload = () => { const s = make('script', { src: 'none.js' }); document.head.append(s); F('tag.js'); };</script><script>document.head.append(make('script', { src: 'dyn.js' })); F('early.txt'); F('early-fresh.txt');</script></head><body><img src='slow.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "dyn.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "early.txt": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"e\""
+     }
+    },
+    "early-fresh.txt": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "slow.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "delay_ms": 300
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/late.html"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "eval": "M('back')"
+    },
+    {
+     "back": true
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('later')"
+    },
+    {
+     "eval": "Promise.all([F('tag.js'), F('early.txt'), E('script', { src: 'none.js' })])"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "back-before-and-after-load",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "late.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><script>onload = () => { const s = make('script', { src: 'none.js' }); document.head.append(s); F('tag.js'); };</script><script>document.head.append(make('script', { src: 'dyn.js' })); F('early.txt'); F('early-fresh.txt');</script></head><body><img src='slow.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "dyn.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "early.txt": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"e\""
+     }
+    },
+    "early-fresh.txt": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "slow.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "delay_ms": 300
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/late.html"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "eval": "M('back')"
+    },
+    {
+     "back": true
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "reload-frames",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "frames.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body><iframe src='tag.html'></iframe><iframe src='other.html'></iframe></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/frames.html"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('reload')"
+    },
+    {
+     "reload": true
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('frame-reload')"
+    },
+    {
+     "eval": "void frames[0].location.reload()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('frame-go')"
+    },
+    {
+     "eval": "void (frames[0].location = 'plain.html')"
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "back-frames",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "frames.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body><iframe src='tag.html'></iframe><iframe src='other.html'></iframe></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "away.html": {
+     "text": "<!DOCTYPE html><script src='__lib.js'></script>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/frames.html"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/away.html"
+    },
+    {
+     "eval": "M('back')"
+    },
+    {
+     "back": true
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "frame-back",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "frames.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body><iframe src='tag.html'></iframe><iframe src='other.html'></iframe></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/frames.html"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "void (frames[0].location = 'plain.html')"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('back')"
+    },
+    {
+     "eval": "void history.back()"
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "leave-during-back",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "slow.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><script async src='slow2.js'></script></body></html>",
+     "headers": {}
+    },
+    "slow2.js": {
+     "text": "1",
+     "delay_ms": 6000,
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/plain.html"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/slow.html"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "eval": "M('back')"
+    },
+    {
+     "eval": "void history.back()"
+    },
+    {
+     "wait": 1500
+    },
+    {
+     "eval": "void (location.href = 'plain.html')"
+    },
+    {
+     "wait": 1500
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "post-result",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "form.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body><form method=post action='result.html'><input name=a value=1></form></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "result.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/form.html"
+    },
+    {
+     "eval": "void document.forms[0].submit()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('other')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "eval": "M('get')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/result.html"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "post-result-back",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "form.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body><form method=post action='result.html'><input name=a value=1></form></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "result.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/form.html"
+    },
+    {
+     "eval": "void document.forms[0].submit()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "eval": "M('back')"
+    },
+    {
+     "eval": "void history.back()"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "post-result-reload",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "form.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body><form method=post action='result.html'><input name=a value=1></form></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "result.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/form.html"
+    },
+    {
+     "eval": "void document.forms[0].submit()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('reload')"
+    },
+    {
+     "eval": "void location.reload()"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "post-result-nostore-back",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "form.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body><form method=post action='result.html'><input name=a value=1></form></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "result.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/form.html"
+    },
+    {
+     "eval": "void document.forms[0].submit()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "eval": "M('back')"
+    },
+    {
+     "eval": "void history.back()"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "post-303-back",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "form.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body><form method=post action='result.html'><input name=a value=1></form></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "result.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>result</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "act.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body><form method=post action='r/p?m=303&amp;h=Location:%20../result.html'><input name=a value=1></form></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/act.html"
+    },
+    {
+     "eval": "void document.forms[0].submit()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('other')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "eval": "M('back')"
+    },
+    {
+     "eval": "void history.back()"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "eval": "M('fetch')"
+    },
+    {
+     "eval": "F('result.html', { cache: 'force-cache' })"
+    },
+    {
+     "eval": "M('unsafe')"
+    },
+    {
+     "eval": "F('result.html', { method: 'POST' }).then(() => F('result.html'))"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "post-307-back",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "form.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body><form method=post action='result.html'><input name=a value=1></form></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "result.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>result</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "act.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body><form method=post action='r/p?m=307&amp;h=Location:%20../result.html'><input name=a value=1></form></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/act.html"
+    },
+    {
+     "eval": "void document.forms[0].submit()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('other')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "eval": "M('back')"
+    },
+    {
+     "eval": "void history.back()"
+    },
+    {
+     "wait": 600
+    },
+    {
+     "eval": "M('fetch')"
+    },
+    {
+     "eval": "F('result.html', { cache: 'force-cache' })"
+    },
+    {
+     "eval": "M('unsafe')"
+    },
+    {
+     "eval": "F('result.html', { method: 'POST' }).then(() => F('result.html'))"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "navigation-timing",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/fresh.html"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "(() => { const n = performance.getEntriesByType('navigation')[0]; sessionStorage.out = (sessionStorage.out || '') + ' ' + ['first', performance.navigation.type, n.type, n.deliveryType || '-', n.responseStatus, n.transferSize > 0 ? (n.transferSize === 300 ? 't300' : 't+') : 't0', n.encodedBodySize > 0, n.decodedBodySize > 0].join(); })()"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/fresh.html"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "(() => { const n = performance.getEntriesByType('navigation')[0]; sessionStorage.out = (sessionStorage.out || '') + ' ' + ['goto', performance.navigation.type, n.type, n.deliveryType || '-', n.responseStatus, n.transferSize > 0 ? (n.transferSize === 300 ? 't300' : 't+') : 't0', n.encodedBodySize > 0, n.decodedBodySize > 0].join(); })()"
+    },
+    {
+     "reload": true
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "(() => { const n = performance.getEntriesByType('navigation')[0]; sessionStorage.out = (sessionStorage.out || '') + ' ' + ['reload', performance.navigation.type, n.type, n.deliveryType || '-', n.responseStatus, n.transferSize > 0 ? (n.transferSize === 300 ? 't300' : 't+') : 't0', n.encodedBodySize > 0, n.decodedBodySize > 0].join(); })()"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "back": true
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "(() => { const n = performance.getEntriesByType('navigation')[0]; sessionStorage.out = (sessionStorage.out || '') + ' ' + ['back', performance.navigation.type, n.type, n.deliveryType || '-', n.responseStatus, n.transferSize > 0 ? (n.transferSize === 300 ? 't300' : 't+') : 't0', n.encodedBodySize > 0, n.decodedBodySize > 0].join(); })()"
+    },
+    {
+     "eval": "void (location.href = 'fresh.html')"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "(() => { const n = performance.getEntriesByType('navigation')[0]; sessionStorage.out = (sessionStorage.out || '') + ' ' + ['location', performance.navigation.type, n.type, n.deliveryType || '-', n.responseStatus, n.transferSize > 0 ? (n.transferSize === 300 ? 't300' : 't+') : 't0', n.encodedBodySize > 0, n.decodedBodySize > 0].join(); })()"
+    },
+    {
+     "eval": "void location.reload()"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "(() => { const n = performance.getEntriesByType('navigation')[0]; sessionStorage.out = (sessionStorage.out || '') + ' ' + ['sreload', performance.navigation.type, n.type, n.deliveryType || '-', n.responseStatus, n.transferSize > 0 ? (n.transferSize === 300 ? 't300' : 't+') : 't0', n.encodedBodySize > 0, n.decodedBodySize > 0].join(); })()"
+    }
+   ],
+   "measure": [
+    {
+     "js": "(async () => [sessionStorage.out])()"
+    }
+   ]
+  },
+  {
+   "name": "prefetch-request",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const log = []; const link = a => { const l = make('link', { rel: 'prefetch', ...a }); l.onload = () => log.push((a.name || '') + 'load'); l.onerror = () => log.push((a.name || '') + 'error'); document.head.append(l); return l; }; // The requests of `f`, after its `count` events.\n const lines = async (f, count = 1) => { const n = (await raw()).length, before = log.length; await f(); await (count ? until(() => log.length >= before + count) : W(300)); return (await raw()).slice(n).map(e => line(e) + ' ' + [e.headers['sec-fetch-dest'], e.headers['sec-fetch-mode'], e.headers['sec-fetch-site'], e.headers.purpose || '-', e.headers['sec-purpose']].join(' ')); };const out = {}; for (const [n, a] of [['plain', {}], ['script', { as: 'script' }], ['style', { as: 'style' }], ['document', { as: 'document' }], ['x', { as: 'x' }], ['cors', { crossorigin: '' }], ['creds', { crossorigin: 'use-credentials' }]]) { log.length = 0; out[n] = [await lines(() => link({ href: R('p-' + n + '.js', [CC]), ...a })), log.join()]; } for (const [n, u] of [['other', X], ['site', S]]) { log.length = 0; out[n] = [await lines(() => link({ href: u + R('q-' + n + '.js', [CC]) })), log.join()]; } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "prefetch-events",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const log = []; const link = a => { const l = make('link', { rel: 'prefetch', ...a }); l.onload = () => log.push((a.name || '') + 'load'); l.onerror = () => log.push((a.name || '') + 'error'); document.head.append(l); return l; }; // The requests of `f`, after its `count` events.\n const lines = async (f, count = 1) => { const n = (await raw()).length, before = log.length; await f(); await (count ? until(() => log.length >= before + count) : W(300)); return (await raw()).slice(n).map(e => line(e) + ' ' + [e.headers['sec-fetch-dest'], e.headers['sec-fetch-mode'], e.headers['sec-fetch-site'], e.headers.purpose || '-', e.headers['sec-purpose']].join(' ')); };const out = {}; for (const [n, u] of [['404', R('a.js', [CC], { s: 404 })], ['500', R('b.js', [], { s: 500 })], ['204', R('b2.js', [], { s: 204 })], ['no-store', R('c.js', ['Cache-Control: no-store'])], ['nothing', R('d.js', [])], ['redirect', R('e.js', ['Location: ' + O + R('f.js', [CC])], { s: 301 })], ['cut', R('g.js', [CC], { cut: 1 })], ['empty', ''], ['bad', 'http://'], ['data', 'data:text/plain,a'], ['refused', 'http://127.0.0.1:1/x'], ['blob', URL.createObjectURL(new Blob(['a']))]]) { log.length = 0; const l = await lines(() => link({ href: u }), ['empty', 'bad'].includes(n) ? 0 : 1); out[n] = [l.map(x => x.split(' ')[0]), log.join()]; } log.length = 0; out.noHref = [await lines(() => link({}), 0), log.join()]; out.media = [await lines(() => link({ href: R('m.js', [CC]), media: 'print' })), log.join()]; log.length = 0; out.type = [await lines(() => link({ href: R('t.js', [CC]), type: 'x/y' })), log.join()]; return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "prefetch-use",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const log = []; const link = a => { const l = make('link', { rel: 'prefetch', ...a }); l.onload = () => log.push((a.name || '') + 'load'); l.onerror = () => log.push((a.name || '') + 'error'); document.head.append(l); return l; }; // The requests of `f`, after its `count` events.\n const lines = async (f, count = 1) => { const n = (await raw()).length, before = log.length; await f(); await (count ? until(() => log.length >= before + count) : W(300)); return (await raw()).slice(n).map(e => line(e) + ' ' + [e.headers['sec-fetch-dest'], e.headers['sec-fetch-mode'], e.headers['sec-fetch-site'], e.headers.purpose || '-', e.headers['sec-purpose']].join(' ')); };const out = {}; const el = { fetch: F, script: u => E('script', { src: u }), module: u => E('script', { src: u, type: 'module' }), style: u => E('link', { rel: 'stylesheet', href: u }) }; for (const [n, h] of [['fresh', [CC]], ['nothing', []], ['tag', [T]], ['no-store', ['Cache-Control: no-store']], ['no-cache', ['Cache-Control: no-cache', T]]]) for (const k in el) { const u = R('u-' + n + '-' + k + (k === 'style' ? '.css' : '.js'), h, { b: '/**/' }); await new Promise(r => { link({ href: u }).onload = r; }); const a = await D(() => el[k](u)); const b = await D(() => el[k](u)); out[n + ' ' + k] = [a.slice(1).join() || 'hit', b.slice(1).join() || 'hit']; } return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "prefetch-twice",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const log = []; const link = a => { const l = make('link', { rel: 'prefetch', ...a }); l.onload = () => log.push((a.name || '') + 'load'); l.onerror = () => log.push((a.name || '') + 'error'); document.head.append(l); return l; }; // The requests of `f`, after its `count` events.\n const lines = async (f, count = 1) => { const n = (await raw()).length, before = log.length; await f(); await (count ? until(() => log.length >= before + count) : W(300)); return (await raw()).slice(n).map(e => line(e) + ' ' + [e.headers['sec-fetch-dest'], e.headers['sec-fetch-mode'], e.headers['sec-fetch-site'], e.headers.purpose || '-', e.headers['sec-purpose']].join(' ')); };const u = R('a.js', [CC]), v = R('b.js', ['Cache-Control: no-store']); const out = []; out.push((await lines(() => { link({ href: u }); link({ href: u }); }, 2)).length, (await lines(() => link({ href: u }))).length, (await lines(() => { link({ href: v }); link({ href: v }); }, 2)).length, log.join()); let l; const names = []; for (const f of [() => { l = link({ href: R('c.js', [CC]) }); }, () => { l.href = R('d.js', [CC]); }, async () => { l.rel = 'x'; await W(50); l.rel = 'prefetch'; }]) names.push((await lines(f)).map(x => x.split(' ')[0]).join()); out.push(names, log.join()); const d = link({ href: R('e.js', [CC], { d: 4000 }) }); await W(100); d.remove(); await W(300); out.push(log.join()); return out;})()"
+    }
+   ]
+  },
+  {
+   "name": "prefetch-order",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "p.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><script>const log = []; onload = () => log.push('window');</script><link rel=prefetch href='r/early.js?d=50' onload=\"log.push('prefetch')\"><script src='r/a.js?d=300'></script></head><body><img src='r/slow.svg?d=500'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/p.html"
+    },
+    {
+     "wait": 900
+    }
+   ],
+   "measure": [
+    {
+     "js": "until(() => log.length === 2).then(() => LOG())"
+    },
+    {
+     "js": "log"
+    }
+   ]
+  },
+  {
+   "name": "prefetch-slow-load",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "p.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><script>const log = []; onload = () => log.push('window');</script><link rel=prefetch href='r/early.js?d=600' onload=\"log.push('prefetch')\"></head><body>x</body></html>",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/p.html"
+    },
+    {
+     "wait": 900
+    }
+   ],
+   "measure": [
+    {
+     "js": "until(() => log.length === 2).then(() => log)"
+    }
+   ]
+  },
+  {
+   "name": "prefetch-next-page",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "eval": "(async () => { for (const h of ['plain.html', 'tag.js', 'none.js', 'none.svg', 'nostore.js']) await E('link', { rel: 'prefetch', href: h }); })()"
+    },
+    {
+     "eval": "M('go')"
+    },
+    {
+     "eval": "void (location.href = 'plain.html')"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('again')"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/other.html"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/plain.html"
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "prefetch-next-page-as-document",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    }
+   },
+   "steps": [
+    {
+     "eval": "E('link', { rel: 'prefetch', href: 'plain.html', as: 'document' })"
+    },
+    {
+     "eval": "M('go')"
+    },
+    {
+     "eval": "void (location.href = 'plain.html')"
+    },
+    {
+     "wait": 300
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ]
+  },
+  {
+   "name": "prefetch-timing",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const u = R('s.js', [CC], { b: '/*' + 'x'.repeat(50) + '*/' }); await E('link', { rel: 'prefetch', href: u }); await E('script', { src: u }); await until(() => entries(u).length === 2); return performance.getEntriesByType('resource').filter(x => x.name.includes('s.js')).map(x => [x.initiatorType, x.transferSize, x.encodedBodySize, x.decodedBodySize, x.deliveryType, x.responseStatus]);})()"
+    }
+   ]
+  },
+  {
+   "name": "prefetch-frame",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "measure": [
+    {
+     "js": "(async () => {const f = make('iframe', { srcdoc: \"<!DOCTYPE html><link rel=prefetch href='\" + O + R('a.js', [CC]).replace(/&/g, '&amp;') + \"'>\" }); await new Promise(r => { f.onload = r; document.body.append(f); }); await until(async () => (await raw()).length); await stored(R('a.js', [CC])); return [await LOG(), await D(() => F(R('a.js', [CC])))];})()"
+    }
+   ]
+  },
+  {
+   "name": "keys-reload",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "keys.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script><script>if (sessionStorage.stop) addEventListener('keydown', e => { if (e.key === 'F5' || e.key.toLowerCase() === 'r') { M('key-' + e.key + (e.shiftKey ? '-shift' : '')); e.preventDefault(); } });</script></head><body><iframe src='other.html'></iframe><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/keys.html"
+    },
+    {
+     "eval": "M('f5')"
+    },
+    {
+     "xkey": "F5"
+    },
+    {
+     "wait": 500
+    },
+    {
+     "eval": "M('ctrl-r')"
+    },
+    {
+     "xkey": "ctrl+r"
+    },
+    {
+     "wait": 500
+    },
+    {
+     "eval": "M('ctrl-shift-r')"
+    },
+    {
+     "xkey": "ctrl+shift+r"
+    },
+    {
+     "wait": 500
+    },
+    {
+     "eval": "M('shift-f5')"
+    },
+    {
+     "xkey": "shift+F5"
+    },
+    {
+     "wait": 500
+    },
+    {
+     "eval": "M('ctrl-f5')"
+    },
+    {
+     "xkey": "ctrl+F5"
+    },
+    {
+     "wait": 500
+    },
+    {
+     "eval": "M('f5-after')"
+    },
+    {
+     "xkey": "F5"
+    },
+    {
+     "wait": 500
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ],
+   "window": true
+  },
+  {
+   "name": "keys-prevented",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "keys.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script><script>if (sessionStorage.stop) addEventListener('keydown', e => { if (e.key === 'F5' || e.key.toLowerCase() === 'r') { M('key-' + e.key + (e.shiftKey ? '-shift' : '')); e.preventDefault(); } });</script></head><body><iframe src='other.html'></iframe><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/keys.html"
+    },
+    {
+     "eval": "void (sessionStorage.stop = 1)"
+    },
+    {
+     "goto": "$ORIGIN/$FOLDER/keys.html"
+    },
+    {
+     "wait": 300
+    },
+    {
+     "eval": "M('f5')"
+    },
+    {
+     "xkey": "F5"
+    },
+    {
+     "wait": 500
+    },
+    {
+     "eval": "M('ctrl-r')"
+    },
+    {
+     "xkey": "ctrl+r"
+    },
+    {
+     "wait": 500
+    },
+    {
+     "eval": "M('ctrl-shift-r')"
+    },
+    {
+     "xkey": "ctrl+shift+r"
+    },
+    {
+     "wait": 500
+    },
+    {
+     "eval": "M('shift-f5')"
+    },
+    {
+     "xkey": "shift+F5"
+    },
+    {
+     "wait": 500
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ],
+   "window": true
+  },
+  {
+   "name": "keys-late",
+   "html": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>x</body></html>",
+   "resources": {
+    "fresh.css": {
+     "text": "p{}",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "fresh.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"f\""
+     }
+    },
+    "tag.js": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"t\""
+     }
+    },
+    "none.js": {
+     "text": "1",
+     "headers": {}
+    },
+    "stale.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=0",
+      "ETag": "\"s\""
+     }
+    },
+    "nostore.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "no-store"
+     }
+    },
+    "fresh.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "none.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "headers": {}
+    },
+    "fresh.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000",
+      "ETag": "\"d\""
+     }
+    },
+    "plain.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {}
+    },
+    "tag.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "ETag": "\"d\"",
+      "Cache-Control": "no-cache"
+     }
+    },
+    "nostore.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "no-store",
+      "ETag": "\"d\""
+     }
+    },
+    "other.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script></head><body>other</body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "expired.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><link rel=stylesheet href='fresh.css'><script src='fresh.js'></script><script src='tag.js'></script><script src='none.js'></script><script src='stale.js'></script><script src='nostore.js'></script></head><body><img src='fresh.svg'><img src='none.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=0"
+     }
+    },
+    "late.html": {
+     "text": "<!DOCTYPE html><html><head><script src='__lib.js'></script><script>onload = () => { const s = make('script', { src: 'none.js' }); document.head.append(s); F('tag.js'); };</script><script>document.head.append(make('script', { src: 'dyn.js' })); F('early.txt'); F('early-fresh.txt');</script></head><body><img src='slow.svg'></body></html>",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "dyn.js": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "early.txt": {
+     "text": "1",
+     "headers": {
+      "ETag": "\"e\""
+     }
+    },
+    "early-fresh.txt": {
+     "text": "1",
+     "headers": {
+      "Cache-Control": "max-age=1000"
+     }
+    },
+    "slow.svg": {
+     "text": "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='4'/>",
+     "delay_ms": 300
+    }
+   },
+   "steps": [
+    {
+     "goto": "$ORIGIN/$FOLDER/late.html"
+    },
+    {
+     "wait": 500
+    },
+    {
+     "eval": "M('ctrl-shift-r')"
+    },
+    {
+     "xkey": "ctrl+shift+r"
+    },
+    {
+     "wait": 900
+    }
+   ],
+   "measure": [
+    {
+     "js": "LOG(200)"
+    }
+   ],
+   "window": true
+  }
+ ]
+}

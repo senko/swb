@@ -209,7 +209,7 @@ fn reply(request: &Request, status: u16, body: &str) -> Response {
         url: request.url.clone(),
         status,
         headers,
-        body: body.as_bytes().to_vec(),
+        body: body.as_bytes().to_vec().into(),
         redirected: false,
     }
 }
@@ -226,7 +226,7 @@ impl Fetcher for Server {
                 url: request.url.clone(),
                 status: 200,
                 headers,
-                body: self.0.page.clone().into_bytes(),
+                body: self.0.page.clone().into_bytes().into(),
                 redirected: false,
             });
         }
@@ -238,7 +238,7 @@ impl Fetcher for Server {
                 url: request.url.clone(),
                 status: 200,
                 headers,
-                body: client.clone(),
+                body: client.clone().into(),
                 redirected: false,
             });
         }

@@ -48,7 +48,7 @@ use swb_css::ColorScheme;
 use swb_dom::NodeId;
 use swb_hash::{HashMap, HashSet};
 use swb_layout::Size;
-use swb_net::{Destination, Origin, Request, RequestId, Url};
+use swb_net::{CacheMode, Destination, Origin, Request, RequestId, Url};
 use swb_web::ScriptRuntime;
 
 use super::frame_commit::srcdoc_url;
@@ -453,6 +453,7 @@ impl Page {
         by_container: bool,
     ) -> bool {
         let user = std::mem::take(&mut self.frame_user_activated);
+        let reloads = std::mem::take(&mut self.frame_reloads);
         let now = self.clock.now();
         let Some(frame) = self.frames.get_mut(id) else {
             return false;
@@ -496,6 +497,12 @@ impl Page {
             let policy = self.container_policy(id, parent);
             Some(self.initiator_of(parent)?.with_policy(policy))
         });
+        // A frame that the page loads is a part of its reload or traversal; what the user asks for
+        // is not (measured, cases `reload-frames`, `back-frames` and `keys-reload`).
+        let cache = self
+            .doc_of(parent)
+            .filter(|_| !user)
+            .map_or(CacheMode::Default, |doc| doc.cache_mode);
         let mut sent = None;
         let pending = match target {
             FrameTarget::Url(url) => {
@@ -511,6 +518,10 @@ impl Page {
                 };
                 let mut request = request.with_site_for_cookies(site);
                 request.user_activated = user;
+                request.cache = match cache {
+                    CacheMode::Default if reloads => CacheMode::NoCache,
+                    cache => cache,
+                };
                 if let Some(initiator) = &started_by {
                     initiator.sign(&mut request);
                 }
@@ -539,6 +550,7 @@ impl Page {
             frame.pending_source = started_by;
             frame.pending_sent = sent;
             frame.pending_sandbox = sandbox;
+            frame.pending_cache = cache;
             frame.load_fired = false;
             frame.refresh = None;
         }

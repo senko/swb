@@ -15,6 +15,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from swbtools import probe_echo
 from swbtools.live_stream import Connection, LiveServer, RecordError, file_recording
 from swbtools.probe_cases import Case, ProbeError, Resource
 from swbtools.probe_socket import Session, is_upgrade
@@ -51,6 +52,19 @@ _LOGGED_HEADERS = (
     "upgrade-insecure-requests",
 )
 
+_LOGGED_CACHE_HEADERS = (
+    "cache-control",
+    "if-match",
+    "if-modified-since",
+    "if-none-match",
+    "if-range",
+    "if-unmodified-since",
+    "pragma",
+    "purpose",
+    "sec-purpose",
+)
+"""The headers that the log of a case with `cache` has too."""
+
 
 class CaseServer:
     """A local HTTP server for the cases with resources: it serves a
@@ -85,6 +99,8 @@ class CaseServer:
         self.counts: dict[str, int] = {}
         """URL path to the number of requests that a resource with `answers` has
         had since its case page was loaded (`OPTIONS` does not count)."""
+        self.cache_folders: set[str] = set()
+        """The folders of the cases with `cache: true` (`probe_echo.py`)."""
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._sessions: dict[int, tuple[threading.Thread, socket.socket]] = {}
@@ -258,7 +274,10 @@ class CaseServer:
                     self._send(200, [("Content-Type", "application/json")], text, method == "HEAD")
                     return
                 entry = None
-                if method == "GET" and path.endswith(".html"):
+                if folder in server.cache_folders:
+                    if self._answer_cached(folder, path, body):
+                        return
+                elif method == "GET" and path.endswith(".html"):
                     with server._lock:
                         server.requests[folder] = []
                         for counted in [p for p in server.counts if p.startswith(f"/{folder}/")]:
@@ -296,12 +315,60 @@ class CaseServer:
                     if route.resource.delay_ms:
                         time.sleep(route.resource.delay_ms / 1000)
                 headers = list(route.resource.headers)
+                if folder in server.cache_folders and probe_echo.is_confirmed(
+                    headers, self.headers
+                ):
+                    self._send_echo(path, probe_echo.Answer(304, headers, b""))
+                    return
                 if not any(name.lower() == "content-type" for name, _ in headers):
                     headers.insert(0, ("Content-Type", route.content_type))
                 if route.resource.parts or route.resource.cut or route.resource.hold_ms:
                     self._send_parts(route, headers, method == "HEAD")
                     return
                 self._send(route.resource.status, headers, route.body, method == "HEAD")
+
+            def _answer_cached(self, folder: str, path: str, body: bytes) -> bool:
+                """Logs a request of a case with `cache` and answers it if its path is one of
+                `probe_echo.py` or is unknown. Names that start with `__` and the page of the
+                case are not logged and not cached."""
+                # Chromium uses an `ETag` only of an HTTP/1.1 response.
+                self.protocol_version = "HTTP/1.1"
+                self.close_connection = True
+                name = path.removeprefix(f"/{folder}/")
+                hidden = name.startswith("__") or name == f"{folder}.html"
+                self.no_store = hidden
+                if not hidden:
+                    server._log(folder, which, self, path, body)
+                if not name.startswith(probe_echo.PREFIX):
+                    self.no_store |= path not in server.routes
+                    return False
+                with server._lock:
+                    count = server.counts.get(path, 0) + 1
+                    server.counts[path] = count
+                query = server.substitute(self.path.partition("?")[2], folder)
+                answer = probe_echo.answer(query, self.command, self.headers, count)
+                if answer.delay_ms:
+                    time.sleep(answer.delay_ms / 1000)
+                self._send_echo(path, answer)
+                return True
+
+            def _send_echo(self, path: str, answer: probe_echo.Answer) -> None:
+                # No `Date` and no `Server`: the case decides about them.
+                self.send_response_only(answer.status)
+                names = {name.lower() for name, _ in answer.headers}
+                if "content-type" not in names and answer.status != 304:
+                    kind = mimetypes.guess_type(path)[0] or "text/plain"
+                    self.send_header("Content-Type", kind)
+                for name, value in answer.headers:
+                    self.send_header(name, value)
+                if answer.status not in (204, 304):
+                    length = len(answer.body) + (100 if answer.cut else 0)
+                    self.send_header("Content-Length", str(length))
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(answer.body)
+                if answer.cut:
+                    self.close_connection = True
 
             def _send_parts(
                 self, route: Route, headers: Sequence[tuple[str, str]], head: bool
@@ -359,8 +426,13 @@ class CaseServer:
             def guess_type(self, path: Any) -> str:
                 return mimetypes.guess_type(str(path))[0] or "application/octet-stream"
 
+            no_store = True
+
             def end_headers(self) -> None:
-                self.send_header("Cache-Control", "no-store")
+                if self.no_store:
+                    self.send_header("Cache-Control", "no-store")
+                if self.protocol_version == "HTTP/1.1":
+                    self.send_header("Connection", "close")
                 super().end_headers()
 
             def log_message(self, format: str, *args: Any) -> None:
@@ -378,6 +450,7 @@ class CaseServer:
             name.lower(): value
             for name, value in sorted(headers.items(), key=lambda item: item[0].lower())
             if name.lower() in _LOGGED_HEADERS
+            or (folder in self.cache_folders and name.lower() in _LOGGED_CACHE_HEADERS)
             or name.lower().startswith(("x-", "access-control-request-"))
         }
         entry = {
@@ -618,6 +691,8 @@ def serve_case(case: Case, number: int, directory: Path, server: CaseServer) -> 
     case_dir = directory / folder
     case_dir.mkdir(exist_ok=True)
     write_case_files(case, case_dir)
+    if case.cache:
+        server.cache_folders.add(folder)
     if case.http:
         server.media_folders.add(folder)
     server.ranges[folder] = case.ranges

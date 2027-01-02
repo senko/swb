@@ -388,7 +388,7 @@ impl Fetcher for Huge {
         let mut response = self.0.fetch(request)?;
         if request.url.path().starts_with("/huge") {
             response.status = 200;
-            response.body = vec![b' '; 300 << 20];
+            response.body = vec![b' '; 300 << 20].into();
         }
         Ok(response)
     }

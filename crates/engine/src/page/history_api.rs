@@ -88,13 +88,13 @@ impl Page {
             log::warn!("not allowed to load local resource {url}");
             return;
         }
-        // A navigation to the URL of the document is a reload that keeps
-        // the entry's state (Chromium, measured: `location.href =
+        // A navigation to the URL of the document keeps the entry and its
+        // state (Chromium, measured: `location.href =
         // location.href`, `port = port`); one to another URL that replaces
         // the entry (`replace()`, a navigation before the `load` event
         // finished) gives the new document an entry without state.
         let handling = if self.doc.as_ref().is_some_and(|d| *d.url() == url) {
-            HistoryHandling::Reload
+            HistoryHandling::Again
         } else if replace {
             HistoryHandling::Replace
         } else {

@@ -66,7 +66,8 @@ const ACCEPT_LANGUAGE: &str = "en-US,en;q=0.9";
 /// `ureq` agents with the browser's settings, and the cookie jar.
 #[derive(Debug)]
 pub(crate) struct HttpClient {
-    /// The agents of [`HttpClient::fetch`]: `ureq` as it is.
+    /// The agents of [`HttpClient::fetch`]: `ureq` as it is. Their transport only notes that
+    /// a connection was lost (`lost.rs`), for the HTTP cache.
     pages: LazyAgents,
     /// The agents of [`HttpClient::fetch_stream`]: their transport marks a
     /// connection that was lost after the response began (`lost.rs`), so
@@ -208,12 +209,14 @@ impl HttpClient {
         let account = |bytes: usize| account(request, bytes);
         let raw = read_body(&request.url, &mut body, &account)?;
         note_coded(raw.len() as u64);
-        let body = decode::decode_body(raw, &headers, MAX_BODY_SIZE, &account)?;
+        let mut body = decode::decode_body(raw, &headers, MAX_BODY_SIZE, &account)?;
+        // The HTTP cache keeps it and counts its length.
+        body.shrink_to_fit();
         Ok(Response {
             url: request.url.clone(),
             status,
             headers,
-            body,
+            body: body.into(),
             redirected: false,
         })
     }
@@ -248,7 +251,7 @@ impl HttpClient {
                 url: request.url.clone(),
                 status,
                 headers,
-                body: Vec::new(),
+                body: Vec::new().into(),
                 redirected: false,
             },
             body: Box::new(reader),
@@ -425,16 +428,19 @@ fn build_agent(
     // The default connectors; for streams, then the one that reads the status
     // line of a Shoutcast server (`icy.rs`) and the one that tells a lost
     // connection from a clean end (`lost.rs`).
+    let lost = LostConnectionConnector { marks: marked };
     if marked {
         ureq::Agent::with_parts(
             config,
-            DefaultConnector::new()
-                .chain(IcyConnector)
-                .chain(LostConnectionConnector),
+            DefaultConnector::new().chain(IcyConnector).chain(lost),
             DefaultResolver::default(),
         )
     } else {
-        ureq::Agent::with_parts(config, DefaultConnector::new(), DefaultResolver::default())
+        ureq::Agent::with_parts(
+            config,
+            DefaultConnector::new().chain(lost),
+            DefaultResolver::default(),
+        )
     }
 }
 
@@ -531,7 +537,7 @@ const COMPUTED_HEADERS: [&str; 3] = ["cookie", "origin", "referer"];
 /// (see [`origin_header`]), `Referer` and `Cookie` (from the jar), and those
 /// in the request are dropped. `ureq` adds `Host` and, for a
 /// request with a body, `Content-Length`.
-fn request_headers(request: &Request, cookie: Option<String>) -> Headers {
+pub(crate) fn request_headers(request: &Request, cookie: Option<String>) -> Headers {
     let defaults = [
         ("user-agent", Some(USER_AGENT.to_owned())),
         ("accept", Some(accept(request.destination).to_owned())),
@@ -588,8 +594,7 @@ fn accept(destination: Destination) -> &'static str {
 
 /// Notes the bytes of a body as sent.
 fn note_coded(bytes: u64) {
-    let coded = Arc::new(AtomicU64::new(bytes));
-    timing::note(|wire| wire.coded = Some(coded));
+    timing::note(|wire| wire.set_coded(bytes));
 }
 
 /// A body whose bytes are counted as they come (`crate::timing`).
@@ -639,6 +644,7 @@ fn read_body(
             match error {
                 NetError::BodyTooLarge { .. } => Err(error),
                 _ if !raw.is_empty() => {
+                    timing::note_damage();
                     warn!("{url}: body truncated after {} bytes: {error}", raw.len());
                     Ok(raw)
                 }

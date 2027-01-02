@@ -379,7 +379,7 @@ fn store_response(s: &mut XhrState, response: swb_net::Response) -> Option<u64> 
     s.bytes = if s.method == "HEAD" {
         Vec::new()
     } else {
-        response.body
+        response.body.into_vec()
     };
     // The request body went out before the response. A request without a
     // body keeps the flag unset: an `abort()` after the headers still fires

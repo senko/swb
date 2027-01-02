@@ -7,6 +7,8 @@
 //!
 //! <https://fetch.spec.whatwg.org/#scheme-fetch>
 
+use std::sync::Arc;
+
 use crate::data_url;
 use crate::error::NetError;
 use crate::headers::Headers;
@@ -41,7 +43,7 @@ fn fetch_about(request: &Request) -> Result<Response, NetError> {
         url: request.url.clone(),
         status: 200,
         headers,
-        body: Vec::new(),
+        body: Vec::new().into(),
         redirected: false,
     })
 }
@@ -54,7 +56,7 @@ fn fetch_data(request: &Request) -> Result<Response, NetError> {
         url: request.url.clone(),
         status: 200,
         headers,
-        body: data.body,
+        body: data.body.into(),
         redirected: false,
     })
 }
@@ -76,7 +78,7 @@ fn fetch_blob(request: &Request) -> Result<Response, NetError> {
         url: request.url.clone(),
         status: 200,
         headers,
-        body: blob.bytes.to_vec(),
+        body: Arc::clone(&blob.bytes).into(),
         redirected: false,
     })
 }
@@ -111,8 +113,8 @@ mod tests {
         let url = Url::parse("blob:https://a.test/0b9c").unwrap();
         let mut request = Request::get(url, Destination::Image);
         assert!(matches!(fetch(&request), Some(Err(NetError::Blocked(_)))));
-        request.blob = Some(std::sync::Arc::new(crate::BlobBody {
-            bytes: std::sync::Arc::new(b"bytes".to_vec()),
+        request.blob = Some(Arc::new(crate::BlobBody {
+            bytes: Arc::new(b"bytes".to_vec()),
             content_type: "image/png".to_owned(),
         }));
         let response = fetch(&request).unwrap().unwrap();

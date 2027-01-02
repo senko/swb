@@ -9,18 +9,19 @@ use crate::site::{is_potentially_trustworthy, same_site_as_url};
 
 /// The names of the headers. Only the network code sets the first four: they are forbidden
 /// request-header names ([`is_forbidden`]).
-const NAMES: [&str; 5] = [
+const NAMES: [&str; 6] = [
     "sec-fetch-site",
     "sec-fetch-mode",
     "sec-fetch-user",
     "sec-fetch-dest",
     "upgrade-insecure-requests",
+    "sec-purpose",
 ];
 
 /// True for the headers of this module that a request cannot replace. `name` must be
 /// lowercase, as [`crate::Headers`] stores names.
 pub(crate) fn is_forbidden(name: &str) -> bool {
-    name.starts_with("sec-fetch-")
+    name.starts_with("sec-fetch-") || name == "sec-purpose"
 }
 
 /// How far the URLs of a request are from the origin that made it; the farther one is
@@ -51,11 +52,11 @@ impl SiteDistance {
 
 /// The headers for the current URL of `request`, with their names. A URL that
 /// is not potentially trustworthy gets no `Sec-Fetch-*` headers.
-pub(crate) fn headers(request: &Request) -> [(&'static str, Option<String>); 5] {
+pub(crate) fn headers(request: &Request) -> [(&'static str, Option<String>); 6] {
     let navigation = request.mode == RequestMode::Navigate;
     let secure = is_potentially_trustworthy(&request.url);
     let value = |condition: bool, text: &str| condition.then(|| text.to_owned());
-    let [site, mode, user, destination, upgrade] = NAMES;
+    let [site, mode, user, destination, upgrade, purpose] = NAMES;
     [
         (site, value(secure, site_of(request))),
         (mode, value(secure, request.mode.as_str())),
@@ -68,6 +69,8 @@ pub(crate) fn headers(request: &Request) -> [(&'static str, Option<String>); 5] 
             value(secure, destination_name(request.destination)),
         ),
         (upgrade, value(navigation, "1")),
+        // <https://fetch.spec.whatwg.org/#sec-purpose-header>
+        (purpose, value(request.prefetch, "prefetch")),
     ]
 }
 
@@ -110,8 +113,19 @@ mod tests {
     }
 
     fn values(request: &Request) -> Vec<String> {
-        let values = headers(request).into_iter();
+        // (The last one is that of a prefetch.)
+        let values = headers(request).into_iter().take(5);
         values.map(|(_, v)| v.unwrap_or_default()).collect()
+    }
+
+    #[test]
+    fn a_prefetch_says_so() {
+        let mut request = Request::get(url("https://a.test/"), Destination::Other);
+        assert_eq!(headers(&request)[5], ("sec-purpose", None));
+        request.prefetch = true;
+        let purpose = Some("prefetch".to_owned());
+        assert_eq!(headers(&request)[5], ("sec-purpose", purpose));
+        assert!(is_forbidden("sec-purpose"));
     }
 
     #[test]

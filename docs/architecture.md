@@ -492,6 +492,16 @@ rasterization.
   URL, destination, mode, credentials or origin are not those of the leader, and fetches it.
   `engine/src/document/preload.rs` uses it for `link rel=preload`; the responses that nobody
   took share `Loader::preload_budget` (64 MiB for a page).
+- The window has an HTTP cache in memory (`net/src/cached.rs`, `net/src/cache/`, M31 step 2,
+  ADR 0084). `CachingFetcher` wraps the network fetcher, below the redirects, CORS and filters, so a
+  stored response passes each check again. A document gives its requests the part of the cache
+  (`Request::partition`: the site of the top-level document and its own) and the mode
+  (`DocumentState::cache_mode`: a reload around the cache, back and forward, until `load`) in
+  `DocumentState::sign_request`. `Fetcher::http_cache` tells a page whether there is a cache:
+  `link rel=prefetch` (`engine/src/document/prefetch.rs`) and the sharing of equal scripts and sheets
+  without a preload need one. A headless run, a replay and a recording have none.
+- The bytes of a response are a `Body` (`net/src/response.rs`): its clones, in the cache, in a
+  preload and for each follower, share them, and the text that scripts and sheets decode from them.
 - At most 3 threads for all pages of the process (`swb-background`, 16 MiB stack;
   `web/src/background.rs`; M30 step 5, ADR 0081) parse external scripts, modules and
   external style sheets. The network thread that read the response decodes the text and

@@ -115,6 +115,7 @@ MODULES = (
     "script_limits",
     "background_parse",
     "preload_links",
+    "http_cache",
 )
 for _module in MODULES:
     importlib.import_module(f"{__name__}.{_module}")

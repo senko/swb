@@ -20,6 +20,18 @@ use crate::loader::RequestId;
 use crate::request::{Destination, Request, RequestMode, Tainting};
 use crate::response::Response;
 
+/// Where a response came from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CacheUse {
+    /// The server.
+    #[default]
+    Network,
+    /// The HTTP cache, without a question to the server.
+    Local,
+    /// The HTTP cache, after the server confirmed it (304).
+    Validated,
+}
+
 /// What the network layer saw of one exchange.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Wire {
@@ -30,6 +42,40 @@ pub(crate) struct Wire {
     /// The bytes of the body as they came, before the content codings were
     /// undone. A streamed body adds to it while it is read.
     pub(crate) coded: Option<Arc<AtomicU64>>,
+    pub(crate) cache: CacheUse,
+    /// The body may be only a part of the resource: the connection was lost, or the coded data is
+    /// damaged. A page shows what there is, but the HTTP cache must not store it.
+    pub(crate) damaged: bool,
+}
+
+impl Wire {
+    /// The body had `bytes` bytes as sent.
+    pub(crate) fn set_coded(&mut self, bytes: u64) {
+        self.coded = Some(Arc::new(AtomicU64::new(bytes)));
+    }
+}
+
+/// What the HTTP cache asks about the exchange that runs on this thread ([`seen`]).
+pub(crate) struct Seen {
+    pub(crate) damaged: bool,
+    /// The bytes of the body as sent, so far.
+    pub(crate) coded: Option<u64>,
+    /// Counts them while a streamed body is read.
+    pub(crate) counter: Option<Arc<AtomicU64>>,
+}
+
+/// See [`Seen`].
+pub(crate) fn seen() -> Seen {
+    WIRE.with_borrow(|wire| Seen {
+        damaged: wire.damaged,
+        coded: wire.coded.as_ref().map(|c| c.load(Ordering::Relaxed)),
+        counter: wire.coded.clone(),
+    })
+}
+
+/// Notes that the body that this thread reads may be only a part.
+pub(crate) fn note_damage() {
+    note(|wire| wire.damaged = true);
 }
 
 thread_local! {
@@ -195,8 +241,10 @@ pub struct TimingDetails {
     pub redirect_end: Option<Duration>,
     /// From the request until the head of the response.
     pub response_start: Duration,
-    /// `http/1.0` or `http/1.1`.
+    /// `http/1.0` or `http/1.1`; empty for a response of the HTTP cache.
     pub protocol: &'static str,
+    /// Where the response came from.
+    pub cache: CacheUse,
     /// The connection is `https`.
     pub secure: bool,
     /// The bytes of the body as sent. 0 for a body that still arrives.
@@ -326,7 +374,11 @@ impl Trace {
         let details = self.allowed.then(|| TimingDetails {
             redirect_end: self.redirected_at.map(since),
             response_start: since(self.head),
-            protocol: self.wire.protocol.unwrap_or("http/1.1"),
+            protocol: match self.wire.cache {
+                CacheUse::Network => self.wire.protocol.unwrap_or("http/1.1"),
+                CacheUse::Local | CacheUse::Validated => "",
+            },
+            cache: self.wire.cache,
             secure: self.secure,
             encoded_size: decoded
                 .filter(|_| !self.drops_body)
@@ -360,7 +412,7 @@ mod tests {
             url: Url::parse("https://other.test/a").unwrap(),
             status: 200,
             headers: tao.iter().map(|v| ("timing-allow-origin", *v)).collect(),
-            body: Vec::new(),
+            body: Vec::new().into(),
             redirected: false,
         }
     }
@@ -402,7 +454,7 @@ mod tests {
         script.destination = Destination::Script;
         let mut failed = response(&[]);
         failed.status = 404;
-        failed.body = b"not found".to_vec();
+        failed.body = b"not found".to_vec().into();
         let trace = Trace::hop(
             true,
             &script,

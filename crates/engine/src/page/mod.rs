@@ -70,8 +70,8 @@ use std::time::Duration;
 use swb_dom::{Document, NodeId};
 use swb_layout::{FragmentTree, Point, Size};
 use swb_net::{
-    CookieJar, Destination, Fetcher, HeadSeen, Loader, Method, Request, RequestId, SentReferrer,
-    Url,
+    CacheMode, CacheUse, CookieJar, Destination, Fetcher, HeadSeen, Loader, Method, Request,
+    RequestId, SentReferrer, Url,
 };
 use swb_style::StyleMap;
 use swb_text::FontContext;
@@ -349,6 +349,9 @@ enum HistoryHandling {
     /// Replace the current entry with a new load of the same page
     /// (reload): the entry keeps its state.
     Reload,
+    /// As `Reload` for the entry, but no reload for the cache and the page: `location` was set to
+    /// the URL of the document (measured, `http-cache.json`, case `navigation-timing`).
+    Again,
     /// Make the entry at this index current (back and forward).
     Traverse(usize),
 }
@@ -380,6 +383,10 @@ struct PendingNavigation {
     /// The `Referer` that the last hop of the request sent, for `document.referrer`.
     /// `None` for a navigation without a request.
     sent_referrer: Option<Arc<SentReferrer>>,
+    /// How the document uses the HTTP cache until its `load` event.
+    cache: CacheMode,
+    /// Where its response came from.
+    cache_use: CacheUse,
 }
 
 /// A page.
@@ -511,6 +518,10 @@ pub struct Page {
     /// The next navigation of a frame is a user's (`Sec-Fetch-User`); `navigate_frame_with`
     /// takes it.
     frame_user_activated: bool,
+    /// The next frame navigation is `location.reload()`.
+    frame_reloads: bool,
+    /// The next navigation is a reload, which asks for its document with this cache mode.
+    reload_mode: Option<CacheMode>,
     /// While [`Page::in_frame`] runs: what the frame's document replaced.
     exchange: Option<frame_input::Exchange>,
     /// The bodies of frame documents that the workers have read and the page
@@ -631,6 +642,8 @@ impl Page {
             frame_inputs: swb_hash::HashMap::default(),
             deferred_navigations: Vec::new(),
             frame_user_activated: false,
+            frame_reloads: false,
+            reload_mode: None,
             exchange: None,
             frame_bodies,
             frame_fonts,
@@ -836,6 +849,7 @@ impl Page {
             origin,
             url: about_blank(),
             policy: swb_net::ReferrerPolicy::default(),
+            partition: None,
         });
         self.start_navigation(request.url, post, HistoryHandling::Push, None, initiator);
     }
@@ -913,17 +927,32 @@ impl Page {
     /// the pending `POST` goes on. A reload requests the entry again with
     /// its `POST` body and its initiator (ADR 0012, ADR 0013).
     pub fn reload(&mut self) {
-        self.reload_by(false);
+        self.reload_by(false, CacheMode::NoCache);
+    }
+
+    /// [`Page::reload`] around the HTTP cache: neither the document nor what it loads until its
+    /// `load` event comes from there.
+    pub fn reload_around_cache(&mut self) {
+        self.reload_by(false, CacheMode::Reload);
     }
 
     /// [`Page::reload`] for `location.reload()` and `history.go(0)`: a script's reload has the
     /// document itself as its source, so the request names it as the referrer (measured, case
     /// `referrer-nav-reload`); the reload of the user keeps the source of the entry.
     pub(super) fn reload_by_script(&mut self) {
-        self.reload_by(true);
+        self.reload_by(true, CacheMode::NoCache);
     }
 
-    fn reload_by(&mut self, script: bool) {
+    /// `mode`: how the request of the document uses the HTTP cache. It counts for a pending
+    /// navigation too, which the reload repeats: a traversal keeps its place in the history, but
+    /// takes nothing stale.
+    fn reload_by(&mut self, script: bool, mode: CacheMode) {
+        self.reload_mode = Some(mode);
+        self.reload_as(script);
+        self.reload_mode = None;
+    }
+
+    fn reload_as(&mut self, script: bool) {
         if let Some(pending) = self.pending.clone()
             && pending.post.is_none()
         {
@@ -1031,8 +1060,15 @@ impl Page {
             response: None,
             head_seen: None,
             sent_referrer: None,
+            cache: CacheMode::Default,
+            cache_use: CacheUse::Network,
         });
         self.url = Some(commit.url);
+        self.show_resubmission();
+    }
+
+    /// Shows that the page needs the form data again.
+    pub(super) fn show_resubmission(&mut self) {
         self.show_message(
             "Confirm form resubmission",
             "This page was the result of a form submission. \
@@ -1055,7 +1091,8 @@ impl Page {
         };
         let same_document =
             self.pending.is_none() && self.doc.is_some() && commit.document == self.document_number;
-        if !same_document && commit.post.is_some() {
+        // The result of a form comes from the HTTP cache, if it is there (ADR 0084).
+        if !same_document && commit.post.is_some() && !self.loader.has_http_cache() {
             self.traverse_to_post(target, commit);
             return true;
         }
@@ -1085,7 +1122,7 @@ impl Page {
         }
         self.start_navigation(
             commit.url,
-            None,
+            commit.post,
             HistoryHandling::Traverse(target),
             (!manual_scroll).then_some(scroll),
             commit.initiator,
@@ -1152,6 +1189,20 @@ impl Page {
             initiator.sign(&mut request);
         }
         request.user_activated = user_activated;
+        // Measured (cases `reload-*` and `back-*`): a reload validates the document, and its
+        // subresources follow the normal rules; back and forward take everything from the cache,
+        // also what is stale.
+        let traverses = matches!(handling, HistoryHandling::Traverse(_));
+        let (document, cache) = match self.reload_mode.take() {
+            Some(CacheMode::Reload) => (CacheMode::Reload, CacheMode::Reload),
+            Some(mode) => (mode, CacheMode::Default),
+            // A form is not sent again without the user.
+            None if traverses && post.is_some() => (CacheMode::OnlyIfCached, CacheMode::ForceCache),
+            None if traverses => (CacheMode::ForceCache, CacheMode::ForceCache),
+            None => (CacheMode::Default, CacheMode::Default),
+        };
+        request.cache = document;
+        request.submission = post.as_ref().map(|post| post.submission);
         self.pending = Some(PendingNavigation {
             handling,
             restore_scroll,
@@ -1162,6 +1213,8 @@ impl Page {
             response: None,
             head_seen: Some(Arc::clone(&head_seen)),
             sent_referrer: Some(Arc::clone(&sent_referrer)),
+            cache,
+            cache_use: CacheUse::Network,
         });
         self.state = LoadState::LoadingDocument;
         self.error = None;
@@ -1207,7 +1260,9 @@ impl Page {
             Some(HistoryHandling::Push) if redirected_post => self.history.push_new(commit),
             Some(HistoryHandling::Push) | None => self.history.push(commit),
             Some(HistoryHandling::Replace) => self.history.replace_document(commit),
-            Some(HistoryHandling::Reload) => self.history.replace_current(commit),
+            Some(HistoryHandling::Reload | HistoryHandling::Again) => {
+                self.history.replace_current(commit);
+            }
             Some(HistoryHandling::Traverse(index)) => {
                 self.history.go_to(index);
                 self.history.replace_current(commit);
@@ -1238,12 +1293,13 @@ impl Page {
             kind: match pending.handling {
                 HistoryHandling::Reload => swb_web::NavigationKind::Reload,
                 HistoryHandling::Traverse(_) => swb_web::NavigationKind::BackForward,
-                HistoryHandling::Push | HistoryHandling::Replace => {
+                HistoryHandling::Push | HistoryHandling::Replace | HistoryHandling::Again => {
                     swb_web::NavigationKind::Navigate
                 }
             },
             status,
             body_bytes,
+            cache: pending.cache_use,
         }
     }
 
@@ -1427,13 +1483,14 @@ fn document_request(url: Url, post: Option<PostData>) -> Request {
 
 /// The body of a `POST` request with its content type.
 fn post_data(request: &Request) -> Option<PostData> {
-    (request.method == Method::Post).then(|| PostData {
-        body: request.body.as_deref().unwrap_or_default().into(),
-        content_type: request
-            .headers
-            .get("content-type")
-            .unwrap_or("application/x-www-form-urlencoded")
-            .to_owned(),
+    (request.method == Method::Post).then(|| {
+        let content_type = request.headers.get("content-type");
+        PostData::new(
+            request.body.as_deref().unwrap_or_default().into(),
+            content_type
+                .unwrap_or("application/x-www-form-urlencoded")
+                .to_owned(),
+        )
     })
 }
 

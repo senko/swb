@@ -97,6 +97,13 @@ A case file is JSON (committed ones are in `tools/probes/`):
   entry has `answer`, the index. `hold_ms` (0 to 10000, in a resource or an
   answer) keeps the body open after the last part, without `Content-Length`,
   until the client closes or the time has passed: an event stream that stays.
+- `cache` (file and case, optional; default false; M31 step 2): the browser may cache. The
+  server adds no `Cache-Control: no-store` to the resources, answers the paths `r/NAME?...`
+  as their query says (headers, status, body, 304; `probe_echo.py`), and logs every request
+  of the case in `__log`, also over navigations (not the page of the case and not names
+  that start with `__`), with the conditions and `Cache-Control` of the request. The steps
+  `goto` (a URL, with `$ORIGIN/$FOLDER`) and `reload` are allowed. `resources` of the file
+  belong to each case. swb does not run these cases with `--with-swb`.
 - `socket` (resource key; M27 step 1, `WebSocket`; `probe_socket.py`): the
   resource answers a WebSocket handshake (RFC 6455) with a script, on both
   origins; a request without `Upgrade: websocket` gets the resource's plain
@@ -855,6 +862,10 @@ async def run_steps(
             await page.go_back()
         elif kind == "forward":
             await page.go_forward()
+        elif kind == "goto":
+            await page.goto(argument, wait_until="load")
+        elif kind == "reload":
+            await page.reload(wait_until="load")
         for modifier in reversed(modifiers):
             await page.keyboard.up(modifier)
         if pause_ms:
@@ -952,8 +963,15 @@ async def probe_case(
         _load_case(page, directory, number, case, server),
     )
     if case.steps:
+        steps = case.steps
+        if case.cache and server is not None:
+            folder = f"case-{number}"
+            steps = tuple(
+                {k: server.substitute(v, folder) if k == "goto" else v for k, v in step.items()}
+                for step in steps
+            )
         try:
-            await run_steps(page, case.steps, 0, shots, f"{case.name}-")
+            await run_steps(page, steps, 0, shots, f"{case.name}-")
         except ProbeError:
             raise
         except Exception as error:
@@ -1180,6 +1198,10 @@ WINDOW_SKIPPED = "skipped: a window case with a fixture does not run in swb"
 cases run in swb with the same steps: `xkey` and the other window steps are swb's own)."""
 
 
+CACHE_SKIPPED = "skipped: a case with cache runs in crates/automation/tests/http_cache_probe.rs"
+"""What the output says for a case with `cache` with `--with-swb`."""
+
+
 async def _run_window_case(
     runner: WindowRunner,
     case: Case,
@@ -1273,7 +1295,9 @@ async def _probe_all(
             finally:
                 if case.steps:
                     await case_page.close()
-            if binary is not None:
+            if binary is not None and case.cache:
+                result.swb_skipped = CACHE_SKIPPED
+            elif binary is not None:
                 _compare_with_swb(result, case, binary, tolerance, path, directory, url)
             result.renderer = browser.RENDERER
             results.append(result)

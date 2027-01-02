@@ -234,6 +234,10 @@ impl Fetcher for RouteFetcher {
     fn socket_dialer(&self) -> Option<&crate::SocketDialer> {
         self.inner.socket_dialer()
     }
+
+    fn http_cache(&self) -> Option<&Arc<crate::HttpCache>> {
+        self.inner.http_cache()
+    }
 }
 
 #[cfg(test)]
@@ -288,7 +292,7 @@ mod tests {
                 url: request.url.clone(),
                 status: 200,
                 headers: crate::headers::Headers::default(),
-                body: b"inner".to_vec(),
+                body: b"inner".to_vec().into(),
                 redirected: false,
             })
         }
@@ -326,10 +330,7 @@ mod tests {
         let whole = fetcher
             .fetch(&Request::get(station.clone(), Destination::Audio))
             .expect("fetch");
-        assert_eq!(
-            (whole.body.as_slice(), &whole.url),
-            (&b"stream bytes"[..], &station)
-        );
+        assert_eq!((&*whole.body, &whole.url), (&b"stream bytes"[..], &station));
         assert_eq!(server.requests().len(), 2);
 
         // Another URL goes to the fetcher inside, not to the server.

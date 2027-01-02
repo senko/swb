@@ -30,7 +30,7 @@ fn serve(request: &Request) -> Option<Response> {
                 url: request.url.clone(),
                 status: 200,
                 headers,
-                body: std::fs::read(path).unwrap(),
+                body: std::fs::read(path).unwrap().into(),
                 redirected: false,
             })
         }

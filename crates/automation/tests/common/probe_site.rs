@@ -10,7 +10,9 @@
 //! resource, the answers to `OPTIONS`, and `__log`: the requests since the page loaded, with
 //! the `Referer`, the `Sec-Fetch-*` headers and `Upgrade-Insecure-Requests` that the network
 //! fetcher would send (`swb_net::Request::computed_headers`). `data:`, `about:` and `blob:`
-//! requests go to the real fetcher; port 1 of the main host refuses connections.
+//! requests go to the real fetcher; port 1 of the main host refuses connections. A case with
+//! `cache` has an HTTP cache before the server, which then also answers the paths of
+//! [`probe_echo`](super::probe_echo), and its log stays over navigations.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -21,9 +23,11 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 use swb_engine::{Evaluation, FontContext, FrameId, JsonForm, Page, PageConfig, Size, Url};
 use swb_net::{
-    CookieJar, Fetcher, Headers, Method, NetError, Request, Response, SocketDialer, StreamResponse,
+    CacheLimits, CachingFetcher, CookieJar, Fetcher, Headers, HttpCache, Method, NetError, Request,
+    Response, SocketDialer, StreamResponse,
 };
 
+use super::probe_echo;
 use super::probe_socket::{self, Log, SocketServer};
 
 const MAIN: &str = "http://127.0.0.1:8000";
@@ -78,6 +82,8 @@ struct Sim {
     /// A case with `answers` (M27 step 3, `EventSource`): its log has `origin`, `cookie` and
     /// `answer`, as the probe server's.
     rich_log: bool,
+    /// A case with `cache`.
+    cache: bool,
     /// The requests that each resource with `answers` has had since the page loaded.
     counts: Mutex<HashMap<String, usize>>,
     /// Set when the page of the case goes: the held bodies end.
@@ -90,7 +96,7 @@ impl Drop for Sim {
     }
 }
 
-fn expand(text: &str) -> String {
+pub(crate) fn expand(text: &str) -> String {
     text.replace("$LOCALHOST_OTHER", LOCAL_OTHER)
         .replace("$LOCALHOST", LOCAL)
         .replace("$ORIGIN", MAIN)
@@ -214,6 +220,7 @@ fn type_of(name: &str) -> &'static str {
         Some("png") => "image/png",
         Some("woff") => "font/woff",
         Some("vtt") => "text/vtt",
+        Some("svg") => "image/svg+xml",
         Some("mp3") => "audio/mpeg",
         _ => "application/octet-stream",
     }
@@ -229,13 +236,14 @@ fn reply(
         url: request.url.clone(),
         status,
         headers: headers.into_iter().collect::<Headers>(),
-        body,
+        body: body.into(),
         redirected: false,
     }
 }
 
-/// The request headers that `__log` keeps (`_LOGGED_HEADERS` of the probe server).
-fn logged_headers(request: &Request) -> Map<String, Value> {
+/// The request headers that `__log` keeps (`_LOGGED_HEADERS` of the probe server; for a case with
+/// `cache` also `_LOGGED_CACHE_HEADERS`).
+fn logged_headers(request: &Request, cache: bool) -> Map<String, Value> {
     let mut out = Map::new();
     for (name, value) in request.computed_headers() {
         out.insert(name.to_owned(), Value::String(value));
@@ -246,7 +254,12 @@ fn logged_headers(request: &Request) -> Map<String, Value> {
         let logged = matches!(
             name.as_str(),
             "accept" | "authorization" | "content-type" | "range"
-        ) || name == "last-event-id"
+        ) || (cache
+            && matches!(
+                name.as_str(),
+                "cache-control" | "pragma" | "if-none-match" | "if-modified-since"
+            ))
+            || name == "last-event-id"
             || name.starts_with("x-")
             || name.starts_with("access-control-request-");
         if logged && !out.contains_key(&name) {
@@ -292,7 +305,7 @@ impl Fetcher for Sim {
                 .into_iter()
                 .map(|(delay, text)| (delay, text.into_bytes()))
                 .collect(),
-            current: std::io::Cursor::new(std::mem::take(&mut head.body)),
+            current: std::io::Cursor::new(std::mem::take(&mut head.body).into_vec()),
             hold_until: (plan.hold_ms > 0)
                 .then(|| Instant::now() + Duration::from_millis(plan.hold_ms)),
             cut: plan.cut,
@@ -348,10 +361,15 @@ impl Sim {
             return Ok(reply(request, 200, headers, text.into_bytes()));
         }
         // The page of the case (like the probe server, whose rule is the extension).
-        if request.method == Method::Get && name.contains(".html") {
+        let is_page = name.contains(".html") && (!self.cache || name == "case.html");
+        if request.method == Method::Get && is_page {
             self.log.lock().unwrap().clear();
             self.counts.lock().unwrap().clear();
-            return Ok(html(self.html.clone().into_bytes()));
+            let mut response = html(self.html.clone().into_bytes());
+            if self.cache {
+                response.headers.append("cache-control", "no-store");
+            }
+            return Ok(response);
         }
         let body = request
             .body
@@ -361,7 +379,7 @@ impl Sim {
             "method": request.method.to_string(),
             "path": name,
             "server": server,
-            "headers": logged_headers(request),
+            "headers": logged_headers(request, self.cache),
             "body": body,
         });
         if self.rich_log {
@@ -375,9 +393,14 @@ impl Sim {
         }
         let logged = {
             let mut log = self.log.lock().unwrap();
-            log.push(entry);
-            log.len() - 1
+            if !(self.cache && name.starts_with("__")) {
+                log.push(entry);
+            }
+            log.len().saturating_sub(1)
         };
+        if let Some(answer) = self.echo(request, name) {
+            return Ok(answer);
+        }
         let resource = self.resources.get(name);
         if request.method == Method::Options {
             let options = resource.map_or(Options::None, |r| r.options.clone());
@@ -404,7 +427,60 @@ impl Sim {
             std::thread::sleep(Duration::from_millis(answer.delay_ms));
             answer
         };
-        Ok(resource_reply(request, name, resource))
+        let is_cached = self.cache && !name.starts_with("__");
+        if is_cached && probe_echo::is_confirmed(&resource.headers, request) {
+            return Ok(reply(request, 304, resource.headers.clone(), Vec::new()));
+        }
+        let mut response = resource_reply(request, name, resource);
+        if !is_cached {
+            response.headers.append("cache-control", "no-store");
+        }
+        Ok(response)
+    }
+
+    /// The answer to a path of `probe_echo`, in a case with `cache`.
+    fn echo(&self, request: &Request, name: &str) -> Option<Response> {
+        if !self.cache || !name.starts_with(probe_echo::PREFIX) {
+            return None;
+        }
+        let count = {
+            let mut counts = self.counts.lock().unwrap();
+            let count = counts.entry(name.to_owned()).or_insert(0);
+            *count += 1;
+            *count
+        };
+        let mut answer = probe_echo::answer(request, count);
+        std::thread::sleep(Duration::from_millis(answer.delay_ms));
+        let typed = answer
+            .headers
+            .iter()
+            .any(|(n, _)| n.eq_ignore_ascii_case("content-type"));
+        if answer.status != 304 {
+            if !typed {
+                let kind = type_of(name).to_owned();
+                answer.headers.insert(0, ("content-type".to_owned(), kind));
+            }
+            let length = answer.body.len() + if answer.cut { 100 } else { 0 };
+            let length = ("content-length".to_owned(), length.to_string());
+            answer.headers.push(length);
+            let connection = ("connection".to_owned(), "close".to_owned());
+            answer.headers.push(connection);
+        }
+        if answer.cut {
+            let plan = Plan {
+                parts: Vec::new(),
+                cut: true,
+                hold_ms: 0,
+            };
+            PLAN.with(|slot| *slot.borrow_mut() = Some(plan));
+        }
+        let body = if request.method == Method::Head {
+            String::new()
+        } else {
+            answer.body
+        };
+        let body = body.into_bytes();
+        Some(reply(request, answer.status, answer.headers, body))
     }
 }
 
@@ -456,7 +532,6 @@ fn resource_reply(request: &Request, name: &str, resource: &Resource) -> Respons
             .unwrap_or_else(|| type_of(name).to_owned());
         headers.push(("content-type".to_owned(), kind));
     }
-    headers.push(("cache-control".to_owned(), "no-store".to_owned()));
     let streams = !resource.parts.is_empty() || resource.cut || resource.hold_ms > 0;
     let apart = streams && PARTS_APART.get();
     let mut text = resource.text.clone();
@@ -504,13 +579,21 @@ impl Probe {
 
     /// The case `name` of the probe file.
     pub(crate) fn case(self, name: &str) -> Value {
-        self.probe_file()["cases"]
+        let file = self.probe_file();
+        let mut case = file["cases"]
             .as_array()
             .unwrap()
             .iter()
             .find(|c| c["name"] == name)
             .unwrap_or_else(|| panic!("no case {name}"))
-            .clone()
+            .clone();
+        if let Some(cache) = file.get("cache") {
+            case["cache"] = cache.clone();
+        }
+        for (name, resource) in file["resources"].as_object().into_iter().flatten() {
+            case["resources"][name] = resource.clone();
+        }
+        case
     }
 
     /// The names of the cases of the probe file.
@@ -572,18 +655,26 @@ pub(crate) fn open(case: &Value) -> Page {
         all.values()
             .any(|resource| resource.get("answers").is_some())
     });
+    let cache = case["cache"].as_bool().unwrap_or(false);
     let sim = Sim {
         html: expand(case["html"].as_str().unwrap()),
         resources,
         log,
-        cookies: (sockets.is_some() || answers).then(CookieJar::new),
+        cookies: (sockets.is_some() || answers || cache).then(CookieJar::new),
         sockets,
-        rich_log: answers,
+        rich_log: answers || cache,
+        cache,
         counts: Mutex::default(),
         stopped: Arc::default(),
     };
+    let fetcher: Arc<dyn Fetcher> = if cache {
+        let cache = HttpCache::new(CacheLimits::default());
+        Arc::new(CachingFetcher::new(sim, Arc::new(cache)))
+    } else {
+        Arc::new(sim)
+    };
     let config = PageConfig {
-        fetcher: Arc::new(sim),
+        fetcher,
         notify: Arc::new(|| {}),
         network_threads: 4,
         scripts_allowed: true,

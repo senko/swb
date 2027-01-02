@@ -395,7 +395,7 @@ fn body_of(
             }
             record(rt, load)?;
             let bytes = std::mem::take(&mut response.body);
-            let bytes = if empty { Vec::new() } else { bytes };
+            let bytes = if empty { Vec::new() } else { bytes.into_vec() };
             network::open_staged(rt, bytes, reservation)?
         }
     };
@@ -618,7 +618,7 @@ fn blob_response(
         url,
         status: 200,
         headers,
-        body: bytes.to_vec(),
+        body: bytes.to_vec().into(),
         redirected: false,
     }
 }

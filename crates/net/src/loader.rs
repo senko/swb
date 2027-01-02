@@ -503,7 +503,7 @@ impl Shared {
         );
         self.complete_request(owner, completion);
         if reads {
-            incoming.push(body);
+            incoming.push(body.into_vec());
         }
         incoming.finish(BodyEnd::Complete);
         incoming.release_thread();
@@ -1056,6 +1056,12 @@ impl Loader {
     /// for ever. A replay has none.
     pub fn is_live(&self) -> bool {
         self.shared.fetcher.socket_dialer().is_some()
+    }
+
+    /// True if the fetcher has an HTTP cache ([`crate::CachingFetcher`]): the window. Without one,
+    /// a page makes each request that it always made.
+    pub fn has_http_cache(&self) -> bool {
+        self.shared.fetcher.http_cache().is_some()
     }
 
     /// The budget that all media resources of this loader share (512 MiB,

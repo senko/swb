@@ -254,7 +254,7 @@ impl SharedDownload {
                 url: response.url.clone(),
                 status: response.status,
                 headers: response.headers.clone(),
-                body: Vec::new(),
+                body: Vec::new().into(),
                 redirected: response.redirected,
             }),
             _ => outcome.duplicate().result,

@@ -52,7 +52,7 @@ impl Fetcher for Site {
             headers: [("content-type", kind), ("access-control-allow-origin", "*")]
                 .into_iter()
                 .collect(),
-            body,
+            body: body.into(),
             redirected: false,
         })
     }

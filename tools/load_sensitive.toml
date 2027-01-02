@@ -26,6 +26,12 @@ note = "The GitHub fixture once, then 52 runs without: real-time timers."
 seen = ["M11 feature 5"]
 
 [[test]]
+program = "engine/media_source"
+name = "with_media::mse_buffers_match_chromium"
+note = "`readyState` 4 instead of 1 in the case `buffered-audio-video-mix`: a script reads it right after an append, while the decoder thread works. A wrong value, but not a new one: with 64 busy loops it came in 11 of 60 runs of M31 step 2, 7 of 60 of step 1 and 4 of 60 of M30. M31 step 5 repairs it."
+seen = ["M31 step 2"]
+
+[[test]]
 program = "engine/media_playback_api"
 name = "more_promises_than_the_bound_reject_the_rest_at_once"
 note = "The time limit of the probe helper: 70,000 promises did not settle in time (media build)."

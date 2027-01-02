@@ -229,6 +229,8 @@ pub(crate) struct Frame {
     /// from when it started (HTML "snapshot target snapshot params"; measured,
     /// case `scripted-sandbox-scripts`).
     pub(crate) pending_sandbox: Sandbox,
+    /// How the document of that navigation uses the HTTP cache until its `load` event.
+    pub(crate) pending_cache: swb_net::CacheMode,
     /// The sandboxing flags at a script's write to the `location` of this frame:
     /// the page starts that navigation after the task, and it has the flags of the
     /// write (measured, case `xo-navigate-flags-at-the-write`). With the generation
@@ -319,6 +321,7 @@ impl Frame {
             resized: false,
             sandbox: Sandbox::default(),
             pending_sandbox: Sandbox::default(),
+            pending_cache: swb_net::CacheMode::Default,
             location_sandbox: None,
             activation: None,
             activation_seq: 0,

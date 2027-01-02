@@ -45,7 +45,7 @@ impl Fetcher for Game {
                  performance.now = () => now() + (n += 1); })();</script>",
                 1,
             );
-            response.body = html.into_bytes();
+            response.body = html.into_bytes().into();
         }
         Ok(response)
     }

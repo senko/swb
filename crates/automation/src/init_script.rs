@@ -28,7 +28,7 @@ impl<F: Fetcher> Fetcher for InitScriptFetcher<F> {
     fn fetch(&self, request: &Request) -> Result<Response, NetError> {
         let mut response = self.inner.fetch(request)?;
         if request.url == self.url && response.status == 200 {
-            response.body = insert_init_script(&response.body, &self.script);
+            response.body = insert_init_script(&response.body, &self.script).into();
         }
         Ok(response)
     }
@@ -51,6 +51,10 @@ impl<F: Fetcher> Fetcher for InitScriptFetcher<F> {
 
     fn socket_dialer(&self) -> Option<&swb_net::SocketDialer> {
         self.inner.socket_dialer()
+    }
+
+    fn http_cache(&self) -> Option<&std::sync::Arc<swb_net::HttpCache>> {
+        self.inner.http_cache()
     }
 }
 

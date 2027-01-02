@@ -1,9 +1,11 @@
 # ADR 0084: Preloads, and the HTTP cache
 
-- Status: accepted (M31 step 1: preloads, and CORS for classic scripts). Step 2 adds the HTTP cache.
+- Status: accepted (M31 step 1: preloads, and CORS for classic scripts; step 2: the HTTP cache,
+  prefetches, and downloads that elements share without a preload)
 - Date: 2027-01-02
 - Applies to: `crates/net/src/loader/share.rs`, `crates/net/src/loader.rs`,
-  `crates/engine/src/document/preload.rs`, `crates/web/src/scripts.rs`
+  `crates/engine/src/document/preload.rs`, `crates/web/src/scripts.rs`; `crates/net/src/cache/`,
+  `crates/net/src/cached.rs`, `crates/engine/src/document/prefetch.rs`, `crates/swb/src/gui/mod.rs`
 - Amends: ADR 0034 section 8 (the fetch of a classic script with `crossorigin`), ADR 0066 (the
   entries of preloads)
 
@@ -17,10 +19,14 @@ A classic script with `crossorigin` was a request without CORS, and the attribut
 errors are not muted. A response that two requests share makes this unsafe: a module that
 takes the response of such a script could read a file whose server did not allow it.
 
+swb had no HTTP cache: each click on a site loaded all its files again.
+
 The owner of the swb-macos fork (CONTRIBUTORS.md) built preloads and the cache (commits 7097d25b,
 f244f73e and 6dba543a, state of 71049cec: `engine/src/document/preload.rs`,
-`net/src/loader/share.rs`, its ADR 0172). The structure below comes from there. The behaviour is
-measured again in Chromium 148 (`tools/probes/preload-links.json`, 78 cases, three equal runs).
+`net/src/loader/share.rs`, `net/src/cache/`, `net/src/network/cached.rs`, its ADR 0172). The
+structure below comes from there. The behaviour is measured again in Chromium 148
+(`tools/probes/preload-links.json`, 78 cases; `http-cache.json`, 87 cases;
+`http-cache-partitions.json`, 13 cases; three equal runs each).
 
 ## Decision
 
@@ -57,7 +63,7 @@ frames take nothing.
 
 Scripts, sheets, images and fonts in flight are shared in two more cases (measured): with a preload
 link that comes after the request, and with more requests while the one that took a preload in flight
-runs. Two elements without a preload still make two requests (step 2 decides about that).
+runs. Two elements without a preload share too if there is an HTTP cache (section 11).
 
 A failed preload also answers its request, with the failure.
 
@@ -121,9 +127,8 @@ decodes the text (it does not go through a worker of the loader, which a slow se
   or, if an element loads the file already, one preload that follows the element's request and
   whose completion has no body. At most 32,768 links of a document wait at a time; the others get
   `error`. (An event past the 65,536 that can wait for the scripts is lost, as for images.)
-- Each script or sheet that joins a request which took a preload has a copy of the file, as with a
-  request of its own. The limits of such requests hold: 64 scripts are in flight at a time. The
-  copies are made one after another.
+- Scripts and sheets that join a request share the bytes and the text of the file (section 9). The
+  limits of requests hold: 64 scripts are in flight at a time.
 - Workers have no preloads and take none.
 - An unused preload stays for the life of its document, as in Chromium.
 
@@ -134,7 +139,137 @@ flight that a render-blocking script or sheet takes becomes `blocking`. A comple
 in `Timing::follows` which request it followed. The slow replay uses it too: a follower is late until the
 time of its leader.
 
+### 8. The place of the HTTP cache
+
+`CachingFetcher` is a fetcher before another one. It sees one request and its response, below the
+redirects, the CORS check, the tainting, the filters, the fetch metadata and the checks for mixed
+content. So a stored response passes each of these again, for each request, and each hop of a redirect
+is stored by itself. Cookies are stored from the answer of the network alone; the cache keeps no
+`Set-Cookie`. A hit takes the same way through a worker of the loader as any response: nothing
+completes inside the call that made the request, and the page's thread never waits for the cache.
+
+Only the window has a cache (`crates/swb/src/gui`). Headless runs, replays, recordings, benches,
+automation and tests have none, unless they ask for it (the hidden option `--http-cache`, or a
+`CachingFetcher` around any fetcher, also around a replay). Without a cache no request, event or order
+changes: `Fetcher::http_cache` tells the page whether there is one, and prefetches, the sharing of
+section 11 and the way back to the result of a form look at it.
+
+### 9. Key, rules and limits
+
+The key has these parts, and nothing is found with another one:
+
+| Part | Why |
+|---|---|
+| The site of the top-level document, and the site of the frame if it is another one | No site learns from the cache what the user did on another one |
+| The URL without its fragment | |
+| Whether the request carries credentials | A response for a user does not answer a request without cookies, nor the other way |
+| The `SameSite` context of the request (as for cookies) | A document that another site asks for, and a frame below a frame of another site, have no `SameSite=Strict` cookies; they get no response that those made, and give none |
+| The document of a frame, or not | As Chromium |
+| The number of a form submission | Its result answers the history alone |
+
+Outside are documents with an opaque origin, `data:` workers, media elements (they have a cache of
+blocks), event streams, `Range` requests, `OPTIONS`, and the requests of the browser itself. Workers
+have the part of their document. Chromium separates by site only with features that Chrome turns on for its
+users; the tests of Chromium run without them. So the cases of `http-cache-partitions.json` are
+measured with these features.
+
+swb is stricter than Chromium in one place: a frame of site A below a frame of site B in a page of
+site A. Chromium gives it the part of the page (case `partitions-nested`: a `fetch()` with and
+without credentials, and the document of the frame, in both orders). In swb its requests have another
+`SameSite` context, so it shares with other documents like it, not with the page. The `SameSite` context
+is also in the key of a request without credentials: one rule for all requests.
+
+`submission` is for the answer to the form alone. After a redirect, also a 307 or 308 that sends the
+form on, the response is stored like any other: the history entry of such a document keeps no form (ADR
+0013), so nothing else could find it, and an unsafe method could not remove it. The way back after a
+303 takes the document from the cache, as in Chromium. After a 307 it is a `GET` (Chromium's history keeps the
+`POST`; backlog).
+
+The rules are those of RFC 9111 for a private cache (`cache/policy.rs`, all measured):
+
+- *Stored*: each status except 205, 206, 304, 401, 407 and 416, unless `no-store`. What has no lifetime is
+  not fresh, but the history and `force-cache` take it. Not stored: a body that ended early, was damaged or
+  was not read to its end, and one that costs over 16 MiB.
+- *Freshness*: `max-age`, else `Expires`, else a tenth of the age since `Last-Modified` (200 and 203), else
+  for ever for 300, 301, 308 and 410. A directive in another form than the plain one
+  (`max-age="5"`, `no-cache="x"`) has no effect. Times that make no sense have defined results:
+  numbers stop at the largest value, and a date that is none counts as missing (in `Expires`: as expired).
+- *`Vary`*: one response for a key. Another value of a named header asks the server, with the `ETag` but
+  without the time of the stored response.
+- *304*: it updates the headers, except those of the body, the `ETag`, and some that Chromium keeps.
+- *Unsafe methods*: a success removes all responses for the URL in the partition, and what is in flight for it
+  then is not stored. Of two requests at once the later one counts. (Chromium lets `PUT` change
+  nothing; the RFC does not.)
+- *The caller*: a request with a condition of its own gets the 304 itself and stores nothing. `no-cache` and
+  `max-age=0` in a request go to the server; its `no-store` has no effect.
+- *`only-if-cached`* never goes to the server: with a condition or `no-cache` of its own it fails, also
+  if there is a stored response.
+
+Limits: 128 MiB, the least recently used first. Each response has a cost of about 1 KiB besides its body
+(measured: 115,904 responses of one byte take 131 MiB), so many tiny ones have a limit too. The limit of
+16 MiB for one response is for its whole cost, also after a 304 added headers. The copies
+of bodies that pages read in parts share 32 MiB (the allocated bytes count); a body past that goes to the page and not to the cache.
+
+*One copy of a body.* `Response::body` is a `Body`, whose clones share the bytes: the cache, a preload and
+all requests that follow a download have one copy. Who needs bytes of its own makes the copy then. The
+scripts and sheets that are made of one body share their decoded text as well (`Body::text`). 60 scripts with
+one file of 8 MiB take 105 MiB; with a text for each script they took 515.
+
+### 10. Navigation
+
+| Action | The document | Its subresources until `load` |
+|---|---|---|
+| A link, the address field, `location`, also to the same URL | normal rules | normal rules |
+| `location.reload()`, F5, Ctrl+R, the button | validated | normal rules |
+| Ctrl+Shift+R, Shift+F5, Ctrl+F5 | around the cache | around the cache |
+| Back, forward | from the cache, also if stale | from the cache, also if stale |
+
+The mode belongs to the document (`DocumentState::cache_mode`), not to the page or the loader. So a navigation
+in between, or a stop, ends it without more code, and `fetch()` with a mode of its own keeps that. It ends after
+the handlers of the `load` event. Frames that the page loads take the mode of their parent; what the user
+asks for in a frame does not. The page gets the key first and can prevent all of these reloads.
+
+A reload while the way back or forward is pending repeats it at its place in the history, with the
+rules of the reload.
+
+Back to the result of a form shows it from the cache. If it is not there (`no-store`), the page that asks
+for a reload comes, as before (ADR 0013): a form is never sent again without the user.
+
+`location` set to the URL of the document keeps its history entry, but it is no reload: its
+`performance.navigation.type` is 0 now, also without a cache (it was 1).
+
+### 11. Prefetches and shared downloads
+
+With a cache only:
+
+- `<link rel=prefetch>` requests its file, with `Sec-Purpose: prefetch`, and gets `load` or `error` (a status
+  from 400). The response goes to the cache and nowhere else. Prefetches start after the `load` of their
+  document, two at a time, because the loader has no priorities (Chromium starts them earlier with a low one).
+  A document has at most 4,096 files and 16,384 links whose event is to come; another link gets `error`.
+- Scripts and style sheets of a document that want the same file at the same time share one download, as in
+  Chromium, also if it may not be stored. It is the `SharedDownload` of section 3, with the same checks.
+  Two calls of `fetch()`, two frames, or a script with `crossorigin` beside one without make two requests.
+
+### 12. Timing
+
+A response of the cache has `deliveryType` `cache`, the `transferSize` 0 and no `nextHopProtocol`; a validated
+one the `transferSize` 300. The other sizes and the status are those of the response. Only who may see
+the details of a response (the TAO check, which runs again on the stored headers) sees that it came from the
+cache.
+
 ## Alternatives
+
+- **The cache above the redirects and the checks**, with filtered responses: a second place that has to repeat each
+  check, and mistakes there leak data between origins.
+- **The cache in the network fetcher** (the fork). Then it cannot stand before recorded responses, and a test
+  needs a server.
+- **Responses without cookies answer both credentials modes** (the fork, and Chromium without its features).
+  It saves a few requests for fonts and modules of other origins, and needs a second rule about what counts as
+  personal.
+- **A second request for a file waits for the first one** (Chromium). It saves the request if the response is fresh. But
+  a thread of the loader would wait for another one, which a slow reader can hold: this needs a limit of time
+  and readers that share a body in flight. In the backlog.
+- **Several responses for a URL with `Vary`**: allowed by the RFC; Chromium keeps one.
 
 - **A preloaded image goes into the document's table of images.** Then an `<img>` finds it without
   sharing. But it would be decoded although nothing shows it, and the table has no limit for what nobody
@@ -149,9 +284,12 @@ time of its leader.
 
 ## Consequences
 
+- A second visit asks the server only for what is not fresh. The recordings in `fixtures/` do not have the headers
+  that say so (only the type and the `Location`), so they cannot show how much that is.
+- The cache ends with the window. Nothing of it goes to the disk (docs/ground-rules.md).
 - Of the recorded pages, 7 have preloads (docs/testing.md, "Preload tests"). The fonts and main
   images load earlier; the number of requests grows only by the files that the page preloads and
   never uses, as in Chromium.
 - The departures are rows in `crates/automation/tests/preload_probe.rs`, with backlog lines
-  ("Preloads, the rest").
-- Not done: `Link:` headers, `integrity` (step 4), a preload scanner.
+  ("Preloads, the rest"), and for the cache in `http_cache_probe.rs` ("The HTTP cache, the rest").
+- Not done: `stale-while-revalidate`, `Range` requests from stored responses, `Link:` headers, `integrity` (step 4), a preload scanner.

@@ -135,7 +135,7 @@ impl Fetcher for Server {
             url: request.url.clone(),
             status,
             headers: headers.into_iter().collect::<Headers>(),
-            body,
+            body: body.into(),
             redirected: false,
         })
     }

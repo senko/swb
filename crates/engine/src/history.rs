@@ -10,6 +10,7 @@
 use crate::referrer::Initiator;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use swb_layout::Point;
 use swb_net::{Origin, Url};
@@ -37,6 +38,21 @@ pub(crate) fn after_push(index: usize) -> (usize, usize) {
 pub(crate) struct PostData {
     pub(crate) body: Arc<[u8]>,
     pub(crate) content_type: String,
+    /// The number of the submission, under which the HTTP cache keeps its result for the history
+    /// ([`swb_net::Request::submission`]).
+    pub(crate) submission: u64,
+}
+
+impl PostData {
+    /// The body of a new submission.
+    pub(crate) fn new(body: Arc<[u8]>, content_type: String) -> PostData {
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        PostData {
+            body,
+            content_type,
+            submission: LAST.fetch_add(1, Ordering::Relaxed) + 1,
+        }
+    }
 }
 
 /// A committed document: what a new or replaced history entry records.
@@ -280,10 +296,10 @@ mod tests {
 
     #[test]
     fn post_results_get_their_own_entries() {
-        let post = PostData {
-            body: Arc::from(&b"a=1"[..]),
-            content_type: "application/x-www-form-urlencoded".to_owned(),
-        };
+        let post = PostData::new(
+            Arc::from(&b"a=1"[..]),
+            "application/x-www-form-urlencoded".to_owned(),
+        );
         let mut h = History::default();
         h.push(Commit::get(u("http://a/"), 1));
         h.push(Commit {

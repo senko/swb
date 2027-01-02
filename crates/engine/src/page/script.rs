@@ -419,6 +419,7 @@ impl Page {
             .is_some_and(ScriptRuntime::document_loaded)
         {
             self.frames.top_mut().load_fired = true;
+            self.end_page_load();
             self.note_page_refresh();
         }
         if let Some(runtime) = &self.script {
@@ -843,7 +844,9 @@ impl Page {
             },
             _ => initiator,
         });
+        self.frame_reloads = true;
         self.navigate_frame_with(id, target, None, initiator);
+        self.frame_reloads = false;
     }
 
     /// Does what the scripts of the task asked for: the scroll into view of

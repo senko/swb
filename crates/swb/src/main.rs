@@ -254,6 +254,11 @@ struct Args {
     #[arg(long, value_name = "TASK,BUDGET", value_parser = parse_script_limits, hide = true)]
     script_limits: Option<AgentLimits>,
 
+    /// Headless: an HTTP cache in memory, as the window has it (for the tools: a headless run has
+    /// none, so that it makes each request).
+    #[arg(long, requires = "headless", hide = true)]
+    http_cache: bool,
+
     /// Print swb's license, the third-party notices and the license texts
     /// of the components that this build contains, then exit.
     #[arg(long)]
@@ -497,7 +502,10 @@ fn main() -> Result<()> {
             ExtendingFetcher::new(NetworkFetcher::new(), dir)
                 .with_context(|| format!("cannot extend fixture {}", dir.display()))?,
         ),
-        (None, None, None) => Arc::new(NetworkFetcher::new()),
+        (None, None, None) if args.headless => Arc::new(NetworkFetcher::new()),
+        // Only the window has an HTTP cache (ADR 0084): a headless run, a replay and a recording
+        // make each request.
+        (None, None, None) => gui::caching_fetcher(),
     };
     let fonts = if args.test_fonts {
         FontContext::for_tests()
@@ -513,6 +521,11 @@ fn main() -> Result<()> {
     let fetcher = route_replay(fetcher, &args.replay_route)?;
     let fetcher = init_script::wrap(fetcher, args.init_script.as_deref(), url.as_ref())?;
     let fetcher = slow_replay(fetcher, &args.replay_slow)?;
+    let fetcher = if args.http_cache {
+        gui::with_http_cache(fetcher)
+    } else {
+        fetcher
+    };
 
     let settings = PageSettings::of(&args);
     args.warn_about_unused_options();

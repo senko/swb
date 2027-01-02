@@ -97,7 +97,7 @@ impl Anubis {
                 Destination::Document,
             ))
             .unwrap();
-        let html = String::from_utf8(page.body).unwrap();
+        let html = String::from_utf8(page.body.into_vec()).unwrap();
         let json = between(
             &html,
             r#"<script id="anubis_challenge" type="application/json">"#,
@@ -151,7 +151,7 @@ impl Anubis {
             url: request.url.clone(),
             status,
             headers,
-            body,
+            body: body.into(),
             redirected: false,
         }
     }
@@ -201,7 +201,7 @@ impl Anubis {
         self.note(Event::Challenge);
         let mut response = self.challenge.fetch(request).unwrap();
         // The page has the difficulty twice: in the rules and in the challenge.
-        let html = String::from_utf8(response.body).unwrap();
+        let html = String::from_utf8(response.body.into_vec()).unwrap();
         let mut html = html.replace(
             r#""difficulty":5"#,
             &format!(r#""difficulty":{}"#, self.difficulty),
@@ -213,7 +213,7 @@ impl Anubis {
             );
             html = html.replace(old, new);
         }
-        response.body = html.into_bytes();
+        response.body = html.into_bytes().into();
         response
     }
 }

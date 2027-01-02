@@ -104,7 +104,7 @@ impl Fetcher for CaseSite {
                 url: request.url.clone(),
                 status: 200,
                 headers,
-                body,
+                body: body.into(),
                 redirected: false,
             });
         }
@@ -120,7 +120,7 @@ impl Fetcher for CaseSite {
                     url: request.url.clone(),
                     status: 200,
                     headers,
-                    body: body.clone(),
+                    body: body.clone().into(),
                     redirected: false,
                 }
             }

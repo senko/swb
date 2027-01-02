@@ -58,7 +58,7 @@ impl Fetcher for Site {
             url: request.url.clone(),
             status,
             headers: [("content-type", kind)].into_iter().collect(),
-            body,
+            body: body.into(),
             redirected: false,
         })
     }

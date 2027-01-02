@@ -301,7 +301,7 @@ impl MediaSite {
             url: request.url.clone(),
             status,
             headers: all,
-            body,
+            body: body.into(),
             redirected: false,
         }
     }
@@ -445,7 +445,7 @@ impl Fetcher for MediaSite {
         let mut response = self.fetch(request)?;
         Ok(match self.slow {
             Some((chunk, pause)) => {
-                let body = std::mem::take(&mut response.body);
+                let body = std::mem::take(&mut response.body).into_vec();
                 StreamResponse {
                     head: response,
                     body: Box::new(SlowBody {

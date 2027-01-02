@@ -503,7 +503,7 @@ mod tests {
                 url: request.url.clone(),
                 status: 200,
                 headers: [("content-type", "text/javascript")].into_iter().collect(),
-                body: b"1;".to_vec(),
+                body: b"1;".to_vec().into(),
                 redirected: false,
             })
         }
@@ -536,7 +536,9 @@ mod tests {
                 origin: url.origin(),
                 url: url.clone(),
                 policy: swb_net::ReferrerPolicy::default(),
+                partition: None,
             },
+            cache_mode: swb_net::CacheMode::Default,
             site_for_cookies: None,
         };
         let host = HostNetwork {

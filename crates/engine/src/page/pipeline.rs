@@ -33,6 +33,7 @@ impl Page {
             doc.update_layout(fonts);
         }
         self.layout_frames();
+        self.end_load_without_script();
     }
 
     /// Renders the viewport into `target` (device pixels). The target size

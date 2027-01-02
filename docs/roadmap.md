@@ -980,8 +980,8 @@ Works list:
    full of large and of tiny responses, `Vary` and redirects in loops, very long
    `integrity` values, one image in each mode, damaged display matrices.
 7. Exit, as for M25 to M29, and: the second visit of a page in the window asks
-   the server only for what is not fresh (counted for each page of
-   `fixtures/js` that has the headers of its responses).
+   the server only for what is not fresh (counted live for some target pages:
+   the recordings of `fixtures/js` have no headers for caches).
 
 Not in M31 (backlog): a cache on the disk; `stale-while-revalidate`; `Range`
 requests from a stored response; preloads from `Link:` headers; Ed25519
@@ -995,7 +995,7 @@ main), one after another:
    (`engine/src/document/preload.rs`, `net/src/loader/share.rs`, its hooks in
    `net/src/loader.rs`, `cors_fetch.rs`, `web/src/scripts.rs`,
    `engine/tests/preload_links.rs`), 6dba543a (the entries of preloads).
-2. Works item 2, `implementer-hard`. Fork: 7097d25b (`net/src/cache/` without
+2. Done (ADR 0084). Works item 2, `implementer-hard`. Fork: 7097d25b (`net/src/cache/` without
    `disk.rs`, `net/src/network/cached.rs`, `http.rs`,
    `engine/tests/http_cache.rs`, the keys of the window).
 3. Works item 3, `implementer`. Fork: f244f73e (`engine/src/access.rs`,
@@ -1006,7 +1006,9 @@ main), one after another:
    `engine/tests/integrity.rs`).
 5. Works item 5, `implementer`. Fork: 618ff783 (`media/src/orientation.rs`,
    `media-ffi/`, `media/src/decode.rs`, `net/src/media/mod.rs`; not the parts
-   for textures and bitmaps).
+   for textures and bitmaps). Also: the race of
+   `mse_buffers_match_chromium` (`tools/load_sensitive.toml`): in virtual time the
+   `readyState` after an append depends on the speed of the decoder thread.
 6. Works item 7 and the cleanup (CLAUDE.md, "Maintenance").
 
 Each step writes the hostile cases of its part (works item 6).
@@ -5483,6 +5485,23 @@ findings to the area where they belong.
   cross-origin `fetch()` with a header that needs a preflight does not take a
   preload (Chromium gives it the response without a preflight, the standard does
   not). Preloads from `Link:` headers are missing.
+- The HTTP cache, the rest (M31 step 2, ADR 0084; the rows of
+  `crates/automation/tests/http_cache_probe.rs`): `stale-while-revalidate`; `Range` requests from a stored
+  response; a second request for a file that waits for the first one (Chromium: two calls of `fetch()`, two
+  frames, a script with `crossorigin` beside one without make one request for a fresh file, swb two); the
+  history of frames (see "Joint session history of frames": going back in a frame would take its
+  document from the cache); an opaque response of `fetch()` is not stored, because nobody reads its
+  body; the way back to the result of a form that a 307 or 308 sent on is a `GET`, because the
+  history keeps no form after a redirect (ADR 0013; Chromium shows the result from the cache);
+  prefetches with a low priority before `load` (the loader has no priorities). Departures that
+  stay: `PUT` removes the stored response (RFC 9111); a 304 that nobody asked for and the answer to a request with
+  `If-Modified-Since` of its own are not stored; a date that is no HTTP date counts as expired; a
+  prefetch whose body ends early gets `load`; a frame of the page's own site below a frame of another
+  site does not share with the page; a `data:` worker has no part of the cache.
+- Fixtures: the recordings keep only the type and the `Location` of a response
+  (`STORED_HEADERS` in `crates/net/src/fixture/mod.rs`). With `Cache-Control`, `ETag`, `Last-Modified`, `Expires`,
+  `Vary`, `Age` and `Date` they could show what a second visit asks for; the pages must be recorded again.
+  (M31 step 2)
 - Engine: a preload scanner (ADR 0028 section 8: not in M8). Without it,
   async scripts after a waiting parser load later than in Chromium. (M8
   feature 5c) Since M30 step 5 a script that has arrived is parsed on another

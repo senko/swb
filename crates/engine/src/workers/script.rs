@@ -289,7 +289,7 @@ mod tests {
             url: Url::parse("http://a.test/m.js").unwrap(),
             status,
             headers: [("content-type", kind)].into_iter().collect(),
-            body: body.to_vec(),
+            body: body.to_vec().into(),
             redirected: false,
         }
     }

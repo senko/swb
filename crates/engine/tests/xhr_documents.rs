@@ -48,7 +48,7 @@ impl Fetcher for Server {
             url: request.url.clone(),
             status: 200,
             headers,
-            body: body.into_bytes(),
+            body: body.into_bytes().into(),
             redirected: false,
         })
     }

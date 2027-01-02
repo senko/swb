@@ -14,7 +14,8 @@
 //!   also if no cache may store it. The request after it goes to the network.
 //! - A request of a script, a style sheet, an image or a font that is in flight is shared too:
 //!   with a preload that comes after it, and, if a preload is part of it, with the next
-//!   requests. (Without a preload, equal requests stay apart.)
+//!   requests. With an HTTP cache, equal requests share without a preload too, as in Chromium
+//!   (`tools/probes/http-cache.json`, case `concurrent`); without one they stay apart.
 //! - A link that changes or leaves the document before its answer ends its preload, unless
 //!   another link or a request waits for it. After the answer the response stays.
 //! - Without JavaScript, preloads work except those of scripts.
@@ -79,14 +80,14 @@ impl Key {
 
 /// How a request goes to another origin: the `crossorigin` of its element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct Access {
+pub(super) struct Access {
     mode: RequestMode,
     credentials: CredentialsMode,
 }
 
 impl Access {
     /// <https://html.spec.whatwg.org/multipage/urls-and-fetching.html#create-a-potential-cors-request>
-    fn of_element(element: &ElementData) -> Access {
+    pub(super) fn of_element(element: &ElementData) -> Access {
         let (mode, credentials) = match element.attr("crossorigin") {
             None => (RequestMode::NoCors, CredentialsMode::Include),
             Some(value) if value.eq_ignore_ascii_case("use-credentials") => {
@@ -104,7 +105,7 @@ impl Access {
         }
     }
 
-    fn apply(self, request: &mut Request) {
+    pub(super) fn apply(self, request: &mut Request) {
         request.mode = self.mode;
         request.credentials = self.credentials;
     }
@@ -327,7 +328,7 @@ fn is_preload(element: &ElementData) -> bool {
 }
 
 /// The URL of the `href` of a `link`, if it is not empty.
-fn link_url(element: &ElementData, base: &Url) -> Option<Url> {
+pub(super) fn link_url(element: &ElementData, base: &Url) -> Option<Url> {
     let href = element.attr("href")?.trim_matches(is_html_whitespace);
     if href.is_empty() {
         return None;
@@ -573,7 +574,7 @@ impl DocumentState {
                 result.store(looks_like_image(response), Ordering::Release);
             }
             if drops_body {
-                response.body = Vec::new();
+                response.body = swb_net::Body::default();
             }
         }));
         let id = self.start_recorded(request, "link", false);
@@ -675,7 +676,11 @@ impl DocumentState {
         if !joins {
             return;
         }
-        if let Some((download, Some(_))) = preloads.running(&key, access) {
+        // Without a cache only a preload makes equal requests one.
+        let shares = self.loader.has_http_cache();
+        if let Some((download, preload)) = preloads.running(&key, access)
+            && (preload.is_some() || shares)
+        {
             request.share = Some(Share::follow(&download));
             return;
         }

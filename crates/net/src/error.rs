@@ -134,6 +134,11 @@ pub enum NetError {
     #[error("{0}")]
     Blocked(String),
 
+    /// The request takes only a stored response ([`CacheMode::OnlyIfCached`](crate::CacheMode)),
+    /// and the HTTP cache has none.
+    #[error("`{0}` is not in the cache")]
+    NotCached(Url),
+
     /// The memory budget of the document's API requests ran out
     /// ([`ByteBudget`](crate::ByteBudget)): the request or the response
     /// body does not fit.
@@ -173,6 +178,7 @@ impl NetError {
             NetError::Internal(text) => NetError::Internal(text.clone()),
             NetError::OverBudget { limit } => NetError::OverBudget { limit: *limit },
             NetError::NotInFixture(url) => NetError::NotInFixture(url.clone()),
+            NetError::NotCached(url) => NetError::NotCached(url.clone()),
             NetError::Timeout(text) => NetError::Timeout(text.clone()),
             NetError::Aborted => NetError::Aborted,
             other => NetError::Http(other.to_string()),

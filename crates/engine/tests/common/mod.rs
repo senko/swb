@@ -97,7 +97,7 @@ pub(crate) fn html_response(request: &Request, status: u16, body: Vec<u8>) -> Re
         url: request.url.clone(),
         status,
         headers,
-        body,
+        body: body.into(),
         redirected: false,
     }
 }
@@ -109,7 +109,7 @@ pub(crate) fn png_response(url: &Url, redirected: bool) -> Response {
         url: url.clone(),
         status: 200,
         headers,
-        body: tiny_png(),
+        body: tiny_png().into(),
         redirected,
     }
 }
@@ -756,7 +756,7 @@ impl Fetcher for TestSite {
                 url: request.url.clone(),
                 status: 303,
                 headers,
-                body: Vec::new(),
+                body: Vec::new().into(),
                 redirected: false,
             });
         }
@@ -772,7 +772,7 @@ impl Fetcher for TestSite {
             url: request.url.clone(),
             status: 200,
             headers,
-            body: body.into_bytes(),
+            body: body.into_bytes().into(),
             redirected: false,
         })
     }

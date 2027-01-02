@@ -348,6 +348,8 @@ pub struct NavigationInfo {
     pub status: u16,
     /// The size of the response body in bytes.
     pub body_bytes: u64,
+    /// Where the response came from.
+    pub cache: swb_net::CacheUse,
 }
 
 /// An entry of a form's entry list.

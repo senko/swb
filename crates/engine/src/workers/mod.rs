@@ -82,6 +82,8 @@ const STACK_BYTES: usize = 16 << 20;
 pub(crate) struct WorkerOrigin {
     /// The document or the worker, with its URL.
     pub(crate) source: crate::referrer::Initiator,
+    /// How the script of the worker uses the HTTP cache: as its document at the start.
+    pub(crate) cache_mode: swb_net::CacheMode,
     /// The site for cookies of the requests (`swb_net::Request::site_for_cookies`).
     pub(crate) site_for_cookies: Option<Origin>,
 }
@@ -94,20 +96,26 @@ impl WorkerOrigin {
             return WorkerOrigin {
                 source: crate::referrer::Initiator {
                     origin: Origin::new_opaque(),
+                    partition: None,
                     ..self.source.clone()
                 },
+                cache_mode: swb_net::CacheMode::Default,
                 site_for_cookies: None,
             };
         }
         let mut own = self.clone();
         own.source.url = url.clone();
         own.source.policy = swb_net::ReferrerPolicy::default();
+        own.cache_mode = swb_net::CacheMode::Default;
         own
     }
 
     /// Makes `request` one of this origin.
     fn sign(&self, request: &mut Request) {
         self.source.sign(request);
+        if request.cache == swb_net::CacheMode::Default {
+            request.cache = self.cache_mode;
+        }
         request.site_for_cookies.clone_from(&self.site_for_cookies);
     }
 }

@@ -27,6 +27,8 @@
 //! `tools/probes/web-module-scripts.json`, case `encoding-page`; HTML says
 //! UTF-8 only).
 
+use std::sync::Arc;
+
 use encoding_rs::Encoding;
 use swb_dom::NodeId;
 use swb_net::{CredentialsMode, Destination, NetError, Request, RequestMode, Response, Url};
@@ -88,6 +90,16 @@ pub(crate) fn decode_script(
         .and_then(|label| Encoding::for_label(label.as_bytes()))
         .unwrap_or(fallback);
     encoding.decode(body).0.into_owned()
+}
+
+/// [`decode_script`] for a whole response body, whose clones share the text.
+pub(super) fn shared_script_text(
+    body: &swb_net::Body,
+    charset: Option<&str>,
+    fallback: &'static Encoding,
+) -> Arc<String> {
+    let encoding = format!("{} {}", charset.unwrap_or_default(), fallback.name());
+    body.text(&encoding, |bytes| decode_script(bytes, charset, fallback))
 }
 
 impl DocumentState {
@@ -279,7 +291,7 @@ impl DocumentState {
         }
         let arrived = ArrivedSlot::text_or(arrived, response, || {
             let charset = response.content_type().and_then(|c| c.charset);
-            decode_script(
+            shared_script_text(
                 &response.body,
                 charset.as_deref(),
                 self.script_encoding(module),

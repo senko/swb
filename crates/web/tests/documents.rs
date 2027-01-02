@@ -852,7 +852,7 @@ fn a_retired_document_drops_the_bodies_that_it_shows() {
             url: swb_net::Url::parse("http://site.test/big").unwrap(),
             status: 200,
             headers: swb_net::Headers::default(),
-            body: vec![b'x'; 200 << 10],
+            body: vec![b'x'; 200 << 10].into(),
             redirected: false,
         };
         rt.with_document(key, |rt| {

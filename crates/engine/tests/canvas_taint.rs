@@ -40,7 +40,7 @@ fn serve(request: &Request) -> Option<Response> {
             url: request.url.clone(),
             status: 302,
             headers,
-            body: Vec::new(),
+            body: Vec::new().into(),
             redirected: false,
         }
     };

@@ -256,7 +256,8 @@ impl g::performance_resource_timing::PerformanceResourceTimingImpl for WebState 
         if let Some(r) = super::resource::of(cx.rt, this) {
             return Ok(r.delivery_type.to_owned());
         }
-        Ok(String::new())
+        let cache = engine(cx.rt)?.navigation_info().cache;
+        Ok(super::resource::delivery_type(cache).to_owned())
     }
 
     fn next_hop_protocol(cx: &mut Cx<'_>, this: Platform) -> b::Result<String> {
@@ -366,12 +367,15 @@ impl g::performance_resource_timing::PerformanceResourceTimingImpl for WebState 
 
     fn final_response_headers_start(cx: &mut Cx<'_>, this: Platform) -> b::Result<f64> {
         if let Some(r) = super::resource::of(cx.rt, this) {
-            return Ok(r.response_start);
+            return Ok(r.final_headers_start);
         }
         Ok(0.0)
     }
 
-    fn first_interim_response_start(_cx: &mut Cx<'_>, _this: Platform) -> b::Result<f64> {
+    fn first_interim_response_start(cx: &mut Cx<'_>, this: Platform) -> b::Result<f64> {
+        if let Some(r) = super::resource::of(cx.rt, this) {
+            return Ok(r.interim_start);
+        }
         Ok(0.0)
     }
 
@@ -393,7 +397,12 @@ impl g::performance_resource_timing::PerformanceResourceTimingImpl for WebState 
         if let Some(r) = super::resource::of(cx.rt, this) {
             return Ok(r.transfer_size);
         }
-        Ok(engine(cx.rt)?.navigation_info().body_bytes)
+        let info = engine(cx.rt)?.navigation_info();
+        Ok(match info.cache {
+            swb_net::CacheUse::Network => info.body_bytes,
+            swb_net::CacheUse::Validated => super::resource::HEADER_BYTES,
+            swb_net::CacheUse::Local => 0,
+        })
     }
 
     fn encoded_body_size(cx: &mut Cx<'_>, this: Platform) -> b::Result<u64> {

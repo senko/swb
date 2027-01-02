@@ -14,6 +14,7 @@ pub(crate) mod departures;
 pub(crate) mod exit_guards;
 pub(crate) mod game_probe;
 pub(crate) mod player;
+pub(crate) mod probe_echo;
 pub(crate) mod probe_site;
 pub(crate) mod probe_socket;
 pub(crate) mod records;
@@ -87,7 +88,7 @@ pub(crate) fn html_response(request: &Request, status: u16, body: Vec<u8>) -> Re
         url: request.url.clone(),
         status,
         headers,
-        body,
+        body: body.into(),
         redirected: false,
     }
 }
@@ -128,7 +129,7 @@ impl Fetcher for DataUrls {
             url: request.url.clone(),
             status: 200,
             headers,
-            body,
+            body: body.into(),
             redirected: false,
         })
     }

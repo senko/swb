@@ -4,6 +4,31 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-02: M31 step 2, the HTTP cache in memory
+
+- The window has an HTTP cache after RFC 9111 (ADR 0084): 128 MiB, the least recently used first. It is a fetcher
+  before the network fetcher, below redirects, CORS and filters, so a stored response passes each check again. The
+  key has the site of the top-level document and of the frame, the credentials and the `SameSite` context. F5
+  validates the document, Ctrl+Shift+R goes around the cache, back and forward take everything from it, also the
+  result of a form. `rel=prefetch` works, and equal scripts and sheets share a download. Headless runs, replays
+  and tests have no cache and make each request as before.
+- The bytes and the decoded text of a response are shared, not copied: 60 scripts with one file of 8 MiB take
+  105 MiB (426 after step 1). Shared bytes alone made it worse (515), because each script decoded its own text.
+- 100 probe cases against Chromium 148, one of them skipped. Chromium's test build does not separate the cache by
+  site; the cases for that turn three feature flags on. swb is stricter in one place: a frame of the page's site
+  below a frame of another site does not share with the page.
+- The review found two bugs: the page after a form with a 303 was stored under the key of the form, and
+  `only-if-cached` with a condition of its own went to the server. The fix round found that two probe cases
+  (one about CORS) were in no test family and had never run in swb; a test checks that now.
+- One case of the wide tests failed under load: it cancelled a body and expected it in the cache. It and others
+  like it now wait for the end of the body.
+- The full check failed in `mse_buffers_match_chromium` (a wrong `readyState` under load). The builds of M30 and of
+  step 1 give the same wrong value under the same load (4, 7 and 11 of 60 runs), so it is an old race of the page
+  and the decoder thread. It is in `tools/load_sensitive.toml`; step 5 repairs it.
+- No recorded page has headers for caches (the recorder keeps only the type and the `Location`), so the exit of
+  M31 counts the second visit on live pages.
+- Next: step 3, CORS for images and style sheets.
+
 ## 2027-01-02: M31 step 1, preload links, and CORS for classic scripts
 
 - `<link rel=preload>` works for styles, scripts, fonts, images, tracks and `fetch()`, with its events. The next

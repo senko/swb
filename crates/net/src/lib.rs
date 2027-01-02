@@ -36,6 +36,8 @@
 mod arrival;
 mod budget;
 mod builtin;
+mod cache;
+mod cached;
 mod cookies;
 mod cors;
 mod cors_fetch;
@@ -69,6 +71,8 @@ mod websocket;
 
 pub use arrival::OnArrival;
 pub use budget::{ByteBudget, MediaLease, Reservation};
+pub use cache::{CacheLimits, CachePartition, HttpCache};
+pub use cached::CachingFetcher;
 pub use cookies::{Cookie, CookieJar, SameSite, TimeSource};
 pub use cors::{
     CorsFailure, ResponseKind, console_message, filter_response, is_cors_safelisted_header,
@@ -96,14 +100,15 @@ pub use referrer::{
     without_credentials,
 };
 pub use request::{
-    BlobBody, CredentialsMode, Destination, Method, RedirectMode, Request, RequestMode, Tainting,
+    BlobBody, CacheMode, CredentialsMode, Destination, Method, RedirectMode, Request, RequestMode,
+    Tainting,
 };
-pub use response::{ContentType, Response};
+pub use response::{Body, ContentType, Response};
 pub use route::{ReplayRoute, RouteError, RouteFetcher};
 pub use site::{
     is_downgrade, is_potentially_trustworthy, is_top_level_domain, same_site, site_text,
 };
 pub use slow::{Claim, Late, SlowFetcher, SlowRule, SlowRuleError, SlowRules};
-pub use timing::{BodyInfo, ServerTiming, Timing, TimingDetails};
+pub use timing::{BodyInfo, CacheUse, ServerTiming, Timing, TimingDetails};
 pub use url::{Origin, Url};
 pub use websocket::{Socket, SocketDialer, SocketEnd, SocketEvent, SocketMessage, SocketRequest};

@@ -439,7 +439,7 @@ impl Fetcher for CaseSite {
                 headers: [("content-type", kind.essence.as_str())]
                     .into_iter()
                     .collect(),
-                body,
+                body: body.into(),
                 redirected: false,
             });
         }
@@ -450,7 +450,7 @@ impl Fetcher for CaseSite {
                 url: request.url.clone(),
                 status: 200,
                 headers: [("content-type", "application/json")].into_iter().collect(),
-                body: serde_json::to_vec(&*log).unwrap(),
+                body: serde_json::to_vec(&*log).unwrap().into(),
                 redirected: false,
             });
         }
@@ -486,7 +486,7 @@ impl Fetcher for CaseSite {
             url: request.url.clone(),
             status,
             headers,
-            body: body.into_bytes(),
+            body: body.into_bytes().into(),
             redirected: false,
         })
     }

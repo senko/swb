@@ -37,7 +37,7 @@ impl Fetcher for CountingFetcher {
             url: request.url.clone(),
             status,
             headers,
-            body: path.repeat(100).into_bytes(),
+            body: path.repeat(100).into_bytes().into(),
             redirected: false,
         })
     }

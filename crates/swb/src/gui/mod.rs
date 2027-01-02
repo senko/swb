@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use swb_automation::Automation;
 use swb_engine::{ClockMode, Cursor, Modifiers, Page, PageClock, PageConfig, Pixmap, Size, Url};
-use swb_net::Fetcher;
+use swb_net::{CacheLimits, CachingFetcher, Fetcher, HttpCache, NetworkFetcher};
 use swb_text::FontContext;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
@@ -110,6 +110,17 @@ enum UserEvent {
     Network,
     /// An automation request arrived.
     Automation,
+}
+
+/// The fetcher of the window: the network, with an HTTP cache in memory (ADR 0084).
+pub(crate) fn caching_fetcher() -> Arc<dyn Fetcher> {
+    with_http_cache(NetworkFetcher::new())
+}
+
+/// `fetcher` with the HTTP cache of the window before it.
+pub(crate) fn with_http_cache<F: Fetcher + 'static>(fetcher: F) -> Arc<dyn Fetcher> {
+    let cache = HttpCache::new(CacheLimits::default());
+    Arc::new(CachingFetcher::new(fetcher, Arc::new(cache)))
 }
 
 /// Runs the GUI until the window is closed. With `remote_port`, also runs
@@ -968,7 +979,8 @@ impl App {
         self.sync_address();
     }
 
-    /// F5 or Ctrl+R: the page gets `keydown` first and the browser reloads
+    /// F5 or Ctrl+R, with Shift (or Ctrl+F5) around the HTTP cache: the page gets `keydown` first
+    /// and the browser reloads
     /// only if the page did not handle it (Chromium; a script may keep the
     /// page). The address field has the focus: the page sees nothing. A
     /// repeat of the key does not reload again.
@@ -984,7 +996,12 @@ impl App {
         if handled_by_page || event.repeat {
             return;
         }
-        self.page.reload();
+        let modifiers = self.modifiers;
+        if reloads_around_cache(&event.logical_key, modifiers) {
+            self.page.reload_around_cache();
+        } else {
+            self.page.reload();
+        }
     }
 
     /// A key press while the address field has the focus.
@@ -1585,6 +1602,12 @@ fn fullscreen_notice_end(until: Instant, lock: Option<Instant>) -> Instant {
     }
 }
 
+/// True if the reload that `key` asks for goes around the HTTP cache: Ctrl+Shift+R, Shift+F5 and
+/// Ctrl+F5 (measured in Chromium 148, `http-cache.json`, case `keys-reload`).
+fn reloads_around_cache(key: &Key, modifiers: ModifiersState) -> bool {
+    modifiers.shift_key() || (modifiers.control_key() && *key == Key::Named(NamedKey::F5))
+}
+
 /// The notice at `now`: `lock` and `fullscreen` are the ends of the notices
 /// of a held grab and of a fullscreen page. The lock notice has priority.
 fn notice_at(now: Instant, lock: Option<Instant>, fullscreen: Option<Instant>) -> Option<Notice> {
@@ -1604,7 +1627,7 @@ mod tests {
     #[test]
     fn the_window_page_scrolls_the_wheel_and_the_keys_smoothly() {
         let config = PageConfig {
-            fetcher: Arc::new(swb_net::NetworkFetcher::new()),
+            fetcher: Arc::new(NetworkFetcher::new()),
             notify: Arc::new(|| {}),
             network_threads: 1,
             scripts_allowed: false,
@@ -1618,6 +1641,29 @@ mod tests {
         assert!(!page.smooth_user_scroll(), "off until the window asks");
         configure_window_page(&mut page);
         assert!(page.smooth_user_scroll());
+    }
+
+    #[test]
+    fn the_keys_of_a_reload_around_the_cache() {
+        let (f5, r) = (Key::Named(NamedKey::F5), Key::Character("r".into()));
+        let (none, ctrl, shift) = (
+            ModifiersState::empty(),
+            ModifiersState::CONTROL,
+            ModifiersState::SHIFT,
+        );
+        for (key, modifiers, around) in [
+            (&f5, none, false),
+            (&f5, shift, true),
+            (&f5, ctrl, true),
+            (&r, ctrl, false),
+            (&r, ctrl | shift, true),
+        ] {
+            assert_eq!(
+                reloads_around_cache(key, modifiers),
+                around,
+                "{key:?} {modifiers:?}"
+            );
+        }
     }
 
     #[test]

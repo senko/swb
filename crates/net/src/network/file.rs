@@ -69,7 +69,7 @@ pub(crate) fn fetch(url: &Url) -> Result<Response, NetError> {
         url: url.clone(),
         status: 200,
         headers,
-        body,
+        body: body.into(),
         redirected: false,
     })
 }
@@ -81,7 +81,9 @@ fn not_found(url: &Url, path: &Path) -> Response {
         url: url.clone(),
         status: 404,
         headers,
-        body: format!("File not found: {}\n", path.display()).into_bytes(),
+        body: format!("File not found: {}\n", path.display())
+            .into_bytes()
+            .into(),
         redirected: false,
     }
 }
@@ -132,7 +134,7 @@ fn directory_listing(url: &Url, dir: &Path) -> Result<Response, NetError> {
         url: url.clone(),
         status: 200,
         headers,
-        body: html.into_bytes(),
+        body: html.into_bytes().into(),
         redirected: false,
     })
 }
@@ -225,7 +227,7 @@ mod tests {
         let response = fetch(&file_url(dir.path())).unwrap();
         assert_eq!(response.status, 200);
         assert_eq!(response.content_type().unwrap().essence, "text/html");
-        let html = String::from_utf8(response.body).unwrap();
+        let html = String::from_utf8(response.body.into_vec()).unwrap();
 
         let base = Url::from_directory_path(dir.path()).unwrap();
         let a = format!("<a href=\"{base}a%20%3C&amp;%3E.txt\">a &lt;&amp;&gt;.txt</a>");

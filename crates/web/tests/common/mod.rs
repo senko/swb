@@ -175,6 +175,7 @@ impl EngineHost for TestDocument {
             kind: swb_web::NavigationKind::Navigate,
             status: 200,
             body_bytes: self.bytes,
+            cache: swb_net::CacheUse::Network,
         }
     }
 
