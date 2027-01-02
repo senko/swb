@@ -453,3 +453,17 @@ Measurements of the target pages are in `docs/milestone-records.md` (M17,
 - The second strategy game,
   https://senko.net/vibecode-bench/2026/rts-gpt-6.3-astra.html, is target
   17. Its fixtures are committed (the owner's page).
+
+## Decisions from 2027-01-02: the web platform and WebGL from the fork (M31 to M35)
+
+- Five milestones, one after another, because of the disk space: M31 loading
+  (preload, the HTTP cache, CORS for `crossorigin`, Subresource Integrity) and
+  two video fixes; M32 IndexedDB; M33 `Intl` for all 77 languages; M34 WebGL,
+  part 1; M35 WebAssembly.
+- The HTTP cache and IndexedDB stay in memory and end with swb. swb keeps no
+  profile on the disk.
+- `Intl` may use the ICU4X crates and a pack of language data, although the
+  binary grows by about 6 MB.
+- WebAssembly is in scope, as an interpreter. This replaces "not in scope" of
+  M14 and M30. A JIT stays out; a page that needs it is a reason to decide
+  again.

@@ -4,6 +4,17 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-02: the plan of M31 to M35 (the web platform and WebGL from the fork)
+
+- Compared the fork's own list of differences with main. What M25 to M29 left out: loading (preload, cache,
+  CORS, integrity; 5,000 lines), IndexedDB (10,000), `Intl` (7,600 and its data), WebAssembly (12,500), WebGL
+  (27,000 without macOS), `window.opener`, the browser UI and the macOS port. Two video fixes of 618ff783 (turned
+  tracks, an MP4 index at the end without `Range`) were in no list; they are in M31.
+- The owner chose five milestones, one after another because of the disk space: loading, IndexedDB, `Intl`,
+  WebGL part 1, WebAssembly. The stores stay in memory; WebAssembly is an interpreter without a JIT. Part 2 of
+  WebGL stays in the backlog (`docs/ground-rules.md`, "Decisions from 2027-01-02").
+- Next: M31 step 1, preload links.
+
 ## 2027-01-02: M30 accepted; the M30 records; rules for speed measurements
 
 - The owner accepted M30 with its two small misses, and target 17. The M30 plan and its exit results move from

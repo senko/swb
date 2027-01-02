@@ -726,13 +726,15 @@ are done and accepted (2026-12-31). Rules for the five milestones:
   hostile set passes; the checks pass. An exit test
   `crates/automation/tests/mNN_exit.rs` records the verdicts, as in M24.
 
-Not planned (owner, 2026-12-26): the HTTP cache and `<link
+Not taken in M25 to M29 (owner, 2026-12-26): the HTTP cache and `<link
 rel=preload>`, Subresource Integrity and CORS for `crossorigin`
-resources, IndexedDB, WebAssembly, `Intl` for 77 languages (ICU4X),
-`window.opener` and messages between tabs, the script limits of a
-window, tabs and the other parts of the fork's browser UI, the macOS
-port itself (Core Text, Core Audio, the window, WebGL on CGL), the
-fork's WebGL features, and the drawn form controls of macOS.
+resources, IndexedDB, WebAssembly, `Intl` for 77 languages (ICU4X) and the
+fork's WebGL features, which are M31 to M35 and a part of the backlog now
+(owner, 2027-01-02); `window.opener` and messages between tabs, the script
+limits of a window (M30 has its own), tabs and the other parts of the
+fork's browser UI, the macOS port itself (Core Text, Core Audio, the
+window, WebGL on CGL), and the drawn form controls of macOS, which stay
+not planned.
 
 ## M25: small features from the fork — done
 
@@ -906,6 +908,148 @@ across the board, without JIT and WebAssembly. The owner accepted M30 on
 
 Details: devlog, 2027-01-01 and 2027-01-02. Works list and results:
 [milestone records](milestone-records.md#m30).
+
+## M31 to M35: the web platform and WebGL from the fork
+
+The second part of the work on the fork swb-macos (owner, 2027-01-02). The
+milestones run one after another, because of the disk space:
+
+- M31: loading (preload, the HTTP cache, CORS for `crossorigin`, Subresource
+  Integrity) and two video fixes.
+- M32: IndexedDB, in memory.
+- M33: `Intl` for all 77 languages.
+- M34: WebGL, part 1: extensions, compressed and float textures, uniform
+  buffers, GLSL ES 1.00 and WebGL 1.
+- M35: WebAssembly, an interpreter.
+
+The rules of M25 to M29 above apply: the fork's commit 71049cec, every value
+measured again in Chromium 148, hostile cases for each new interface, the same
+exit. In addition:
+
+- What a page stores (the HTTP cache, IndexedDB) stays in memory and ends
+  with swb, as `localStorage` does. swb keeps no profile on the disk.
+- Disk space: only the worktree of the running step and, during the full check,
+  that of the next step have a build. The orchestrator deletes the `target/` of
+  a worktree when its step is committed, and looks at `df -h /home` before each
+  step (stop below 60 GB free).
+
+In the backlog ("WebGL"): part 2 of WebGL (pixel buffers, transform feedback,
+bitmaps and videos as texture sources, WebGL on an `OffscreenCanvas` and in
+workers). Not planned: `window.opener` and messages between tabs, which need
+tabs or several windows.
+
+## M31: loading (in progress)
+
+Preloads, the HTTP cache, CORS for images and style sheets, and Subresource
+Integrity from the fork, and two fixes of its video code. Base: the commit of
+this plan; the scores of the base are those of the M30 exit (the commits after
+it changed only docs). ADR 0084 (the HTTP cache and preloads), ADR 0085
+(integrity and CORS of images and sheets), an amendment of ADR 0047 (video).
+
+Works list:
+
+1. `<link rel=preload>`: a request for the `as` of the link (`style`, `script`,
+   `font`, `image` with `imagesrcset`, `fetch`, `track`), the events `load` and
+   `error`, `media` and `type`; the next request of the same kind takes the
+   response once, also in flight. Classic scripts with `crossorigin` become CORS
+   requests, which the sharing needs. Limits for the preloads that nobody takes.
+   The parse of scripts on other threads (ADR 0081) also works for a preloaded
+   script.
+2. The HTTP cache ([RFC 9111](https://www.rfc-editor.org/rfc/rfc9111)), in
+   memory: in the fetcher, below redirects, CORS, the tainting and the mixed
+   content checks, so that a stored response passes each check again. A key with
+   the site of the top-level document, the site of the frame and the
+   credentials; freshness, `Vary`, 304, unsafe methods; what is not stored; a
+   limit of bytes with the least recently used first. The cache modes of
+   `fetch()`; reload, reload without the cache (Ctrl+Shift+R), back and forward;
+   `rel=prefetch`; the sizes of Resource Timing. Only the window has the cache:
+   headless runs, replays, recordings and tests count requests and have none,
+   unless a test asks for it. The fork's cache on the disk is not taken.
+3. CORS for `<img crossorigin>`, `<link rel=stylesheet crossorigin>` and the
+   poster of a video: an image is its URL, its mode and its credentials in every
+   table of images; a canvas stays readable after an image that passed the CORS
+   check; without the header of the server the image or the sheet fails.
+4. Subresource Integrity: `integrity` of scripts, style sheets, preloads, modules
+   and import maps, and in `fetch()`; the check is in the loader, before anyone
+   gets a byte, for each request, also for one that shares a download or comes
+   from the cache.
+5. Video: the display matrix of a track turns and mirrors the frames and the
+   natural size (the portrait videos of phones); an MP4 file with its index at
+   the end plays from a server without `Range`.
+6. Hostile cases: thousands of preloads, large bodies that nobody takes, a cache
+   full of large and of tiny responses, `Vary` and redirects in loops, very long
+   `integrity` values, one image in each mode, damaged display matrices.
+7. Exit, as for M25 to M29, and: the second visit of a page in the window asks
+   the server only for what is not fresh (counted for each page of
+   `fixtures/js` that has the headers of its responses).
+
+Not in M31 (backlog): a cache on the disk; `stale-while-revalidate`; `Range`
+requests from a stored response; preloads from `Link:` headers; Ed25519
+signatures; a preload scanner; reading video frames in scripts (the fork's check
+of the origin of every response, dd70c583, comes with it).
+
+Steps (each: an implementer, then one `reviewer`, then the full checks in
+main), one after another:
+
+1. Works item 1, `implementer-hard`. Fork: 7097d25b
+   (`engine/src/document/preload.rs`, `net/src/loader/share.rs`, its hooks in
+   `net/src/loader.rs`, `cors_fetch.rs`, `web/src/scripts.rs`,
+   `engine/tests/preload_links.rs`), 6dba543a (the entries of preloads).
+2. Works item 2, `implementer-hard`. Fork: 7097d25b (`net/src/cache/` without
+   `disk.rs`, `net/src/network/cached.rs`, `http.rs`,
+   `engine/tests/http_cache.rs`, the keys of the window).
+3. Works item 3, `implementer`. Fork: f244f73e (`engine/src/access.rs`,
+   `resources.rs`, `document/`, `engine/tests/cors_images.rs`), 05596c0e and
+   241ce14c (the images of Blob URLs, as main has them).
+4. Works item 4, `implementer`. Fork: f244f73e (`net/src/integrity.rs`,
+   `loader.rs`, `loader/share.rs`, `web/src/scripts/`, `web/src/fetch/`,
+   `engine/tests/integrity.rs`).
+5. Works item 5, `implementer`. Fork: 618ff783 (`media/src/orientation.rs`,
+   `media-ffi/`, `media/src/decode.rs`, `net/src/media/mod.rs`; not the parts
+   for textures and bitmaps).
+6. Works item 7 and the cleanup (CLAUDE.md, "Maintenance").
+
+Each step writes the hostile cases of its part (works item 6).
+
+## M32: IndexedDB (planned)
+
+From the fork (1cc7b51b, its ADR 0169): the crate `swb-idb` with the databases,
+the queues of transactions and the keys; the interfaces in pages and workers;
+values as bytes of the structured clone; `navigator.storage.estimate()`. In
+memory only: the fork's files, their format and its dependency `crc32fast` are
+not taken. Limits for one storage key and for all. The fork has no hostile
+cases for it; they are a works item.
+
+## M33: `Intl` for all languages (planned)
+
+From the fork (d1bb6ab4 and f2bce618, its ADR 0166): `Collator`, `PluralRules`,
+`ListFormat`, `Locale`, `DisplayNames`, `Segmenter` and `DurationFormat`, the
+new options of the formats that swb has, and 77 languages, on all platforms.
+It adds the ICU4X crates and a pack of CLDR data (1.2 MB); the fork's shell grew
+from 5.0 to 10.7 MB. First step: compare the version of the language data in
+Chromium 148 with that of ICU4X 2.3 (CLDR 48), and make the pack again with
+Chromium 148's values. The amendment of ADR 0027 states how the pack is made,
+because CI cannot make it.
+
+## M34: WebGL, part 1 (planned)
+
+From the fork (6352934d, d733558c, 162cc05e, a3c774dd, 89e1989f and their review
+fixes, its ADR 0180 and 0181): the mechanism of extensions, float textures and
+render targets, the compressed formats, uniform blocks and uniform buffers,
+GLSL ES 1.00 and the WebGL 1 context. Without the hooks for macOS. The fork's
+recorded values are Chrome 159's (29,000 lines for the shaders) and are
+recorded again in Chromium 148; the rules for GLSL ES 3.00 that the fork changed
+are measured before they are taken.
+
+## M35: WebAssembly (planned)
+
+From the fork (11e9495f, its ADR 0170): the crate `swb-wasm` (decoder,
+validator, interpreter of register code, no `unsafe`) and the JavaScript
+interface in pages and workers, with one garbage collection for both heaps. No
+JIT (owner, 2027-01-02): the interpreter comes first, and a page that needs more
+speed decides whether an ADR for a compiler follows. No threads and no shared
+memory. The memory limits of a page (the fork: up to 6 GiB) are decided again
+in the plan.
 
 ## Backlog
 
@@ -7008,7 +7152,8 @@ findings to the area where they belong.
 
 ### Later
 
-- Find in page, tabs, bookmarks. (Later)
+- Find in page, tabs, bookmarks. With tabs or several windows: `window.open()`
+  with `window.opener` and messages between them (fork swb-macos, 19c74969). (Later)
 - An optional ad and tracker blocker (a possible target, ground rules
   2026-10-09). It works with lists of ad and tracker URLs, not by origin.
   Check the licenses of the lists before swb ships or downloads any (ADR
