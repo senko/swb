@@ -130,12 +130,7 @@ pub(crate) fn fetch_request_with<T>(
                     extra,
                 ));
             }
-            RedirectMode::Error => {
-                return Err(NetError::Blocked(format!(
-                    "Fetch API cannot load {}. Redirects are not allowed when redirect mode is set to \"error\".",
-                    request.url
-                )));
-            }
+            RedirectMode::Error => return Err(redirect_error(&request)),
         }
         // Fetch compares the request's origin with the `Location`'s, not
         // the response tainting: a chain A -> B -> A with credentials in
@@ -169,16 +164,58 @@ fn kind_of(tainting: Tainting) -> ResponseKind {
 
 /// Filters the response for a script, or returns it as it is.
 fn finish(request: &Request, response: Response, kind: ResponseKind, trace: Trace) -> Fetched {
-    let response = if request.exposed_to_script {
-        cors::filter_response(request, response, kind)
-    } else {
-        response
-    };
     Fetched {
-        response,
+        response: filtered(request, response, kind),
         kind,
         trace,
     }
+}
+
+/// The part of `response` that the client of `request` gets.
+pub(crate) fn filtered(request: &Request, response: Response, kind: ResponseKind) -> Response {
+    if request.exposed_to_script {
+        cors::filter_response(request, response, kind)
+    } else {
+        response
+    }
+}
+
+/// `response`, which another request with redirect mode `follow` got
+/// ([`crate::SharedDownload`]), as `request` would have got it: with its own redirect mode and
+/// its own fragment. Measured in Chromium 148 (`preload-links.json`, case `redirects`): a preload
+/// that was redirected answers such a request with an error or an opaque redirect.
+/// `leader_fragment` is the fragment of the URL of the other request: a `Location` without a
+/// fragment keeps the one of its request.
+pub(crate) fn with_redirect_mode(
+    request: &Request,
+    mut response: Response,
+    kind: ResponseKind,
+    leader_fragment: Option<&str>,
+) -> Result<(Response, ResponseKind), NetError> {
+    if !response.redirected {
+        response.url.clone_from(&request.url);
+        return Ok((response, kind));
+    }
+    match request.redirect {
+        RedirectMode::Follow => {
+            if response.url.fragment() == leader_fragment {
+                response.url.set_fragment(request.url.fragment());
+            }
+            Ok((response, kind))
+        }
+        RedirectMode::Error => Err(redirect_error(request)),
+        RedirectMode::Manual => {
+            response.url.clone_from(&request.url);
+            Ok((response, ResponseKind::OpaqueRedirect))
+        }
+    }
+}
+
+fn redirect_error(request: &Request) -> NetError {
+    NetError::Blocked(format!(
+        "Fetch API cannot load {}. Redirects are not allowed when redirect mode is set to \"error\".",
+        request.url
+    ))
 }
 
 /// Sets `request.tainting` for the current URL (main fetch, step "set

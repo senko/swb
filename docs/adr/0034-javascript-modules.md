@@ -1340,8 +1340,8 @@ caller's script). A cross-origin classic script fetched without a
 `TypeError: Failed to resolve module specifier './dep.js'. The base URL is
 about:blank because import() is called from a CORS-cross-origin script.`
 (`import-call-base-cors-message`; the specifier as written, in single
-quotes). swb fetches every classic script with `no-cors`, so a script with
-`crossorigin` counts as approved, and one without it counts as muted only
+quotes). A script with `crossorigin` is fetched with `cors` (since M31 step 1,
+ADR 0084 section 4; before, it only counted as approved), and one without it counts as muted only
 for `http` and `https` documents and scripts. The 3b-1 departure about
 handlers is gone. Handlers (number 0) of another document that a script of the current
 document calls still resolve against the current document's URL (backlog).
@@ -1393,7 +1393,6 @@ specifier of 1 MiB of slashes), `importmap-inserted-20000-js-on`,
 specifiers), `modulepreload-links-3000-js-on`.
 
 **Backlog.** The base URL of event handlers of another document; the
-`as` values of `modulepreload`; classic scripts with real CORS (`crossorigin`
-today only removes the muting); the trimming of the `type` attribute of
+`as` values of `modulepreload`; the trimming of the `type` attribute of
 `module` and `importmap` (HTML strips ASCII whitespace; the code compares
 untrimmed).

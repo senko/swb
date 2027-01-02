@@ -991,7 +991,7 @@ of the origin of every response, dd70c583, comes with it).
 Steps (each: an implementer, then one `reviewer`, then the full checks in
 main), one after another:
 
-1. Works item 1, `implementer-hard`. Fork: 7097d25b
+1. Done (ADR 0084). Works item 1, `implementer-hard`. Fork: 7097d25b
    (`engine/src/document/preload.rs`, `net/src/loader/share.rs`, its hooks in
    `net/src/loader.rs`, `cors_fetch.rs`, `web/src/scripts.rs`,
    `engine/tests/preload_links.rs`), 6dba543a (the entries of preloads).
@@ -3351,8 +3351,9 @@ findings to the area where they belong.
   (Chromium: the time since the navigation start). (M8)
 - `web`: muted errors of cross-origin classic scripts (HTML "muted errors":
   the `error` event gets `Script error.`, no position and a null `error`;
-  the console keeps the real text). It needs the CORS state of the script's
-  fetch. (M8 feature 5c)
+  the console keeps the real text). The script knows since M31 step 1 whether
+  its fetch was a CORS request (`is_muted` in `web/src/scripts.rs`; case
+  `script-errors-muted` of `preload-links.json`). (M8 feature 5c)
 - Engine: after a drag whose `mousedown` and `mouseup` targets have a common
   ancestor, Chromium fires `click` at that ancestor; swb fires none
   (`scripted_up` returns before the click when the press moved past
@@ -3998,14 +3999,12 @@ findings to the area where they belong.
   document's URL (handlers share the number 0; give them one number per
   document); `modulepreload` with an `as` other than `script`: Chromium
   requests the URL and fires `error`, swb fires `error` without a request;
-  classic scripts have no CORS fetch: `crossorigin` only removes the muting
-  (Chromium: a CORS fetch for classic scripts); the `type` of a script
+  the `type` of a script
   element is compared without HTML's stripping of ASCII whitespace for
   `module` and `importmap`; `toggleAttribute` and the `Attr` setters do not
   run the processing of a `modulepreload` link. A module that threw reports
   its error once per URL (Chromium: for each element); `a.js` and `a.js#x`
-  cost two requests (Chromium one, from its memory cache); Chromium sends
-  `Origin` on a same-origin module `GET` too; an uncaught non-`Error` object
+  cost two requests (Chromium one, from its memory cache); an uncaught non-`Error` object
   prints `Uncaught Error: obj` in swb (Chromium `[object Object]` in classic
   scripts, `#<Object>` in modules); if the first element of a module URL is
   removed before its turn, the fetched text stays in the module map until
@@ -4266,7 +4265,7 @@ findings to the area where they belong.
   resampling), `text-overflow: ellipsis` in the commit message column, glyph
   edges. (M10 feature 8) Resource Timing (M25 step 3b, ADR 0066): the script of a
   worker has no entry in the timeline of its owner, `link` with `rel`
-  `preload` and `prefetch`, `input type=image` and `object` do not load (so
+  `prefetch`, `input type=image` and `object` do not load (so
   they have no entries), `modulepreload` has `initiatorType` `script`
   (Chromium: `other`), the entries of virtual time are made at the response,
   and the connection phases are at `fetchStart`. `plog.py moments` request
@@ -5345,11 +5344,9 @@ findings to the area where they belong.
   replacement thread also when the request is about to end; the same-origin
   credentials redirect (A to B to A with credentials in the URL) has a unit
   test but no Chromium probe. (M8 feature 10a and reviews; `Response.body`
-  as a stream: done in M22 step 5.3) Origin: swb sends no
-  `Origin` header on a same-origin request of mode `cors` (the descendants
-  of a module, on pages too); Chromium does (M22 step 3.6). Media requests
-  carry no `Origin`; `crossorigin` sets the mode and the credentials
-  (M14 feature 4).
+  as a stream: done in M22 step 5.3) Media requests to another origin
+  carry no `Origin` (to the own one Chromium sends none either, M31 step 1);
+  `crossorigin` sets the mode and the credentials (M14 feature 4).
 - `net`/`web`/`engine`: measure the three jar rules of 8b (creation time on
   replace, `Partitioned` needs `Secure`, `__Host-` with `Domain=<IP>`) and
   the tab rule of scripts for `Set-Cookie` headers (a probe server that
@@ -5369,8 +5366,8 @@ findings to the area where they belong.
   page's (the worker's) URL as its referrer, Chromium the importing module's;
   `<meta name=referrer>` in the middle of a parsed document counts for the
   whole parse step (Chromium: for the elements after it); `crossorigin` on
-  `img`, `link` and classic `script` makes no CORS request (`Sec-Fetch-Mode`
-  `no-cors`, no CORS check); `object` and `embed` load nothing; image maps do
+  `img` and `link` makes no CORS request (`Sec-Fetch-Mode`
+  `no-cors`, no CORS check; M31 step 3); `object` and `embed` load nothing; image maps do
   not work (a click on an `area`); the track of a `video` with
   `preload=none` is not requested; the requests of a style sheet's `@import`
   do not exist; a frame has no session-history
@@ -5437,9 +5434,8 @@ findings to the area where they belong.
   image that arrives makes a pass over all blob images (bounded by the image
   budget, but quadratic in the number of images).
 - `web`/`engine`: more than one `progress` event for large
-  bodies (XHR, `FileReader`) and the XHR `progress` at `readyState` 4; the
-  events of `rel=preload` and `modulepreload`; `sizes=auto` images fire no
-  event, and another source after a viewport change fires no `load`; style
+  bodies (XHR, `FileReader`) and the XHR `progress` at `readyState` 4;
+  `sizes=auto` images fire no event, and another source after a viewport change fires no `load`; style
   sheet events in document order and after the script that waited for the
   sheet (Chromium); `File` from a file input (no picker), `FileList`,
   `FileReaderSync`; `statusText` from the server also for XHR; the parse
@@ -5466,6 +5462,27 @@ findings to the area where they belong.
 - Engine: the loader has no priorities; with the parse in steps, the images
   of one step start before the sheets of the next. Sheets first would load
   pages faster on slow networks. (M8)
+- `net`/`engine`: servers that never answer hold the network threads of a page (M31 step 1,
+  measured; 10 s of waiting). After 30 changes of the `href` of one preload link, 20 ms
+  apart, a later `<img>` and `<script>` do not load; after 10 changes they do. One `img`
+  whose `src` changes blocks them after 10 changes already, and did before preloads: its
+  old requests are not cancelled, those of a preload are, but at most 16 threads can be
+  replaced (`MAX_DETACHED_WORKERS`).
+- Preloads, the rest (M31 step 1, ADR 0084; the rows of
+  `crates/automation/tests/preload_probe.rs`): swb processes a changed `link` after
+  the task of the script, so a `crossorigin` that is set after `href` in the same
+  task counts (Chromium starts the request at `href`); a `fetch()` with `keepalive`
+  takes a preload (Chromium: a request of its own; `net` does not know the option);
+  a `fetch()` with `redirect: 'manual'` after a preload that failed behind a redirect
+  makes a request (Chromium answers it from the preload); the imports of a module
+  worker have `Sec-Fetch-Dest: script` (Chromium: `worker`); an `img` whose file comes with an
+  error status is not shown (Chromium shows it); the errors of a redirected script
+  name its last URL (Chromium: the first); a second `img` of a `no-store` file makes no
+  request (Chromium: one). Departures that stay: a `no-cors` `fetch()` that follows no
+  redirects does not take a preload (the result is the same), and a
+  cross-origin `fetch()` with a header that needs a preflight does not take a
+  preload (Chromium gives it the response without a preflight, the standard does
+  not). Preloads from `Link:` headers are missing.
 - Engine: a preload scanner (ADR 0028 section 8: not in M8). Without it,
   async scripts after a waiting parser load later than in Chromium. (M8
   feature 5c) Since M30 step 5 a script that has arrived is parsed on another

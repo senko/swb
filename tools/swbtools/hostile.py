@@ -32,6 +32,7 @@ from swbtools import hostile_live, leftovers, paths, swb, webgl
 from swbtools.hostile_cases import CASES, Case
 from swbtools.hostile_cases.background_parse import serve_large_script
 from swbtools.hostile_cases.event_streams import serve_event_stream
+from swbtools.hostile_cases.preload_links import serve_preload
 from swbtools.hostile_cases.referrer import serve_refresh
 from swbtools.hostile_cases.sockets import serve_socket
 from swbtools.procfs import status_kib
@@ -317,7 +318,8 @@ class StallServer:
     handshakes that never answer, sockets that stay open, flood or close at once. In mode
     `event_streams` (M27 step 3) see `serve_event_stream`: streams that hold, end at once, send
     one long `id` and short events, or one endless line. In mode `large_scripts` (M30 step 5) see
-    `serve_large_script`. The page finds its port in the text `__PORT__`.
+    `serve_large_script`, in mode `preloads` (M31 step 1) `serve_preload`. The page finds its port
+    in the text `__PORT__`.
 
     The media modes (M14 feature 10a) serve the file of the request's path
     from the case's directory: `endless` answers 200 without a length, sends
@@ -396,6 +398,8 @@ class StallServer:
                         serve_event_stream(self, request)
                     elif mode == "large_scripts":
                         serve_large_script(self, request)
+                    elif mode == "preloads":
+                        serve_preload(self, request)
                     elif mode == "mixed":
                         path = request[0].split(" ")[1] if request else ""
                         if path.startswith("/never"):

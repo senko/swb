@@ -19,7 +19,7 @@
 //!
 //! | Item | Verdict |
 //! |------|---------|
-//! | 1. Network | met with departures: step 1; `referrer_probe.rs` (239 cases of `referrer.json`, 14 families), `page_refresh.rs`; the rows of `ENTRY_DEPARTURES` (19), `IGNORED_ENTRIES` (4) and `SKIPPED` (2); the certificate store of the first request has no test of its own |
+//! | 1. Network | met with departures: step 1; `referrer_probe.rs` (239 cases of `referrer.json`, 14 families), `page_refresh.rs`; the rows of `ENTRY_DEPARTURES` (16), `IGNORED_ENTRIES` (4) and `SKIPPED` (2); the certificate store of the first request has no test of its own |
 //! | 2. Fetch and Blob | met with departures: step 2; `blob_sync_probe.rs` (22 cases of `sync-xhr.json` and `blob-urls.json`; two departures); media and frames of Blob URLs are not in the scope (backlog) |
 //! | 3. Script interfaces | met with departures: steps 3a and 3b; `script_interfaces.rs`, `streams.rs`, `resource_timing_probe.rs` and the departures of their tables (5, none, 10) |
 //! | 4. The JavaScript fast path | met: step 3a; `fast_paths.rs`, `fast_paths_hostile.rs`; `vm_bench` at a load of 3 to 8: typed array read-modify-write 458 to 363 ms and 461 to 381 ms, 4 x 4 matrix products 552 to 463 ms, array read-modify-write 277 to 241 ms, plain array reads 35.8 to 36.8 ms |
@@ -118,8 +118,8 @@ mod item1_network {
     //! of subresources under a header policy, a referrer longer than 4,096 bytes).
     //!
     //! Departures, with their backlog line ("`net`/`engine` (M25 step 1, ADR 0064)"):
-    //! `ENTRY_DEPARTURES` in `referrer_probe.rs` has 19 rows (a `crossorigin` request of an `img`,
-    //! `link` or classic `script` has the mode `no-cors` in swb; `object` and `embed` load
+    //! `ENTRY_DEPARTURES` in `referrer_probe.rs` has 16 rows (a `crossorigin` request of an `img` or
+    //! `link` has the mode `no-cors` in swb; `object` and `embed` load
     //! nothing; the track of a `preload=none` video is not requested; a static `import` names the
     //! page's URL, not the importing module's; a `<meta name=referrer>` in the middle of a parsed
     //! document counts for the whole parse step), `IGNORED_ENTRIES` has 4 (`@import` sheets are not
@@ -377,11 +377,11 @@ mod item3_interfaces {
     //! handlers of gamepads (backlog "The interfaces of gamepads"). `streams.rs` has no row for
     //! the compression probe (the codecs' two differences are hidden in the probe itself: zlib's
     //! reason texts and the compressed bytes of data that is not trivial; backlog
-    //! "`DecompressionStream`: the reason of an error"). `resource_timing_probe.rs` has 10 rows:
+    //! "`DecompressionStream`: the reason of an error"). `resource_timing_probe.rs` has 13 rows:
     //! `stack` is a data property (backlog "`web`: the `stack` of a `DOMException`"), no entry for
     //! a worker's script in its owner's timeline, `supportedEntryTypes`, no intersection entries
     //! for a frame's element and a `Document` of a frame as the `root` (backlog "Nodes across
-    //! documents"), a hidden frame, the content type of a web font, no preload, prefetch,
+    //! documents"), a hidden frame, the content type of a web font, no prefetch,
     //! `input type=image` or `object` loads (backlog "GitHub, missing APIs", which names Resource
     //! Timing).
     //!
@@ -1235,12 +1235,15 @@ mod guards {
     #[test]
     fn the_departure_tables_have_the_sizes_of_the_maps() {
         let tables: &[(&str, &str, usize)] = &[
-            (super::REFERRER, "ENTRY_DEPARTURES", 19),
+            // 16 since M31 step 1: a classic script with `crossorigin` is a CORS request.
+            (super::REFERRER, "ENTRY_DEPARTURES", 16),
             (super::REFERRER, "IGNORED_ENTRIES", 4),
             (super::REFERRER, "SKIPPED", 2),
             (super::BLOB_SYNC, "DEPARTURES", 2),
             (super::SCRIPT_IFACES, "DEPARTURES", 5),
-            (super::TIMING, "DEPARTURES", 10),
+            // 13 since M31 step 1: preloads have entries; each other kind of load that swb
+            // lacks has its own row.
+            (super::TIMING, "DEPARTURES", 13),
             // M26 step 1: `image-orientation: none` reads its set value, as in Chromium 148 (the
             // row of `exif-css` img[3] went).
             ("crates/engine/tests/exif_orientation.rs", "DEPARTURES", 2),

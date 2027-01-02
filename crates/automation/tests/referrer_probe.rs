@@ -30,7 +30,7 @@ const PROBE: Probe = Probe {
     chromium: "crates/engine/tests/data/referrer.json",
 };
 
-const CROSSORIGIN: &str = "swb does not make the request of an `img`, `link` or classic `script` with `crossorigin` a CORS request: the mode is `no-cors` (backlog)";
+const CROSSORIGIN: &str = "swb does not make the request of an `img` or `link` with `crossorigin` a CORS request: the mode is `no-cors` (M31 step 3)";
 const NO_PLUGINS: &str = "swb loads no `object` or `embed` resource (backlog)";
 const NO_TRACK: &str =
     "swb does not request the track of a `video` with `preload=none` (not looked into; backlog)";
@@ -75,24 +75,6 @@ const ENTRY_DEPARTURES: &[EntryDeparture] = &[
         "fetchmeta-subresources",
         "GET imgc-x@X | image | cors | same-site | - | -",
         "GET imgc-x@X | image | no-cors | same-site | - | -",
-        CROSSORIGIN,
-    ),
-    (
-        "fetchmeta-subresources",
-        "GET jsc-c@X | script | cors | cross-site | - | -",
-        "GET jsc-c@X | script | no-cors | cross-site | - | -",
-        CROSSORIGIN,
-    ),
-    (
-        "fetchmeta-subresources",
-        "GET jsc-s | script | cors | same-origin | - | -",
-        "GET jsc-s | script | no-cors | same-origin | - | -",
-        CROSSORIGIN,
-    ),
-    (
-        "fetchmeta-subresources",
-        "GET jsc-x@X | script | cors | same-site | - | -",
-        "GET jsc-x@X | script | no-cors | same-site | - | -",
         CROSSORIGIN,
     ),
     (

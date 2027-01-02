@@ -485,6 +485,13 @@ rasterization.
   completions go to its own sink, the page never sees its requests (ids
   from 2^61, no part in `unread_requests` and `cancel_all`), and it keeps no
   thread alive when the loader goes.
+- Requests can share one download (`net/src/loader/share.rs`, M31 step 1, ADR 0084). A
+  `Request` with a `Share` leads a `SharedDownload`, or follows it: a follower uses no
+  worker, waits in the `SharedDownload` or takes the response that waits there, and completes
+  with its own id, filter, budget and `on_arrival`. The loader refuses a follower whose client,
+  URL, destination, mode, credentials or origin are not those of the leader, and fetches it.
+  `engine/src/document/preload.rs` uses it for `link rel=preload`; the responses that nobody
+  took share `Loader::preload_budget` (64 MiB for a page).
 - At most 3 threads for all pages of the process (`swb-background`, 16 MiB stack;
   `web/src/background.rs`; M30 step 5, ADR 0081) parse external scripts, modules and
   external style sheets. The network thread that read the response decodes the text and
@@ -1628,6 +1635,11 @@ runtime (ADR 0028 section 15).
   `sizes="auto"` after each layout); web fonts: the face set of the
   document, loading the faces that layout requested (`url()` through the
   loader, `local()` from the installed fonts), font files by URL.
+- `document/preload.rs` (ADR 0084): `link rel=preload`. The drain of the journal processes the
+  links before it starts the loads of the batch. Every request of the document for a script, a
+  sheet, an image, a font or `fetch()` passes `share_request`, which gives it the
+  preload or the running request that fits. Preloads are in the document's requests and do not
+  count for `is_loading`.
 - `document/lazy.rs` (ADR 0032): lazy loading of images.
   A lazy `img` in a document with scripting does not start its load when
   its source is selected; the document keeps the URL. The rendering update

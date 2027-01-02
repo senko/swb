@@ -489,12 +489,6 @@ const IMAGE_DEPARTURES: &[Departure] = &[
         "the generator keeps the order of the IDL files and lacks the non-standard members of Chromium (`browsingTopics`, `attributionSrc`, `sharedStorageWritable`); the obsolete members since M26 step 1, `x` and `y` since step 6",
     ),
     (
-        "stylesheets",
-        7,
-        r#"["x"]"#,
-        "swb does not support `rel=preload`: no `load` event",
-    ),
-    (
         "parser-sheets",
         0,
         r#"["s.load","bad.error","script","dcl","window.load"]"#,
@@ -524,38 +518,12 @@ const BLOB_DEPARTURES: &[Departure] = &[
     ),
 ];
 
-const ORIGIN_HEADER: &str = "swb sends no `Origin` header with a same-origin GET (Fetch \"append a \
-     request Origin header\"); Chromium sends it with a module script";
 const NO_COOKIE_JAR: &str = "the simulated server has no cookie jar (the credentials of a module \
      fetch are checked in `crates/engine/src/document/tests.rs`)";
 
 /// The departures of the module script probe (M9 feature 7, ADR 0028
 /// section 8).
 const MODULE_DEPARTURES: &[Departure] = &[
-    (
-        "module-map-requests",
-        1,
-        r#""a.js:main:-:- a.js:main:-:- a.js:main:-:-""#,
-        ORIGIN_HEADER,
-    ),
-    (
-        "nomodule",
-        1,
-        r#""m.js:main:-:- nm.js:main:-:-""#,
-        ORIGIN_HEADER,
-    ),
-    (
-        "module-map-failed",
-        1,
-        r#""bad-type.js:main:-:- missing.js:main:-:-""#,
-        ORIGIN_HEADER,
-    ),
-    (
-        "cors-same-origin",
-        1,
-        r#""a.js:main:-:- b.js:main:-:- c.js:main:-:- d.js:main:-:- e.js:main:-:- f.js:main:-:- g.js:main:-:- setc.js:main:-:-""#,
-        ORIGIN_HEADER,
-    ),
     ("cors-same-origin", 2, r#""""#, NO_COOKIE_JAR),
     ("cors-cross-origin", 2, r#""""#, NO_COOKIE_JAR),
 ];

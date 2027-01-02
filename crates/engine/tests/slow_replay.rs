@@ -546,3 +546,38 @@ fn aborted_stalled_requests_release_their_responses() {
         assert_eq!(names.last(), Some(&"ok"), "{entries:?}");
     });
 }
+
+/// A request that takes the response of a late preload gets it when the preload does, not that
+/// long after it started itself (`link rel=preload`, ADR 0084).
+#[test]
+fn a_request_that_follows_a_late_preload_waits_as_long_as_the_preload() {
+    on_page_thread(|| {
+        let html = "<!DOCTYPE html><script>window.LOG = [];
+            const note = (what) => LOG.push(what + ' ' + Math.round(performance.now()));
+            const script = () => {
+              const s = document.createElement('script');
+              s.src = '/s.js'; s.onload = () => note('used'); document.head.append(s);
+            };
+            const link = document.createElement('link');
+            Object.assign(link, {rel: 'preload', as: 'script', href: '/s.js'});
+            link.onload = () => note('preload');
+            document.head.append(link);
+            setTimeout(script, 400);
+            </script>";
+        let mut page = open(html, 0, &["delay=1000,match=/s.js"], false);
+        run(&mut page, 5000);
+        let entries = log(&mut page);
+        let names: Vec<&str> = entries.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["preload", "script", "used"]);
+        for (name, time) in &entries {
+            assert!((1000..1050).contains(time), "{name} {time}");
+        }
+        // After the preload the response is there at once.
+        let html = html.replace("400", "3000");
+        let mut page = open(&html, 0, &["delay=1000,match=/s.js"], false);
+        run(&mut page, 9000);
+        let entries = log(&mut page);
+        assert!((1000..1050).contains(&entries[0].1), "{entries:?}");
+        assert!((3000..3050).contains(&entries[2].1), "{entries:?}");
+    });
+}

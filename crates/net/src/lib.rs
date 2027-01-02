@@ -84,7 +84,7 @@ pub use headers::{Headers, is_token};
 pub use incoming::{BodyEnd, BodyOutcome, BodyWake, Incoming, Taken};
 pub use loader::{
     API_WORKERS, ClientId, Completion, CompletionSink, Loader, LoaderHandle, NO_CLIENT, RequestId,
-    WAKE_CLIENT,
+    Share, SharedDownload, WAKE_CLIENT,
 };
 pub use media::{
     MediaHandle, MediaOptions, MediaResource, MediaStats, OwnerNotify, ReadAhead,

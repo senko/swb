@@ -38,6 +38,12 @@ note = "The thread of the fake server must answer before the next frame, 16.7 ms
 seen = ["M30 step 6"]
 
 [[test]]
+program = "engine/engineio_polling"
+name = "polling_exchange_delivers_the_messages_in_order"
+note = "The gap between two polls was 197 ms instead of 200: under load the page got `joined` late, and the next message came on time."
+seen = ["M31 step 1"]
+
+[[test]]
 program = "automation/event_source_probe"
 name = "reconnecting"
 note = "`es-retry-values`: a connection with `retry: 0` must open again within 150 ms of real time (`gapFor0`)."

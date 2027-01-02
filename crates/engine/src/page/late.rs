@@ -75,6 +75,14 @@ impl LateCompletions {
             .filter(|due| due.is_finite())
     }
 
+    /// The due time of the completion of the request `id`.
+    fn due_of(&self, id: RequestId) -> Option<f64> {
+        self.waiting
+            .iter()
+            .find(|(_, held)| held.id == id)
+            .map(|(due, _)| *due)
+    }
+
     /// Takes the completions due at `now` or before, in order.
     fn take_due(&mut self, now: f64) -> Vec<Completion> {
         let end = self.waiting.partition_point(|(due, _)| *due <= now);
@@ -144,6 +152,17 @@ impl Page {
         if self.late.waiting.is_empty() {
             // The check above is the latest reading.
             self.late.seen_cancellations = self.loader.cancellations();
+        }
+        // A request that took the response of another one waits as long as that one. The page
+        // got that completion first: if it is not here any more, its time has passed.
+        if let Some(leader) = completion.timing.as_ref().and_then(|t| t.follows) {
+            match self.late.due_of(leader) {
+                Some(due) => self.late.insert(due, completion),
+                None => {
+                    self.accept_ready_completion(completion);
+                }
+            }
+            return;
         }
         let due = match late {
             Late::After(delay) => self.clock.now() + delay.as_secs_f64() * 1000.0,

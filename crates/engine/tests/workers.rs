@@ -206,30 +206,6 @@ const DEPARTURES: &[(&str, &str, &str, &str)] = &[
         OPAQUE,
     ),
     (
-        "module-worker-credentials",
-        ".requests[4][2]",
-        r"null",
-        NO_ORIGIN,
-    ),
-    (
-        "module-worker-credentials",
-        ".requests[5][2]",
-        r"null",
-        NO_ORIGIN,
-    ),
-    (
-        "module-worker-credentials",
-        ".requests[6][2]",
-        r"null",
-        NO_ORIGIN,
-    ),
-    (
-        "module-worker-credentials",
-        ".requests[7][2]",
-        r"null",
-        NO_ORIGIN,
-    ),
-    (
         "module-worker-errors",
         ".json-ok",
         r#"[{"ctor":"Event","event":"error"}]"#,
@@ -359,8 +335,6 @@ const DEPARTURES: &[(&str, &str, &str, &str)] = &[
 ];
 
 const TWO_IMPORTS: &str = "two import() calls of one URL that is still loading end in either order in Chromium (seen in both, also on pages)";
-const NO_ORIGIN: &str =
-    "a request of mode cors to the same origin has no Origin header in swb, as on pages";
 const JSON_MODULES: &str = "no JSON modules, as on pages (ADR 0034 section 4)";
 const DEPTH: &str =
     "swb ends the depth of nested workers at 16 (ADR 0057 section 9); Chromium has no limit";

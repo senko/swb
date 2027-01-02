@@ -7,11 +7,12 @@
 //! count in [`DocumentState::is_loading`], only in the page's activity.
 //!
 //! A fetch is a `GET` with the destination `script` from the document's
-//! origin. A classic script is fetched in the mode `no-cors`; a module
-//! script in the mode `cors` with the credentials mode `same-origin`, or
-//! `include` for `crossorigin=use-credentials` (HTML "fetch a module
-//! script graph"), so that a response from another origin needs
-//! `Access-Control-Allow-Origin`. At most [`MAX_SCRIPT_FETCHES`] run at
+//! origin. A classic script without `crossorigin` is fetched in the mode
+//! `no-cors`; one with it, and a module script, in the mode `cors` with the
+//! credentials mode `same-origin`, or `include` for
+//! `crossorigin=use-credentials` (HTML "create a potential-CORS request"
+//! and "fetch a module script graph"), so that a response from another
+//! origin needs `Access-Control-Allow-Origin`. At most [`MAX_SCRIPT_FETCHES`] run at
 //! once; the next ones wait in a queue (ADR 0028 section 16) and still
 //! delay the load event. A
 //! response with an error status, a type that a script may not have
@@ -57,13 +58,18 @@ pub(super) fn refused_script_type(response: &Response, module: bool) -> Option<S
         || essence.starts_with("image/")
         || essence.starts_with("video/")
         || essence == "text/csv";
-    let nosniff = response
+    let refused = blocked
+        || ((has_nosniff(response) || module) && !swb_web::is_javascript_mime_type(&essence));
+    refused.then_some(essence)
+}
+
+/// True if the response forbids to guess its type (Fetch "determine nosniff").
+pub(super) fn has_nosniff(response: &Response) -> bool {
+    response
         .headers
         .get("x-content-type-options")
         .and_then(|v| v.split(',').next())
-        .is_some_and(|v| v.trim().eq_ignore_ascii_case("nosniff"));
-    let refused = blocked || ((nosniff || module) && !swb_web::is_javascript_mime_type(&essence));
-    refused.then_some(essence)
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("nosniff"))
 }
 
 /// True for a response that runs with any type: Chromium 148 runs a classic script of a Blob of
@@ -183,7 +189,9 @@ impl DocumentState {
     ) {
         #[cfg(test)]
         self.load_log.push(format!("script {}", request.url));
-        if let ScriptFetchMode::Module { credentials } = mode {
+        if let ScriptFetchMode::Module { credentials }
+        | ScriptFetchMode::ClassicCors { credentials } = mode
+        {
             request.mode = RequestMode::Cors;
             request.credentials = if credentials {
                 CredentialsMode::Include
@@ -208,6 +216,7 @@ impl DocumentState {
             request.on_arrival = Some(function);
             slot
         });
+        self.share_request(&mut request, blocking);
         let id = self.start_recorded(*request, "script", blocking);
         let pending = Pending::Script {
             target,

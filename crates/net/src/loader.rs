@@ -46,6 +46,9 @@
 //! worker gives back its place among the streaming bodies
 //! ([`JobState::CancelledStream`], at most [`MAX_DETACHED_STREAMS`]).
 //!
+//! *Shared downloads* (ADR 0084): a request with a [`Share`] that follows another one uses no
+//! worker; it completes with the other's response ([`SharedDownload`]).
+//!
 //! *Handles* (ADR 0057 section 5): a script that runs on another thread (a
 //! worker) starts its requests through a [`LoaderHandle`]
 //! ([`Loader::handle`]), so that a long task of the page does not stop them.
@@ -57,6 +60,10 @@
 //! holds no end of the queue: when the loader goes, the threads stop, the
 //! requests of handles that wait fail, and a later request fails at once.
 
+mod share;
+
+pub use share::{Share, SharedDownload};
+
 use std::collections::HashMap;
 use std::io::Read;
 use std::panic::{self, AssertUnwindSafe};
@@ -66,12 +73,13 @@ use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use log::{error, warn};
+use log::{debug, error, warn};
 
+use crate::arrival::OnArrival;
 use crate::budget::{ByteBudget, Reservation};
 use crate::cookies::CookieJar;
 use crate::cors::{PreflightCache, ResponseKind};
-use crate::cors_fetch::{fetch_request, fetch_request_with};
+use crate::cors_fetch::{fetch_request, fetch_request_with, filtered, with_redirect_mode};
 use crate::error::NetError;
 use crate::fetch::Fetcher;
 use crate::incoming::{BodyEnd, BodyWake, Incoming, Pushed};
@@ -81,6 +89,7 @@ use crate::response::Response;
 use crate::slow::{Claim, Late};
 use crate::timing::Timing;
 use crate::websocket::{Socket, SocketPool, SocketRequest};
+use share::{Joined, Outcome};
 
 /// Identifies a request started with [`Loader::start`]. Ids start at 1 and
 /// are unique for one loader.
@@ -126,6 +135,10 @@ pub(crate) const MAX_STREAMING_BODIES: usize = 32;
 /// [`MAX_STREAMING_BODIES`] until then.
 const MAX_DETACHED_STREAMS: usize = MAX_STREAMING_BODIES;
 
+/// The most bytes that the preloads of all documents of a page hold until a request takes them
+/// ([`Loader::preload_budget`]).
+const PRELOAD_BUDGET_BYTES: usize = 64 << 20;
+
 /// The result of a request started with [`Loader::start`].
 #[derive(Debug)]
 pub struct Completion {
@@ -152,7 +165,8 @@ pub struct Completion {
     /// for an error and for a request that no rule delays.
     pub late: Option<Late>,
     /// The times that a page may know, for a response that the loader
-    /// fetched ([`crate::Timing`]). `None` for an error.
+    /// fetched ([`crate::Timing`]). `None` for an error. A request that followed
+    /// another one has [`Timing::follows`] set, also for an error.
     pub timing: Option<Box<Timing>>,
 }
 
@@ -206,6 +220,8 @@ struct Job {
     id: RequestId,
     client: ClientId,
     owner: Owner,
+    /// The pool whose workers fetch it.
+    pool: PoolKind,
     /// The value of [`Shared::generation`] when the job was queued.
     generation: u64,
     request: Request,
@@ -343,26 +359,46 @@ impl Shared {
             Owner::Handle(handle) => &handle.unsent,
         };
         open.fetch_add(1, Ordering::Relaxed);
-        // The slow replay rules count the request here, on the caller's
-        // thread, so that `after` follows the order of the requests.
-        let claim = self
-            .fetcher
-            .slow_rules()
-            .and_then(|rules| rules.claim(&request.url));
         self.states().insert(id, JobState::Queued);
         if client != NO_CLIENT {
             self.clients().insert(id, client);
         }
-        let job = Job {
+        let mut job = Job {
             id,
             client,
             owner,
+            pool: pool.kind,
             generation: self.generation.load(Ordering::Relaxed),
             request,
-            claim,
+            claim: None,
             begun: Instant::now(),
         };
-        if let Err(job) = pool.send(job) {
+        let Some(share) = job.request.share.clone() else {
+            self.dispatch(job);
+            return;
+        };
+        if share.leads {
+            share.download.begin(&job);
+            self.dispatch(job);
+            return;
+        }
+        job.request.share = None;
+        match share.download.join(job) {
+            Joined::Waits => {}
+            Joined::Ready(job, outcome) => self.answer(*job, *outcome),
+            Joined::Apart(job) => self.dispatch(*job),
+        }
+    }
+
+    /// Gives `job` to the workers of its pool.
+    fn dispatch(&self, mut job: Job) {
+        // The slow replay rules count the request here, on the caller's
+        // thread, so that `after` follows the order of the requests.
+        job.claim = self
+            .fetcher
+            .slow_rules()
+            .and_then(|rules| rules.claim(&job.request.url));
+        if let Err(job) = self.pool(job.pool).send(job) {
             let error = if self.shutdown.load(Ordering::Relaxed) {
                 NetError::Aborted
             } else {
@@ -370,9 +406,131 @@ impl Shared {
                 warn!("no network worker thread is running");
                 NetError::Internal("no network worker thread is running".to_string())
             };
-            let _ = self.finish(id);
-            self.complete_request(&job.owner, Completion::failed(id, client, error));
+            let _ = self.finish(job.id);
+            let completion = Completion::failed(job.id, job.client, error);
+            self.complete_request(&job.owner, completion);
+            self.release_followers(job.request.share.as_ref());
         }
+    }
+
+    /// Completes `job`, which followed a [`SharedDownload`], with what the download gave, or
+    /// fetches it if that is not its answer. This is not work for a worker: the thread of the
+    /// leading request does it, or the caller's.
+    fn answer(&self, job: Job, outcome: Outcome) {
+        if self.drop_if_stale(&job.owner, job.generation, job.id) {
+            return;
+        }
+        if !outcome.serves(&job.request) {
+            self.dispatch(job);
+            return;
+        }
+        let Job {
+            id,
+            client,
+            owner,
+            mut request,
+            ..
+        } = job;
+        debug!(
+            "request {id} takes the response of request {}: {}",
+            outcome.leader, request.url
+        );
+        let cancelled = self.finish(id) == Some(JobState::Cancelled);
+        let on_arrival = request.on_arrival.take();
+        let incoming = request.incoming.take();
+        let reservation = request.reservation.take();
+        let result = if cancelled {
+            Err(NetError::Aborted)
+        } else {
+            outcome.result
+        };
+        let result = result
+            .and_then(|response| {
+                let fragment = outcome.fragment.as_deref();
+                with_redirect_mode(&request, response, outcome.kind, fragment)
+            })
+            .and_then(|(response, kind)| {
+                let response = filtered(&request, response, kind);
+                if let Some(reservation) = &reservation {
+                    reservation.release_request();
+                    if !reservation.set_response(response.body.len()) {
+                        return Err(NetError::OverBudget {
+                            limit: reservation.limit(),
+                        });
+                    }
+                }
+                Ok((response, kind))
+            });
+        let timing = Some(Box::new(Timing::of_follower(outcome.leader)));
+        let completion = match result {
+            Ok((response, kind)) => arrive(
+                on_arrival.as_ref(),
+                Completion {
+                    id,
+                    client,
+                    result: Ok(response),
+                    kind,
+                    reservation,
+                    late: outcome.late,
+                    timing,
+                },
+            ),
+            Err(error) => Completion {
+                timing,
+                ..Completion::failed(id, client, error)
+            },
+        };
+        match &incoming {
+            Some(incoming) => self.complete_whole(&owner, completion, incoming),
+            None => self.complete_request(&owner, completion),
+        }
+    }
+
+    /// Completes a request whose body was to arrive in parts, in `incoming`, but is here already
+    /// (and in its reservation).
+    fn complete_whole(&self, owner: &Owner, mut completion: Completion, incoming: &Incoming) {
+        let Ok(response) = &mut completion.result else {
+            self.complete_request(owner, completion);
+            return;
+        };
+        let body = std::mem::take(&mut response.body);
+        // No thread reads the body, so a cancel has nothing to stop and no thread waits for the
+        // page.
+        let reads = incoming.begin(
+            completion.reservation.take(),
+            Box::new(|| {}),
+            Box::new(|| false),
+        );
+        self.complete_request(owner, completion);
+        if reads {
+            incoming.push(body);
+        }
+        incoming.finish(BodyEnd::Complete);
+        incoming.release_thread();
+    }
+
+    /// The request with `share` ends without a response: those that follow it are fetched.
+    fn release_followers(&self, share: Option<&Share>) {
+        let Some(share) = share.filter(|share| share.leads) else {
+            return;
+        };
+        for job in share.download.abandon() {
+            self.dispatch(job);
+        }
+    }
+
+    /// True if [`Loader::cancel_all`] cancelled the request `id` of `owner` before it started:
+    /// it is over. No completion comes, so an owner that waits because of the count needs a
+    /// wake-up.
+    fn drop_if_stale(&self, owner: &Owner, generation: u64, id: RequestId) -> bool {
+        if !matches!(owner, Owner::Loader) || generation == self.generation.load(Ordering::Relaxed)
+        {
+            return false;
+        }
+        let _ = self.finish(id);
+        self.unread.fetch_sub(1, Ordering::Release);
+        self.wake();
+        true
     }
 
     /// Cancels the request `id`: see [`Loader::cancel`].
@@ -524,6 +682,19 @@ impl Shared {
     }
 }
 
+/// Runs the handler of a request on its response ([`Request::on_arrival`]). A panic in it is a
+/// bug; the request then fails, and the thread goes on.
+fn arrive(on_arrival: Option<&OnArrival>, mut completion: Completion) -> Completion {
+    let (Some(function), Ok(response)) = (on_arrival, &mut completion.result) else {
+        return completion;
+    };
+    if panic::catch_unwind(AssertUnwindSafe(|| function.call(response))).is_ok() {
+        return completion;
+    }
+    let error = NetError::Internal("a response handler panicked".to_string());
+    Completion::failed(completion.id, completion.client, error)
+}
+
 /// Takes one of `max` places counted by `count`, in one step: several
 /// threads can take them. False if all are taken.
 fn take_place(count: &AtomicUsize, max: usize) -> bool {
@@ -614,6 +785,8 @@ pub struct Loader {
     media_pool: Arc<MediaPool>,
     /// The memory that the media resources of the page share.
     media_budget: Arc<ByteBudget>,
+    /// See [`Loader::preload_budget`].
+    preload_budget: Arc<ByteBudget>,
     /// See [`Loader::body_wake`].
     body_wake: Arc<BodyWake>,
 }
@@ -669,6 +842,7 @@ impl Loader {
             completions,
             media_pool: MediaPool::new(),
             media_budget: ByteBudget::new(PAGE_BUDGET_BYTES),
+            preload_budget: ByteBudget::new(PRELOAD_BUDGET_BYTES),
             body_wake,
         }
     }
@@ -888,6 +1062,12 @@ impl Loader {
     /// [`PAGE_BUDGET_BYTES`]).
     pub fn media_budget(&self) -> &Arc<ByteBudget> {
         &self.media_budget
+    }
+
+    /// The budget of the responses that the preloads of all documents of the page hold until a
+    /// request takes them (64 MiB; [`SharedDownload::kept`]).
+    pub fn preload_budget(&self) -> &Arc<ByteBudget> {
+        &self.preload_budget
     }
 }
 
@@ -1175,7 +1355,6 @@ impl Worker {
         begun: Instant,
     ) -> Completion {
         let reservation = request.reservation.clone();
-        let on_arrival = request.on_arrival.clone();
         // A panic in a fetcher is a bug, but it must not leave the request
         // without a completion or kill the worker.
         let fetched = panic::catch_unwind(AssertUnwindSafe(|| {
@@ -1204,22 +1383,12 @@ impl Worker {
             Ok(fetched) => {
                 let bytes = fetched.response.body.len();
                 let timing = fetched.trace.timing(begun, Some(bytes as u64));
-                let mut response = fetched.response;
-                let arrived = panic::catch_unwind(AssertUnwindSafe(|| {
-                    if let Some(function) = &on_arrival {
-                        function.call(&mut response);
-                    }
-                }));
-                if arrived.is_err() {
-                    let error = NetError::Internal("a response handler panicked".to_string());
-                    return Completion::failed(id, client, error);
-                }
                 Completion {
                     timing: Some(Box::new(timing)),
                     id,
                     client,
                     late: claim.and_then(|claim| claim.lateness(bytes)),
-                    result: Ok(response),
+                    result: Ok(fetched.response),
                     kind: fetched.kind,
                     reservation,
                 }
@@ -1245,6 +1414,7 @@ impl Worker {
                 request,
                 claim,
                 begun,
+                ..
             }) = job
             else {
                 return;
@@ -1259,35 +1429,49 @@ impl Worker {
                 }
                 continue;
             }
-            if matches!(owner, Owner::Loader)
-                && generation != self.shared.generation.load(Ordering::Relaxed)
-            {
-                // Cancelled by `Loader::cancel_all` before it started. No
-                // completion comes, so an owner that waits because of the
-                // count needs a wake-up.
-                let _ = self.shared.finish(id);
-                self.shared.unread.fetch_sub(1, Ordering::Release);
-                self.shared.wake();
+            let share = request.share.clone().filter(|share| share.leads);
+            if self.shared.drop_if_stale(&owner, generation, id) {
+                self.shared.release_followers(share.as_ref());
                 continue;
             }
             let started = self.begin(id);
             if started && let Some(incoming) = request.incoming.clone() {
                 // The body arrives in parts: the head is the completion.
                 self.stream(id, client, &owner, request, claim, &incoming, begun);
+                self.shared.release_followers(share.as_ref());
                 if self.end_job(id) {
                     return;
                 }
                 continue;
             }
-            let completion = if started {
+            let on_arrival = request.on_arrival.clone();
+            let mut completion = if started {
                 self.fetch(id, client, request, claim, begun)
             } else {
                 // Cancelled by `Loader::cancel` or `Loader::cancel_client`
                 // before it started.
                 Completion::failed(id, client, NetError::Aborted)
             };
+            let mut followers = None;
+            if let Some(share) = &share {
+                // The handler of a kept download looks at the whole response, which then stays
+                // there. Another one can take the body, so the followers get their copies first.
+                let keeps = share.download.is_kept();
+                if keeps {
+                    completion = arrive(on_arrival.as_ref(), completion);
+                }
+                (completion, followers) = share.download.complete(completion);
+                if !keeps {
+                    completion = arrive(on_arrival.as_ref(), completion);
+                }
+            } else {
+                completion = arrive(on_arrival.as_ref(), completion);
+            }
             let state = self.shared.finish(id);
             self.shared.complete_request(&owner, completion);
+            for (job, outcome) in followers.into_iter().flatten() {
+                self.shared.answer(job, outcome);
+            }
             if self.leaves(state) {
                 return;
             }

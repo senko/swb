@@ -4,6 +4,26 @@ Newest entries first. One entry per working session or milestone. Record what
 was done, what was learned, and what is next. Keep entries short; details go
 in commit messages, ADRs and other docs.
 
+## 2027-01-02: M31 step 1, preload links, and CORS for classic scripts
+
+- `<link rel=preload>` works for styles, scripts, fonts, images, tracks and `fetch()`, with its events. The next
+  request of the same kind takes the response once, also in flight (ADR 0084). Requests share a download in the
+  loader, which checks each of them: document, URL, destination, mode, credentials, origin, preflight,
+  redirect mode, filter. `<script crossorigin>` is a CORS request. Preloads work without JavaScript, except
+  for scripts.
+- 78 probe cases against Chromium 148. The design comes from the fork; the measurements changed it in several
+  places: a preload whose link changes or leaves is cancelled, a 404 gives `load` for `fetch` and `track`,
+  `font/collection` is no usable type, pages without JavaScript have preloads. Elements and modules send
+  `Origin` to their own server too.
+- The review found memory without a limit: each further link for a file in flight had its own copy of the file
+  (300 links and 8 MiB: 3 GiB). The links now wait for one request whose completion has no body. What stays: up
+  to 64 scripts that join a request with a preload have a copy each (8 MiB: 426 MiB). Step 2 is to share the
+  bodies.
+- Two cases of the wide tests failed under load: one compared the order in which two parallel requests reach
+  the server (sorted now, with 12 others like it), one is in `tools/load_sensitive.toml`.
+- Until step 3, an image or a sheet with `crossorigin` and a preload for it loads twice.
+- Next: step 2, the HTTP cache in memory.
+
 ## 2027-01-02: the plan of M31 to M35 (the web platform and WebGL from the fork)
 
 - Compared the fork's own list of differences with main. What M25 to M29 left out: loading (preload, cache,

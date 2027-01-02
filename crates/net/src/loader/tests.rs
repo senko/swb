@@ -1,5 +1,7 @@
 //! Unit tests of the loader.
 
+mod shared;
+
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
 

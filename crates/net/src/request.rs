@@ -12,6 +12,7 @@ use crate::fetch_metadata::SiteDistance;
 use crate::head_seen::HeadSeen;
 use crate::headers::Headers;
 use crate::incoming::Incoming;
+use crate::loader::Share;
 use crate::referrer::{ReferrerPolicy, ReferrerSource, SentReferrer, referrer_for};
 
 /// The HTTP request method.
@@ -383,6 +384,9 @@ pub struct Request {
     /// it makes the request (the "blob URL entry" of the URL), so a script can
     /// revoke the URL afterwards. A request of a `blob:` URL without it fails.
     pub blob: Option<Arc<BlobBody>>,
+    /// The download that the request shares with others ([`Share`]), for a
+    /// request that the [`Loader`](crate::Loader) starts.
+    pub share: Option<Share>,
 }
 
 /// The content of a `blob:` URL ([`Request::blob`]).
@@ -442,6 +446,7 @@ impl Request {
             user_activated: false,
             redirect_distance: SiteDistance::default(),
             blob: None,
+            share: None,
         }
     }
 
@@ -529,6 +534,19 @@ impl Request {
         self
     }
 
+    /// True if the response of another request can answer this one ([`Share::follow`]): a plain
+    /// `GET`.
+    pub fn can_follow(&self) -> bool {
+        self.method == Method::Get
+            && self.body.is_none()
+            // The stream of an `EventSource` has no end.
+            && !self.event_stream
+            // The URL names what it named when this request was made.
+            && self.blob.is_none()
+            // Fetch refuses this pair for another origin before it sends a request.
+            && (self.mode != RequestMode::NoCors || self.redirect == RedirectMode::Follow)
+    }
+
     /// Returns true if the request loads a page into the top-level
     /// browsing context.
     pub fn is_top_level_navigation(&self) -> bool {
@@ -563,6 +581,11 @@ impl Request {
     /// - With `tainting` `Cors` the header is always there. Otherwise only a
     ///   method other than `GET` and `HEAD` sends it (the default referrer
     ///   policy `strict-origin-when-cross-origin` keeps the origin).
+    /// - Departure from Fetch, as Chromium 148 (measured, `preload-links.json`,
+    ///   case `origin-header`): a request of the mode `cors` that an element, a
+    ///   style sheet or a module graph makes sends it to its own origin too. The
+    ///   requests of `fetch()`, `XMLHttpRequest` and `EventSource`, and those for
+    ///   media, do not.
     /// - The value is `null` after a redirect-tainted chain, for an opaque
     ///   initiator, and for a non-CORS request from an `https:` origin to a
     ///   URL that is not `https:`.
@@ -571,7 +594,10 @@ impl Request {
     /// <https://fetch.spec.whatwg.org/#append-a-request-origin-header>
     pub fn origin_header(&self) -> Option<String> {
         let origin = self.initiator.as_ref()?;
-        let cors = self.tainting == Tainting::Cors;
+        let of_element = self.mode == RequestMode::Cors
+            && !(self.exposed_to_script && self.destination == Destination::Other)
+            && !matches!(self.destination, Destination::Video | Destination::Audio);
+        let cors = self.tainting == Tainting::Cors || of_element;
         if !cors && self.method.is_safe() {
             return None;
         }
@@ -648,5 +674,29 @@ mod tests {
         assert_eq!(request.origin_header().as_deref(), Some("null"));
         request.initiator = None;
         assert_eq!(request.origin_header(), None);
+    }
+
+    /// The element of a page names its origin to its own server too, a script does not
+    /// (`preload-links.json`, cases `origin-header` and `origin-header-media`).
+    #[test]
+    fn origin_header_follows_mode_and_client() {
+        use Destination::{Font, Other, Script, Track, Video};
+        use RequestMode::{Cors, NoCors, SameOrigin};
+        let own = |destination, mode, exposed_to_script| {
+            let url = Url::parse("https://a.test/x").unwrap();
+            let origin = url.origin();
+            let mut request = Request::get(url, destination).with_initiator(Some(origin));
+            request.mode = mode;
+            request.exposed_to_script = exposed_to_script;
+            request.origin_header().is_some()
+        };
+        assert!(own(Script, Cors, false));
+        assert!(own(Font, Cors, false));
+        assert!(own(Other, Cors, false), "a preload for fetch()");
+        assert!(own(Track, Cors, true), "the track of a script runtime");
+        assert!(!own(Other, Cors, true), "fetch()");
+        assert!(!own(Video, Cors, false));
+        assert!(!own(Script, NoCors, false));
+        assert!(!own(Track, SameOrigin, true));
     }
 }

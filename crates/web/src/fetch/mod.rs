@@ -335,10 +335,12 @@ pub(crate) fn complete(
 }
 
 /// The resource entry to make of the request `id`, with what the loader
-/// found; `None` if it has none.
+/// found; `None` if it has none (also one that took the response of a
+/// preload, which has the entry).
 fn take_load(rt: &mut Runtime, id: u64, net: NetFacts) -> VmResult<Option<ResourceLoad>> {
     let load = state_mut(rt)?.doc.fetches.started.remove(&id);
-    Ok(load.map(|load| ResourceLoad {
+    let own = net.timing.as_ref().is_none_or(|t| t.follows.is_none());
+    Ok(load.filter(|_| own).map(|load| ResourceLoad {
         timing: net.timing,
         ..load
     }))

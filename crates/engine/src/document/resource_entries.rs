@@ -41,12 +41,22 @@ impl DocumentState {
     }
 
     /// The load `id` completed: with `timing` for a response, without for an
-    /// error.
+    /// error. A load that took the response of another one (a preload) has no
+    /// entry of its own.
     pub(crate) fn note_resource_end(&mut self, id: RequestId, timing: Option<Box<Timing>>) {
-        if let Some(load) = self.resource_timings.started.remove(&id) {
+        if let Some(load) = self.resource_timings.started.remove(&id)
+            && timing.as_ref().is_none_or(|t| t.follows.is_none())
+        {
             self.resource_timings
                 .ready
                 .push(ResourceLoad { timing, ..load });
+        }
+    }
+
+    /// The load `id`, if it is in flight, blocks rendering.
+    pub(super) fn note_resource_blocks(&mut self, id: RequestId) {
+        if let Some(load) = self.resource_timings.started.get_mut(&id) {
+            load.render_blocking = true;
         }
     }
 

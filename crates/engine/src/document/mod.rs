@@ -67,6 +67,7 @@ mod paint_stamp;
 mod pipeline;
 pub(crate) mod pointer_capture;
 pub(crate) mod pointer_lock;
+pub(crate) mod preload;
 mod queries;
 mod resolved;
 mod resource_entries;
@@ -333,6 +334,8 @@ pub struct DocumentState {
     /// The fetches of the scripts of script elements: the queue beyond the
     /// limit and the arrived scripts that wait for the runtime.
     pub(crate) script_fetches: ScriptFetches,
+    /// The preloads, and the requests in flight that share a download.
+    pub(crate) preloads: preload::Preloads,
     /// The `fetch()` calls of scripts (they do not delay the load event).
     pub(crate) api_fetches: ApiFetches,
     /// What starts the workers of the page; `None` for a document without a page.
@@ -669,6 +672,7 @@ impl DocumentState {
             storage: init.storage,
             requests: Requests::default(),
             script_fetches: ScriptFetches::default(),
+            preloads: preload::Preloads::default(),
             api_fetches: ApiFetches::default(),
             element_events: element_events::ElementEvents::default(),
             media: crate::media::Media::new(init.media),
@@ -1952,6 +1956,7 @@ impl DocumentState {
         self.loader.cancel_client(self.client);
         self.requests = Requests::default();
         self.script_fetches = ScriptFetches::default();
+        self.preloads = preload::Preloads::default();
         self.api_fetches = ApiFetches::default();
         self.element_events = element_events::ElementEvents::default();
         // The pipelines close: a retired document loads nothing.
@@ -2206,10 +2211,12 @@ impl DocumentState {
     }
 
     /// True while the parse or subresource loads go on (not the module
-    /// fetches of `import()`, which do not delay the `load` event).
+    /// fetches of `import()` and the preloads, which do not delay the `load`
+    /// event).
     pub fn is_loading(&self) -> bool {
         self.parser.is_some()
-            || self.requests.pending.len() > self.script_fetches.quiet_in_flight
+            || self.requests.pending.len()
+                > self.script_fetches.quiet_in_flight + self.preloads.in_flight()
             || !self.script_fetches.is_empty()
     }
 

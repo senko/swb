@@ -494,3 +494,68 @@ fn the_first_rendering_waits_for_a_running_parse() {
         }
     });
 }
+
+/// The preload does not parse; the script or the sheet that takes its response is parsed on
+/// another thread like any other (ADR 0084): with the preload complete (`later`) and in flight.
+#[test]
+fn preloaded_scripts_and_sheets() {
+    let html = format!(
+        "<!DOCTYPE html>{LOG}
+        <link rel=preload as=script href=first.js id=p1>
+        <link rel=preload as=script href=module.mjs crossorigin id=p2>
+        <link rel=preload as=script href=syntax.js id=p3>
+        <link rel=preload as=style href=s.css id=p4>
+        <script src=first.js id=first></script>
+        <script type=module src=module.mjs id=module></script>
+        <script src=syntax.js id=syntax></script>
+        <p id=text>text</p>
+        <link rel=stylesheet href=s.css id=sheet onload=\"L(getComputedStyle(text).color)\">
+        <script>function use() {{
+            const script = document.createElement('script');
+            script.src = 'later.js';
+            script.id = 'later';
+            document.head.append(script);
+        }}</script>
+        <link rel=preload as=script href=later.js id=p5 onload='use()'>"
+    );
+    let css = format!("{}#text {{ color: rgb(1, 2, 3) }}", padding());
+    let site = Site::default()
+        .with("/index.html", &html)
+        .with("/s.css", &css)
+        .script("/first.js", "L(new Error('first').stack)")
+        .script("/module.mjs", "export {}; L(new Error('module').stack)")
+        .script("/syntax.js", "L('never');\n  let a; let a;")
+        .script("/later.js", "L(new Error('later').stack)");
+    let site = Arc::new(site);
+    on_page_thread(move || {
+        let mut first = None;
+        for (name, background) in ways() {
+            let log = log_of(&site, background);
+            // The network thread and the page race for the order of the loads. The quotes around
+            // the log are not part of its first and last line.
+            let log = log.trim_matches('"');
+            let mut lines: Vec<String> = log.lines().map(str::to_owned).collect();
+            lines.sort();
+            let first = first.get_or_insert_with(|| lines.clone());
+            assert_eq!(&lines, first, "{name}");
+        }
+        let lines = first.unwrap();
+        for line in [
+            "Error: first",
+            "    at http://page.test/first.js:2:3",
+            "Error: module",
+            "    at http://page.test/module.mjs:2:14",
+            "load of syntax",
+            "Error: later",
+            "    at http://page.test/later.js:2:3",
+            "load of later",
+            "rgb(1, 2, 3)",
+            "load of p5",
+        ] {
+            assert!(
+                lines.iter().any(|l| l.contains(line)),
+                "no '{line}' in {lines:#?}"
+            );
+        }
+    });
+}

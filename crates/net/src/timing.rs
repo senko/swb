@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::cors::{self, ResponseKind};
+use crate::loader::RequestId;
 use crate::request::{Destination, Request, RequestMode, Tainting};
 use crate::response::Response;
 
@@ -218,6 +219,21 @@ pub struct Timing {
     pub details: Option<TimingDetails>,
     /// `None` for an opaque response.
     pub body: Option<BodyInfo>,
+    /// The request whose response this one got ([`crate::SharedDownload`]): it was no fetch
+    /// of its own, so it has no entry and no times.
+    pub follows: Option<RequestId>,
+}
+
+impl Timing {
+    /// For a request that followed the request `leader`.
+    pub(crate) fn of_follower(leader: RequestId) -> Timing {
+        Timing {
+            response_end: Duration::ZERO,
+            details: None,
+            body: None,
+            follows: Some(leader),
+        }
+    }
 }
 
 /// Fetch's "TAO check" for one response of the chain.
@@ -322,6 +338,7 @@ impl Trace {
             response_end: since(Instant::now()),
             details,
             body: self.body.clone(),
+            follows: None,
         }
     }
 }

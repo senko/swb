@@ -357,7 +357,7 @@ impl DocumentState {
             .into_iter()
             .map(|s| (s.owner, s))
             .collect();
-        for owner in owners {
+        for &owner in &owners {
             let (slot, _) = self.wanted_sheet(owner, old.remove(&owner), &mut plan);
             if let Some(mut slot) = slot {
                 slot.scope = sheet_scope(&self.dom, owner);
@@ -369,6 +369,11 @@ impl DocumentState {
         }
         let dom = &self.dom;
         self.images.by_node.retain(|&n, _| in_document(dom, n));
+        // Before the plan: what the document needs takes its preload.
+        for node in owners {
+            self.reconcile_preload(node, false);
+        }
+        self.retain_preloads();
         self.start_plan(plan, true);
         // After the plan: the loads it starts keep their order.
         for node in images {
@@ -661,6 +666,32 @@ impl DocumentState {
         }
     }
 
+    /// The parser's `modulepreload` links are the page's (it starts their
+    /// module fetches); scripts' go through the node insertion bindings.
+    fn note_parser_link(&mut self, node: NodeId) {
+        if self.parser_drain
+            && self.dom.scripting()
+            && self
+                .dom
+                .element(node)
+                .is_some_and(swb_web::is_modulepreload)
+        {
+            self.parser_links.push(node);
+        }
+    }
+
+    /// Ends the loads of the elements that a drain removed.
+    fn forget_removed(&mut self, removed: Vec<NodeId>) {
+        for node in removed {
+            if !in_document(&self.dom, node) {
+                self.forget_image(node);
+                self.forget_preload(node);
+                self.media_removed(node);
+            }
+        }
+        self.clean_up_states();
+    }
+
     /// Reconciles the elements that a drain touched, in tree order, then
     /// starts their loads and invalidates.
     fn finish_batch(&mut self, mut batch: Batch) {
@@ -697,6 +728,7 @@ impl DocumentState {
         } else {
             batch.removed.iter().copied().collect()
         };
+        let mut links = Vec::new();
         for &node in &batch.candidates {
             match self.dom.element(node).and_then(Kind::of) {
                 Some(kind @ (Kind::Style | Kind::Link)) => {
@@ -712,18 +744,9 @@ impl DocumentState {
                         slot.set_css(None, false);
                     }
                     let had = old.is_some();
-                    // The parser's `modulepreload` links are the page's (it
-                    // starts their module fetches); scripts' go through the
-                    // node insertion bindings.
-                    if kind == Kind::Link
-                        && self.parser_drain
-                        && self.dom.scripting()
-                        && self
-                            .dom
-                            .element(node)
-                            .is_some_and(swb_web::is_modulepreload)
-                    {
-                        self.parser_links.push(node);
+                    if kind == Kind::Link {
+                        self.note_parser_link(node);
+                        links.push(node);
                     }
                     let old_scope = old.as_ref().map(|s| s.scope);
                     let (slot, changed) = self.wanted_sheet(node, old, &mut plan);
@@ -754,19 +777,17 @@ impl DocumentState {
                 self.sheets.retain(|s| in_document(dom, s.owner));
                 stylist_dirty |= self.sheets.len() != before;
             }
-            for node in batch.removed {
-                if !in_document(&self.dom, node) {
-                    self.forget_image(node);
-                    self.media_removed(node);
-                }
-            }
-            self.clean_up_states();
+            self.forget_removed(batch.removed);
         }
         if !self.placed_in_order(&placed) {
             let dom = &self.dom;
             self.sheets
                 .sort_by(|a, b| tree_order_cmp(dom, a.owner, b.owner));
             stylist_dirty = true;
+        }
+        // Before the plan: what the document needs takes its preload.
+        for node in links {
+            self.reconcile_preload(node, moved.contains(&node));
         }
         self.start_plan(plan, false);
         // After the plan: the loads it starts keep their order.

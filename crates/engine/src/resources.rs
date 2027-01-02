@@ -50,6 +50,8 @@ pub(crate) enum Pending {
         mode: swb_web::ScriptFetchMode,
         arrived: Option<ArrivedSlot<swb_web::PreparedScript>>,
     },
+    /// A preload.
+    Preload(Box<crate::document::preload::PendingPreload>),
 }
 
 /// What a script fetch is for.

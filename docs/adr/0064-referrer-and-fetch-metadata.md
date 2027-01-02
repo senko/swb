@@ -126,9 +126,9 @@ there; measured):
 A script cannot set the `Sec-Fetch-*` names (`is_forbidden`). The mode of a
 font request is `cors` with credentials for the same origin (CSS Fonts 4), as
 Chromium sends; swb checks the CORS headers of a cross-origin font from an
-`http:` or `https:` URL. Departures (listed in `referrer_probe.rs` and in the backlog): `crossorigin` on `img`,
-`link` and classic `script` elements does not make the request a CORS request in swb, so
-their `Sec-Fetch-Mode` is `no-cors`; `object` and `embed` load nothing; the track of a
+`http:` or `https:` URL. Departures (listed in `referrer_probe.rs` and in the backlog): `crossorigin` on `img`
+and `link` elements does not make the request a CORS request in swb, so
+their `Sec-Fetch-Mode` is `no-cors` (that of classic `script` elements does since M31 step 1, ADR 0084); `object` and `embed` load nothing; the track of a
 `video` with `preload=none` is not requested; the static imports of a module script and
 of a module worker carry the document's or the worker's URL as referrer, where Chromium
 has the importing module's; `<meta name=referrer>` in the middle of a parsed document

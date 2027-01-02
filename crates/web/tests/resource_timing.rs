@@ -71,6 +71,7 @@ fn timing() -> Box<Timing> {
             content_type: "text/plain".to_owned(),
             content_encoding: "gzip".to_owned(),
         }),
+        follows: None,
     })
 }
 

@@ -58,6 +58,7 @@ impl DocumentState {
                 mode,
                 arrived,
             } => self.script_arrived(target, mode, arrived, result),
+            Pending::Preload(pending) => self.preload_arrived(&pending, &result),
             Pending::Image { url } => {
                 self.images.note_origin(&url, &self.origin(), &result, kind);
                 let no_room =
@@ -202,6 +203,7 @@ impl DocumentState {
                     request.on_arrival = Some(function);
                     slot
                 });
+            self.share_request(&mut request, blocking);
             let id = self.start_recorded(request, "link", blocking);
             let pending = Pending::Stylesheet {
                 owner,
@@ -387,6 +389,7 @@ impl DocumentState {
         self.images.by_url.insert(url.clone(), ImageState::Loading);
         let mut request = Request::get(url.clone(), Destination::Image);
         setup(self, &mut request);
+        self.share_request(&mut request, false);
         let id = self.start_recorded(request, initiator, false);
         self.requests.pending.insert(id, Pending::Image { url });
     }
@@ -414,6 +417,7 @@ impl DocumentState {
         // fetches of scripts.
         self.parser = None;
         self.script_fetches = crate::resources::ScriptFetches::default();
+        self.preloads = super::preload::Preloads::default();
         self.abandon_api_fetches();
         // The images of the cancelled requests are requested again by the
         // next selection or style computation.
@@ -617,6 +621,7 @@ impl DocumentState {
             request.credentials = swb_net::CredentialsMode::SameOrigin;
         }
         self.css_sources.apply(&mut request);
+        self.share_request(&mut request, false);
         let request_id = self.start_recorded(request, "css", false);
         self.requests
             .pending
